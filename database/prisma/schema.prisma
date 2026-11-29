@@ -834,6 +834,15 @@ model InterviewScorecard {
   strengths          String?             @db.Text
   concerns           String?             @db.Text
   notes              String?             @db.Text
+  hrEvidence         String?             @map("hr_evidence") @db.Text
+  hrComments         String?             @map("hr_comments") @db.Text
+  hrRecommendation   String?             @map("hr_recommendation") @db.VarChar(60)
+  technicalRecommendation String?        @map("technical_recommendation") @db.VarChar(60)
+  technicalNotes     String?             @map("technical_notes") @db.Text
+  developmentAreas   String?             @map("development_areas") @db.Text
+  finalDecision      String?             @map("final_decision") @db.VarChar(60)
+  furtherValidation  String[]            @default([]) @map("further_validation") @db.Text
+  furtherValidationOther String?         @map("further_validation_other") @db.VarChar(500)
   // B5: Draft -> Submitted. A Submitted row is never edited; a change is a new
   // revision linked to the previous one. The latest Submitted revision counts.
   status             String              @default("Draft") @db.VarChar(20)

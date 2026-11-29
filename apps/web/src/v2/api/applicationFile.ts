@@ -69,6 +69,24 @@ export interface ScreeningItem {
 }
 export interface InterviewItem {
   id: string; interviewCode: string; applicationId: string; title: string; interviewType: string;
+  candidateName?: string | null;
+  positionTitle?: string | null;
+  applicationCode?: string | null;
+  candidateProfile?: {
+    nationality?: string | null;
+    location?: string | null;
+    totalExperienceYears?: number | null;
+    currentEmployer?: string | null;
+    currentJobTitle?: string | null;
+    certifications?: string[];
+    languages?: string[];
+    skills?: string[];
+    education?: string | null;
+    relevantExperience?: string | null;
+    systemsAndSoftware?: string[];
+    availability?: string | null;
+    noticePeriodDays?: number | null;
+  };
   stageContext?: string | null;
   vacancyCode?: string | null;
   branchName?: string | null;
@@ -79,7 +97,7 @@ export interface InterviewItem {
   interviewerName?: string | null; status: 'Scheduled' | 'Completed' | 'Cancelled' | 'Rescheduled' | 'No-show';
   /** Already returned by the interview payload. Absent means the appointment has no recorded creation time. */
   createdAt?: string;
-  attendees?: Array<{ userId?: string | null; displayName?: string | null; userName?: string | null; name?: string | null }>;
+  attendees?: Array<{ userId?: string | null; displayName?: string | null; userName?: string | null; name?: string | null; role?: string | null; jobTitle?: string | null }>;
 }
 export interface ScorecardCriterionRating {
   criterionKey: string;
@@ -92,6 +110,9 @@ export interface ScorecardCriterionRating {
 export interface ScorecardItem {
   id: string; interviewId: string; interviewerId: string; interviewerName?: string; overallRating: number;
   recommendation: Recommendation; strengths?: string | null; concerns?: string | null; notes?: string | null;
+  hrEvidence?: string | null; hrComments?: string | null; hrRecommendation?: string | null;
+  technicalRecommendation?: string | null; technicalNotes?: string | null; developmentAreas?: string | null;
+  finalDecision?: string | null; furtherValidation?: string[]; furtherValidationOther?: string | null;
   evaluationTemplate?: string | null; decisionSummary?: string | null; nextStep?: string | null;
   nextStepOwnerId?: string | null; followUpAt?: string | null;
   ratings?: ScorecardCriterionRating[];
@@ -791,11 +812,20 @@ export const loadInterviewDetail = (interviewId: string) => getApi<InterviewItem
 export const loadInterviewScorecards = (interviewId: string) => getApi<ScorecardItem[]>(`/interviews/${enc(interviewId)}/scorecard`);
 /** = SubmitScorecardDto (B5 + Ticket 13 SGH template). */
 export interface ScorecardBody {
-  overallRating: number;
+  overallRating?: number;
   recommendation: Recommendation;
   strengths?: string;
   concerns?: string;
   notes: string;
+  hrEvidence?: string;
+  hrComments?: string;
+  hrRecommendation?: string | null;
+  technicalRecommendation?: string | null;
+  technicalNotes?: string;
+  developmentAreas?: string;
+  finalDecision?: string | null;
+  furtherValidation?: string[];
+  furtherValidationOther?: string;
   status?: 'Draft' | 'Submitted';
   evaluationTemplate?: string;
   decisionSummary?: string;

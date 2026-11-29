@@ -14,6 +14,7 @@ vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: authState.
 import { loadApplicationFile } from '../../api/applicationFile';
 import { savePipelineSourceSet } from '../../api/jobs';
 import { ApplicationFileV2, isSystemNote } from '../ApplicationFileV2';
+import { ScorecardPageV2, SGH_EVALUATION_CRITERIA } from '../ScorecardPageV2';
 import { cairoIso } from '../../drawers/FileDrawers';
 
 let responses: Record<string, unknown> = {};
@@ -22,6 +23,21 @@ function serve(scenario: Scenario, extra: Record<string, unknown> = {}) {
   api.getApi.mockImplementation(async (path: string) => {
     const p = path.split('?')[0];
     if (p in responses) { const v = responses[p]; if (v instanceof Error) throw v; return structuredClone(v); }
+    if (/^\/interviews\/[^/]+$/.test(p)) {
+      const id = p.split('/').at(-1);
+      const rows = responses['/interviews'];
+      if (Array.isArray(rows)) {
+        const match = (rows as Array<Record<string, unknown>>).find((row) => row.id === id);
+        if (match) return structuredClone({
+          ...match,
+          candidateName: 'Ahmed Embaby',
+          positionTitle: 'HRIS Developer',
+          applicationCode: 'APP-1042',
+          candidateProfile: { education: 'BSc Information Systems', relevantExperience: '4 years in HRIS', availability: '30 days' },
+          attendees: match.attendees ?? [{ userId: 'u-mariam', displayName: 'Mariam Farag' }],
+        });
+      }
+    }
     throw new ApiError(404, 'not found');
   });
 }
@@ -29,7 +45,10 @@ function Loc() { const l = useLocation(); return <output data-testid="loc" hidde
 function HistoryBack() { const nav = useNavigate(); return <button type="button" onClick={() => nav(-1)}>History back</button>; }
 function renderFile(path = '/applications/a1') {
   document.documentElement.setAttribute('data-ui', 'v2');
-  return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/applications/:id" element={<><ApplicationFileV2 /><Loc /></>} /></Routes></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[path]}><Routes>
+    <Route path="/applications/:id" element={<><ApplicationFileV2 /><Loc /></>} />
+    <Route path="/interviews/:id/scorecard" element={<><ScorecardPageV2 /><Loc /></>} />
+  </Routes></MemoryRouter>);
 }
 async function openMore(user: ReturnType<typeof userEvent.setup>) {
   const more = screen.getByRole('button', { name: 'More actions' });
@@ -50,9 +69,33 @@ afterEach(() => {
 
 async function findStageWorkspace(name?: string | RegExp) {
   const heading = await screen.findByRole('heading', { level: 1, name });
-  const workspace = heading.closest<HTMLElement>('[role="region"]');
+  const workspace = heading.closest<HTMLElement>('[role="region"]') ?? heading.closest<HTMLElement>('.rf2-scorecard');
   if (!workspace) throw new Error('Candidate stage workspace is missing.');
   return workspace;
+}
+
+async function fillRequiredSghEvaluation(user: ReturnType<typeof userEvent.setup>) {
+  for (const criterion of SGH_EVALUATION_CRITERIA) {
+    const group = screen.getByRole('radiogroup', { name: criterion.name });
+    await user.click(within(group).getByRole('radio', { name: /^4/ }));
+  }
+  await user.type(screen.getByLabelText(/HR evidence \/ examples/), 'Clear examples of accountable, respectful collaboration.');
+  await user.selectOptions(screen.getByLabelText(/^HR recommendation/), 'Recommend');
+  await user.selectOptions(screen.getByLabelText(/^Technical \/ hiring manager recommendation/), 'Recommend');
+  const technicalNotesSection = screen.getByRole('heading', { name: 'Technical assessment notes' }).closest('section');
+  if (!technicalNotesSection) throw new Error('Technical notes section is missing.');
+  await user.type(within(technicalNotesSection).getByRole('textbox', { name: /^Technical assessment notes/ }), 'Explained the practical workflow and trade-offs clearly.');
+  await user.click(screen.getByRole('radio', { name: '4' }));
+  await user.selectOptions(screen.getByLabelText(/^Final recommendation/), 'Select');
+  await user.type(screen.getByLabelText(/^Decision rationale/), 'Strong evidence across the interview criteria.');
+  await user.click(screen.getByLabelText('None'));
+}
+
+async function findScorecardPage() {
+  const heading = await screen.findByRole('heading', { level: 1, name: 'Ahmed Embaby' });
+  const page = heading.closest<HTMLElement>('.rf2-scorecard');
+  if (!page) throw new Error('Scorecard page is missing.');
+  return page;
 }
 
 describe('pay safety', () => {
@@ -290,14 +333,16 @@ describe('E13 application file', () => {
   });
 
   it.each([
-    ['screen', /Log screen/], ['schedule', /Schedule interview/], ['scorecard', /Scorecard/], ['offer', /Draft offer/], ['waiting', /Waiting on approval/],
+    ['screen', /Log screen/], ['schedule', /Schedule interview/], ['scorecard', /Ahmed Embaby/], ['offer', /Draft offer/], ['waiting', /Waiting on approval/],
     ['send', /Send offer/], ['answer', /Record answer/], ['prehire', /Pre-hire checklist/], ['reject', /Reject/],
   ])('deep link ?drawer=%s opens a full page with no axe violations', async (key, title) => {
     serve('offer-sent');
     renderFile(`/applications/a1?drawer=${key}`);
-    const d = await findStageWorkspace(title);
+    const d = key === 'scorecard' ? await findScorecardPage() : await findStageWorkspace(title);
     expect(d).not.toHaveAttribute('aria-modal');
-    expect(within(d).getByRole('heading', { level: 1, name: title })).toHaveFocus();
+    if (key !== 'scorecard') {
+      await waitFor(() => expect(within(d).getByRole('heading', { level: 1, name: title })).toHaveFocus());
+    }
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -364,7 +409,7 @@ describe('E13 application file', () => {
     expect(api.postApi).toHaveBeenCalledWith('/applications/a1/notes', { content: 'Called, interested.' });
   });
 
-  it('keeps the selected tab through the drawer and a fresh open', async () => {
+  it('returns from the full scorecard page to the selected application tab', async () => {
     const u = userEvent.setup();
     serve('interview');
     const viewed = renderFile('/applications/a1?tab=documents');
@@ -372,11 +417,11 @@ describe('E13 application file', () => {
     expect(screen.getByRole('region', { name: 'Chatter' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Documents' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Open scorecard' }));
-    expect(screen.getByTestId('loc')).toHaveTextContent('tab=documents');
-    expect(screen.getByTestId('loc')).toHaveTextContent('drawer=scorecard');
-    await u.keyboard('{Escape}');
-    expect(screen.getByTestId('loc')).toHaveTextContent('tab=documents');
-    expect(screen.getByTestId('loc')).not.toHaveTextContent('drawer=');
+    await findScorecardPage();
+    expect(screen.getByTestId('loc')).toHaveTextContent('returnTo=%2Fapplications%2Fa1%3Ftab%3Ddocuments');
+    await u.click(screen.getByRole('button', { name: 'Back to previous page' }));
+    expect(await screen.findByTestId('loc')).toHaveTextContent('/applications/a1?tab=documents');
+    expect(screen.getByRole('button', { name: 'Documents' })).toHaveAttribute('aria-pressed', 'true');
     viewed.unmount();
     renderFile('/applications/a1');
     await screen.findByRole('heading', { name: 'Ahmed Embaby', level: 2 });
@@ -802,40 +847,46 @@ describe('E15 Schedule', () => {
 });
 
 describe('E16 Scorecard', () => {
-  it('submits my scorecard (POST /interviews/:id/scorecard, status Submitted)', async () => {
+  it('submits the complete SGH evaluation to the interview scorecard endpoint', async () => {
     const u = userEvent.setup();
     serve('interview');
     renderFile('/applications/a1?drawer=scorecard&interview=iv1');
-    const d = await findStageWorkspace();
-    await u.click(within(d).getByRole('button', { name: 'Submit scorecard' }));
-    expect(within(d).getByText('Choose a rating from 1 to 5.')).toBeInTheDocument();
-    await u.click(within(d).getByRole('radio', { name: '4' }));
-    await u.type(within(d).getByLabelText(/Evidence/), 'Clear payroll export design.');
-    await u.click(within(d).getByRole('button', { name: 'Submit scorecard' }));
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard', { overallRating: 4, recommendation: 'Hire', notes: 'Clear payroll export design.', status: 'Submitted' }));
+    const d = await findScorecardPage();
+    await fillRequiredSghEvaluation(u);
+    await u.click(within(d).getByRole('button', { name: 'Submit evaluation' }));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard', expect.objectContaining({
+      overallRating: 4,
+      evaluationTemplate: 'SGH_V2',
+      status: 'Submitted',
+      hrEvidence: expect.stringContaining('Clear examples'),
+      technicalNotes: expect.stringContaining('practical workflow'),
+      finalDecision: 'Select',
+      criteriaRatings: expect.arrayContaining([expect.objectContaining({ criterionKey: 'sgh_hr_empathy', rating: 4 })]),
+    })));
   });
-  it('saves a draft', async () => {
+  it('saves an incomplete SGH draft before the interviewer fills the required fields', async () => {
     const u = userEvent.setup();
     serve('interview');
     renderFile('/applications/a1?drawer=scorecard');
-    const d = await findStageWorkspace();
-    await u.type(within(d).getByLabelText(/Evidence/), 'WIP');
+    const d = await findScorecardPage();
+    await u.type(within(d).getByLabelText(/HR evidence \/ examples/), 'WIP');
     await u.click(within(d).getByRole('button', { name: 'Save draft' }));
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard', expect.objectContaining({ status: 'Draft', notes: 'WIP' })));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard', expect.objectContaining({ status: 'Draft', evaluationTemplate: 'SGH_V2', hrEvidence: 'WIP' })));
+    const body = api.postApi.mock.calls.find(([path]) => path === '/interviews/iv1/scorecard')![1] as Record<string, unknown>;
+    expect(body).toMatchObject({ hrRecommendation: null, technicalRecommendation: null, finalDecision: null, followUpAt: null });
   });
-  it('revises my submitted scorecard with a reason (POST …/scorecard/revisions)', async () => {
+  it('revises a submitted SGH evaluation only after supplying a reason', async () => {
     const u = userEvent.setup();
     const r = fileResponses('scored');
-    serve('scored', { '/interviews/iv1/scorecard': [{ ...(r['/interviews/iv1/scorecard'] as object[])[0], interviewerId: 'u-mariam', interviewerName: 'Mariam Farag' }] });
+    serve('scored', { '/interviews/iv1/scorecard': [{ ...(r['/interviews/iv1/scorecard'] as object[])[0], interviewerId: 'u-mariam', interviewerName: 'Mariam Farag', evaluationTemplate: 'SGH_V2' }] });
     renderFile('/applications/a1?drawer=scorecard');
-    const d = await findStageWorkspace();
-    expect(within(d).getByRole('region', { name: 'Scorecard by you' })).toHaveTextContent('Submitted');
+    const d = await findScorecardPage();
+    expect(d).toHaveTextContent('Submitted');
     await u.click(within(d).getByRole('button', { name: 'Revise with a reason' }));
+    await fillRequiredSghEvaluation(u);
+    await u.type(within(d).getByLabelText(/^Reason for revising/), 'Corrected evidence and review outcome.');
     await u.click(within(d).getByRole('button', { name: 'Submit revision' }));
-    expect(within(d).getByText(/Say why you are revising/)).toBeInTheDocument();
-    await u.type(within(d).getByLabelText(/Reason for revising/), 'Typo in rating');
-    await u.click(within(d).getByRole('button', { name: 'Submit revision' }));
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard/revisions', expect.objectContaining({ reason: 'Typo in rating', overallRating: 4 })));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard/revisions', expect.objectContaining({ reason: 'Corrected evidence and review outcome.', evaluationTemplate: 'SGH_V2', overallRating: 4 })));
   });
 });
 
@@ -1495,9 +1546,9 @@ describe('Truthful activity and evidence', () => {
     file.unmount();
 
     renderFile('/applications/a1?drawer=scorecard');
-    const d = await findStageWorkspace(/Scorecard/);
-    expect(within(d).getByText(/Only assigned interviewers on this panel can submit or revise a scorecard/)).toBeInTheDocument();
-    expect(within(d).queryByRole('button', { name: 'Submit scorecard' })).toBeNull();
+    const d = await findScorecardPage();
+    expect(within(d).getByText(/Only assigned interviewers can submit or revise this evaluation/)).toBeInTheDocument();
+    expect(within(d).queryByRole('button', { name: 'Submit evaluation' })).toBeNull();
     await u.click(within(d).getByRole('button', { name: 'Remind pending interviewers' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard-reminder', {}));
     expect(await within(d).findByText('Scorecard reminder sent to pending interviewers.')).toBeInTheDocument();

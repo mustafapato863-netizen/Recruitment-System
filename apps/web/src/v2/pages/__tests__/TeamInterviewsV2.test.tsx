@@ -43,7 +43,7 @@ describe('Manager interviews', () => {
     const table = await screen.findByRole('table', { name: 'Interviews' });
     expect(table).toHaveTextContent('Lina Hassan');
     expect(table).toHaveTextContent('Not recorded');
-    expect(screen.getByRole('link', { name: 'Open my scorecard' })).toHaveAttribute('href', '/my-interviews?interview=i1&scorecard=1');
+    expect(screen.getByRole('link', { name: 'Open my evaluation' })).toHaveAttribute('href', '/interviews/i1/scorecard?returnTo=%2Fteam-interviews');
     await u.click(screen.getByRole('button', { name: 'Download calendar' }));
     expect(calendarDownload.downloadIcs).toHaveBeenCalledWith('i1');
     await u.click(screen.getByRole('button', { name: 'Calendar' }));

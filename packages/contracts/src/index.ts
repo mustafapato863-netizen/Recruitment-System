@@ -1339,6 +1339,15 @@ export interface InterviewScorecardItem {
   strengths?: string | null | undefined;
   concerns?: string | null | undefined;
   notes?: string | null | undefined;
+  hrEvidence?: string | null | undefined;
+  hrComments?: string | null | undefined;
+  hrRecommendation?: string | null | undefined;
+  technicalRecommendation?: string | null | undefined;
+  technicalNotes?: string | null | undefined;
+  developmentAreas?: string | null | undefined;
+  finalDecision?: string | null | undefined;
+  furtherValidation?: string[] | undefined;
+  furtherValidationOther?: string | null | undefined;
   /** B5: Draft | Submitted. */
   status?: 'Draft' | 'Submitted';
   revision?: number;
@@ -1373,6 +1382,21 @@ export interface Interview {
   applicationCode?: string | undefined;
   candidateName?: string | undefined;
   positionTitle?: string | undefined;
+  candidateProfile?: {
+    nationality?: string | null | undefined;
+    location?: string | null | undefined;
+    totalExperienceYears?: number | null | undefined;
+    currentEmployer?: string | null | undefined;
+    currentJobTitle?: string | null | undefined;
+    certifications?: string[] | undefined;
+    languages?: string[] | undefined;
+    skills?: string[] | undefined;
+    education?: string | null | undefined;
+    relevantExperience?: string | null | undefined;
+    systemsAndSoftware?: string[] | undefined;
+    availability?: string | null | undefined;
+    noticePeriodDays?: number | null | undefined;
+  } | undefined;
   vacancyCode?: string | undefined;
   branchName?: string | undefined;
   departmentName?: string | undefined;

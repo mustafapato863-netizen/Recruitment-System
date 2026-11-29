@@ -49,6 +49,69 @@ export interface InterviewRsvpReceipt {
   redacted: true;
 }
 
+function metadataRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function metadataString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 500) : undefined;
+}
+
+function summarizeCandidateHistory(value: unknown, fields: string[]): string | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const entries = value.flatMap((item) => {
+    const row = metadataRecord(item);
+    if (!row) return [];
+    const parts = fields.map((field) => metadataString(row[field])).filter((part): part is string => Boolean(part));
+    return parts.length ? [parts.join(' · ')] : [];
+  });
+  return entries.length ? entries.slice(0, 5).join('; ') : undefined;
+}
+
+const SGH_CORE_CRITERIA = [
+  'sgh_hr_empathy', 'sgh_hr_diversity', 'sgh_hr_integrity', 'sgh_hr_excellence',
+  'sgh_hr_ownership', 'sgh_hr_teamwork', 'sgh_hr_improvement', 'sgh_tech_knowledge',
+  'sgh_tech_duties', 'sgh_tech_systems', 'sgh_tech_judgment', 'sgh_tech_planning',
+] as const;
+
+function validateSghScorecard(dto: {
+  hrEvidence?: string;
+  hrRecommendation?: string | null;
+  technicalRecommendation?: string | null;
+  technicalNotes?: string;
+  finalDecision?: string | null;
+  decisionSummary?: string | null;
+  furtherValidation?: string[];
+  furtherValidationOther?: string;
+  nextStep?: string | null;
+  nextStepOwnerId?: string | null;
+  followUpAt?: string | null;
+  criteriaRatings?: Array<{ criterionKey: string; rating?: number | null; notObserved?: boolean }>;
+}) {
+  if (!dto.hrEvidence?.trim() || !dto.technicalNotes?.trim() || !dto.decisionSummary?.trim()
+    || !dto.hrRecommendation || !dto.technicalRecommendation || !dto.finalDecision) {
+    throw new BadRequestException('Complete the HR and technical assessments, recommendations, and decision rationale before submitting.');
+  }
+  const ratings = new Map((dto.criteriaRatings ?? []).map((item) => [item.criterionKey, item]));
+  if (SGH_CORE_CRITERIA.some((key) => !ratings.get(key)?.notObserved && !ratings.get(key)?.rating)) {
+    throw new BadRequestException('Rate every SGH criterion or mark it Not observed before submitting.');
+  }
+  const checks = dto.furtherValidation ?? [];
+  if (!checks.length || (checks.includes('None') && checks.length > 1)) {
+    throw new BadRequestException('Choose None or one or more further validation steps.');
+  }
+  if (checks.includes('Other') && !dto.furtherValidationOther?.trim()) {
+    throw new BadRequestException('Describe the additional validation required.');
+  }
+  if (dto.finalDecision === 'Select with conditions' || dto.nextStep?.trim() || dto.nextStepOwnerId || dto.followUpAt) {
+    if (!dto.nextStep?.trim() || !dto.nextStepOwnerId || !dto.followUpAt) {
+      throw new BadRequestException('A next action, owner, and target date are required for a conditional selection or scheduled follow-up.');
+    }
+  }
+}
+
 @Injectable()
 export class InterviewsService {
   constructor(
@@ -100,6 +163,7 @@ export class InterviewsService {
         application: {
           include: {
             candidate: true,
+            screeningLogs: { orderBy: { screenedAt: 'desc' }, take: 1, select: { noticePeriodDays: true } },
             vacancy: { include: { position: true, branch: true } },
           },
         },
@@ -173,6 +237,7 @@ export class InterviewsService {
         application: {
           include: {
             candidate: true,
+            screeningLogs: { orderBy: { screenedAt: 'desc' }, take: 1, select: { noticePeriodDays: true } },
             vacancy: { include: { position: true, branch: true } },
           },
         },
@@ -408,6 +473,7 @@ export class InterviewsService {
           application: {
             include: {
               candidate: true,
+              screeningLogs: { orderBy: { screenedAt: 'desc' }, take: 1, select: { noticePeriodDays: true } },
               vacancy: { include: { position: true, branch: true } },
             },
           },
@@ -555,6 +621,7 @@ export class InterviewsService {
         application: {
           include: {
             candidate: true,
+            screeningLogs: { orderBy: { screenedAt: 'desc' }, take: 1, select: { noticePeriodDays: true } },
             vacancy: { include: { position: true, branch: true } },
           },
         },
@@ -862,6 +929,10 @@ export class InterviewsService {
     // the file (TenantScopedGuard + @AllowInterviewAttendee already allowed
     // the request); the attendee check below is what authorizes the write.
     void user;
+    const submit = (dto.status ?? 'Submitted') === 'Submitted';
+    if (submit && (!dto.overallRating || dto.overallRating < 1 || dto.overallRating > 5)) {
+      throw new BadRequestException('Choose an overall rating from 1 to 5 before submitting the scorecard.');
+    }
     const interview = await this.prisma.interview.findFirst({
       where: { id: interviewId, organizationId },
       select: { id: true, status: true, scheduledStart: true, scheduledEnd: true },
@@ -872,7 +943,7 @@ export class InterviewsService {
       throw new BadRequestException('Cancelled or no-show interviews cannot receive scorecards.');
     }
 
-    if (!dto.notes?.trim()) {
+    if (submit && !dto.notes?.trim()) {
       throw new BadRequestException('Interview result notes are required before submitting the scorecard.');
     }
 
@@ -899,16 +970,28 @@ export class InterviewsService {
         message: 'This scorecard was submitted and cannot be edited. Create a revision with a reason.',
       });
     }
-    const submit = (dto.status ?? 'Submitted') === 'Submitted';
     if (submit && interview.scheduledStart && new Date(interview.scheduledStart).getTime() > Date.now()) {
       throw new BadRequestException('A scorecard cannot be submitted for a future interview before it starts.');
     }
+    if (submit && dto.evaluationTemplate === 'SGH_V2') {
+      validateSghScorecard(dto);
+      await this.validateScorecardActionOwner(interviewId, dto.nextStepOwnerId);
+    }
     const fields = {
-      overallRating: dto.overallRating,
+      overallRating: dto.overallRating ?? 0,
       recommendation: dto.recommendation,
       strengths: dto.strengths?.trim() ?? null,
       concerns: dto.concerns?.trim() ?? null,
-      notes: dto.notes?.trim() ?? null,
+      notes: dto.notes?.trim() || null,
+      ...(dto.hrEvidence !== undefined ? { hrEvidence: dto.hrEvidence?.trim() ?? null } : {}),
+      ...(dto.hrComments !== undefined ? { hrComments: dto.hrComments?.trim() ?? null } : {}),
+      ...(dto.hrRecommendation !== undefined ? { hrRecommendation: dto.hrRecommendation ?? null } : {}),
+      ...(dto.technicalRecommendation !== undefined ? { technicalRecommendation: dto.technicalRecommendation ?? null } : {}),
+      ...(dto.technicalNotes !== undefined ? { technicalNotes: dto.technicalNotes?.trim() ?? null } : {}),
+      ...(dto.developmentAreas !== undefined ? { developmentAreas: dto.developmentAreas?.trim() ?? null } : {}),
+      ...(dto.finalDecision !== undefined ? { finalDecision: dto.finalDecision ?? null } : {}),
+      ...(dto.furtherValidation !== undefined ? { furtherValidation: dto.furtherValidation } : {}),
+      ...(dto.furtherValidationOther !== undefined ? { furtherValidationOther: dto.furtherValidationOther?.trim() ?? null } : {}),
       ...(dto.evaluationTemplate !== undefined ? { evaluationTemplate: dto.evaluationTemplate ?? null } : {}),
       ...(dto.decisionSummary !== undefined ? { decisionSummary: dto.decisionSummary?.trim() ?? null } : {}),
       ...(dto.nextStep !== undefined ? { nextStep: dto.nextStep?.trim() ?? null } : {}),
@@ -973,6 +1056,10 @@ export class InterviewsService {
     if (!latest || latest.status !== 'Submitted') {
       throw new ConflictException({ code: 'SCORECARD_NOT_SUBMITTED', message: 'Only a submitted scorecard can be revised; edit the draft instead.' });
     }
+    if (dto.evaluationTemplate === 'SGH_V2') {
+      validateSghScorecard(dto);
+      await this.validateScorecardActionOwner(interviewId, dto.nextStepOwnerId);
+    }
     const reason = dto.reason?.trim();
     if (!reason) throw new BadRequestException({ code: 'REVISION_REASON_REQUIRED', message: 'A reason is required to revise a scorecard.' });
     const scorecard = await this.prisma.interviewScorecard.create({
@@ -988,6 +1075,15 @@ export class InterviewsService {
         strengths: dto.strengths?.trim() ?? null,
         concerns: dto.concerns?.trim() ?? null,
         notes: dto.notes.trim(),
+        ...(dto.hrEvidence !== undefined ? { hrEvidence: dto.hrEvidence?.trim() ?? null } : {}),
+        ...(dto.hrComments !== undefined ? { hrComments: dto.hrComments?.trim() ?? null } : {}),
+        ...(dto.hrRecommendation !== undefined ? { hrRecommendation: dto.hrRecommendation ?? null } : {}),
+        ...(dto.technicalRecommendation !== undefined ? { technicalRecommendation: dto.technicalRecommendation ?? null } : {}),
+        ...(dto.technicalNotes !== undefined ? { technicalNotes: dto.technicalNotes?.trim() ?? null } : {}),
+        ...(dto.developmentAreas !== undefined ? { developmentAreas: dto.developmentAreas?.trim() ?? null } : {}),
+        ...(dto.finalDecision !== undefined ? { finalDecision: dto.finalDecision ?? null } : {}),
+        ...(dto.furtherValidation !== undefined ? { furtherValidation: dto.furtherValidation } : {}),
+        ...(dto.furtherValidationOther !== undefined ? { furtherValidationOther: dto.furtherValidationOther?.trim() ?? null } : {}),
         ...(dto.evaluationTemplate !== undefined ? { evaluationTemplate: dto.evaluationTemplate ?? null } : {}),
         ...(dto.decisionSummary !== undefined ? { decisionSummary: dto.decisionSummary?.trim() ?? null } : {}),
         ...(dto.nextStep !== undefined ? { nextStep: dto.nextStep?.trim() ?? null } : {}),
@@ -1146,6 +1242,17 @@ export class InterviewsService {
     }
   }
 
+  private async validateScorecardActionOwner(interviewId: string, ownerId?: string | null): Promise<void> {
+    if (!ownerId) return;
+    const attendee = await this.prisma.interviewAttendee.findUnique({
+      where: { interviewId_userId: { interviewId, userId: ownerId } },
+      select: { userId: true, response: true },
+    });
+    if (!attendee || attendee.response === 'Removed') {
+      throw new BadRequestException('The next action owner must be an active interviewer assigned to this panel.');
+    }
+  }
+
   private async loadScorecardRatings(
     scorecardId: string,
     fallback?: SubmitScorecardDto['criteriaRatings'],
@@ -1187,6 +1294,15 @@ export class InterviewsService {
       strengths: string | null;
       concerns: string | null;
       notes: string | null;
+      hrEvidence?: string | null;
+      hrComments?: string | null;
+      hrRecommendation?: string | null;
+      technicalRecommendation?: string | null;
+      technicalNotes?: string | null;
+      developmentAreas?: string | null;
+      finalDecision?: string | null;
+      furtherValidation?: string[];
+      furtherValidationOther?: string | null;
       evaluationTemplate?: string | null;
       decisionSummary?: string | null;
       nextStep?: string | null;
@@ -1222,6 +1338,15 @@ export class InterviewsService {
       strengths: sc.strengths,
       concerns: sc.concerns,
       notes: sc.notes,
+      ...(sc.hrEvidence !== undefined ? { hrEvidence: sc.hrEvidence } : {}),
+      ...(sc.hrComments !== undefined ? { hrComments: sc.hrComments } : {}),
+      ...(sc.hrRecommendation !== undefined ? { hrRecommendation: sc.hrRecommendation } : {}),
+      ...(sc.technicalRecommendation !== undefined ? { technicalRecommendation: sc.technicalRecommendation } : {}),
+      ...(sc.technicalNotes !== undefined ? { technicalNotes: sc.technicalNotes } : {}),
+      ...(sc.developmentAreas !== undefined ? { developmentAreas: sc.developmentAreas } : {}),
+      ...(sc.finalDecision !== undefined ? { finalDecision: sc.finalDecision } : {}),
+      ...(sc.furtherValidation !== undefined ? { furtherValidation: sc.furtherValidation } : {}),
+      ...(sc.furtherValidationOther !== undefined ? { furtherValidationOther: sc.furtherValidationOther } : {}),
       ...(sc.evaluationTemplate !== undefined ? { evaluationTemplate: sc.evaluationTemplate } : {}),
       ...(sc.decisionSummary !== undefined ? { decisionSummary: sc.decisionSummary } : {}),
       ...(sc.nextStep !== undefined ? { nextStep: sc.nextStep } : {}),
@@ -1259,6 +1384,7 @@ export class InterviewsService {
         application: {
           include: {
             candidate: true;
+            screeningLogs: { orderBy: { screenedAt: 'desc' }; take: 1; select: { noticePeriodDays: true } };
             vacancy: { include: { position: true; branch?: true } };
           };
         };
@@ -1290,6 +1416,24 @@ export class InterviewsService {
       candidateName: record.application?.candidate
         ? `${record.application.candidate.firstName} ${record.application.candidate.lastName}`
         : undefined,
+      candidateProfile: record.application?.candidate ? (() => {
+        const metadata = metadataRecord(record.application.candidate.metadata);
+        return {
+          nationality: record.application.candidate.nationality,
+          location: record.application.candidate.location,
+          totalExperienceYears: record.application.candidate.experienceYears,
+          currentEmployer: record.application.candidate.currentCompany,
+          currentJobTitle: record.application.candidate.currentTitle,
+          certifications: record.application.candidate.certifications,
+          languages: record.application.candidate.languages,
+          skills: record.application.candidate.skills,
+          availability: record.application.candidate.availability,
+          noticePeriodDays: record.application.screeningLogs[0]?.noticePeriodDays ?? null,
+          education: metadataString(metadata?.education)
+            ?? summarizeCandidateHistory(metadata?.educationHistory, ['degree', 'major', 'organization']),
+          relevantExperience: summarizeCandidateHistory(metadata?.workHistory, ['jobTitle', 'organization', 'startDate', 'endDate']),
+        };
+      })() : undefined,
       positionTitle: record.application?.vacancy?.position?.title,
       vacancyCode: record.application?.vacancy?.vacancyCode,
       branchName: record.application?.vacancy?.branch?.name,

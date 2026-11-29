@@ -399,6 +399,40 @@ export function withReturnTo(href: string, returnTo: string | null | undefined):
   return `${path}?${params.toString()}${hash}`;
 }
 
+/**
+ * Scorecards are full pages rather than file drawers, so their back target may be an interview
+ * list or an application. Keep those targets internal and shaped before putting them in a link.
+ */
+export function interviewReturnTo(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!value || value.length > 2000 || hasControl(value) || value.includes('\\') || value.includes('#') || value.includes('://')) return null;
+  const shaped = fileReturnTo(value);
+  if (shaped) return shaped.href;
+  if (value === '/my-interviews' || value === '/team-interviews') return value;
+  const match = /^\/applications\/([A-Za-z0-9_-]+)(?:\?tab=(overview|activity|documents))?$/.exec(value);
+  if (!match) return null;
+  const id = encodeURIComponent(match[1]!);
+  return match[2] ? `/applications/${id}?tab=${match[2]}` : `/applications/${id}`;
+}
+
+/** Append a validated same-origin return target to a full interview scorecard page. */
+export function withInterviewReturnTo(href: string, returnTo: string | null | undefined): string {
+  const hashAt = href.indexOf('#');
+  const bare = hashAt === -1 ? href : href.slice(0, hashAt);
+  const hash = hashAt === -1 ? '' : href.slice(hashAt);
+  const queryAt = bare.indexOf('?');
+  const path = queryAt === -1 ? bare : bare.slice(0, queryAt);
+  const query = queryAt === -1 ? '' : bare.slice(queryAt + 1);
+  if (!/^\/interviews\/[A-Za-z0-9_-]+\/scorecard$/.test(path)) return href;
+  const params = new URLSearchParams(query);
+  if (params.has('returnTo')) return href;
+  const shaped = interviewReturnTo(returnTo);
+  if (!shaped) return href;
+  params.set('returnTo', shaped);
+  return `${path}?${params.toString()}${hash}`;
+}
+
 /** Return target for the page the user is on, when the file contract accepts it. */
 export function usePageReturn(): string | null {
   const { pathname, search } = useLocation();

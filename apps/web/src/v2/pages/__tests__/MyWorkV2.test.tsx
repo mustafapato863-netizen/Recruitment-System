@@ -171,7 +171,7 @@ describe('My Work (E02) from the #9 contract', () => {
     expect(overdue.getByTestId('candidate')).toHaveTextContent('Ahmed Embaby · Interview');
     expect(overdue.getByTestId('sla')).toHaveTextContent('Overdue');
     expect(overdue.getByTestId('due')).toHaveTextContent('Due 18 Oct');
-    expect(overdue.getByRole('link', { name: 'Submit scorecard: Interview: Ahmed Embaby' })).toHaveAttribute('href', '/applications/a1?drawer=scorecard&interview=i1&returnTo=%2Fmy-work');
+    expect(overdue.getByRole('link', { name: 'Submit scorecard: Interview: Ahmed Embaby' })).toHaveAttribute('href', '/interviews/i1/scorecard?returnTo=%2Fmy-work');
 
     const todayRows = rowsIn('dueToday');
     const today = within(list);
@@ -497,7 +497,7 @@ describe('tabs, filters, and caller data', () => {
     expect(screen.queryByText('Upcoming interviews assigned to you or your candidates.')).not.toBeInTheDocument();
     const schedule = screen.getByRole('region', { name: 'Interview schedule' });
     expect(within(schedule).getByRole('link', { name: 'Manage interview: Nourhan Sami · HRIS Developer' })).toHaveAttribute('href', '/applications/a2?drawer=schedule&interview=iv2&returnTo=%2Fmy-work%3Ftab%3Dinterviews');
-    expect(within(schedule).getByRole('link', { name: 'View scorecard: Ahmed Embaby · HRIS Developer' })).toHaveAttribute('href', '/applications/a1?drawer=scorecard&interview=iv-score&returnTo=%2Fmy-work%3Ftab%3Dinterviews');
+    expect(within(schedule).getByRole('link', { name: 'View scorecard: Ahmed Embaby · HRIS Developer' })).toHaveAttribute('href', '/interviews/iv-score/scorecard?returnTo=%2Fmy-work%3Ftab%3Dinterviews');
     expect(within(schedule).getByRole('link', { name: 'Room 2A' })).toHaveAttribute('href', 'https://rooms.sgh.test/2a');
     expect(within(schedule).getByText(/19 Oct · 11:30–12:00/)).toBeInTheDocument();
     const held = within(schedule).getByText('Youssef Hamdy · Data Analyst').closest('li')!;
@@ -508,7 +508,7 @@ describe('tabs, filters, and caller data', () => {
     expect(evaluation).toHaveAttribute('href', '/my-interviews?interview=iv-assigned');
     expect(evaluation.getAttribute('href')).not.toContain('/applications/');
     const assignedScore = within(assigned).getByRole('link', { name: 'Submit scorecard: Hana Adel · BI Data Analyst' });
-    expect(assignedScore).toHaveAttribute('href', '/my-interviews?interview=iv-assigned-score&scorecard=1');
+    expect(assignedScore).toHaveAttribute('href', '/interviews/iv-assigned-score/scorecard?returnTo=%2Fmy-work%3Ftab%3Dinterviews');
     expect(assignedScore.getAttribute('href')).not.toContain('/applications/');
     expect(assigned.textContent).toMatch(/CV and evaluation only/);
     expect(assigned.innerHTML).not.toContain('/applications/');

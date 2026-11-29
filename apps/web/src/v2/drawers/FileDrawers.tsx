@@ -1,7 +1,7 @@
 import type React from 'react';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { CalendarClock, CircleCheck, ClipboardCheck, Clock, Copy, ExternalLink, FileSignature, Info, MessageSquare, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { ButtonV2 } from '../../components/v2/Button';
@@ -494,6 +494,15 @@ export function ScorecardDrawer({ file, onClose, onDone, params }: DrawerProps) 
   const s = useSubmit(onDone, ['overallRating', 'recommendation', 'strengths', 'concerns', 'notes', 'reason']);
   const started = iv ? iv.status === 'Completed' || new Date(iv.scheduledStart).getTime() <= Date.now() : false;
   const editable = isPanelMember && (!submitted || revising);
+
+  const redirectInterview = iv as InterviewItem | undefined;
+  if (redirectInterview) {
+    const returnTab = params?.get('tab');
+    const appReturn = `/applications/${encodeURIComponent(app.id)}${returnTab === 'activity' || returnTab === 'documents' ? `?tab=${returnTab}` : ''}`;
+    const returnTo = params?.get('returnTo') ?? appReturn;
+    const query = new URLSearchParams({ returnTo }).toString();
+    return <Navigate to={`/interviews/${encodeURIComponent(redirectInterview.id)}/scorecard?${query}`} replace />;
+  }
 
   const send = (status: 'Draft' | 'Submitted') => {
     const next: Record<string, string> = {};

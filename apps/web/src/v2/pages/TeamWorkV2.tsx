@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { usePageReturn, withReturnTo } from '../returnTarget';
+import { usePageReturn, withInterviewReturnTo, withReturnTo } from '../returnTarget';
 import { useKeyboardListTriage } from '../useKeyboardListTriage';
 import { ArrowLeft, ArrowLeftRight, ArrowRight, BarChart3, Briefcase, CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Clock, Copy, Eye, FileSignature, FileText, Folder, Info, Pause, RotateCw, Search, Users, XCircle } from 'lucide-react';
 import { ButtonV2, DiscardChangesDialog, DrawerV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, TextareaV2 } from '../../components/v2';
@@ -669,7 +669,7 @@ function WaitingQueue({ waiting, cards, filtered, pageReturn, pendingReqs, showR
                   <td>—</td>
                   <td>{c.dueAt ? when(c.dueAt) : '—'}</td>
                   <td>{c.overdue ? <StatusChip tone="danger" label="Late" /> : c.dueAt ? <StatusChip tone="info" label="Due today" /> : '—'}</td>
-                  <td><Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={c.applicationId ? withReturnTo(`/applications/${encodeURIComponent(c.applicationId)}?drawer=scorecard&interview=${encodeURIComponent(c.interviewId)}`, pageReturn) : `/my-interviews?interview=${encodeURIComponent(c.interviewId)}&scorecard=1`} aria-label={`Submit scorecard: ${c.candidate}`}>Submit scorecard</Link></td>
+                  <td><Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withInterviewReturnTo(`/interviews/${encodeURIComponent(c.interviewId)}/scorecard`, pageReturn ?? (c.applicationId ? `/applications/${encodeURIComponent(c.applicationId)}` : '/team-work'))} aria-label={`Submit scorecard: ${c.candidate}`}>Open scorecard</Link></td>
                 </tr>
               ))}
               {reqRows.map((req) => (

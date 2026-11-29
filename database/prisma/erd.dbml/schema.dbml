@@ -728,6 +728,15 @@ Table interview_scorecards {
   strengths String
   concerns String
   notes String
+  hrEvidence String
+  hrComments String
+  hrRecommendation String
+  technicalRecommendation String
+  technicalNotes String
+  developmentAreas String
+  finalDecision String
+  furtherValidation String[] [not null]
+  furtherValidationOther String
   status String [not null, default: 'Draft']
   revision Int [not null, default: 1]
   previousRevisionId String [unique]
