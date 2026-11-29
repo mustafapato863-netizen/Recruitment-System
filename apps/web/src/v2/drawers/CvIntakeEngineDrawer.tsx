@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   CircleAlert,
   CircleCheck,
+  ClipboardCheck,
   Copy,
   FileText,
   Languages,
@@ -16,7 +17,9 @@ import {
   Play,
   Plus,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
+  Target,
   Tags,
   TriangleAlert,
   Upload,
@@ -27,9 +30,11 @@ import {
   calculateCandidateFitScore,
   detectClinicalDomain,
   generateAISummary,
+  normalizeResumeSkills,
   type CriteriaBreakdown,
 } from '@recruitflow/validation';
 import { ButtonV2, DrawerV2, InputV2, SelectV2, StatusChip, TextareaV2 } from '../../components/v2';
+import { NationalitySelect } from '../../components/v2/NationalitySelect';
 import { ApiError, getApi } from '../../api/client';
 import { fetchVacancyList } from '../../utils/vacancyAccess';
 import {
@@ -53,7 +58,6 @@ import { fetchNationalities } from '../api/requisitions';
 import { errorMessage } from '../api/jobs';
 import { usePageReturn, withReturnTo } from '../returnTarget';
 import { getInitials } from '../userIdentity';
-import { formatSkillLabel, parseSkillInput } from './skillFormat';
 import './cv-intake-drawer.css';
 
 const STEPS = ['Upload', 'Validate & Edit', 'Resolve & Match', 'Confirm'] as const;
@@ -249,6 +253,15 @@ export function CvIntakeEngineCore({
     };
   }, [active]);
 
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    void fetchNationalities().then((list) => {
+      if (alive) setNationalityOptions(list ?? []);
+    });
+    return () => { alive = false; };
+  }, [active]);
+
   // Load recent intake batches and master-data options only in full-page studio mode
   useEffect(() => {
     if (!active || !isPage) return;
@@ -271,12 +284,6 @@ export function CvIntakeEngineCore({
           const merged = Array.from(new Set(['CV Intake Upload', ...list]));
           setSourceOptions(merged);
         }
-      })
-      .catch(() => undefined);
-
-    fetchNationalities()
-      .then((list) => {
-        if (alive && Array.isArray(list) && list.length > 0) setNationalityOptions(list);
       })
       .catch(() => undefined);
 
@@ -362,20 +369,21 @@ export function CvIntakeEngineCore({
   };
 
   const handleFile = async (picked: File | undefined) => {
-    if (!picked) return;
+    if (!picked || parsing) return;
     setError(null);
     const problem = cvFileProblem(picked);
     if (problem) {
       setError(problem);
       return;
     }
+    setNationality('');
     setFile(picked);
     setParsing(true);
     try {
       const parsed = await parseCv(picked);
       const named = Boolean(parsed.firstName || parsed.lastName || parsed.email || parsed.phone);
       if (!named && !parsed.rawText?.trim()) {
-        setError('No readable text was found in this CV (it may be a scanned image). Upload a searchable PDF/DOCX or enter the details manually.');
+        setError('No readable text was found in this CV (it may be a scanned image). Upload a searchable PDF or DOCX and try again.');
         return;
       }
       const fallbackNames = splitName(parsed, picked.name);
@@ -383,7 +391,7 @@ export function CvIntakeEngineCore({
         ...parsed,
         firstName: parsed.firstName?.trim() || fallbackNames.firstName,
         lastName: parsed.lastName?.trim() || (fallbackNames.lastName === '-' ? '' : fallbackNames.lastName),
-        skills: Array.isArray(parsed.skills) ? parsed.skills : [],
+        skills: normalizeResumeSkills(Array.isArray(parsed.skills) ? parsed.skills : []),
         certifications: Array.isArray(parsed.certifications) ? parsed.certifications : [],
         languages: Array.isArray(parsed.languages) ? parsed.languages : [],
       };
@@ -395,32 +403,11 @@ export function CvIntakeEngineCore({
       setError(
         unreadable
           ? errorMessage(err, 'The CV file could not be read. Upload a searchable PDF or Word (.docx) file.')
-          : errorMessage(err, 'CV parsing failed. Please retry or enter details manually.'),
+          : errorMessage(err, 'CV parsing failed. Try uploading the file again.'),
       );
     } finally {
       setParsing(false);
     }
-  };
-
-  const startManualEntry = () => {
-    setError(null);
-    const blank: ExtractedCv = {
-      firstName: '',
-      lastName: '',
-      email: '',
-      phone: '',
-      title: '',
-      currentCompany: '',
-      location: '',
-      experienceYears: undefined,
-      skills: [],
-      certifications: [],
-      languages: [],
-      summary: '',
-    };
-    setProfile(blank);
-    setInitialProfile(JSON.parse(JSON.stringify(blank)) as ExtractedCv);
-    setStep(1);
   };
 
   const updateProfile = (patch: Partial<ExtractedCv>) => {
@@ -429,20 +416,8 @@ export function CvIntakeEngineCore({
 
   const addSkill = () => {
     if (!profile) return;
-    const incoming = parseSkillInput(newSkill);
-    if (incoming.length === 0) return;
-    const current = profile.skills ?? [];
-    const seen = new Set(current.map((s) => s.toLowerCase()));
-    const next = [...current];
-    for (const item of incoming) {
-      if (!seen.has(item.toLowerCase())) {
-        seen.add(item.toLowerCase());
-        next.push(item);
-      }
-    }
-    if (next.length !== current.length) {
-      updateProfile({ skills: next });
-    }
+    const incoming = newSkill.split(/[,;،؛]+/u);
+    updateProfile({ skills: normalizeResumeSkills([...(profile.skills ?? []), ...incoming]) });
     setNewSkill('');
   };
 
@@ -737,10 +712,10 @@ export function CvIntakeEngineCore({
                 <Upload />
               </span>
               <h3 className="rf2-intake__drop-title">
-                {parsing ? 'Extracting skills, experience & contact details…' : 'Drag & drop candidate CV or click to browse'}
+                {parsing ? 'Extracting skills, experience & contact details…' : 'Upload a candidate CV'}
               </h3>
               <p className="rf2-intake__drop-sub">
-                Supports searchable PDF (.pdf) and Word (.doc, .docx) up to 10 MB. Validate extracted fields, check duplicates, and view job fit before saving.
+                Drop a searchable PDF or Word document here, or browse for a file. Maximum size: 10 MB.
               </p>
               <input
                 ref={fileInputRef}
@@ -755,33 +730,28 @@ export function CvIntakeEngineCore({
                   void handleFile(picked);
                 }}
               />
-              <div className="rf2-jimp__drop-formats" aria-hidden="true">
-                <span className="rf2-jimp__format-pill">PDF (.pdf)</span>
-                <span className="rf2-jimp__format-pill">Word (.docx, .doc)</span>
-                <span className="rf2-jimp__format-pill">AI Clinical Extraction</span>
-              </div>
               <div className="rf2-intake__drop-actions">
-                <ButtonV2 kind="primary" size="sm" icon={<Upload />} loading={parsing} onClick={() => fileInputRef.current?.click()}>
+                <ButtonV2 kind="primary" icon={<Upload />} loading={parsing} onClick={() => fileInputRef.current?.click()}>
                   {parsing ? 'Parsing CV…' : 'Browse CV file'}
-                </ButtonV2>
-                <ButtonV2 kind="secondary" size="sm" disabled={parsing} onClick={startManualEntry}>
-                  Enter details manually
                 </ButtonV2>
               </div>
             </div>
 
             <div className="rf2-intake__engine-notes">
               <div className="rf2-intake__engine-note">
-                <strong>1. Detect &amp; Validate</strong>
-                <span>Auto-parses name, contact, title, experience, domain, and skills for your review.</span>
+                <span className="rf2-intake__icon" data-tone="info"><ClipboardCheck aria-hidden="true" /></span>
+                <strong>Review extracted details</strong>
+                <span>Confirm the candidate’s contact details, experience, and skills.</span>
               </div>
               <div className="rf2-intake__engine-note">
-                <strong>2. Duplicate Guard</strong>
-                <span>Verifies email &amp; phone against the bank before creating any record.</span>
+                <span className="rf2-intake__icon" data-tone="success"><ShieldCheck aria-hidden="true" /></span>
+                <strong>Check for duplicates</strong>
+                <span>Find existing candidates by email or phone.</span>
               </div>
               <div className="rf2-intake__engine-note">
-                <strong>3. Skill Job Fit</strong>
-                <span>Ranks all active open jobs by matched skills and experience so you can assign immediately.</span>
+                <span className="rf2-intake__icon" data-tone="warning"><Target aria-hidden="true" /></span>
+                <strong>Find relevant jobs</strong>
+                <span>Review open jobs against the candidate’s skills and experience.</span>
               </div>
             </div>
           </div>
@@ -790,7 +760,7 @@ export function CvIntakeEngineCore({
             <aside className="rf2-intake__upload-aside" aria-label="Intake batches and guidelines">
               <section className="rf2-intake__section">
                 <div className="rf2-intake__section-head">
-                  <h3 className="rf2-intake__section-title">Recent Intake Batches</h3>
+                  <h3 className="rf2-intake__section-title"><span className="rf2-intake__icon" data-tone="info"><FileText aria-hidden="true" /></span>Recent Intake Batches</h3>
                 </div>
                 {loadingRecentJobs ? (
                   <p className="rf2-intake__rec-meta">Loading recent batches…</p>
@@ -815,20 +785,20 @@ export function CvIntakeEngineCore({
 
               <section className="rf2-intake__section">
                 <div className="rf2-intake__section-head">
-                  <h3 className="rf2-intake__section-title">Intake Guidelines</h3>
+                  <h3 className="rf2-intake__section-title">File requirements</h3>
                 </div>
                 <ul className="rf2-intake__guide-list">
                   <li>
-                    <span className="rf2-jimp__format-pill">PDF</span>
-                    <span>Searchable Adobe PDF (.pdf) up to 10 MB</span>
+                    <span className="rf2-intake__icon" data-tone="info"><FileText aria-hidden="true" /></span>
+                    <span>Searchable PDF (.pdf)</span>
                   </li>
                   <li>
-                    <span className="rf2-jimp__format-pill">DOCX</span>
-                    <span>Microsoft Word (.docx, .doc) resumes</span>
+                    <span className="rf2-intake__icon" data-tone="info"><FileText aria-hidden="true" /></span>
+                    <span>Word document (.docx or .doc)</span>
                   </li>
                   <li>
-                    <span className="rf2-jimp__format-pill">GUARD</span>
-                    <span>Live email &amp; phone check prevents duplicate candidates</span>
+                    <span className="rf2-intake__icon" data-tone="warning"><CircleAlert aria-hidden="true" /></span>
+                    <span>Scanned PDFs must have selectable text.</span>
                   </li>
                 </ul>
               </section>
@@ -1015,7 +985,7 @@ export function CvIntakeEngineCore({
             <div className="rf2-intake__stack">
               <section className="rf2-intake__section" aria-label="Detected identity and contact">
                 <div className="rf2-intake__section-head">
-                  <h3 className="rf2-intake__section-title">Candidate Identity &amp; Profile</h3>
+                  <h3 className="rf2-intake__section-title"><span className="rf2-intake__icon" data-tone="info"><ClipboardCheck aria-hidden="true" /></span>Candidate profile</h3>
                 </div>
                 <div className="rf2-intake__grid">
                   <InputV2
@@ -1076,6 +1046,7 @@ export function CvIntakeEngineCore({
                     onChange={(e) => updateProfile({ location: e.target.value })}
                     placeholder="e.g. Riyadh, Jeddah, Dubai"
                   />
+                  <NationalitySelect label="Nationality (optional)" value={nationality} onChange={setNationality} configured={nationalityOptions} />
                   {isPage ? (
                     <>
                       <SelectV2
@@ -1090,18 +1061,6 @@ export function CvIntakeEngineCore({
                           <option key={opt} value={opt}>{opt}</option>
                         ))}
                       </SelectV2>
-                      {nationalityOptions.length > 0 ? (
-                        <SelectV2
-                          label="Nationality (optional)"
-                          value={nationality}
-                          onChange={(e) => setNationality(e.target.value)}
-                        >
-                          <option value="">Not specified</option>
-                          {nationalityOptions.map((nat) => (
-                            <option key={nat} value={nat}>{nat}</option>
-                          ))}
-                        </SelectV2>
-                      ) : null}
                       {isReferralSource(source) ? (
                         <InputV2
                           label="Referrer name"
@@ -1120,8 +1079,8 @@ export function CvIntakeEngineCore({
               <section className="rf2-intake__section" aria-label="Detected skills and credentials">
                 <div className="rf2-intake__section-head">
                   <h3 className="rf2-intake__section-title">
-                    <Tags aria-hidden="true" />
-                    <span>Detected Skills (drives open-job recommendations)</span>
+                    <span className="rf2-intake__icon" data-tone="success"><Tags aria-hidden="true" /></span>
+                    <span>Detected skills</span>
                   </h3>
                   {profile.clinicalDomain ? (
                     <StatusChip tone="info" label={profile.clinicalDomain} />
@@ -1131,7 +1090,7 @@ export function CvIntakeEngineCore({
                 <div className="rf2-skills-box__well" aria-label="Candidate skills list">
                   {profile.skills && profile.skills.length > 0 ? (
                     profile.skills.map((skill) => {
-                      const label = formatSkillLabel(skill);
+                      const label = skill;
                       return (
                         <span key={skill} className="rf2-intake__tag">
                           <span>{label}</span>
@@ -1728,7 +1687,7 @@ export function CvIntakeEngineCore({
           {profile.skills && profile.skills.length > 0 ? (
             <div className="rf2-intake__tags" aria-label="Saved competencies">
               {profile.skills.slice(0, 8).map((skill) => (
-                <span key={skill} className="rf2-jimp__skill-pill">{formatSkillLabel(skill)}</span>
+                <span key={skill} className="rf2-jimp__skill-pill">{skill}</span>
               ))}
             </div>
           ) : null}

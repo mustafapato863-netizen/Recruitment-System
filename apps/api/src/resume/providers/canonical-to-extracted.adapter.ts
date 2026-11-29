@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { extractResumeSkills } from '../../../../../packages/validation/src/resume-parser';
 import {
   type CanonicalResumeParseResult,
   type ExtractedCandidate,
@@ -164,12 +165,6 @@ export class CanonicalToExtractedAdapter {
       }
     }
 
-    // 6. Skills
-    let skills: string[] | undefined;
-    if (canonical.capabilities?.extractedSkills && canonical.capabilities.extractedSkills.length > 0) {
-      skills = canonical.capabilities.extractedSkills.map((s) => unwrapFieldValue(s));
-    }
-
     // 7. Projects
     let projects: string[] | undefined;
     let projectHistory: CandidateProjectItem[] | undefined;
@@ -202,6 +197,9 @@ export class CanonicalToExtractedAdapter {
     // 10. Raw text
     const rawTextSource = options.rawText || options.meta?.rawText || undefined;
     const rawText = rawTextSource ? rawTextSource.slice(0, 50000) : undefined;
+
+    const providerSkills = canonical.capabilities?.extractedSkills?.map((skill) => unwrapFieldValue(skill)) ?? [];
+    const skills = extractResumeSkills(rawText ?? '', providerSkills, false);
 
     // 11. Build structured evidence chunks for evidence-based matching
     const evidenceChunks: CandidateEvidenceChunk[] = [];

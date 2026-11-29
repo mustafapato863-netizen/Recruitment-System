@@ -164,7 +164,7 @@ export interface PartialImportProgress {
 }
 
 /** Field labels for the conflicts list (same field names as the B6 import report). */
-export const FIELD_LABEL: Record<string, string> = { currentTitle: 'Current title', currentCompany: 'Current company', location: 'Location', experienceYears: 'Experience (years)', skills: 'Skills' };
+export const FIELD_LABEL: Record<string, string> = { currentTitle: 'Current title', currentCompany: 'Current company', location: 'Location', nationality: 'Nationality', experienceYears: 'Experience (years)', skills: 'Skills' };
 export interface LinkConflict { field: string; existing: string; incoming: string }
 export interface LinkResult { filled: string[]; conflicts: LinkConflict[]; compared: boolean }
 
@@ -214,11 +214,12 @@ function writeStoredImportProgress(vacancyId: string, file: File, progress: Part
   }
 }
 
-async function serverLinkFill(candidateId: string, documentId: string | null, cv: ExtractedCv): Promise<LinkResult> {
+async function serverLinkFill(candidateId: string, documentId: string | null, cv: ExtractedCv, nationality?: string | null): Promise<LinkResult> {
   const res = await postApi<{ filled?: string[]; conflicts?: LinkConflict[]; compared?: boolean }>(
     `/candidates/${encodeURIComponent(candidateId)}/fill-from-cv`,
     {
       ...(documentId ? { documentId } : {}),
+      ...(nationality?.trim() ? { nationality: nationality.trim() } : {}),
       parsed: cv,
     },
   );
@@ -722,7 +723,7 @@ export async function saveValidatedCvIntake(input: ValidatedCvIntakeInput): Prom
   }
 
   if (linked) {
-    linkResult = await serverLinkFill(candidateId, documentId, cv);
+    linkResult = await serverLinkFill(candidateId, documentId, cv, input.nationality);
   }
 
   if (applicationId && !alreadyOnJob && input.workflowDecision) {

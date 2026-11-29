@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { extractResumeSkills } from '../../../../packages/validation/src/resume-parser';
 import type {
   ExtractedCandidate,
   CandidateWorkExperienceItem,
@@ -172,18 +173,6 @@ export class RecruitFlowCandidateMapper {
       data.profession,
     );
 
-    // 6. Skills
-    const skillsSet = new Set<string>();
-    if (Array.isArray(data.skills)) {
-      for (const item of data.skills) {
-        const skillName = typeof item === 'string' ? item : item?.name;
-        if (skillName && typeof skillName === 'string' && skillName.trim().length > 0) {
-          skillsSet.add(skillName.trim());
-        }
-      }
-    }
-    const skills = Array.from(skillsSet);
-
     // 7. Education
     const { education, educationHistory } = this.extractEducation(data.education);
 
@@ -219,6 +208,11 @@ export class RecruitFlowCandidateMapper {
 
     // 11. Raw text (retained only for matching / evidence verification)
     const rawText = (meta?.rawText || (affindaResponse as Record<string, unknown>)?.rawText as string) || undefined;
+
+    const providerSkills = Array.isArray(data.skills)
+      ? data.skills.map((item) => typeof item === 'string' ? item : item?.name)
+      : [];
+    const skills = extractResumeSkills(rawText ?? '', providerSkills, false);
 
     // 12. Build structured evidence chunks for evidence-based matching
     const evidenceChunks: CandidateEvidenceChunk[] = [];

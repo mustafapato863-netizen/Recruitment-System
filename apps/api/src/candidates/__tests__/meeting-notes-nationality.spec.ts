@@ -50,6 +50,17 @@ describe('meeting notes item 2 — candidate nationality', () => {
     })).rejects.toMatchObject({ response: { code: 'NATIONALITY_NOT_IN_LIST', field: 'nationality' } });
   });
 
+  it('accepts a worldwide nationality without an organization catalog entry', async () => {
+    const { service, prisma } = serviceFor();
+    const created = await service.createCandidate('org-1', {
+      firstName: 'Ana', lastName: 'Silva', email: 'ana@example.test', nationality: 'Brazil',
+    });
+    expect(created.nationality).toBe('Brazil');
+    prisma.candidate.findFirst.mockResolvedValueOnce(row());
+    const updated = await service.updateCandidate('org-1', 'cand-1', { nationality: 'NZ' });
+    expect(updated.nationality).toBe('New Zealand');
+  });
+
   it('updates nationality and clears it when set to empty', async () => {
     const { service, prisma } = serviceFor();
     prisma.candidate.findFirst.mockResolvedValueOnce(row());

@@ -232,7 +232,8 @@ export const KNOWN_SKILLS = [
   'javascript', 'typescript', 'react', 'react.js', 'next.js', 'vue', 'angular', 'node.js', 'express',
   'nest.js', 'java', 'spring boot', 'c#', '.net', 'asp.net', 'c++', 'go', 'golang', 'rust', 'php',
   'laravel', 'ruby', 'ruby on rails', 'html', 'html5', 'css', 'css3', 'tailwind css', 'sass',
-  'graphql', 'rest api', 'soap', 'microservices', 'websocket',
+  'graphql', 'rest api', 'soap', 'microservices', 'websocket', 'asp.net core', 'entity framework core',
+  'stored procedures', 'query tuning', 'postman', 'swagger', 'openapi', 'hl7 v2', 'fhir r4', 'his', 'lis',
   'solid principles', 'design patterns', 'object-oriented programming', 'oop',
   // 12. Cloud & DevOps
   'aws', 'amazon web services', 'azure', 'google cloud', 'gcp', 'docker', 'kubernetes', 'k8s',
@@ -249,6 +250,91 @@ export const KNOWN_SKILLS = [
   'financial modeling', 'sap', 'oracle erp', 'quickbooks', 'ifrs', 'gaap', 'taxation',
   'auditing', 'budget forecasting', 'kpi reporting', 'cost accounting', 'variance analysis',
 ];
+
+const SKILL_SECTION = /^(?:technical|professional|key|core|clinical|software|computer|hard|soft)?\s*(?:skills|competencies|technical proficiencies|technologies)(?=$|\s*[:：–—-])/iu;
+const SKILL_GROUP = /^(?:development|software development|data(?: and integration)?|integration|healthcare(?: systems)?|clinical|technical|tools(?: and technologies)?|frameworks|programming languages|databases|cloud(?: and devops)?|frontend|backend|methodologies)\s*[:：]\s*/iu;
+const RESUME_SECTION = /^(?:work experience|experience|employment(?: history)?|work history|professional experience|education|qualifications|projects|languages|certifications|licenses|awards|references|personal details|(?:professional )?summary|interests|contact(?: details| information)?)(?:$|\s*[:：–—-])/iu;
+const SKILL_ALIASES: Readonly<Record<string, string>> = {
+  'java script': 'JavaScript', javascript: 'JavaScript', 'type script': 'TypeScript', typescript: 'TypeScript',
+  html: 'HTML', html5: 'HTML5', css: 'CSS', css3: 'CSS3', sql: 'SQL', 'sql server': 'SQL Server',
+  'microsoft sql server': 'SQL Server', 'ms sql server': 'SQL Server', mssql: 'SQL Server',
+  'c#': 'C#', 'c sharp': 'C#', 'c++': 'C++', '.net': '.NET', dotnet: '.NET', 'dot net': '.NET',
+  'asp.net': 'ASP.NET', 'asp net': 'ASP.NET', 'asp.net core': 'ASP.NET Core', 'asp net core': 'ASP.NET Core',
+  'entity framework core': 'Entity Framework Core', 'ef core': 'Entity Framework Core',
+  'react.js': 'React', reactjs: 'React', 'nodejs': 'Node.js', 'node.js': 'Node.js', 'next.js': 'Next.js',
+  'power bi': 'Power BI', powerbi: 'Power BI', graphql: 'GraphQL', postgresql: 'PostgreSQL', postgres: 'PostgreSQL',
+  mysql: 'MySQL', mongodb: 'MongoDB', openapi: 'OpenAPI', postman: 'Postman',
+  'rest api': 'REST API', 'rest apis': 'REST API', rest: 'REST API', 'hl7 v2': 'HL7 v2', 'fhir r4': 'FHIR R4',
+  golang: 'Go', 'ci/cd': 'CI/CD', aws: 'AWS', gcp: 'GCP', k8s: 'Kubernetes',
+  'amazon web services': 'AWS', 'google cloud platform': 'GCP', 'electronic health records': 'EHR',
+  'intensive care unit': 'ICU',
+};
+const SKILL_ACRONYMS = new Set('API ICU PICU NICU PACS RIS HIS LIS EMR EHR ECG EKG MRI CT DICOM HL7 FHIR BLS ACLS PALS ATLS CPR CPHQ CBAHI SCFHS SOAP ETL DAX OOP HIPAA ICD-10'.split(' '));
+
+/** Stable display labels and duplicate keys shared by provider intake and recruiter edits. */
+export function normalizeResumeSkills(values: readonly unknown[], limit = Infinity): string[] {
+  const unique = new Map<string, string>();
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const label = value.normalize('NFKC').replace(/^[\s•▪●*–—-]+/u, '').replace(SKILL_GROUP, '').replace(/\s+/g, ' ').trim();
+    if (label.length < 1 || label.length > 80 || /[:：@]/u.test(label) || !/\p{L}/u.test(label)
+      || SKILL_SECTION.test(label) || RESUME_SECTION.test(label)
+      || /^(?:none|n\/a|not applicable|other|tools|frameworks|databases|technologies|methodologies)$/iu.test(label)) continue;
+    const key = label.toLowerCase();
+    const canonical = (Object.hasOwn(SKILL_ALIASES, key) ? SKILL_ALIASES[key] : undefined) ?? label.split(' ').map((word) => {
+      if (SKILL_ACRONYMS.has(word.toUpperCase())) return word.toUpperCase();
+      return /[A-Z]/.test(word.slice(1)) ? word : word.charAt(0).toUpperCase() + word.slice(1);
+    }).join(' ');
+    if (!unique.has(canonical.toLowerCase())) unique.set(canonical.toLowerCase(), canonical);
+    if (unique.size === limit) break;
+  }
+  return [...unique.values()];
+}
+
+const SKILL_PATTERNS = [...new Set([...KNOWN_SKILLS, ...Object.keys(SKILL_ALIASES)])]
+  .filter((skill) => !['r', 'go', 'his', 'rest'].includes(skill))
+  .sort((a, b) => b.length - a.length)
+  .map((skill) => ({
+    skill,
+    pattern: new RegExp('(?<![\\p{L}\\p{N}+#.])' + escapeRegExp(skill) + '(?![\\p{L}\\p{N}+#]|\\.[\\p{L}\\p{N}])', 'giu'),
+  }));
+
+export function extractResumeSkills(text: string, providerSkills: readonly unknown[] = [], includeNarrative = true): string[] {
+  const declared: string[] = [];
+  const narrative: string[] = [];
+  let inSkills = false;
+  for (const raw of text.slice(0, 50_000).split(/\r?\n/)) {
+    const line = raw.replace(/^[\s•▪●*–—-]+/u, '').trim();
+    if (!line) continue;
+    const heading = line.match(SKILL_SECTION);
+    if (heading) inSkills = true;
+    else if (RESUME_SECTION.test(line)) inSkills = false;
+    const content = heading ? line.slice(heading[0].length).replace(/^\s*[:：–—-]\s*/u, '') : line;
+    if (!content || /^(?:no (?:hands-on )?experience (?:with|in)|not (?:experienced|proficient)|seeking to learn)\b/iu.test(content)) continue;
+    if (inSkills) {
+      const cleaned = content.replace(SKILL_GROUP, '');
+      if (cleaned && !/[!?]$|\s(?:worked|managed|responsible|developed)\s/iu.test(cleaned)) {
+        declared.push(...cleaned.split(/[,;•▪●|·،؛\t]+|\s+\/\s+/u).map((item) => item.replace(SKILL_GROUP, '')));
+      }
+    } else if (includeNarrative && !/[@]|https?:\/\//iu.test(content)) narrative.push(content);
+  }
+  const prose = narrative.join('\n');
+  const covered = new Uint8Array(prose.length);
+  const found: { skill: string; start: number }[] = [];
+  for (const { skill, pattern } of SKILL_PATTERNS) {
+    for (const match of prose.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      if (covered.subarray(start, end).includes(1)) continue;
+      covered.fill(1, start, end);
+      found.push({ skill, start });
+    }
+  }
+  return normalizeResumeSkills(
+    [...declared, ...providerSkills, ...found.sort((a, b) => a.start - b.start).map((entry) => entry.skill)],
+    includeNarrative ? 40 : Infinity,
+  );
+}
 
 export const KNOWN_CERTIFICATIONS_LIST = [
   'SCFHS Consultant License', 'SCFHS Specialist License', 'SCFHS Registered Nurse', 'SCFHS Pharmacist',
@@ -544,42 +630,7 @@ export function extractCandidateFromText(text: string, fallbackFileName: string)
     }
   }
 
-  // 8. Extract Skills (Dictionary + Dynamic section analysis)
-  const skillsSet = new Set<string>();
-  for (const skill of KNOWN_SKILLS) {
-    const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`(?:^|[^a-zA-Z0-9#+])${escaped}(?:$|[^a-zA-Z0-9#+])`, 'i');
-    if (regex.test(text)) {
-      const formatted = skill
-        .split(' ')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
-      skillsSet.add(formatted);
-    }
-  }
-
-  // Dynamic parse from "SKILLS" section
-  let inSkillsSection = false;
-  for (const line of lines) {
-    const lower = line.toLowerCase();
-    if (lower === 'skills' || lower === 'technical skills' || lower === 'core competencies' || lower === 'key skills') {
-      inSkillsSection = true;
-      continue;
-    }
-    if (inSkillsSection) {
-      if (lower.match(/^(experience|education|work history|projects|languages|certifications|references)/)) {
-        break;
-      }
-      const rawSkills = line.split(/[,•|/·\t]+/).map((s) => s.trim()).filter((s) => s.length >= 2 && s.length <= 50);
-      for (const s of rawSkills) {
-        if (!HEADER_BLACKLIST.some((b) => s.toLowerCase().includes(b))) {
-          skillsSet.add(s.charAt(0).toUpperCase() + s.slice(1));
-        }
-      }
-    }
-  }
-
-  const skills = Array.from(skillsSet).slice(0, 40);
+  const skills = extractResumeSkills(text);
 
   // 9. Extract Education
   let education: string | undefined;

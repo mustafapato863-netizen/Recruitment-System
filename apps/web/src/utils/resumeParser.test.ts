@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { extractResumeSkills, normalizeResumeSkills } from '@recruitflow/validation';
 import { extractCandidateFromText } from './resumeParser';
 
 describe('extractCandidateFromText', () => {
@@ -42,7 +43,7 @@ describe('extractCandidateFromText', () => {
     expect(extracted.location).toBe('Cairo, Egypt');
     expect(extracted.experienceYears).toBe(5);
     expect(extracted.education).toContain('Computer Science');
-    expect(extracted.skills).toEqual(expect.arrayContaining(['Python', 'Sql', 'Power Bi', 'Tableau', 'Excel']));
+    expect(extracted.skills).toEqual(expect.arrayContaining(['Python', 'SQL', 'Power BI', 'Tableau', 'Excel']));
     expect(extracted.languages).toEqual(expect.arrayContaining(['English', 'Arabic']));
     expect(extracted.certifications?.length).toBeGreaterThan(0);
     expect(extracted.summary).toContain('Results-driven Data Analyst');
@@ -153,7 +154,7 @@ describe('extractCandidateFromText', () => {
     expect(extracted.title).toBe('Consultant Cardiologist');
     expect(extracted.clinicalDomain).toBe('Cardiovascular Medicine');
     expect(extracted.experienceYears).toBe(12);
-    expect(extracted.skills).toEqual(expect.arrayContaining(['Echocardiography', 'Cardiac Catheterization', 'Ecg']));
+    expect(extracted.skills).toEqual(expect.arrayContaining(['Echocardiography', 'Cardiac Catheterization', 'ECG']));
     expect(extracted.certifications).toEqual(expect.arrayContaining(['SCFHS Consultant License', 'Advanced Cardiac Life Support (ACLS)', 'Basic Life Support (BLS)']));
     expect(extracted.subspecialties?.length).toBeGreaterThan(0);
     expect(extracted.keyHighlights).toEqual(expect.arrayContaining(['12+ Years Experience', 'SCFHS Licensed / Registered', 'BLS/ACLS Certified']));
@@ -184,8 +185,31 @@ describe('extractCandidateFromText', () => {
     expect(extracted.title).toBe('Staff Nurse (ICU)');
     expect(extracted.clinicalDomain).toBe('Critical Care & Emergency Medicine');
     expect(extracted.subspecialties).toContain('Intensive Care & Mechanical Ventilation');
-    expect(extracted.skills).toEqual(expect.arrayContaining(['Critical Care', 'Icu', 'Ventilator Management']));
+    expect(extracted.skills).toEqual(expect.arrayContaining(['Critical Care', 'ICU', 'Ventilator Management']));
     expect(extracted.summary).toContain('Mona El-Shenawy');
     expect(extracted.summary).not.toContain('Saudi German Health');
+  });
+});
+
+describe('CV skill extraction', () => {
+  it('extracts grouped and inline skills without counting headings or casing variants twice', () => {
+    const cvText = [
+      'Worked with Microsoft SQL Server.',
+      'His responsibilities included planning.',
+      'Technical Skills: JavaScript, Typescript, C#, C++',
+      'Development: ASP.NET Core, .NET, Entity Framework Core, Java Script',
+      'Data and Integration: SQL Server; Query Tuning; CI/CD; HL7 v2',
+      'Healthcare: HIS, EMR, EHR, RIS',
+      'Education: Bachelor of Science',
+      'No experience with Kubernetes',
+    ].join('\n');
+    const skills = extractResumeSkills(cvText, ['javascript', 'TYPE SCRIPT', 'mssql', 'SOAP', 'Development:']);
+    expect(skills).toEqual(['JavaScript', 'TypeScript', 'C#', 'C++', 'ASP.NET Core', '.NET', 'Entity Framework Core', 'SQL Server',
+      'Query Tuning', 'CI/CD', 'HL7 v2', 'HIS', 'EMR', 'EHR', 'RIS', 'SOAP']);
+  });
+
+  it('keeps distinct skills and prefers a precise phrase over nested dictionary hits', () => {
+    expect(extractResumeSkills('Built a service in ASP.NET Core with SQL Server.')).toEqual(['ASP.NET Core', 'SQL Server']);
+    expect(normalizeResumeSkills(['Java', 'JavaScript', 'javascript', 'C#', 'C++'])).toEqual(['Java', 'JavaScript', 'C#', 'C++']);
   });
 });

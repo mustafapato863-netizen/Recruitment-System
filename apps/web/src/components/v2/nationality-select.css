@@ -1,0 +1,30 @@
+[data-ui='v2'] .rf2-nationality {
+  position: relative;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-nationality__popup {
+  position: absolute;
+  z-index: 25;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  padding: 6px;
+  background: var(--color-menu-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--rf2-radius-control);
+  box-shadow: var(--rf2-shadow-menu);
+}
+
+[data-ui='v2'] .rf2-nationality__list {
+  max-height: min(260px, 40vh);
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui='v2'] .rf2-nationality__list .rf2-select__option:hover,
+[data-ui='v2'] .rf2-nationality__list [data-active='true'] {
+  outline: 2px solid var(--color-link);
+  outline-offset: -2px;
+}

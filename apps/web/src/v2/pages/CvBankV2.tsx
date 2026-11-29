@@ -1,3 +1,5 @@
+import { nationalityIdentity } from '@recruitflow/validation';
+import { NationalitySelect } from '../../components/v2/NationalitySelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -451,7 +453,7 @@ export function CVBankPage() {
       if (q && !cand.includes(q) && !file.includes(q)) return false;
       if (statusFilter && row.parseStatus !== statusFilter) return false;
       // Meeting notes 2026-11-25 (item 2): filter by nationality.
-      if (nationalityFilter && (row.candidate?.nationality ?? '') !== nationalityFilter) return false;
+      if (nationalityFilter && nationalityIdentity(row.candidate?.nationality ?? '') !== nationalityIdentity(nationalityFilter)) return false;
       if (dateFilter) {
         const createdMs = new Date(row.createdAt).getTime();
         const days = dateFilter === '7d' ? 7 : dateFilter === '30d' ? 30 : 90;
@@ -621,6 +623,7 @@ export function CVBankPage() {
     const currentTitle = draft.currentTitle.trim() || null;
     const location = draft.location.trim() || null;
     const nationality = draft.nationality.trim() || null;
+    const savedNationality = viewingRow.candidate?.nationality?.trim() || null;
     const skills = draft.skills.split(',').map((skill) => skill.trim()).filter(Boolean);
     if (!firstName || !lastName) {
       show({ tone: 'error', title: 'Name required', message: 'Enter a first and last name before saving.' });
@@ -635,7 +638,7 @@ export function CVBankPage() {
         phone,
         currentTitle,
         location,
-        nationality,
+        ...(nationality !== savedNationality ? { nationality } : {}),
         skills,
       });
       show({
@@ -1066,16 +1069,7 @@ export function CVBankPage() {
               <option value="90d">Last 90 days</option>
             </select>
 
-            {/* Meeting notes 2026-11-25 (item 2): filter by nationality. */}
-            <select
-              aria-label="Filter by nationality"
-              value={nationalityFilter}
-              onChange={(event) => setNationalityFilter(event.target.value)}
-              className="rf2-cvb__select"
-            >
-              <option value="">All nationalities</option>
-              {nationalities.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
+            <NationalitySelect label="Filter by nationality" value={nationalityFilter} onChange={setNationalityFilter} configured={nationalities} emptyLabel="All nationalities" />
           </div>
 
           <span className="rf2-cvb__count">{filteredRows.length} results</span>
@@ -1473,19 +1467,9 @@ export function CVBankPage() {
                   onChange={(event) => setDraft((current) => ({ ...current, location: event.target.value }))}
                 />
               </div>
-              {/* Meeting notes 2026-11-25 (item 2): candidate nationality. */}
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-nationality">Nationality</label>
-                <select
-                  id="rf2-cvb-nationality"
-                  value={draft.nationality}
-                  onChange={(event) => setDraft((current) => ({ ...current, nationality: event.target.value }))}
-                >
-                  <option value="">Not recorded</option>
-                  {nationalities.map((n) => <option key={n} value={n}>{n}</option>)}
-                  {draft.nationality && !nationalities.includes(draft.nationality) ? <option value={draft.nationality}>{draft.nationality}</option> : null}
-                </select>
-              </div>
+              <NationalitySelect label="Nationality" value={draft.nationality}
+                onChange={(nationality) => setDraft((current) => ({ ...current, nationality }))}
+                configured={nationalities} emptyLabel="Not recorded" />
               <div className="rf2-cvb__field rf2-cvb__field--wide">
                 <label htmlFor="rf2-cvb-skills">Skills</label>
                 <input
