@@ -388,7 +388,7 @@ describe('focused daily queue', () => {
 });
 
 describe('keyboard + a11y', () => {
-  it('tab order reaches the queue directly after the target period and section controls', async () => {
+  it('tab order reaches the queue before the target period controls', async () => {
     const u = userEvent.setup();
     authState.user = { displayName: 'Mariam Farag', permissions: ['APPLICATION_VIEW'] };
     renderPage(ok());
@@ -400,10 +400,6 @@ describe('keyboard + a11y', () => {
     await u.tab();
     expect(screen.getByRole('button', { name: 'Show tomorrow' })).toHaveFocus();
     await u.tab();
-    expect(screen.getByRole('button', { name: 'Monthly' })).toHaveFocus();
-    await u.tab();
-    expect(screen.getByRole('button', { name: 'Weekly' })).toHaveFocus();
-    await u.tab();
     expect(screen.getByRole('tab', { name: 'Next actions' })).toHaveFocus();
     await u.tab();
     expect(screen.queryByRole('link', { name: /My result/i })).not.toBeInTheDocument();
@@ -413,7 +409,9 @@ describe('keyboard + a11y', () => {
     await u.tab();
     expect(screen.getByRole('button', { name: 'All tasks' })).toHaveFocus();
     await u.tab();
-    expect(screen.getByRole('link', { name: /^Submit scorecard/ })).toHaveFocus();
+    const scorecard = screen.getByRole('link', { name: /^Submit scorecard/ });
+    expect(scorecard).toHaveFocus();
+    expect(scorecard.compareDocumentPosition(screen.getByRole('button', { name: 'Monthly' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it.each(['mariam', 'empty', 'targets-only', 'multi-target', 'stale-worker'] as const)('%s has no axe violations', async (variant) => {
     const { container } = renderPage(ok(variant));

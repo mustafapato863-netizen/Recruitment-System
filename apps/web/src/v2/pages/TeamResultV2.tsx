@@ -43,6 +43,12 @@ import './jobs.css';
 import './team.css';
 import './team-result.css';
 
+const RESULT_SECTIONS = [
+  { key: 'results-overview', label: 'Overview', controls: 'results-overview-panel' },
+  { key: 'results-monthly', label: 'Monthly Manager Report', controls: 'results-monthly-panel' },
+  { key: 'results-follow-ups', label: 'Follow-ups', controls: 'results-follow-ups-panel' },
+];
+
 const COLS: Array<{ key: TileKey; label: string }> = [
   { key: 'seats', label: 'Confirmed joinings' },
   { key: 'overdueFollowUps', label: 'Overdue follow-ups' },
@@ -79,7 +85,7 @@ const csvCell = (value: string) => {
   return /[",\n\r]/.test(text) || text !== value ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-function teamResultCsv(data: TeamResult, periodLabel: string, siteLabel: string): string {
+function teamResultCsv(data: TeamResult, periodLabel: string, siteLabel: string, jobLabel: string): string {
   const head = ['Recruiter', ...COLS.map((col) => col.label), 'Sample judgement'];
   const lines = data.rows.map((row) => {
     const names = data.people.map((person) => person.name).join(', ');
@@ -93,6 +99,7 @@ function teamResultCsv(data: TeamResult, periodLabel: string, siteLabel: string)
   const preface = [
     ['Period', periodLabel].map(csvCell).join(','),
     ['Site', siteLabel].map(csvCell).join(','),
+    ['Job', jobLabel].map(csvCell).join(','),
     ['Team', 'Direct reports'].map(csvCell).join(','),
   ];
   return [...preface, '', head.map(csvCell).join(','), ...lines].join('\r\n');
@@ -516,7 +523,7 @@ function OverdueHistorySection({
   const compare = previous && previousVal > 0 ? percentDelta(current, previousVal) : null;
 
   return (
-    <details className="rf2-tres__method rf2-tres__trend-details">
+    <details className="rf2-tres__method rf2-tres__trend-details" open>
       <summary>Overdue follow-ups history</summary>
       {!hasMeaningfulTrend && current === 0 ? (
         <p className="rf2-tres__empty">No overdue follow-ups in {periodLabel}.</p>
@@ -568,7 +575,11 @@ function OverdueHistorySection({
 export function TeamResultV2() {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const periodType: TargetPeriodType = params.get('period') === 'weekly' ? 'weekly' : 'monthly';
+  const reportParam = params.get('report');
+  const reportOpen = reportParam === 'monthly' || reportParam === 'vacancy' || reportParam === 'activity';
+  const showFollowUps = reportParam === 'follow-ups';
+  const section = reportOpen ? 'results-monthly' : showFollowUps ? 'results-follow-ups' : 'results-overview';
+  const periodType: TargetPeriodType = !reportOpen && params.get('period') === 'weekly' ? 'weekly' : 'monthly';
   const rawMonth = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month')! : cairoMonth();
   const month = rawMonth > cairoMonth() ? cairoMonth() : rawMonth;
   const week = /^\d{4}-W\d{2}$/.test(params.get('week') ?? '') ? params.get('week')! : cairoWeek();
@@ -576,12 +587,11 @@ export function TeamResultV2() {
   const job = params.get('job') ?? '';
   const dept = params.get('dept') ?? '';
   const ownerFilter = params.get('owner') ?? '';
-  const reportParam = params.get('report');
-  const reportOpen = reportParam === 'monthly' || reportParam === 'vacancy' || reportParam === 'activity';
-  const reportTab: 'monthly' | 'vacancy' | 'activity' = reportParam === 'vacancy' || reportParam === 'activity' ? reportParam : 'monthly';
+  const reportTab = reportParam === 'vacancy' || reportParam === 'activity' ? reportParam : 'monthly';
   const recruiterId = params.get('recruiter');
 
   const [state, setState] = useState<{ kind: 'loading' } | TeamResultLoad | { kind: 'error'; message: string }>({ kind: 'loading' });
+  const [loadedScope, setLoadedScope] = useState('');
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [attempt, setAttempt] = useState(0);
   const [localTargets, setLocalTargets] = useState<EmployeeTargetItem[]>([]);
@@ -589,11 +599,14 @@ export function TeamResultV2() {
   const [monthlyTargetRetryError, setMonthlyTargetRetryError] = useState<string | null>(null);
   const [knownJobs, setKnownJobs] = useState<Array<{ id: string; title: string }>>([]);
   const [departmentOptions, setDepartmentOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [departmentError, setDepartmentError] = useState(false);
   const targetRequestId = useRef(0);
+  const resultScope = JSON.stringify([month, periodType === 'weekly' ? week : null, site, job, attempt]);
 
   useEffect(() => {
-    if (!reportOpen && !dept) return undefined;
+    if (!reportOpen) return undefined;
     let alive = true;
+    setDepartmentError(false);
     getApi<Array<{ id?: string; name?: string; status?: string }> | { data?: Array<{ id?: string; name?: string; status?: string }> }>('/master-data/catalog/departments')
       .then((res) => {
         if (!alive) return;
@@ -604,11 +617,9 @@ export function TeamResultV2() {
             .map((d) => ({ id: d.id, name: d.name })),
         );
       })
-      .catch(() => {
-        // Keep department filter resilient if catalog is not available in test/mock environments.
-      });
+      .catch(() => { if (alive) setDepartmentError(true); });
     return () => { alive = false; };
-  }, [reportOpen, dept]);
+  }, [reportOpen, attempt]);
 
   useEffect(() => {
     if (rawMonth <= cairoMonth()) return;
@@ -621,7 +632,7 @@ export function TeamResultV2() {
     let live = true;
     setState({ kind: 'loading' });
     setHistory([]);
-    const months = periodType === 'monthly' ? trailingMonths(month, 6, cairoMonth()) : [month];
+    const months = periodType === 'monthly' && !reportOpen ? trailingMonths(month, 6, cairoMonth()) : [month];
     Promise.all(months.map(async (item) => {
       try {
         return { month: item, load: await fetchTeamResult(item, job || null, site || null, item === month ? { type: periodType, key: periodType === 'weekly' ? week : month } : undefined) };
@@ -631,6 +642,7 @@ export function TeamResultV2() {
       }
     })).then((entries) => {
       if (!live) return;
+      setLoadedScope(resultScope);
       setHistory(periodType === 'monthly' ? entries : []);
       const current = entries.find((entry) => entry.month === month)?.load;
       if (!current || current.kind === 'error') {
@@ -647,7 +659,7 @@ export function TeamResultV2() {
       }
     });
     return () => { live = false; };
-  }, [month, week, periodType, site, job, attempt]);
+  }, [month, week, periodType, site, job, reportOpen, resultScope]);
 
   useEffect(() => {
     targetRequestId.current += 1;
@@ -695,12 +707,12 @@ export function TeamResultV2() {
   };
 
   const expectedPeriodKey = periodType === 'weekly' ? week : month;
-  const data = state.kind === 'ready' && (state.data.periodType
+  const data = loadedScope === resultScope && state.kind === 'ready' && (state.data.periodType
     ? state.data.periodType === periodType && state.data.periodKey === expectedPeriodKey
     : periodType === 'monthly') ? state.data : null;
   const isCurrent = month >= cairoMonth();
   const canExport = !!data && data.rows.length > 0;
-  const showDrill = Boolean(data && recruiterId);
+  const showDrill = !reportOpen && !showFollowUps && Boolean(data && recruiterId);
   const previous = history.find((entry) => entry.month === shiftMonth(month, -1) && entry.load.kind === 'ready');
   const previousData = previous && previous.load.kind === 'ready' ? previous.load.data : null;
 
@@ -803,8 +815,8 @@ export function TeamResultV2() {
   const conversionPrev = previousData ? judgedRate('screensReachedInterview', previousData.tiles.screensReachedInterview) : null;
 
   const contextParts = [
-    'Direct reports',
-    ...(data ? [`${authorizedPeople.length} ${authorizedPeople.length === 1 ? 'employee' : 'employees'}`] : []),
+    reportOpen ? 'Operational reports' : 'Direct reports',
+    ...(!reportOpen && data ? [`${authorizedPeople.length} ${authorizedPeople.length === 1 ? 'employee' : 'employees'}`] : []),
     periodDisplayLabel,
     ...(site ? [siteLabel] : []),
     ...(job ? [jobScopeLabel] : []),
@@ -818,8 +830,17 @@ export function TeamResultV2() {
             <h1 className="rf2-jobs__title">Team results</h1>
             <p className="rf2-jobs__sub" data-testid="team-results-context">{contextParts.join(' · ')}</p>
           </div>
-          <div className="rf2-tres__controls" role="toolbar" aria-label="Team results filters">
-            <div className="rf2-segmented" role="group" aria-label="Period type">
+          <TabsV2
+            items={RESULT_SECTIONS.map((item) => item.key === section ? item : { ...item, controls: undefined })}
+            activeKey={section}
+            onChange={(key) => updateParams({
+              report: key === 'results-monthly' ? 'monthly' : key === 'results-follow-ups' ? 'follow-ups' : null,
+              recruiter: null,
+            })}
+            ariaLabel="Team results sections"
+          />
+          <div className="rf2-tres__controls" role="group" aria-label={reportOpen ? 'Monthly report filters' : 'Team results filters'}>
+            {!reportOpen ? <div className="rf2-segmented" role="group" aria-label="Period type">
               <ButtonV2
                 kind="secondary"
                 size="sm"
@@ -836,7 +857,7 @@ export function TeamResultV2() {
               >
                 Weekly
               </ButtonV2>
-            </div>
+            </div> : null}
             {periodType === 'monthly' ? (
               <MonthSwitcher month={month} isCurrent={isCurrent} onMonth={setMonth} />
             ) : (
@@ -861,179 +882,194 @@ export function TeamResultV2() {
               {jobOptions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
               {job && !jobKnown ? <option value={job}>Selected job</option> : null}
             </SelectV2>
-            <SelectV2 label="Department" fieldClassName="rf2-sr-label" value={dept} onChange={(event) => updateParams({ dept: event.target.value || null })}>
-              <option value="">All departments</option>
-              {departmentOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              {dept && !departmentOptions.some((d) => d.id === dept) ? <option value={dept}>Selected department</option> : null}
-            </SelectV2>
-            <SelectV2 label="Recruiter" fieldClassName="rf2-sr-label" value={ownerFilter} onChange={(event) => updateParams({ owner: event.target.value || null })}>
-              <option value="">All recruiters</option>
-              {authorizedPeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-              {ownerFilter && !authorizedPeople.some((p) => p.id === ownerFilter) ? <option value={ownerFilter}>Selected recruiter</option> : null}
-            </SelectV2>
+            {reportOpen ? (
+              <>
+                <SelectV2 label="Department" fieldClassName="rf2-sr-label" value={dept} onChange={(event) => updateParams({ dept: event.target.value || null })}>
+                  <option value="">All departments</option>
+                  {departmentOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  {dept && !departmentOptions.some((d) => d.id === dept) ? <option value={dept}>Selected department</option> : null}
+                </SelectV2>
+                <SelectV2 label="Recruiter" fieldClassName="rf2-sr-label" value={ownerFilter} onChange={(event) => updateParams({ owner: event.target.value || null })}>
+                  <option value="">All recruiters</option>
+                  {authorizedPeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                  {ownerFilter && !authorizedPeople.some((p) => p.id === ownerFilter) ? <option value={ownerFilter}>Selected recruiter</option> : null}
+                </SelectV2>
+              </>
+            ) : null}
             <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={handleRefresh} aria-label="Refresh">
               Refresh
             </ButtonV2>
-            {canExport && data ? (
+            {!reportOpen && !showFollowUps && canExport && data ? (
               <ButtonV2
                 kind="secondary"
                 size="sm"
                 icon={<Download />}
-                onClick={() => downloadCsv(`team-result-${periodKey}.csv`, teamResultCsv(data, periodDisplayLabel, siteLabel))}
+                onClick={() => downloadCsv(`team-result-${periodKey}.csv`, teamResultCsv(data, periodDisplayLabel, siteLabel, jobScopeLabel))}
               >
-                Export
+                Export CSV
               </ButtonV2>
             ) : null}
           </div>
+          {reportOpen && departmentError ? <p className="rf2-jobs__sub" role="status">Could not load departments. Select Refresh to retry.</p> : null}
         </div>
       )}
 
-      {state.kind === 'loading' ? (
-        <>
-          <div className="rf2-tres__skel" aria-hidden="true">
-            {Array.from({ length: 4 }, (_, index) => <div key={index} className="rf2-tres__skel-card" />)}
-          </div>
-          <SkeletonV2 lines={5} label="Loading team results…" />
-        </>
-      ) : null}
-
-      {state.kind === 'no-reports' ? (
-        <ForbiddenStateV2 body="Team result is for managers with direct reports. Nobody reports to you yet." />
-      ) : null}
-
-      {state.kind === 'unavailable' ? (
-        <EmptyStateV2 title="Team result is not available yet" body="Period analytics are unavailable on this server. Refresh after the reporting service is updated." />
-      ) : null}
-
-      {state.kind === 'error' ? (
-        <div role="alert">
-          <EmptyStateV2
-            title="Could not load team results"
-            body={state.message}
-            action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={handleRefresh}>Try again</ButtonV2>}
-          />
-        </div>
-      ) : null}
-
-      {showDrill && data && recruiterId ? (
-        <RecruiterDrill
-          data={data}
-          recruiterId={recruiterId}
-          month={month}
-          periodType={periodType}
-          periodLabel={periodDisplayLabel}
-          isCurrent={isCurrent}
-          onMonth={setMonth}
-          onBack={() => setRecruiter(null)}
-        />
-      ) : null}
-
-      {data && !recruiterId ? (
-        <>
-          <ul className="rf2-tres__kpis" aria-label={`Team summary for ${periodDisplayLabel}`}>
-            <Kpi tone="success" icon={<Armchair aria-hidden="true" />} value={String(data.tiles.seats.value)} label="Confirmed joinings"
-              sub={periodType === 'monthly' ? `${data.tiles.seats.value} of ${data.tiles.seats.of} approved seats` : `Actual joinings · ${periodDisplayLabel}`} spark={completeSeries(history, (item) => item.tiles.seats.value)}
-              delta={seatsDelta === null ? null : { text: formatSignedPercent(seatsDelta), amount: seatsDelta }} />
-            <Kpi tone="info" icon={<Percent aria-hidden="true" />} value={offerNow === null ? `${data.tiles.offersAccepted.value} of ${data.tiles.offersAccepted.of}` : formatPercent(offerNow)} label="Offer acceptance"
-              sub={data.tiles.offersAccepted.of === 0 ? 'No offers sent in this period' : offerNow === null ? 'Too few to judge' : `${data.tiles.offersAccepted.value} of ${data.tiles.offersAccepted.of} sent`}
-              spark={completeSeries(history, (item) => judgedRate('offersAccepted', item.tiles.offersAccepted))}
-              delta={offerNow !== null && offerPrev !== null ? { text: formatSignedPoints(offerNow - offerPrev), amount: offerNow - offerPrev } : null} />
-            <Kpi tone="info" icon={<TrendingUp aria-hidden="true" />} value={conversionNow === null ? `${data.tiles.screensReachedInterview.value} of ${data.tiles.screensReachedInterview.of}` : formatPercent(conversionNow)} label="Screen → Interview"
-              sub={data.tiles.screensReachedInterview.of === 0 ? 'No eligible screenings in this period' : conversionNow === null ? 'Too few to judge' : `${data.tiles.screensReachedInterview.value} of ${data.tiles.screensReachedInterview.of} screenings`}
-              spark={completeSeries(history, (item) => judgedRate('screensReachedInterview', item.tiles.screensReachedInterview))}
-              delta={conversionNow !== null && conversionPrev !== null ? { text: formatSignedPoints(conversionNow - conversionPrev), amount: conversionNow - conversionPrev } : null} />
-            <Kpi tone="danger" icon={<Clock aria-hidden="true" />} value={String(data.tiles.overdueFollowUps.value)} label="Overdue follow-ups"
-              sub={data.tiles.overdueFollowUps.of <= 0 ? 'No follow-ups due in this period' : `${data.tiles.overdueFollowUps.value} of ${data.tiles.overdueFollowUps.of} due`}
-              spark={completeSeries(history, (item) => item.tiles.overdueFollowUps.value)}
-              delta={overdueDelta === null ? null : { text: formatSignedPercent(overdueDelta), amount: overdueDelta, downIsGood: true }} />
-          </ul>
-
-          <section className="rf2-tres__analysis" aria-labelledby="tres-analysis">
-            <h2 id="tres-analysis" className="rf2-tres__section-title">Hiring analysis</h2>
-            <div className="rf2-tres__row2">
-              <FunnelPanel data={data} month={periodDisplayLabel} />
-              <TeamActivityPanel data={data} periodType={periodType} periodKey={periodKey} periodLabel={periodDisplayLabel}
-                targets={targetsState.kind === 'ready' ? targetsState.targets : []} vacancyId={job || null} targetsUnavailable={targetsState.kind !== 'ready'} />
+      <div
+        id={showDrill ? undefined : `${section}-panel`}
+        role={showDrill ? undefined : 'tabpanel'}
+        aria-labelledby={showDrill ? undefined : `rf2-tab-${section}`}
+        className="rf2-tres__view"
+      >
+        {state.kind === 'loading' || loadedScope !== resultScope ? (
+          <>
+            <div className="rf2-tres__skel" aria-hidden="true">
+              {Array.from({ length: 4 }, (_, index) => <div key={index} className="rf2-tres__skel-card" />)}
             </div>
-          </section>
+            <SkeletonV2 lines={5} label="Loading team results…" />
+          </>
+        ) : null}
 
-          <TeamTargetsSection
-            people={authorizedPeople}
-            rows={data.rows}
-            perPerson={data.perPerson}
-            periodType={periodType}
-            periodKey={periodKey}
-            periodDisplayLabel={periodDisplayLabel}
-            planningMonth={cairoMonth(new Date(data.range.from))}
-            branchId={site || null}
-            vacancyId={job || null}
-            jobScopeLabel={jobScopeLabel}
-            targetsState={targetsState}
-            onRetryTargets={handleRetryTargets}
-            onTargetSaved={(saved) => setLocalTargets((current) => mergeTargets(current, [saved]))}
-            onTargetsReloaded={(targets) => setReloadedTargets(targets)}
-            returnHref={returnHref}
-            onOpenRecruiterDrill={(id) => setRecruiter(id)}
-          />
+        {loadedScope === resultScope && state.kind === 'no-reports' ? (
+          <ForbiddenStateV2 body="Team result is for managers with direct reports. Nobody reports to you yet." />
+        ) : null}
 
-            <OverdueHistorySection
-              data={data}
-              history={history}
-              month={month}
-              periodLabel={periodDisplayLabel}
-              previous={previousData}
+        {loadedScope === resultScope && state.kind === 'unavailable' ? (
+          <EmptyStateV2 title="Team result is not available yet" body="Period analytics are unavailable on this server. Refresh after the reporting service is updated." />
+        ) : null}
+
+        {loadedScope === resultScope && state.kind === 'error' ? (
+          <div role="alert">
+            <EmptyStateV2
+              title="Could not load team results"
+              body={state.message}
+              action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={handleRefresh}>Try again</ButtonV2>}
             />
+          </div>
+        ) : null}
 
+        {showDrill && data && recruiterId ? (
+          <RecruiterDrill
+            data={data}
+            recruiterId={recruiterId}
+            month={month}
+            periodType={periodType}
+            periodLabel={periodDisplayLabel}
+            isCurrent={isCurrent}
+            onMonth={setMonth}
+            onBack={() => setRecruiter(null)}
+          />
+        ) : null}
+
+        {data && reportOpen ? (
           <OperationalReportsPanel
-            defaultOpen={reportOpen}
-            initialTab={reportTab}
-            onReportStateChange={(isOpen, nextTab) => updateParams({ report: isOpen ? nextTab : null })}
+            activeTab={reportTab}
+            onReportStateChange={(_, nextTab) => updateParams({ report: nextTab })}
             filters={{
-              month: periodType === 'monthly' ? month : null,
+              month,
               branchId: site || null,
               departmentId: dept || null,
               ownerId: ownerFilter || null,
               vacancyId: job || null,
             }}
           />
+        ) : null}
 
-          <details className="rf2-tres__method">
-            <summary>How these measures are counted</summary>
-            <div className="rf2-tres__notes">
-              <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Team results count direct reports only, while Team work lists the reporting line.</span></p>
-              <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Small sample sizes (fewer than 5 cases) show &quot;Too few to judge&quot; and raw counts only (e.g., Confirmed joinings are never judged on sample).</span></p>
-              <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Activity is not a score. It shows recruiting actions (e.g., screenings, interviews, feedback, joinings) to help you remove blockers and improve outcomes.</span></p>
-            </div>
-            <dl className="rf2-tres__defs">
-              <dt>Screenings completed</dt>
-              <dd>Recorded completed screening activity within the selected Cairo period.</dd>
-              <dt>Interviews conducted</dt>
-              <dd>Completed interviews within the period, excluding cancelled appointments and no-shows.</dd>
-              <dt>Feedback submitted</dt>
-              <dd>Submitted interview feedback within the period, without counting drafts or revisions twice.</dd>
-              <dt>Confirmed joinings</dt>
-              <dd>Actual joining records where the joining date falls in the period, rather than accepted offers or planned start dates.</dd>
-              <dt>Offer acceptance</dt>
-              <dd>Accepted offers, over offers sent in the month.</dd>
-              <dt>Overdue follow-ups</dt>
-              <dd>Follow-ups due in the selected period that were not acted on by their date.</dd>
-              <dt>Hiring funnel</dt>
-              <dd>Applications applied in the selected period by these direct reports, and how many reached each later stage.</dd>
-            </dl>
-            <p>Counted inside the Africa/Cairo timezone ({data.range.from} to {data.range.to}). Calls, messages, and CV views are never scored.</p>
-            {authorizedPeople.length > 0 ? (
-              <div className="rf2-tres__links">
-                <p id="tres-direct" className="rf2-jtable__name">Direct reports</p>
-                <ul className="rf2-tres__people" aria-labelledby="tres-direct">
-                  {authorizedPeople.map((person) => (
-                    <li key={person.id}><ButtonV2 kind="secondary" size="sm" onClick={() => setRecruiter(person.id)}>{person.name}</ButtonV2></li>
-                  ))}
-                </ul>
+        {data && showFollowUps ? (
+          <OverdueHistorySection
+            data={data}
+            history={history}
+            month={month}
+            periodLabel={periodDisplayLabel}
+            previous={previousData}
+          />
+        ) : null}
+
+        {data && !recruiterId && !reportOpen && !showFollowUps ? (
+          <>
+            <ul className="rf2-tres__kpis" aria-label={`Team summary for ${periodDisplayLabel}`}>
+              <Kpi tone="success" icon={<Armchair aria-hidden="true" />} value={String(data.tiles.seats.value)} label="Confirmed joinings"
+                sub={periodType === 'monthly' ? `${data.tiles.seats.value} of ${data.tiles.seats.of} approved seats` : `Actual joinings · ${periodDisplayLabel}`} spark={completeSeries(history, (item) => item.tiles.seats.value)}
+                delta={seatsDelta === null ? null : { text: formatSignedPercent(seatsDelta), amount: seatsDelta }} />
+              <Kpi tone="info" icon={<Percent aria-hidden="true" />} value={offerNow === null ? `${data.tiles.offersAccepted.value} of ${data.tiles.offersAccepted.of}` : formatPercent(offerNow)} label="Offer acceptance"
+                sub={data.tiles.offersAccepted.of === 0 ? 'No offers sent in this period' : offerNow === null ? 'Too few to judge' : `${data.tiles.offersAccepted.value} of ${data.tiles.offersAccepted.of} sent`}
+                spark={completeSeries(history, (item) => judgedRate('offersAccepted', item.tiles.offersAccepted))}
+                delta={offerNow !== null && offerPrev !== null ? { text: formatSignedPoints(offerNow - offerPrev), amount: offerNow - offerPrev } : null} />
+              <Kpi tone="info" icon={<TrendingUp aria-hidden="true" />} value={conversionNow === null ? `${data.tiles.screensReachedInterview.value} of ${data.tiles.screensReachedInterview.of}` : formatPercent(conversionNow)} label="Screen → Interview"
+                sub={data.tiles.screensReachedInterview.of === 0 ? 'No eligible screenings in this period' : conversionNow === null ? 'Too few to judge' : `${data.tiles.screensReachedInterview.value} of ${data.tiles.screensReachedInterview.of} screenings`}
+                spark={completeSeries(history, (item) => judgedRate('screensReachedInterview', item.tiles.screensReachedInterview))}
+                delta={conversionNow !== null && conversionPrev !== null ? { text: formatSignedPoints(conversionNow - conversionPrev), amount: conversionNow - conversionPrev } : null} />
+              <Kpi tone="danger" icon={<Clock aria-hidden="true" />} value={String(data.tiles.overdueFollowUps.value)} label="Overdue follow-ups"
+                sub={data.tiles.overdueFollowUps.of <= 0 ? 'No follow-ups due in this period' : `${data.tiles.overdueFollowUps.value} of ${data.tiles.overdueFollowUps.of} due`}
+                spark={completeSeries(history, (item) => item.tiles.overdueFollowUps.value)}
+                delta={overdueDelta === null ? null : { text: formatSignedPercent(overdueDelta), amount: overdueDelta, downIsGood: true }} />
+            </ul>
+
+            <section className="rf2-tres__analysis" aria-labelledby="tres-analysis">
+              <h2 id="tres-analysis" className="rf2-tres__section-title">Hiring analysis</h2>
+              <div className="rf2-tres__row2">
+                <FunnelPanel data={data} month={periodDisplayLabel} />
+                <TeamActivityPanel data={data} periodType={periodType} periodKey={periodKey} periodLabel={periodDisplayLabel}
+                  targets={targetsState.kind === 'ready' ? targetsState.targets : []} vacancyId={job || null} targetsUnavailable={targetsState.kind !== 'ready'} />
               </div>
-            ) : null}
-          </details>
-        </>
-      ) : null}
+            </section>
+
+            <TeamTargetsSection
+              people={authorizedPeople}
+              rows={data.rows}
+              perPerson={data.perPerson}
+              periodType={periodType}
+              periodKey={periodKey}
+              periodDisplayLabel={periodDisplayLabel}
+              planningMonth={cairoMonth(new Date(data.range.from))}
+              branchId={site || null}
+              vacancyId={job || null}
+              jobScopeLabel={jobScopeLabel}
+              targetsState={targetsState}
+              onRetryTargets={handleRetryTargets}
+              onTargetSaved={(saved) => setLocalTargets((current) => mergeTargets(current, [saved]))}
+              onTargetsReloaded={(targets) => setReloadedTargets(targets)}
+              returnHref={returnHref}
+              onOpenRecruiterDrill={(id) => setRecruiter(id)}
+            />
+
+            <details className="rf2-tres__method">
+              <summary>How these measures are counted</summary>
+              <div className="rf2-tres__notes">
+                <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Team results count direct reports only, while Team work lists the reporting line.</span></p>
+                <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Small sample sizes (fewer than 5 cases) show &quot;Too few to judge&quot; and raw counts only (e.g., Confirmed joinings are never judged on sample).</span></p>
+                <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Activity is not a score. It shows recruiting actions (e.g., screenings, interviews, feedback, joinings) to help you remove blockers and improve outcomes.</span></p>
+              </div>
+              <dl className="rf2-tres__defs">
+                <dt>Screenings completed</dt>
+                <dd>Recorded completed screening activity within the selected Cairo period.</dd>
+                <dt>Interviews conducted</dt>
+                <dd>Completed interviews within the period, excluding cancelled appointments and no-shows.</dd>
+                <dt>Feedback submitted</dt>
+                <dd>Submitted interview feedback within the period, without counting drafts or revisions twice.</dd>
+                <dt>Confirmed joinings</dt>
+                <dd>Actual joining records where the joining date falls in the period, rather than accepted offers or planned start dates.</dd>
+                <dt>Offer acceptance</dt>
+                <dd>Accepted offers, over offers sent in the month.</dd>
+                <dt>Overdue follow-ups</dt>
+                <dd>Follow-ups due in the selected period that were not acted on by their date.</dd>
+                <dt>Hiring funnel</dt>
+                <dd>Applications applied in the selected period by these direct reports, and how many reached each later stage.</dd>
+              </dl>
+              <p>Counted inside the Africa/Cairo timezone ({data.range.from} to {data.range.to}). Calls, messages, and CV views are never scored.</p>
+              {authorizedPeople.length > 0 ? (
+                <div className="rf2-tres__links">
+                  <p id="tres-direct" className="rf2-jtable__name">Direct reports</p>
+                  <ul className="rf2-tres__people" aria-labelledby="tres-direct">
+                    {authorizedPeople.map((person) => (
+                      <li key={person.id}><ButtonV2 kind="secondary" size="sm" onClick={() => setRecruiter(person.id)}>{person.name}</ButtonV2></li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </details>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

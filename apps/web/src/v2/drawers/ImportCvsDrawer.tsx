@@ -82,7 +82,8 @@ interface Row {
   rejectionNote?: string;
   recruiterEvidence?: RecruiterAddedEvidence[];
   roleFit?: RoleFitSummary | null;
-  roleFitError?: string | null;
+  fitPending?: boolean;
+  identityCheck?: 'pending' | 'failed';
   problem?: string;
   link?: LinkResult;
   existing?: ExistingPerson;
@@ -123,6 +124,8 @@ function rowBlockingReason(row: Row, effectiveVacancyId: string | null): string 
   if (row.status === 'invalid') return row.problem || 'Unsupported file.';
   if (row.status === 'failed') return row.problem || 'Previous save failed — retry this row.';
   if (row.status === 'done') return null;
+  if (row.identityCheck === 'pending') return 'Checking identity.';
+  if (row.identityCheck === 'failed') return 'Identity check failed. Recheck this CV.';
   if (row.dup?.identityConflict) {
     return 'Conflicting identity (email and phone belong to different candidates) — edit contact info and re-check.';
   }
@@ -184,6 +187,20 @@ export function CvUploadCore({
   const [batchReferrer, setBatchReferrer] = useState<string>('');
   const input = useRef<HTMLInputElement>(null);
   const dupTimers = useRef<Map<string, number>>(new Map());
+  const identityRequests = useRef(new Map<string, symbol>());
+  const fitRequests = useRef(new Map<string, symbol>());
+
+  useEffect(() => {
+    const timers = dupTimers.current;
+    const identities = identityRequests.current;
+    const fits = fitRequests.current;
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+      identities.clear();
+      fits.clear();
+    };
+  }, []);
 
   useEffect(() => {
     fetchCandidateSources().then(setSources).catch(() => undefined);
@@ -270,52 +287,76 @@ export function CvUploadCore({
 
   const patch = (key: string, p: Partial<Row>) =>
     setRows((rs) => updateBatchDuplicates(rs.map((r) => (r.key === key ? { ...r, ...p } : r))));
-  const removeRow = (key: string) => setRows((rs) => updateBatchDuplicates(rs.filter((r) => r.key !== key)));
+  const invalidateRowChecks = (key: string) => {
+    const timer = dupTimers.current.get(key);
+    if (timer !== undefined) window.clearTimeout(timer);
+    dupTimers.current.delete(key);
+    identityRequests.current.delete(key);
+    fitRequests.current.delete(key);
+  };
+
+  const removeRow = (key: string) => {
+    invalidateRowChecks(key);
+    setRows((rs) => updateBatchDuplicates(rs.filter((r) => r.key !== key)));
+  };
 
   const evaluateRowFit = async (key: string, cv: ExtractedCv, vacancyId: string | null, candidateId?: string) => {
+    patch(key, { fitPending: Boolean(vacancyId), roleFit: null });
     if (!vacancyId) {
-      patch(key, { roleFit: null, roleFitError: null });
+      fitRequests.current.delete(key);
       return;
     }
-    try {
-      const rf = await evaluateRoleFitOnServer(vacancyId, {
-        ...(candidateId ? { candidateId } : {}),
-        ...(cv.skills?.length ? { skills: cv.skills } : { skills: [] }),
-        ...(cv.certifications?.length ? { certifications: cv.certifications } : { certifications: [] }),
-        ...(typeof cv.experienceYears === 'number' ? { experienceYears: cv.experienceYears } : { experienceYears: null }),
-        ...(cv.rawText ? { rawText: cv.rawText.slice(0, 50000) } : {}),
-      });
-      patch(key, { roleFit: rf && Array.isArray(rf.criteria) ? rf : null, roleFitError: null });
-    } catch {
-      patch(key, { roleFit: null, roleFitError: null });
-    }
+    const request = Symbol();
+    fitRequests.current.set(key, request);
+    const result = await evaluateRoleFitOnServer(vacancyId, {
+      ...(candidateId ? { candidateId } : {}),
+      skills: cv.skills ?? [],
+      certifications: cv.certifications ?? [],
+      experienceYears: typeof cv.experienceYears === 'number' ? cv.experienceYears : null,
+      ...(cv.rawText ? { rawText: cv.rawText.slice(0, 50000) } : {}),
+    }).catch(() => null);
+    if (fitRequests.current.get(key) !== request) return;
+    fitRequests.current.delete(key);
+    patch(key, { fitPending: false, roleFit: result && Array.isArray(result.criteria) ? result : null });
   };
 
   const runDuplicateAndFit = async (key: string, cv: ExtractedCv, vacancyId: string | null, file: File) => {
+    invalidateRowChecks(key);
+    const request = Symbol();
+    identityRequests.current.set(key, request);
+    patch(key, { identityCheck: 'pending', roleFit: null, fitPending: false });
+    const email = cv.email?.trim();
+    const phone = cv.phone?.trim();
     let dup: DuplicateCheckResult | null = null;
-    if (cv.email?.trim() || cv.phone?.trim()) {
-      dup = await duplicateCheck({
-        ...(cv.email?.trim() ? { email: cv.email.trim() } : {}),
-        ...(cv.phone?.trim() ? { phone: cv.phone.trim() } : {}),
-        ...(vacancyId ? { vacancyId } : {}),
-      });
+    try {
+      if (email || phone) {
+        dup = await duplicateCheck({
+          ...(email ? { email } : {}),
+          ...(phone ? { phone } : {}),
+          ...(vacancyId ? { vacancyId } : {}),
+        });
+      }
+    } catch {
+      if (identityRequests.current.get(key) === request) {
+        identityRequests.current.delete(key);
+        patch(key, { identityCheck: 'failed' });
+      }
+      return;
     }
+    if (identityRequests.current.get(key) !== request) return;
+    identityRequests.current.delete(key);
     const stored = readStoredImportProgress(vacancyId || 'bank', file);
-    const conflict = Boolean(dup?.identityConflict);
-    const decision: ImportDecision | undefined = conflict
+    const candidateId = stored?.candidateId ?? dup?.matches[0]?.candidateId;
+    const decision: ImportDecision | undefined = dup?.identityConflict
       ? undefined
-      : stored?.candidateId
-        ? { kind: 'link', candidateId: stored.candidateId }
-        : dup?.matches[0]
-          ? { kind: 'link', candidateId: dup.matches[0].candidateId }
-          : { kind: 'create' };
+      : candidateId ? { kind: 'link', candidateId } : { kind: 'create' };
     patch(key, {
       dup,
       decision,
+      identityCheck: undefined,
       ...(stored ? { partial: stored } : {}),
     });
-    const matchedCandidateId = !conflict ? (decision?.kind === 'link' ? decision.candidateId : undefined) : undefined;
-    await evaluateRowFit(key, cv, vacancyId, matchedCandidateId);
+    if (!dup?.identityConflict) await evaluateRowFit(key, cv, vacancyId, candidateId);
   };
 
   const readRow = async (key: string, file: File) => {
@@ -342,6 +383,7 @@ export function CvUploadCore({
         status: 'ready',
         manualEntry: false,
         cv,
+        identityCheck: 'pending',
         source: batchSource || '',
         referrerName: batchReferrer || '',
         decisionChoice: rowVacancy ? 'proceed_to_screening' : 'bank_only',
@@ -361,21 +403,12 @@ export function CvUploadCore({
     const row = rows.find((r) => r.key === key);
     if (!row) return;
     const vacancyId = explicitVacancyId !== undefined ? explicitVacancyId : (row.targetVacancyId || selectedVacancyId || null);
-    if (!cv.email?.trim() && !cv.phone?.trim()) {
-      patch(key, { dup: null, decision: { kind: 'create' }, existing: undefined });
-      await evaluateRowFit(key, cv, vacancyId);
-      return;
-    }
-    try {
-      await runDuplicateAndFit(key, cv, vacancyId, row.file);
-    } catch {
-      // Keep existing state on transient error
-    }
+    await runDuplicateAndFit(key, cv, vacancyId, row.file);
   };
 
   const scheduleContactRecheck = (key: string, nextCv: ExtractedCv) => {
-    const existingTimer = dupTimers.current.get(key);
-    if (existingTimer) window.clearTimeout(existingTimer);
+    invalidateRowChecks(key);
+    patch(key, { identityCheck: 'pending', fitPending: false });
     const id = window.setTimeout(() => {
       dupTimers.current.delete(key);
       void recheckDuplicate(key, nextCv);
@@ -420,12 +453,14 @@ export function CvUploadCore({
 
   const replaceRowFile = (key: string, nextFile: File | null) => {
     if (!nextFile) return;
+    invalidateRowChecks(key);
+    const reset = { cv: undefined, dup: null, roleFit: null, partial: undefined, identityCheck: undefined, fitPending: false };
     const problem = cvFileProblem(nextFile);
     if (problem) {
-      patch(key, { file: nextFile, status: 'invalid', problem, cv: undefined, dup: null, roleFit: null, partial: undefined });
+      patch(key, { file: nextFile, status: 'invalid', problem, ...reset });
       return;
     }
-    patch(key, { file: nextFile, status: 'parsing', problem: undefined, cv: undefined, dup: null, roleFit: null, partial: undefined });
+    patch(key, { file: nextFile, status: 'parsing', problem: undefined, ...reset });
     void readRow(key, nextFile);
   };
 
@@ -495,8 +530,9 @@ export function CvUploadCore({
   const failedRows = rows.filter((r) => r.status === 'failed' && r.cv);
   const parsing = rows.some((r) => r.status === 'parsing');
   const doneRows = rows.filter((r) => r.status === 'done');
-  const duplicateCount = readyRows.filter((r) => r.dup?.isDuplicate).length;
-  const issueCount = rows.filter((r) => r.status === 'unreadable' || r.status === 'invalid' || r.status === 'failed').length;
+  const inProgressCount = rows.filter((r) => r.status === 'parsing' || r.status === 'importing' || r.identityCheck === 'pending').length;
+  const issueCount = blockedReadyRows.filter((r) => r.identityCheck !== 'pending').length
+    + rows.filter((r) => r.status === 'unreadable' || r.status === 'invalid' || r.status === 'failed').length;
 
   const screeningQueueIds = useMemo(
     () =>
@@ -618,36 +654,8 @@ export function CvUploadCore({
     if (ok > 0) onImported?.();
   };
 
-  const activeStep: 1 | 2 | 3 | 4 = rows.length === 0 || parsing
-    ? 1
-    : rows.some((r) => Boolean(r.dup?.identityConflict || r.dup?.matches?.length))
-      ? 2
-      : doneRows.length > 0 && readyRows.length === 0
-        ? 4
-        : 3;
-
   const content = (
     <div className="rf2-jimp">
-      {/* 4-step pipeline progress bar */}
-      <div className="rf2-intake__engine-notes" role="region" aria-label="CV upload pipeline steps">
-        <div className="rf2-intake__engine-note" aria-current={activeStep === 1 ? 'step' : undefined}>
-          <strong>1. Extract &amp; review</strong>
-          <span>Check parsing status, contact, work history, skills, education &amp; certifications.</span>
-        </div>
-        <div className="rf2-intake__engine-note" aria-current={activeStep === 2 ? 'step' : undefined}>
-          <strong>2. Check duplicates</strong>
-          <span>Distinguish bank match, existing application on this job, or conflicting identities.</span>
-        </div>
-        <div className="rf2-intake__engine-note" aria-current={activeStep === 3 ? 'step' : undefined}>
-          <strong>3. Review role fit</strong>
-          <span>Compare required/preferred skills, experience &amp; certifications with evidence.</span>
-        </div>
-        <div className="rf2-intake__engine-note" aria-current={activeStep === 4 ? 'step' : undefined}>
-          <strong>4. Decision &amp; save</strong>
-          <span>Capture source, choose Screening / Info / Stop, preview batch &amp; confirm.</span>
-        </div>
-      </div>
-
       {/* Vacancy picker (when opened from Candidates without preselected vacancy) */}
       {!initialJob ? (
         <div className="rf2-jimp__criteria">
@@ -660,6 +668,7 @@ export function CvUploadCore({
           <SelectV2
             label="Target job"
             value={selectedVacancyId}
+            disabled={parsing || busy}
             onChange={(e) => handleVacancySelectionChange(e.target.value)}
           >
             <option value="">Save to Candidate Bank only (no vacancy)</option>
@@ -760,20 +769,21 @@ export function CvUploadCore({
         </p>
       </div>
 
-      {/* Batch source helper + Queue Status Strip */}
       {rows.length > 0 ? (
-        <div className="rf2-jimp__queue-bar">
-          <span>
-            {rows.length} {rows.length === 1 ? 'CV queued' : 'CVs queued'}
-            {readyRows.length ? ` · ${readyRows.length} ready` : ''}
-            {duplicateCount ? ` · ${duplicateCount} duplicate${duplicateCount > 1 ? 's' : ''}` : ''}
-            {issueCount ? ` · ${issueCount} need${issueCount === 1 ? 's' : ''} attention` : ''}
-          </span>
-          <div className="rf2-jimp__card-badges">
+        <>
+          <p className="rf2-jimp__batch-status" role="status" aria-label="CV batch progress">
+            <strong>{rows.length} {rows.length === 1 ? 'CV' : 'CVs'}</strong>
+            <span>{savableRows.length} ready to save</span>
+            {inProgressCount ? <span>{inProgressCount} processing</span> : null}
+            {issueCount ? <span>{issueCount} need attention</span> : null}
+            {doneRows.length ? <span>{doneRows.length} saved</span> : null}
+          </p>
+          <div className="rf2-jimp__queue-bar">
             <SelectV2
               label="Batch source"
               fieldClassName="rf2-sr-label"
               value={batchSource}
+              disabled={parsing || busy}
               onChange={(e) => applyBatchSource(e.target.value)}
             >
               <option value="">Set batch source…</option>
@@ -785,12 +795,12 @@ export function CvUploadCore({
                 fieldClassName="rf2-sr-label"
                 placeholder="Referrer name"
                 value={batchReferrer}
+                disabled={parsing || busy}
                 onChange={(e) => applyBatchSource(batchSource, e.target.value)}
               />
             ) : null}
-            {parsing ? <StatusChip tone="info" label="Extracting CVs…" /> : null}
           </div>
-        </div>
+        </>
       ) : null}
 
       {rows.length ? (
@@ -1029,6 +1039,14 @@ function ImportRow({
   const group = `dup-${row.key}`;
   const decisionGroup = `act-${row.key}`;
   const blocker = rowBlockingReason(row, effectiveVacancyId);
+  let nextAction: string | null = null;
+  if (row.status === 'ready') {
+    if (row.identityCheck === 'pending') nextAction = 'Checking identity';
+    else if (row.identityCheck === 'failed' || row.dup?.identityConflict || row.batchDuplicate) nextAction = 'Resolve identity';
+    else if (existingAppMatch) nextAction = 'Review existing application';
+    else if (blocker) nextAction = 'Complete intake details';
+    else nextAction = 'Ready to save';
+  }
   const roleFit = row.roleFit ?? null;
   const activeChoice: DecisionChoice = effectiveVacancyId ? (row.decisionChoice ?? 'proceed_to_screening') : 'bank_only';
 
@@ -1153,6 +1171,14 @@ function ImportRow({
           {chip}
         </div>
       </div>
+      {nextAction ? <p className="rf2-intake__row-progress" role="status">{nextAction}</p> : null}
+      {row.identityCheck === 'failed' && row.cv ? (
+        <div className="rf2-jimp__row-tools">
+          <ButtonV2 kind="secondary" size="sm" icon={<RefreshCw />} onClick={() => onRecheckDup(row.cv!)}>
+            Recheck identity
+          </ButtonV2>
+        </div>
+      ) : null}
 
       {row.problem ? (
         <p className="rf2-imports__problem" role={row.status === 'failed' ? 'alert' : undefined}>
@@ -1198,46 +1224,6 @@ function ImportRow({
 
       {row.status === 'ready' && row.cv ? (
         <>
-          {/* Step 3: Unified Role Fit Breakdown */}
-          {effectiveVacancyId && roleFit ? (
-            <div className="rf2-jimp__fit-box">
-              <div className="rf2-jimp__fit-head">
-                <span className="rf2-intake__section-title">
-                  <Target aria-hidden="true" />
-                  <span>Role Fit Evaluation</span>
-                </span>
-                <div className="rf2-jimp__card-badges">
-                  {row.cv.clinicalDomain ? <StatusChip tone="neutral" label={row.cv.clinicalDomain} /> : null}
-                  <StatusChip tone={fitBandTone(roleFit.fitBand)} label={roleFit.fitBand} />
-                </div>
-              </div>
-              {roleFit.requirementsStatus === 'requirements_needed' ? (
-                <p className="rf2-jtable__sub">Requirements needed on this vacancy before scoring role fit.</p>
-              ) : (
-                <div className="rf2-intake__fit-groups">
-                  <div className="rf2-intake__fit-col">
-                    <p className="rf2-intake__fit-col-title">Evidence found ({evidenceFound.length})</p>
-                    {evidenceFound.length > 0 ? evidenceFound.map((c) => (
-                      <span key={c.key} className="rf2-intake__kw" data-kind="match">✓ {c.label}</span>
-                    )) : <span className="rf2-jtable__sub">None yet</span>}
-                  </div>
-                  <div className="rf2-intake__fit-col">
-                    <p className="rf2-intake__fit-col-title">Confirmation needed ({confirmationNeeded.length})</p>
-                    {confirmationNeeded.length > 0 ? confirmationNeeded.map((c) => (
-                      <span key={c.key} className="rf2-intake__kw" title={c.detail}>? {c.label}</span>
-                    )) : <span className="rf2-jtable__sub">None</span>}
-                  </div>
-                  <div className="rf2-intake__fit-col">
-                    <p className="rf2-intake__fit-col-title">Missing requirements ({missingReqs.length})</p>
-                    {missingReqs.length > 0 ? missingReqs.map((c) => (
-                      <span key={c.key} className="rf2-intake__kw" data-kind="missing">− {c.label}</span>
-                    )) : <span className="rf2-jtable__sub">None</span>}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : null}
-
           {/* Step 1 Summary: Extracted Fields */}
           <dl className="rf2-imports__parsed">
             <div><dt>Name</dt><dd>{name ? `${name.firstName} ${name.lastName}`.trim() : '—'}</dd></div>
@@ -1451,7 +1437,7 @@ function ImportRow({
             </p>
           ) : null}
 
-          {row.dup?.identityConflict ? (
+          {row.dup?.identityConflict && !row.identityCheck ? (
             <div className="rf2-inline-note" data-tone="danger" role="alert">
               <ShieldAlert aria-hidden="true" />{' '}
               <span>
@@ -1462,13 +1448,13 @@ function ImportRow({
             </div>
           ) : null}
 
-          {row.dup?.isDuplicate && !row.dup.identityConflict ? (
+          {row.dup?.isDuplicate && !row.dup.identityConflict && !row.identityCheck ? (
             <fieldset className="rf2-dup" data-testid={!existingAppMatch ? 'candidate-exists' : undefined}>
               <legend className="rf2-dup__legend">
                 <TriangleAlert aria-hidden="true" />{' '}
                 {existingAppMatch
                   ? 'Candidate already has an application on this vacancy.'
-                  : 'Already in the candidate bank. The existing candidate record will be reused for this vacancy.'}
+                  : 'Already in the candidate bank. The existing candidate record will be reused.'}
               </legend>
               {row.dup.matches.map((m) => (
                 <div key={m.candidateId} className="rf2-dup__opt">
@@ -1499,8 +1485,49 @@ function ImportRow({
             </fieldset>
           ) : null}
 
+          {/* Step 3: Unified Role Fit Breakdown */}
+          {row.fitPending ? <p className="rf2-jtable__sub" role="status">Checking role fit…</p> : null}
+          {effectiveVacancyId && roleFit && !row.identityCheck ? (
+            <div className="rf2-jimp__fit-box">
+              <div className="rf2-jimp__fit-head">
+                <span className="rf2-intake__section-title">
+                  <Target aria-hidden="true" />
+                  <span>Role Fit Evaluation</span>
+                </span>
+                <div className="rf2-jimp__card-badges">
+                  {row.cv.clinicalDomain ? <StatusChip tone="neutral" label={row.cv.clinicalDomain} /> : null}
+                  <StatusChip tone={fitBandTone(roleFit.fitBand)} label={roleFit.fitBand} />
+                </div>
+              </div>
+              {roleFit.requirementsStatus === 'requirements_needed' ? (
+                <p className="rf2-jtable__sub">Requirements needed on this vacancy before scoring role fit.</p>
+              ) : (
+                <div className="rf2-intake__fit-groups">
+                  <div className="rf2-intake__fit-col">
+                    <p className="rf2-intake__fit-col-title">Evidence found ({evidenceFound.length})</p>
+                    {evidenceFound.length > 0 ? evidenceFound.map((c) => (
+                      <span key={c.key} className="rf2-intake__kw" data-kind="match">✓ {c.label}</span>
+                    )) : <span className="rf2-jtable__sub">None yet</span>}
+                  </div>
+                  <div className="rf2-intake__fit-col">
+                    <p className="rf2-intake__fit-col-title">Confirmation needed ({confirmationNeeded.length})</p>
+                    {confirmationNeeded.length > 0 ? confirmationNeeded.map((c) => (
+                      <span key={c.key} className="rf2-intake__kw" title={c.detail}>? {c.label}</span>
+                    )) : <span className="rf2-jtable__sub">None</span>}
+                  </div>
+                  <div className="rf2-intake__fit-col">
+                    <p className="rf2-intake__fit-col-title">Missing requirements ({missingReqs.length})</p>
+                    {missingReqs.length > 0 ? missingReqs.map((c) => (
+                      <span key={c.key} className="rf2-intake__kw" data-kind="missing">− {c.label}</span>
+                    )) : <span className="rf2-jtable__sub">None</span>}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+
           {/* Step 4: Source, Referrer & Per-Candidate First Decision */}
-          {!existingAppMatch && !row.dup?.identityConflict ? (
+          {!existingAppMatch && !row.dup?.identityConflict && !row.batchDuplicate ? (
             <div className="rf2-intake__decision-box">
               <div className="rf2-intake__grid">
                 <SelectV2

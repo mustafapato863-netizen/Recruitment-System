@@ -267,15 +267,17 @@ export function OperationalReportsPanel({
   filters,
   defaultOpen = true,
   initialTab = 'vacancy',
+  activeTab,
   onReportStateChange,
 }: {
   filters: OperationalReportsFilter;
   defaultOpen?: boolean;
   initialTab?: 'monthly' | 'vacancy' | 'activity';
+  activeTab?: 'monthly' | 'vacancy' | 'activity';
   onReportStateChange?: (open: boolean, tab: 'monthly' | 'vacancy' | 'activity') => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const [tab, setTab] = useState<'monthly' | 'vacancy' | 'activity'>(initialTab);
+  const [localTab, setTab] = useState<'monthly' | 'vacancy' | 'activity'>(initialTab);
   const [monthlyData, setMonthlyData] = useState<MonthlyManagerReportResponse | null>(null);
   const [vacancyData, setVacancyData] = useState<VacancyTrackerResponse | null>(null);
   const [activityData, setActivityData] = useState<CandidateActivityResponse | null>(null);
@@ -285,10 +287,11 @@ export function OperationalReportsPanel({
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  const tab = activeTab ?? localTab;
   const queryStr = buildQuery(filters);
 
   const selectTab = (nextTab: 'monthly' | 'vacancy' | 'activity', nextOpen = true) => {
-    setTab(nextTab);
+    if (activeTab === undefined) setTab(nextTab);
     setOpen(nextOpen);
     onReportStateChange?.(nextOpen, nextTab);
   };
@@ -378,7 +381,7 @@ export function OperationalReportsPanel({
                   aria-selected={tab === 'monthly'}
                   onClick={() => selectTab('monthly', true)}
                 >
-                  Monthly Manager Report
+                  {activeTab ? 'Summary' : 'Monthly Manager Report'}
                 </button>
                 <button
                   type="button"

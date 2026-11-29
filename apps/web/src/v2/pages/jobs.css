@@ -389,6 +389,12 @@
 [data-ui='v2'] .rf2-open .rf2-jcard[data-tone='neutral'] { border-top-color: var(--rf2-divider); }
 [data-ui='v2'] .rf2-open .rf2-jcard__act { justify-content: stretch; }
 [data-ui='v2'] .rf2-open .rf2-jcard__act .rf2-btn { width: 100%; justify-content: center; }
+[data-ui='v2'] .rf2-open .rf2-jcard__act--stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--rf2-space-1); }
+[data-ui='v2'] .rf2-jcard__secondary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rf2-space-1); }
+[data-ui='v2'] .rf2-open .rf2-jcard__secondary > .rf2-btn { flex: 1 1 auto; width: auto; }
+[data-ui='v2'] .rf2-jcard__more { margin-inline-start: auto; }
+[data-ui='v2'] .rf2-jcard__more > button { min-height: 44px; }
+[data-ui='v2'] .rf2-open .rf2-jcard__act--stack .rf2-btn { min-height: 44px; white-space: normal; text-align: center; }
 @media (max-width: 767px) {
   [data-ui='v2'] .rf2-jcard { padding: var(--rf2-space-1-5); }
   [data-ui='v2'] .rf2-jcard__act .rf2-btn { width: 100%; }

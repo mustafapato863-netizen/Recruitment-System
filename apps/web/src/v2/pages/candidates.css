@@ -17,6 +17,14 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cand__hero > .rf2-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  text-decoration: none;
 }
 
 [data-ui='v2'] .rf2-cand .rf2-cand__visible-title {
@@ -55,170 +63,6 @@
   align-items: center;
   gap: 10px;
   margin-inline-start: auto;
-}
-
-/* CV Intake & What Happens Next Split Banner Card */
-[data-ui='v2'] .rf2-cand__intake-banner {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
-  gap: 14px;
-  padding: 14px 16px;
-  border: 1px solid var(--rf2-divider);
-  border-radius: var(--rf2-radius-card);
-  background: var(--rf2-card);
-  box-shadow: var(--rf2-card-shadow);
-}
-
-[data-ui='v2'] .rf2-cand__intake-left {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  padding-right: 14px;
-  border-right: 1px solid var(--rf2-divider);
-}
-
-[data-ui='v2'] .rf2-cand__intake-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-[data-ui='v2'] .rf2-cand__intake-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
-  background: rgba(37, 99, 235, 0.1);
-  color: #2563eb;
-  flex: none;
-}
-
-[data-ui='v2'] .rf2-cand__intake-icon svg {
-  width: 22px;
-  height: 22px;
-}
-
-[data-ui='v2'] .rf2-cand__intake-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--rf2-ink);
-}
-
-[data-ui='v2'] .rf2-cand__intake-desc {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--rf2-muted);
-}
-
-[data-ui='v2'] .rf2-cand__intake-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-[data-ui='v2'] .rf2-cand__intake-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 6px 18px;
-  border-radius: 9px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: none;
-  cursor: pointer;
-  transition: filter 120ms ease, background-color 120ms ease;
-}
-
-[data-ui='v2'] .rf2-cand__intake-btn svg {
-  width: 15px;
-  height: 15px;
-}
-
-[data-ui='v2'] .rf2-cand__intake-btn--primary {
-  border: 0;
-  background: var(--rf2-action);
-  color: #ffffff;
-}
-
-[data-ui='v2'] .rf2-cand__intake-btn--primary:hover {
-  filter: brightness(0.95);
-}
-
-[data-ui='v2'] .rf2-cand__intake-btn--secondary {
-  border: 1px solid var(--rf2-divider);
-  background: var(--rf2-surface);
-  color: var(--rf2-ink);
-}
-
-[data-ui='v2'] .rf2-cand__intake-btn--secondary:hover {
-  background: var(--rf2-neutral-tint);
-}
-
-[data-ui='v2'] .rf2-cand__intake-foot {
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--rf2-muted);
-}
-
-[data-ui='v2'] .rf2-cand__intake-right {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: rgba(37, 99, 235, 0.05);
-}
-
-[data-ui='v2'] .rf2-cand__next-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-[data-ui='v2'] .rf2-cand__next-icon {
-  display: inline-flex;
-  color: #2563eb;
-}
-
-[data-ui='v2'] .rf2-cand__next-icon svg {
-  width: 18px;
-  height: 18px;
-}
-
-[data-ui='v2'] .rf2-cand__steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-[data-ui='v2'] .rf2-cand__steps li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12.5px;
-  color: var(--rf2-ink-2);
-}
-
-[data-ui='v2'] .rf2-cand__step-num {
-  display: inline-grid;
-  place-items: center;
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  background: rgba(37, 99, 235, 0.14);
-  color: #2563eb;
-  font-size: 11px;
-  font-weight: 800;
-  flex: none;
 }
 
 /* Filter Bar */
@@ -563,18 +407,6 @@
 [data-ui='v2'] .rf2-cand__label { display: none; }
 [data-ui='v2'] .rf2-cand__bound { margin: 0; padding: var(--rf2-space-1) var(--rf2-space-1-5); background: var(--rf2-warning-tint); color: var(--rf2-warning); font-size: var(--rf2-text-label); }
 [data-ui='v2'] .rf2-cand [aria-label='Bank'] > .rf2-inline-note { margin: 12px 16px 0; }
-
-@media (max-width: 980px) {
-  [data-ui='v2'] .rf2-cand__intake-banner {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  [data-ui='v2'] .rf2-cand__intake-left {
-    padding-right: 0;
-    border-right: 0;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--rf2-divider);
-  }
-}
 
 @media (max-width: 767px) {
   [data-ui='v2'] .rf2-cand { min-width: 0; max-width: 100%; }
