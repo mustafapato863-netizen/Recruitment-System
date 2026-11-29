@@ -1010,6 +1010,32 @@
   background: var(--rf2-neutral-tint);
 }
 
+[data-ui='v2'] .rf2-jimp__batch-status {
+  position: sticky;
+  top: 64px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rf2-space-0-5) var(--rf2-space-1-5);
+  margin: 0;
+  padding: var(--rf2-space-1) var(--rf2-space-1-5);
+  border: 1px solid var(--rf2-divider);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-card);
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-caption);
+}
+
+[data-ui='v2'] .rf2-drawer__body .rf2-jimp__batch-status { top: 0; }
+
+[data-ui='v2'] .rf2-intake__row-progress {
+  margin: 0;
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-label);
+  font-weight: var(--rf2-weight-label);
+}
+
 [data-ui='v2'] .rf2-jimp__queue-bar {
   display: flex;
   flex-wrap: wrap;

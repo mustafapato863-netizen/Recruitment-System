@@ -290,4 +290,32 @@ describe('Slice 4B — Consolidated Monthly Manager Report & Excel Reconciliatio
     const outreachArg = prisma.candidateOutreach.findMany.mock.calls[0]?.[0];
     expect(outreachArg.where.invitedById).toEqual({ in: ['rec-1'] });
   });
+
+  it('intersects job and recruiter filters with manager reporting scope in the report and Excel export', async () => {
+    const prisma = {
+      user: { findMany: vi.fn().mockResolvedValue([{ id: 'rec-1', managerId: 'mgr-1' }, { id: 'rec-2', managerId: 'mgr-1' }]) },
+      vacancyRequest: { findMany: vi.fn().mockResolvedValue([]) },
+      application: { findMany: vi.fn().mockResolvedValue([]) },
+      candidateOutreach: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const manager = { ...recruiterUser, userId: 'mgr-1', roleCodes: ['TALENT_MANAGER'] };
+    const filter = { month: '2026-10', ownerId: 'rec-1', vacancyId: 'vac-1', departmentId: 'dep-1' };
+    const service = new ReportsService(prisma as never);
+    await service.getMonthlyManagerReport('org-1', filter, manager);
+    await service.exportMonthlyManagerExcel('org-1', filter, manager);
+
+    const requestFilter = prisma.vacancyRequest.findMany.mock.calls[0][0].where;
+    expect(requestFilter).toMatchObject({ organizationId: 'org-1', vacancy: { id: 'vac-1' }, departmentId: 'dep-1' });
+    expect(requestFilter.AND).toEqual([
+      expect.objectContaining({ OR: expect.arrayContaining([{ vacancy: { primaryRecruiterId: 'rec-1' } }]) }),
+      expect.objectContaining({ OR: expect.arrayContaining([{ vacancy: { primaryRecruiterId: { in: ['mgr-1', 'rec-1', 'rec-2'] } } }]) }),
+    ]);
+    const outreachFilter = prisma.candidateOutreach.findMany.mock.calls[0][0].where;
+    expect(outreachFilter).toMatchObject({ vacancyId: 'vac-1', invitedById: { in: ['rec-1'] } });
+    expect(prisma.candidateOutreach.findMany.mock.calls[1][0].where).toEqual(outreachFilter);
+    expect(prisma.vacancyRequest.findMany.mock.calls[1][0].where).toEqual(requestFilter);
+
+    await service.getMonthlyManagerReport('org-1', { ...filter, ownerId: 'outside-team' }, manager);
+    expect(prisma.candidateOutreach.findMany.mock.calls[2][0].where.invitedById).toEqual({ in: [] });
+  });
 });

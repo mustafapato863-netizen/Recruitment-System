@@ -179,7 +179,10 @@ describe('Slice 4 — Monthly Manager Report & Role Workspaces', () => {
     revokeUrl.mockRestore();
   });
 
-  it('restores report=monthly, dept, and owner filters in TeamResultV2 from URL parameters', async () => {
+  it('uses the explicit report month and filters for both preview and Excel when the overview is weekly', async () => {
+    const user = userEvent.setup();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    api.downloadFileApi.mockResolvedValue({ blob: new Blob(['xlsx']), filename: 'manager.xlsx' });
     api.getApi.mockImplementation(async (path: string) => {
       if (path.startsWith('/results/team')) {
         return {
@@ -218,7 +221,7 @@ describe('Slice 4 — Monthly Manager Report & Role Workspaces', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/reports?month=2026-10&site=br-1&dept=dep-1&owner=rec-1&report=monthly']}>
+      <MemoryRouter initialEntries={['/reports?period=weekly&week=2026-W46&month=2026-10&site=br-1&dept=dep-1&owner=rec-1&job=vac-1&report=monthly']}>
         <Routes>
           <Route path="/reports" element={<TeamResultV2 />} />
         </Routes>
@@ -226,9 +229,22 @@ describe('Slice 4 — Monthly Manager Report & Role Workspaces', () => {
     );
 
     expect(await screen.findByTestId('monthly-manager-report')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(api.getApi).toHaveBeenCalledWith('/reports/monthly-manager?month=2026-10&branchId=br-1&departmentId=dep-1&ownerId=rec-1'),
-    );
+    expect(screen.getByRole('tab', { name: 'Monthly Manager Report', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Period' })).toHaveValue('2026-10');
+    expect(screen.queryByRole('button', { name: 'Weekly' })).not.toBeInTheDocument();
+    const query = '?month=2026-10&branchId=br-1&departmentId=dep-1&ownerId=rec-1&vacancyId=vac-1';
+    expect(api.getApi).toHaveBeenCalledWith(`/reports/monthly-manager${query}`);
+    await user.click(screen.getByRole('button', { name: 'Export Excel (.xlsx)' }));
+    await waitFor(() => expect(api.downloadFileApi).toHaveBeenCalledWith(
+      `/reports/monthly-manager/export.xlsx${query}`,
+      'monthly-manager-report.xlsx',
+    ));
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
+    expect(screen.getByRole('button', { name: 'Weekly' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('combobox', { name: 'Period' })).toHaveValue('2026-W46');
+    expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Recruiter' })).not.toBeInTheDocument();
+    click.mockRestore();
   });
 
   it('displays vacancy blocker, allows saving a job-wide blocker, and shows application owner column on JobPipelineV2', async () => {

@@ -130,7 +130,7 @@ describe('M4 Team results (B8 /results/team & in-page target workspace)', () => 
     expect(screen.queryByRole('heading', { name: 'Reports & analysis' })).toBeNull();
     expect(screen.getByTestId('team-results-context')).toHaveTextContent(`Direct reports · 3 employees · ${monthLabel(cairoMonth())}`);
 
-    expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
     expect(api.getApi).toHaveBeenCalledWith(`/results/team?periodType=monthly&periodKey=${cairoMonth()}&month=${cairoMonth()}`);
     expect(urls()).toEqual(windowFor(cairoMonth()));
 
@@ -159,12 +159,25 @@ describe('M4 Team results (B8 /results/team & in-page target workspace)', () => 
     expect(screen.getByRole('heading', { name: 'Hiring analysis' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Hiring funnel' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Actual vs target' })).toBeInTheDocument();
-    expect(screen.getByText('Overdue follow-ups history')).toBeInTheDocument();
     expect(screen.getByText('How these measures are counted')).toBeInTheDocument();
 
     expect(container.textContent).not.toMatch(/999999|#\d|75(?:\.0)?%/);
     expect(container.textContent).not.toMatch(/vs previous/i);
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('shows overdue follow-ups in their own keyboard-accessible view', async () => {
+    const user = userEvent.setup();
+    renderAt();
+    const overview = await screen.findByRole('tab', { name: 'Overview' });
+    overview.focus();
+    await user.keyboard('{End}');
+    const followUps = screen.getByRole('tab', { name: 'Follow-ups', selected: true });
+    expect(followUps).toHaveFocus();
+    const panel = await screen.findByRole('tabpanel', { name: 'Follow-ups' });
+    expect(await within(panel).findByText('Overdue follow-ups history')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Hiring analysis' })).not.toBeInTheDocument();
   });
 
   it('avoids undefined percentage comparisons when previous value is zero and shows delta when previous is positive', async () => {
@@ -246,7 +259,8 @@ describe('M4 Team results (B8 /results/team & in-page target workspace)', () => 
     renderAt();
     expect(await screen.findByText(`No applications in ${monthLabel(cairoMonth())}.`)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Actual vs target' })).toBeInTheDocument();
-    expect(screen.getByText(`No overdue follow-ups in ${monthLabel(cairoMonth())}.`)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Follow-ups' }));
+    expect(await screen.findByText(`No overdue follow-ups in ${monthLabel(cairoMonth())}.`)).toBeVisible();
   });
 
   it('sends the selected site as branchId and keeps the team scope on direct reports', async () => {
@@ -417,22 +431,22 @@ describe('M4 Team results (B8 /results/team & in-page target workspace)', () => 
     api.getApi.mockRejectedValueOnce(new ApiError(403, 'no reports'));
     const { unmount } = renderAt();
     expect(await screen.findByText(/Nobody reports to you yet/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
     unmount();
 
     api.getApi.mockRejectedValueOnce(new ApiError(404, 'nf'));
     const r2 = renderAt();
     expect(await screen.findByText('Team result is not available yet')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
     r2.unmount();
 
     api.getApi.mockRejectedValueOnce(new ApiError(500, 'Down'));
     renderAt();
     expect(await screen.findByRole('alert')).toHaveTextContent('Down');
-    expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
     await u.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('table', { name: 'Team targets & progress' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
   });
 
   it('Export downloads the month’s visible names and measures and leaves the salary figure out', async () => {
@@ -452,7 +466,7 @@ describe('M4 Team results (B8 /results/team & in-page target workspace)', () => 
     renderAt();
     await screen.findByRole('table', { name: 'Team targets & progress' });
     const callsBefore = api.getApi.mock.calls.length;
-    await u.click(screen.getByRole('button', { name: 'Export' }));
+    await u.click(screen.getByRole('button', { name: 'Export CSV' }));
     expect(click).toHaveBeenCalledOnce();
     expect(download).toBe(`team-result-${cairoMonth()}.csv`);
     expect(api.getApi).toHaveBeenCalledTimes(callsBefore);

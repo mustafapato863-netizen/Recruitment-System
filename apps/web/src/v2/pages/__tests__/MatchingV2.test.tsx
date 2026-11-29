@@ -183,7 +183,9 @@ describe('E23 Candidates', () => {
     expect(btn()).toBeNull();
     await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Saleh (Laravel Backend Engineer)' }));
     expect(btn()).toBeNull();
-    expect(screen.getByRole('button', { name: 'Compare on skills' })).toHaveAccessibleDescription('Compare works within one job; select people on the same job.');
+    const guidance = screen.getByText('Compare works within one job; select people on the same job.');
+    expect(guidance).toBeVisible();
+    expect(guidance).toHaveAttribute('role', 'status');
     await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Saleh (Laravel Backend Engineer)' }));
     await u.click(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' }));
     expect(btn()).toHaveAttribute('href', '/candidates/compare?job=v1&ids=c-a7,c-a4');

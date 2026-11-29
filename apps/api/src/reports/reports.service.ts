@@ -1915,6 +1915,7 @@ export class ReportsService {
       ...(query.branchId ? { branchId: query.branchId } : {}),
       ...(query.departmentId ? { departmentId: query.departmentId } : {}),
       ...(query.positionId ? { positionId: query.positionId } : {}),
+      ...(query.vacancyId ? { vacancy: { id: query.vacancyId } } : {}),
       ...(ownerFilter ? {
         OR: [
           { requesterId: ownerFilter },
@@ -2395,24 +2396,23 @@ export class ReportsService {
       ...(query.branchId ? { branchId: query.branchId } : {}),
       ...(query.departmentId ? { departmentId: query.departmentId } : {}),
       ...(query.positionId ? { positionId: query.positionId } : {}),
-      ...(ownerFilter ? {
-        AND: [{
+      ...(query.vacancyId ? { vacancy: { id: query.vacancyId } } : {}),
+      AND: [
+        ...(ownerFilter ? [{
           OR: [
             { requesterId: ownerFilter },
             { assignedEmployeeId: ownerFilter },
             { vacancy: { primaryRecruiterId: ownerFilter } },
           ],
-        }],
-      } : {}),
-      ...(allowedOwnerIds ? {
-        AND: [{
+        }] : []),
+        ...(allowedOwnerIds ? [{
           OR: [
             { requesterId: { in: allowedOwnerIds } },
             { assignedEmployeeId: { in: allowedOwnerIds } },
             { vacancy: { primaryRecruiterId: { in: allowedOwnerIds } } },
           ],
-        }],
-      } : {}),
+        }] : []),
+      ],
     };
 
     const rawRequests = typeof this.prisma.vacancyRequest?.findMany === 'function'
@@ -2611,8 +2611,9 @@ export class ReportsService {
           where: {
             organizationId,
             invitedAt: { gte: range.from, lt: range.to },
-            ...(ownerFilter ? { invitedById: ownerFilter } : {}),
-            ...(allowedOwnerIds ? { invitedById: { in: allowedOwnerIds } } : {}),
+            ...(allowedOwnerIds
+              ? { invitedById: { in: ownerFilter ? allowedOwnerIds.filter((id) => id === ownerFilter) : allowedOwnerIds } }
+              : ownerFilter ? { invitedById: ownerFilter } : {}),
             ...(query.vacancyId ? { vacancyId: query.vacancyId } : {}),
             ...(query.branchId || query.departmentId || query.positionId
               ? {

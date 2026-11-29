@@ -638,7 +638,7 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
       <div className="rf2-mywork__hero">
         <div className="rf2-mywork__hero-copy">
           <p className="rf2-mywork__welcome"><ClipboardCheck aria-hidden="true" />{welcomeLine(user?.displayName)}</p>
-          <p className="rf2-mywork__subtitle">Your targets, next actions, and interviews in one place.</p>
+          <p className="rf2-mywork__subtitle">Your next actions, interviews, and targets.</p>
         </div>
         {data ? (
           <div className="rf2-mywork__day">
@@ -683,8 +683,6 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
 
       {data ? (
         <>
-          <MyWorkTargets today={data.today} employeeId={user?.id} period={params.get('targetPeriod') === 'weekly' ? 'weekly' : 'monthly'} onPeriod={(period) => updateParams((next) => { if (period === 'weekly') next.set('targetPeriod', period); else next.delete('targetPeriod'); })} returnTo={pageReturn} canOpenFile={Boolean(hrefCtx.canOpenFile)} refreshKey={attempt} />
-
           <div className="rf2-mywork__toolbar">
             <TabsV2 items={tabs} activeKey={tab} onChange={setTab} ariaLabel="My Work sections" />
           </div>
@@ -701,6 +699,7 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
             {tab === 'interviews' ? <InterviewPanel rows={data.upcomingInterviews} f={f} ctx={hrefCtx} /> : null}
             {tab === 'joining' ? <JoiningPanel rows={data.joiningSoon} canOpenFile={Boolean(hrefCtx.canOpenFile)} f={f} returnTo={pageReturn} /> : null}
           </div>
+          <MyWorkTargets today={data.today} employeeId={user?.id} period={params.get('targetPeriod') === 'weekly' ? 'weekly' : 'monthly'} onPeriod={(period) => updateParams((next) => { if (period === 'weekly') next.set('targetPeriod', period); else next.delete('targetPeriod'); })} returnTo={pageReturn} canOpenFile={Boolean(hrefCtx.canOpenFile)} refreshKey={attempt} />
           <WorkflowShortcutsV2 seat="employee" />
         </>
       ) : null}
