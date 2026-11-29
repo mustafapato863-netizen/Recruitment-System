@@ -471,7 +471,7 @@ describe('CV Bank truthful records', () => {
 
     await user.clear(nationality);
     await user.type(nationality, 'Brazil');
-    await user.click(within(dialog).getByRole('option', { name: 'Brazil', exact: true }));
+    await user.click(within(dialog).getByRole('option', { name: /^Brazil$/ }));
     await user.click(save);
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/candidates/cand-6', expect.objectContaining({ nationality: 'Brazil' })));
   });
