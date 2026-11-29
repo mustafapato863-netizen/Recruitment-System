@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, BriefcaseBusiness, Building2, Layers, RotateCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Building2, FileUp, Layers, RotateCw, Sparkles } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { ACCEPTING_JOB_STATUSES, isRedactedJob, jobTitle, loadJobBoard, type JobDetail } from '../api/jobs';
 import { CvIntakeEngineCore } from '../drawers/CvIntakeEngineDrawer';
@@ -111,7 +111,7 @@ export function UploadCvPageV2() {
   const accepting = job ? ACCEPTING_JOB_STATUSES.includes(job.status) : true;
 
   return (
-    <div className="rf2-jobs">
+    <div className="rf2-jobs rf2-intake-workspace">
       <nav aria-label="Breadcrumb" className="rf2-crumbs">
         {job ? (
           <>
@@ -133,7 +133,7 @@ export function UploadCvPageV2() {
       <section className="rf2-panel rf2-jobhead" aria-label="CV intake header">
         <div className="rf2-jobhead__top">
           <div className="rf2-jobhead__id">
-            <span className="rf2-jobhead__mark" aria-hidden="true"><BriefcaseBusiness /></span>
+            <span className="rf2-jobhead__mark" aria-hidden="true"><FileUp /></span>
             <div className="rf2-jobhead__copy">
               <h1 className="rf2-jobhead__title">
                 {job ? `Upload CVs — ${title}` : 'CV Intake & Profile Extraction'}{' '}
@@ -147,7 +147,7 @@ export function UploadCvPageV2() {
                 </p>
               ) : (
                 <p className="rf2-jobhead__meta">
-                  <span>Automated entity parsing, duplicate identity resolution, AI open-job matching, and candidate ingestion.</span>
+                  <span>Upload CVs, review extracted profiles, and match candidates to open jobs.</span>
                 </p>
               )}
             </div>
@@ -165,7 +165,7 @@ export function UploadCvPageV2() {
           action={<Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={backHref}>Back to {title}</Link>}
         />
       ) : (
-        <section className="rf2-panel" aria-label="CV upload workspace">
+        <section className="rf2-panel rf2-intake-workspace__panel" aria-label="CV upload workspace">
           <div className="rf2-intake__mode-bar">
             <div className="rf2-seg" role="tablist" aria-label="CV intake mode">
               <button

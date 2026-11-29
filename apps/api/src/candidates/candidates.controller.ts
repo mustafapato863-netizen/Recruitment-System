@@ -164,7 +164,7 @@ export class CandidatesController {
   fillFromCv(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body?: { documentId?: string; parsed?: Record<string, unknown> },
+    @Body() body?: { documentId?: string; parsed?: Record<string, unknown>; nationality?: string },
   ) {
     return this.candidateFill.fillFromCv(user, id, body);
   }

@@ -1,3 +1,5 @@
+import { nationalityIdentity } from '../../../../packages/validation/src/nationalities';
+import { normalizeResumeSkills } from '../../../../packages/validation/src/resume-parser';
 import type { ExtractedCandidate } from '@recruitflow/contracts';
 import { catalogKey } from '../master-data/catalog-normalization';
 import { contactKeys, normalizeEmailKey, normalizePhoneKey } from './contact-keys';
@@ -37,7 +39,7 @@ function incomingStructured(parsed: ExtractedCandidate, field: (typeof STRUCTURE
  * Same rules as the import link path (B6): email/phone compared by normalized key, text case-insensitively,
  * list fields (certifications, languages) fill an empty list only, skills are added (never removed).
  */
-export function planFillFromCv(existing: Existing, parsed: ExtractedCandidate): FillPlan {
+export function planFillFromCv(existing: Existing, parsed: ExtractedCandidate, nationality?: string): FillPlan {
   const data: Record<string, unknown> = {};
   const filled: string[] = [];
   const conflicts: FillConflict[] = [];
@@ -46,7 +48,7 @@ export function planFillFromCv(existing: Existing, parsed: ExtractedCandidate): 
     firstName: str(parsed.firstName), lastName: str(parsed.lastName), email, phone: str(parsed.phone),
     currentTitle: str(parsed.title), currentCompany: str(parsed.currentCompany),
     experienceYears: typeof parsed.experienceYears === 'number' && Number.isFinite(parsed.experienceYears) ? Math.round(parsed.experienceYears) : null,
-    location: str(parsed.location), summary: str(parsed.summary),
+    location: str(parsed.location), summary: str(parsed.summary), nationality: str(nationality),
   };
   for (const [field, value] of Object.entries(scalars)) {
     if (value === null) continue;
@@ -54,6 +56,7 @@ export function planFillFromCv(existing: Existing, parsed: ExtractedCandidate): 
     if (isEmpty(current)) { data[field] = value; filled.push(field); continue; }
     const same = field === 'email' ? normalizeEmailKey(String(current)) === value
       : field === 'phone' ? normalizePhoneKey(String(current)) === normalizePhoneKey(String(value))
+      : field === 'nationality' ? nationalityIdentity(String(current)) === nationalityIdentity(String(value))
       : String(current).trim().toLowerCase() === String(value).trim().toLowerCase();
     if (!same) conflicts.push({ field, existing: current, incoming: value });
   }
@@ -66,7 +69,10 @@ export function planFillFromCv(existing: Existing, parsed: ExtractedCandidate): 
     if (!same) conflicts.push({ field, existing: current, incoming: clean });
   }
   const skills = [...(existing.skills ?? [])];
-  for (const sk of parsed.skills ?? []) if (typeof sk === 'string' && sk.trim() && !skills.some((x) => catalogKey(x) === catalogKey(sk))) skills.push(sk.trim());
+  const existingKeys = new Set(normalizeResumeSkills(skills).map((skill) => skill.toLowerCase()));
+  for (const skill of normalizeResumeSkills(Array.isArray(parsed.skills) ? parsed.skills : [])) {
+    if (!existingKeys.has(skill.toLowerCase())) skills.push(skill);
+  }
   if (skills.length !== (existing.skills ?? []).length) { data.skills = skills; filled.push('skills'); }
   const currentMeta = metadataObject(existing.metadata);
   if (existing.metadata == null || currentMeta) {

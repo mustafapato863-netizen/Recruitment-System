@@ -18,6 +18,19 @@ describe('E3 fill-from-cv plan', () => {
   it('nothing parsed → nothing filled', () => {
     expect(planFillFromCv({ firstName: 'A', skills: [] }, {})).toEqual({ data: {}, filled: [], conflicts: [] });
   });
+  it('fills a missing nationality and preserves existing values on link', () => {
+    expect(planFillFromCv({ nationality: null }, {}, 'Brazil').data).toEqual({ nationality: 'Brazil' });
+    expect(planFillFromCv({ nationality: 'Brazilian' }, {}, 'Brazil').conflicts).toEqual([]);
+    expect(planFillFromCv({ nationality: 'Egyptian' }, {}, 'Brazil')).toMatchObject({
+      data: {},
+      filled: [],
+      conflicts: [{ field: 'nationality', existing: 'Egyptian', incoming: 'Brazil' }],
+    });
+  });
+  it('adds new skills without duplicating aliases already on the profile', () => {
+    const plan = planFillFromCv({ skills: ['javascript', 'MSSQL'] }, { skills: ['JavaScript', 'SQL Server', 'Python'] });
+    expect(plan.data.skills).toEqual(['javascript', 'MSSQL', 'Python']);
+  });
   it('shared code list has APPLICATION_EXISTS, COMPARE_COUNT, COMPARE_CANDIDATE_NOT_FOUND', () => {
     for (const c of ['APPLICATION_EXISTS', 'COMPARE_COUNT', 'COMPARE_CANDIDATE_NOT_FOUND']) expect(errorCodes as readonly string[]).toContain(c);
   });

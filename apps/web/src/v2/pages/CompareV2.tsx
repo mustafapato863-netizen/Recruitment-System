@@ -556,14 +556,10 @@ function CompareCandidatesStudio() {
               <ArrowLeft aria-hidden="true" /> Back to Candidates
             </Link>
           </div>
-          <h1 className="rf2-cstudio__title">Compare candidates</h1>
+          <h1 className="rf2-cstudio__title"><span className="rf2-cstudio__heading-icon"><Scale aria-hidden="true" /></span>Compare candidates</h1>
           <p className="rf2-cstudio__subtitle">
-            Compare actual candidate skills evidence, certifications, experience, and screening notes against live job requirements.
+            Review candidate evidence against the selected job’s requirements.
           </p>
-        </div>
-        <div className="rf2-cstudio__hero-badge" aria-label="Compare on skills mode">
-          <Scale aria-hidden="true" />
-          <span>Live evidence comparison</span>
         </div>
       </div>
 
@@ -656,7 +652,7 @@ function CompareCandidatesStudio() {
                 <div className="rf2-cstudio__job-meta">
                   <span className="rf2-cstudio__job-meta-item"><MapPin aria-hidden="true" /><span>{selectedJob.site}</span></span>
                   <span className="rf2-cstudio__job-meta-item"><Building2 aria-hidden="true" /><span>{selectedJob.department}</span></span>
-                  <span className="rf2-cstudio__job-meta-item"><Users aria-hidden="true" /><span>{selectedJob.seats} seats</span></span>
+                  <span className="rf2-cstudio__job-meta-item"><Users aria-hidden="true" /><span>{selectedJob.seats} {selectedJob.seats === 1 ? 'seat' : 'seats'}</span></span>
                   <span className="rf2-cstudio__job-meta-item"><Calendar aria-hidden="true" /><span>{selectedJob.postedLabel}</span></span>
                 </div>
               ) : null}
@@ -795,7 +791,7 @@ function CompareCandidatesStudio() {
               <section className="rf2-panel" aria-label="Candidate comparison matrix">
                 {compareState.data.rows.length === 0 && !compareState.data.unmappedRequiredSkills?.length ? (
                   <p className="rf2-inline-note" role="status">
-                    <Info aria-hidden="true" /> Requirements needed — no required skills are configured for this job yet. Skill match percentages are hidden until requirements are added.
+                    <Info aria-hidden="true" /> Add required skills to this job to calculate skill matches.
                   </p>
                 ) : null}
                 {(compareState.data.nationalityPreference ?? []).length > 0 ? (
@@ -804,18 +800,18 @@ function CompareCandidatesStudio() {
                   </p>
                 ) : null}
 
-                <div className="rf2-jscroll">
-                  <table className="rf2-cmp">
+                <div className="rf2-jscroll rf2-cstudio__comparison-scroll" tabIndex={0} role="region" aria-label="Scrollable candidate comparison">
+                  <table className="rf2-cmp" data-many={comparedCandidates.length > 2 || undefined}>
                     <thead>
                       <tr>
                         <th scope="col">Criteria</th>
-                        {comparedCandidates.map((cand) => {
+                        {comparedCandidates.map((cand, index) => {
                           const inPipeline = Boolean(cand.app || movedIds[cand.id]);
                           return (
                             <th scope="col" key={cand.id}>
-                              <div className="rf2-row-between">
-                                <div className="rf2-kcard__top">
-                                  <span className="rf2-kcard__avatar" aria-hidden="true">{getInitials(cand.name)}</span>
+                              <div className="rf2-cstudio__candidate-heading">
+                                <div className="rf2-cstudio__candidate-id">
+                                  <span data-tone={index % 2 === 0 ? 'info' : 'success'} className="rf2-cstudio__candidate-avatar" aria-hidden="true">{getInitials(cand.name)}</span>
                                   <div>
                                     <span className="rf2-jtable__name">{cand.name}</span>
                                     <p className="rf2-jtable__sub">{cand.role ?? 'Not recorded'}</p>
@@ -823,7 +819,7 @@ function CompareCandidatesStudio() {
                                 </div>
                                 <button
                                   type="button"
-                                  className="rf2-btn rf2-btn--tertiary rf2-btn--sm"
+                                  className="rf2-btn rf2-btn--tertiary rf2-btn--sm rf2-cstudio__remove"
                                   aria-label={`Remove ${cand.name} from comparison`}
                                   onClick={() => handleToggleCandidate(cand.id)}
                                 >
@@ -932,7 +928,7 @@ function CompareCandidatesStudio() {
                             {comparedCandidates.map((cand) => (
                               <td key={cand.id}>
                                 {typeof cand.experienceYears === 'number'
-                                  ? `${cand.experienceYears} years`
+                                  ? `${cand.experienceYears} ${cand.experienceYears === 1 ? 'year' : 'years'}`
                                   : <span className="rf2-jtable__sub">Not recorded</span>}
                               </td>
                             ))}

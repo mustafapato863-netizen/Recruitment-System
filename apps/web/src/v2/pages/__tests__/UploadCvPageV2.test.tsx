@@ -177,7 +177,7 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
           experienceYears: 6,
           location: 'Riyadh',
           clinicalDomain: 'Critical Care',
-          skills: ['ICU Care', 'Ventilator Management'],
+          skills: ['ICU Care', 'icu care', 'Ventilator Management', 'Development:'],
           certifications: ['SCFHS'],
           languages: ['Arabic', 'English'],
           rawText: 'Tariq Mansoor ICU Care Ventilator Management SCFHS',
@@ -216,6 +216,13 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     expect(screen.getByText('AI Clinical Domain')).toBeInTheDocument();
     expect(screen.getByText('Parsing Fidelity')).toBeInTheDocument();
     expect(screen.getByLabelText('Spoken languages list')).toHaveTextContent('Arabic');
+    expect(screen.getAllByRole('button', { name: 'Remove skill ICU Care' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Remove skill Development/ })).not.toBeInTheDocument();
+    const nationality = screen.getByRole('combobox', { name: 'Nationality (optional)' });
+    await u.type(nationality, 'brazil');
+    expect(screen.getByRole('option', { name: 'Brazil' })).toBeInTheDocument();
+    await u.keyboard('{ArrowDown}{Enter}');
+    expect(nationality).toHaveValue('Brazil');
 
     await u.click(screen.getByRole('button', { name: /Refresh domain & summary/i }));
     expect(await screen.findByText(/AI clinical domain & summary refreshed/i)).toBeInTheDocument();
@@ -226,6 +233,9 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
 
     await u.click(screen.getByRole('button', { name: /Confirm & Apply to ICU Nurse/i }));
     expect(await screen.findByText('CAN-2026-88')).toBeInTheDocument();
+    expect(api.postApi).toHaveBeenCalledWith('/candidates', expect.objectContaining({
+      nationality: 'Brazil', skills: ['ICU Care', 'Ventilator Management'],
+    }));
     expect(screen.getByRole('link', { name: /Open screening form/i })).toHaveAttribute(
       'href',
       expect.stringContaining('/applications/app-tariq/screening'),

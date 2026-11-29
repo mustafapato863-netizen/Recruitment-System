@@ -44,27 +44,6 @@
   color: var(--rf2-muted);
 }
 
-[data-ui='v2'] .rf2-cstudio__hero-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 15px;
-  border-radius: 10px;
-  border: 1px solid var(--rf2-border-strong);
-  background: var(--rf2-card);
-  color: var(--rf2-ink);
-  font-size: 13px;
-  font-weight: 700;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-[data-ui='v2'] .rf2-cstudio__hero-badge svg {
-  width: 16px;
-  height: 16px;
-  color: #2563eb;
-}
-
 /* Control Bar Card (Job Selector + Comparison View + Add Candidates) */
 [data-ui='v2'] .rf2-cstudio__controls-card {
   display: grid;
@@ -110,11 +89,11 @@
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 12px;
-  border: 1px solid var(--rf2-border-strong);
+  border: 1px solid var(--color-field-border);
   border-radius: 10px;
-  background: var(--rf2-surface-muted);
+  background: var(--color-field);
   color: var(--rf2-ink);
   font: inherit;
   text-align: left;
@@ -124,8 +103,8 @@
 
 [data-ui='v2'] .rf2-cstudio__dropdown-trigger:hover,
 [data-ui='v2'] .rf2-cstudio__dropdown-trigger[aria-expanded='true'] {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--rf2-action);
+  box-shadow: var(--rf2-focus-ring);
 }
 
 [data-ui='v2'] .rf2-cstudio__job-trigger-main {
@@ -240,7 +219,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  padding-left: 82px;
+  padding-inline-start: 0;
   font-size: 12px;
   color: var(--rf2-muted);
 }
@@ -254,7 +233,7 @@
 [data-ui='v2'] .rf2-cstudio__job-meta-item svg {
   width: 13.5px;
   height: 13.5px;
-  color: var(--rf2-subtle);
+  color: var(--color-link);
 }
 
 [data-ui='v2'] .rf2-cstudio__view-col {
@@ -1080,3 +1059,62 @@
     padding-left: 0;
   }
 }
+
+[data-ui='v2'] .rf2-cstudio__title {
+  display: flex;
+  align-items: center;
+  gap: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-cstudio__heading-icon,
+[data-ui='v2'] .rf2-cstudio__candidate-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--color-link);
+}
+
+[data-ui='v2'] .rf2-cstudio__heading-icon svg { width: 19px; height: 19px; }
+[data-ui='v2'] .rf2-cstudio__candidate-avatar {
+  border-radius: var(--rf2-radius-pill);
+  font-size: var(--rf2-text-caption);
+  font-weight: 700;
+}
+[data-ui='v2'] .rf2-cstudio__candidate-avatar[data-tone='success'] {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
+[data-ui='v2'] .rf2-cstudio__controls-card { gap: var(--rf2-space-2); padding: clamp(12px, 2vw, 20px); }
+[data-ui='v2'] .rf2-cstudio__job-row { display: grid; gap: var(--rf2-space-0-5); min-width: 0; }
+[data-ui='v2'] .rf2-cstudio__comparison-scroll { min-width: 0; max-width: 100%; overflow: auto; }
+[data-ui='v2'] .rf2-cstudio__comparison-scroll .rf2-cmp { min-width: 590px; }
+[data-ui='v2'] .rf2-cstudio__comparison-scroll .rf2-cmp[data-many] { min-width: 960px; }
+[data-ui='v2'] .rf2-cstudio__comparison-scroll .rf2-cmp th,
+[data-ui='v2'] .rf2-cstudio__comparison-scroll .rf2-cmp td { padding: 12px clamp(12px, 1.3vw, 20px); }
+[data-ui='v2'] .rf2-cstudio__comparison-scroll .rf2-cmp thead th:first-child { width: clamp(112px, 18%, 200px); }
+[data-ui='v2'] .rf2-cstudio__comparison-scroll .rf2-cmp thead th { background: var(--rf2-neutral-tint); }
+[data-ui='v2'] .rf2-cstudio__comparison-scroll .rf2-cmp :is(th, td) { overflow-wrap: anywhere; }
+[data-ui='v2'] .rf2-cstudio__candidate-heading,
+[data-ui='v2'] .rf2-cstudio__candidate-id { display: flex; align-items: center; gap: var(--rf2-space-1); min-width: 0; }
+[data-ui='v2'] .rf2-cstudio__candidate-heading { justify-content: space-between; margin-bottom: var(--rf2-space-1); }
+[data-ui='v2'] .rf2-cstudio__candidate-id .rf2-jtable__name { color: var(--rf2-ink); }
+[data-ui='v2'] .rf2-cstudio__remove.rf2-btn {
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--rf2-muted);
+}
+[data-ui='v2'] .rf2-cstudio__remove.rf2-btn:hover { color: var(--rf2-danger); background: var(--rf2-danger-tint); }
+[data-ui='v2'] .rf2-cstudio__comparison-scroll .rf2-cmp__acts { flex-wrap: wrap; gap: var(--rf2-space-1); }
+
+@media (max-width: 720px) {
+  [data-ui='v2'] .rf2-cstudio__controls-card { grid-template-columns: minmax(0, 1fr); }
+}
+
+[data-ui='v2'] .rf2-cstudio__job-meta-item:nth-child(3) svg { color: var(--rf2-success); }
+[data-ui='v2'] .rf2-cstudio__job-meta-item:nth-child(4) svg { color: var(--rf2-warning); }
