@@ -240,22 +240,16 @@ html[data-reduced-motion='true'] {
   padding: 6px;
   list-style: none;
   overflow: auto;
-  border: 1px solid var(--rf2-glass-line, var(--glass-line));
-  outline: 1px solid var(--rf2-hair, var(--hair));
-  outline-offset: -1px;
-  border-radius: 16px;
-  background: var(--rf2-glass-strong, var(--glass-strong));
-  backdrop-filter: blur(24px) saturate(1.7);
-  -webkit-backdrop-filter: blur(24px) saturate(1.7);
-  box-shadow: var(--rf2-depth, var(--depth));
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--rf2-radius-control, 12px);
+  background: var(--color-menu-surface);
+  box-shadow: var(--rf2-shadow-menu, var(--depth));
   font-family: var(--rf2-font, var(--font-sans));
   color: var(--rf2-ink, var(--color-ink-950));
 }
 
 .rf2-select__menu:focus,
-.rf2-select__menu:focus-visible,
-[data-ui='v2'] .rf2-select__menu:focus,
-[data-ui='v2'] .rf2-select__menu:focus-visible {
+.rf2-select__menu:focus-visible {
   outline: none;
 }
 
@@ -288,7 +282,7 @@ html[data-reduced-motion='true'] {
   width: 16px;
   height: 16px;
   flex: none;
-  color: var(--rf2-action, var(--color-action));
+  color: currentColor;
 }
 
 .rf2-select__option[data-active='true'] {
@@ -298,13 +292,18 @@ html[data-reduced-motion='true'] {
 
 .rf2-select__option[aria-selected='true'] {
   background: var(--rf2-info-tint, var(--color-info-soft));
-  color: var(--rf2-action, var(--color-action));
+  color: var(--color-link);
   font-weight: 600;
 }
 
 .rf2-select__option[aria-disabled='true'] {
   color: var(--rf2-muted, var(--color-ink-500));
   cursor: not-allowed;
+}
+
+.rf2-select__menu:focus-visible .rf2-select__option[data-active='true'] {
+  outline: 2px solid var(--color-link);
+  outline-offset: -2px;
 }
 
 .rf2-select__empty {

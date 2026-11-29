@@ -64,7 +64,7 @@
 [data-ui='v2'] .rf2-kcard__chip svg, [data-ui='v2'] .rf2-kcard__menu svg { width: 12px; height: 12px; }
 [data-ui='v2'] .rf2-kcard__menu { position: relative; }
 [data-ui='v2'] .rf2-kcard__menu > .rf2-link { display: inline-flex; align-items: center; gap: var(--rf2-space-0-5); font-size: var(--rf2-text-caption); }
-[data-ui='v2'] .rf2-menu { position: absolute; z-index: 5; top: 100%; left: 0; display: flex; flex-direction: column; min-width: 220px; padding: var(--rf2-space-0-5); border: 1px solid var(--rf2-border); border-radius: var(--rf2-radius-control); background: var(--rf2-card); box-shadow: var(--rf2-shadow-overlay); }
+[data-ui='v2'] .rf2-menu { position: absolute; z-index: 5; top: 100%; left: 0; display: flex; flex-direction: column; min-width: 220px; padding: var(--rf2-space-0-5); border: 1px solid var(--color-border-strong); border-radius: var(--rf2-radius-control); background: var(--color-menu-surface); box-shadow: var(--rf2-shadow-menu); }
 [data-ui='v2'] .rf2-menu__item { display: flex; flex-direction: column; align-items: flex-start; padding: var(--rf2-space-0-5) var(--rf2-space-1); border: 0; border-radius: var(--rf2-radius-control); background: none; color: var(--rf2-ink); font: inherit; font-size: var(--rf2-text-label); text-align: left; cursor: pointer; }
 [data-ui='v2'] .rf2-menu__item:hover { background: var(--rf2-neutral-tint); }
 [data-ui='v2'] .rf2-menu__item[aria-disabled='true'] { color: var(--rf2-muted); cursor: not-allowed; }
@@ -497,9 +497,6 @@
 }
 [data-ui='v2'] .rf2-pipeline .rf2-kcard__menu > .rf2-link:hover { background: var(--rf2-neutral-tint); }
 [data-ui='v2'] .rf2-pipeline .rf2-kcard__menu > .rf2-link:disabled { color: var(--rf2-muted); background: var(--rf2-neutral-tint); cursor: not-allowed; }
-[data-ui='v2'] .rf2-pipeline .rf2-menu {
-  background: var(--rf2-drawer-surface); border-color: var(--rf2-divider); box-shadow: var(--rf2-shadow-overlay);
-}
 [data-ui='v2'] .rf2-pipeline .rf2-board__foot {
   align-items: center; min-height: 52px; padding: var(--rf2-space-1) var(--rf2-space-2);
   border: 1px solid var(--rf2-divider); border-radius: var(--rf2-radius-card);

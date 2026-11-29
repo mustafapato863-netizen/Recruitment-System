@@ -49,8 +49,6 @@
   [data-ui='v2'] .rf2-tabs,
   [data-ui='v2'] .rf2-drawer,
   [data-ui='v2'] .rf2-confirm,
-  [data-ui='v2'] .rf2-select__menu,
-  [data-ui='v2'] .rf2-popover,
   [data-ui='v2'] .rf2-back-to-top,
   [data-ui='v2'] .rf2-shell__content :is(.bg-white, .bg-rf-surface, .bg-slate-50):not(:where(.rf2-ms, .rf2-ms *)),
   [data-ui='v2'] .rf2-shell article.rf-vacancy-card {

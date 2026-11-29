@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 const read = (fromHere: string) => readFileSync(resolve(__dirname, fromHere), 'utf8');
 
 const tokens = read('../tokens-v2.css');
+const themeTokens = read('../tokens.css');
+const primitives = read('../../components/v2/v2-primitives.css');
 const glass = read('../glass-neo.css');
 const pages = read('../../pages/PageEnhancementsV2.css');
 const jobs = read('../../v2/pages/jobs.css');
@@ -39,6 +41,14 @@ describe('Apple layered glass rollout tokens', () => {
 });
 
 describe('layered glass containers preserve performance and reduced-transparency fallback', () => {
+  it('keeps shared select menus opaque in both themes', () => {
+    expect(themeTokens.match(/--color-menu-surface:\s*#[\da-f]{6};/gi)).toHaveLength(2);
+    const menu = ruleBody(tokens, '.rf2-select__menu');
+    expect(menu).toContain('background: var(--color-menu-surface)');
+    expect(menu).not.toContain('backdrop-filter');
+    expect(primitives).not.toMatch(/\.rf2-select__menu\s*\{[^}]*background/);
+  });
+
   it('applies blur(22px) saturate(1.6) to shell cards and clears blur on reduced transparency', () => {
     expect(glass).toMatch(/backdrop-filter:\s*blur\(22px\)\s+saturate\(1\.6\)/);
     expect(glass).toMatch(/background:\s*var\(--rf2-glass\)/);

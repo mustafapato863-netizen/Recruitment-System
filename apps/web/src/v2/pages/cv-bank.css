@@ -646,9 +646,9 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
   min-width: 148px;
   padding: 5px;
   border-radius: 10px;
-  border: 1px solid var(--rf2-divider, #e2e8f0);
-  background: var(--rf2-card, #ffffff);
-  box-shadow: 0 10px 26px -4px rgba(15, 23, 42, 0.14), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-menu-surface);
+  box-shadow: var(--rf2-shadow-menu, var(--depth));
 }
 
 .rf2-cvb__menu-item {

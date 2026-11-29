@@ -4,11 +4,9 @@
 [data-ui='v2'] .rf2-hsearch__box:focus-within { border-color: var(--rf2-action); box-shadow: var(--rf2-focus-ring); }
 [data-ui='v2'] .rf2-popover {
   position: absolute; top: calc(100% + 8px); z-index: 40;
-  background: var(--rf2-glass-strong, var(--glass-strong));
-  backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7);
-  border: 1px solid var(--rf2-glass-line, var(--glass-line));
-  outline: 1px solid var(--rf2-hair, var(--hair)); outline-offset: -1px;
-  border-radius: var(--rf2-radius-card); box-shadow: var(--rf2-depth);
+  background: var(--color-menu-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--rf2-radius-control); box-shadow: var(--rf2-shadow-menu);
 }
 [data-ui='v2'] .rf2-hsearch__pop { left: 0; right: 0; min-width: 360px; padding-bottom: var(--rf2-space-1); }
 [data-ui='v2'] .rf2-hsearch__head { display: flex; justify-content: space-between; gap: var(--rf2-space-1); margin: 0; padding: var(--rf2-space-1) var(--rf2-space-1-5); border-bottom: 1px solid var(--rf2-divider); color: var(--rf2-ink-2); font-size: var(--rf2-text-caption); }
