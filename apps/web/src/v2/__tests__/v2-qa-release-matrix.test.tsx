@@ -45,13 +45,13 @@ function TriageHarness({ dialogOpen = false }: { dialogOpen?: boolean }) {
   );
 }
 
-describe('QA Release Matrix — 1. Complete 68-Route V2 Registry & Zero Legacy App.tsx Imports', () => {
-  it('enforces 68 registered routes (42 native V2, 0 retained, 13 public, 13 redirect) and zero ./pages/* imports in App.tsx', () => {
-    expect(SCREEN_ROUTES).toHaveLength(68);
-    for (const path of ['/applications/:id/screening', '/interviews/:id/scorecard', '/vacancies/:id/upload-cv']) {
+describe('QA Release Matrix — 1. Complete 69-Route V2 Registry & Zero Legacy App.tsx Imports', () => {
+  it('enforces 69 registered routes (43 native V2, 0 retained, 13 public, 13 redirect) and zero ./pages/* imports in App.tsx', () => {
+    expect(SCREEN_ROUTES).toHaveLength(69);
+    for (const path of ['/applications/:id/screening', '/interviews/:id/scorecard', '/vacancies/:id/upload-cv', '/candidates/upload-cv']) {
       expect(SCREEN_ROUTES).toContainEqual(expect.objectContaining({ path, surface: 'v2' }));
     }
-    expect(SCREEN_ROUTES.filter((r) => r.surface === 'v2')).toHaveLength(42);
+    expect(SCREEN_ROUTES.filter((r) => r.surface === 'v2')).toHaveLength(43);
     expect(SCREEN_ROUTES.filter((r) => r.surface === 'retained')).toHaveLength(0);
     expect(SCREEN_ROUTES.filter((r) => r.surface === 'public')).toHaveLength(13);
     expect(SCREEN_ROUTES.filter((r) => r.surface === 'redirect')).toHaveLength(13);

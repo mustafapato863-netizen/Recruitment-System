@@ -18,12 +18,12 @@ function registered(path: string): boolean {
 }
 
 describe('all public and signed-in screen paths are inventoried', () => {
-  it('inventories 68 routes (public 13, core 19, recruiter 12, manager 4, admin 7, legacy 13)', () => {
-    expect(SCREEN_ROUTES).toHaveLength(68);
+  it('inventories 69 routes (public 13, core 19, recruiter 13, manager 4, admin 7, legacy 13)', () => {
+    expect(SCREEN_ROUTES).toHaveLength(69);
     const byArea = new Map(SCREEN_ROUTE_GROUPS.map((group) => [group.area, group.paths.length]));
     expect(byArea.get('Public, authentication and candidate entry')).toBe(13);
     expect(byArea.get('Core recruitment workflows')).toBe(19);
-    expect(byArea.get('Recruiter desk')).toBe(12);
+    expect(byArea.get('Recruiter desk')).toBe(13);
     expect(byArea.get('Manager desk')).toBe(4);
     expect(byArea.get('Administration')).toBe(7);
     expect(byArea.get('Legacy aliases and catch-all')).toBe(13);
@@ -132,7 +132,7 @@ describe('signed-in UX baseline shared by every screen', () => {
 
   it('restores perceptible keyboard focus and visible panel borders', () => {
     expect(tokens).toMatch(/--rf2-focus-width:\s*2px/);
-    expect(tokens).toMatch(/--rf2-glass-line:\s*var\(--color-border\)/);
+    expect(tokens).toMatch(/--rf2-glass-line:\s*var\(--glass-line\)/);
     expect(ux).toMatch(/:focus-visible/);
     expect(ux).toMatch(/outline:\s*2px solid var\(--rf2-focus-color\)/);
     expect(ux).toMatch(/\.rf2-jtable/);

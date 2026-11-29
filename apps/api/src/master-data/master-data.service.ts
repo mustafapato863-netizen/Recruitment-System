@@ -18,7 +18,17 @@ import type { MasterDataCategory, MasterDataValueRecord } from '@recruitflow/con
 import { REASON_CATEGORIES } from './reason-lists';
 import { catalogKey, normalizeBranchCity, normalizeCatalogText, uniqueCatalogNames } from './catalog-normalization';
 
-const CATALOG_CATEGORIES = new Set<MasterDataCategory>(['departments', 'skills', 'candidate-sources', 'interview-types', 'nationalities', ...(['grades', ...REASON_CATEGORIES] as unknown as MasterDataCategory[])]);
+const CATALOG_CATEGORIES = new Set<MasterDataCategory>([
+  'departments',
+  'skills',
+  'candidate-sources',
+  'interview-types',
+  'nationalities',
+  'screening-methods',
+  'screening-outcomes',
+  'screening-next-actions',
+  ...(['grades', ...REASON_CATEGORIES] as unknown as MasterDataCategory[]),
+]);
 /** C3: every reason list (hold, close, rejection, reassign) is deactivate-only (history rows quote them). */
 const DEACTIVATE_ONLY = new Set<string>(REASON_CATEGORIES);
 const SUPPORTED_CATALOGS = new Set(['branches', 'job-titles', ...CATALOG_CATEGORIES]);
@@ -29,6 +39,7 @@ type MasterDataBatchRow = {
   name: string;
   city?: string | null;
   country?: string | null;
+  timezone?: string | null;
   metadata?: Record<string, unknown> | null;
   status?: string;
   expectedVersion?: number;
@@ -83,7 +94,8 @@ export class MasterDataService {
         name: branch.name,
         country: branch.country,
         city: normalizeBranchCity(branch.city),
-        metadata: { country: branch.country },
+        timezone: branch.timezone ?? null,
+        metadata: { country: branch.country, timezone: branch.timezone ?? null },
         status: branch.status,
         version: branch.version,
         createdAt: branch.createdAt.toISOString(),
@@ -150,11 +162,17 @@ export class MasterDataService {
           );
           if (duplicate) throw new ConflictException(`Branch code or name already exists in this organization.`);
           if (row.id) {
+            const nextTz = typeof row.timezone === 'string'
+              ? row.timezone.trim() || null
+              : typeof row.metadata?.timezone === 'string'
+                ? row.metadata.timezone.trim() || null
+                : undefined;
             const result = await tx.branch.updateMany({ where: { id: row.id, organizationId, ...(row.expectedVersion === undefined ? {} : { version: row.expectedVersion }) }, data: {
               ...(row.code?.trim() ? { code: row.code.trim() } : {}),
               name,
               country,
               city: normalizeBranchCity(row.city),
+              ...(nextTz !== undefined ? { timezone: nextTz } : {}),
               status,
               version: { increment: 1 },
             } });
@@ -162,11 +180,17 @@ export class MasterDataService {
             results.push(await tx.branch.findUniqueOrThrow({ where: { id: row.id } }));
           } else {
             const city = normalizeBranchCity(row.city);
+            const nextTz = typeof row.timezone === 'string'
+              ? row.timezone.trim() || undefined
+              : typeof row.metadata?.timezone === 'string'
+                ? row.metadata.timezone.trim() || undefined
+                : undefined;
             results.push(await this.createBranchInTransaction(tx, organizationId, {
               ...(row.code?.trim() ? { code: row.code.trim() } : {}),
               name,
               country,
               ...(city ? { city } : {}),
+              ...(nextTz ? { timezone: nextTz } : {}),
             }));
           }
         } else if (category === 'job-titles') {
@@ -566,15 +590,16 @@ export class MasterDataService {
         name,
         country,
         city: normalizeBranchCity(data.city),
+        timezone: data.timezone?.trim() || null,
         status: 'Active',
       },
     });
   }
 
-  private normalizeBranchCountry(country?: string | null): 'EGY' | 'UAE' {
+  private normalizeBranchCountry(country?: string | null): 'EGY' | 'UAE' | 'SAU' {
     const normalized = country?.trim().toUpperCase() || 'EGY';
-    if (normalized !== 'EGY' && normalized !== 'UAE') {
-      throw new BadRequestException('Branch country must be EGY or UAE.');
+    if (normalized !== 'EGY' && normalized !== 'UAE' && normalized !== 'SAU') {
+      throw new BadRequestException('Branch country must be EGY, UAE, or SAU.');
     }
     return normalized;
   }

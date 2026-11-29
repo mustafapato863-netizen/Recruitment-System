@@ -704,7 +704,7 @@ export function CandidatesPage() {
             onClick={() => navigate('/sourcing-match')}
             className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 hover:bg-teal-100 transition cursor-pointer"
           >
-            <Icon name="sparkles" size={13} />
+            <Icon name="target" size={13} />
             <span>Smart Match Bench</span>
             <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-teal-200/60 dark:bg-teal-900/60 text-teal-800 dark:text-teal-200 font-extrabold">
               {talentPoolCount}

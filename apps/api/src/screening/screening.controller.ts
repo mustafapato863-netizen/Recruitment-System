@@ -39,11 +39,16 @@ export class ScreeningController {
   @RequirePermissions('APPLICATION_VIEW')
   @UseGuards(TenantScopedGuard)
   @TenantResource({ resource: 'application', param: 'applicationId' })
-  getScreeningContext(
+  async getScreeningContext(
     @CurrentUser() user: AuthUser,
     @Param('applicationId', ParseUUIDPipe) applicationId: string,
   ) {
-    return this.screeningService.getScreeningContext(user.organizationId, applicationId, user);
+    return this.screeningService.getScreeningContext(
+      user.organizationId,
+      applicationId,
+      user,
+      { viewSalary: await canSeeCurrentSalary(this.userPermissions, user) },
+    );
   }
 
   @Get('application/:applicationId')

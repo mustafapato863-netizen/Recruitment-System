@@ -53,6 +53,23 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     });
     api.postApi.mockImplementation(async (path: string) => {
       if (path === '/candidates/duplicate-check') return { normalized: { email: 'laila@example.com', phone: '+966501234567' }, isDuplicate: false, matches: [] };
+      if (path.endsWith('/evaluate-fit')) {
+        return {
+          fitBand: 'Partial fit',
+          requirementsStatus: 'ok',
+          requiredTotal: 2,
+          requiredMatched: 1,
+          preferredTotal: 0,
+          preferredMatched: 0,
+          evidenceFoundCount: 1,
+          confirmationNeededCount: 0,
+          missingCount: 1,
+          criteria: [
+            { key: 'skill:icu', label: 'ICU Care', kind: 'required_skill', status: 'evidence_found', source: 'cv', detail: 'Matched' },
+            { key: 'skill:vent', label: 'Ventilator Management', kind: 'required_skill', status: 'missing', source: null, detail: 'Missing' },
+          ],
+        };
+      }
       if (path === '/candidates') return { id: 'cand-new' };
       if (path === '/applications') return { id: 'app-new' };
       return {};
@@ -69,10 +86,10 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     );
 
     expect(await screen.findByRole('heading', { name: /Upload CVs — ICU Nurse/i })).toBeInTheDocument();
-    expect(screen.getByText('1. ATS extraction')).toBeInTheDocument();
-    expect(screen.getByText('2. Duplicate check')).toBeInTheDocument();
-    expect(screen.getByText('3. Skills match')).toBeInTheDocument();
-    expect(screen.getByText('4. Review & add to Applied')).toBeInTheDocument();
+    expect(screen.getByText('1. Extract & review')).toBeInTheDocument();
+    expect(screen.getByText('2. Check duplicates')).toBeInTheDocument();
+    expect(screen.getByText('3. Review role fit')).toBeInTheDocument();
+    expect(screen.getByText('4. Decision & save')).toBeInTheDocument();
 
     const fileInput = document.getElementById('cv-files') as HTMLInputElement;
     const validFile = new File(['cv bytes'], 'laila.pdf', { type: 'application/pdf' });
@@ -88,14 +105,19 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     await u.click(screen.getByRole('button', { name: 'Add certification' }));
     expect(screen.getAllByText('ACLS — 2026').length).toBeGreaterThan(0);
 
-    await u.click(screen.getByRole('button', { name: /Import 1 to Applied/i }));
+    await u.selectOptions(screen.getByLabelText(/^Candidate source/i), 'LinkedIn');
+    await u.click(screen.getByRole('button', { name: /Confirm & save \(1\)/i }));
     await waitFor(() => {
       expect(api.postApi).toHaveBeenCalledWith(
         '/candidates',
         expect.objectContaining({
           certifications: ['BLS — AHA (2025)', 'ACLS — 2026'],
+          source: 'LinkedIn',
         }),
       );
     });
+    const screeningLinks = await screen.findAllByRole('link', { name: /Open screening form/i });
+    expect(screeningLinks.length).toBeGreaterThan(0);
+    expect(screeningLinks[0]).toHaveAttribute('href', expect.stringContaining('/applications/app-new/screening'));
   });
 });

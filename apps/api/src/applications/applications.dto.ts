@@ -26,6 +26,11 @@ export class CreateApplicationDto {
   source?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  referrerName?: string | null;
+
+  @IsOptional()
   @IsUUID()
   primaryRecruiterId?: string | null;
 
@@ -126,6 +131,19 @@ export class CreateApplicationNoteDto {
   @IsNotEmpty()
   @MaxLength(10000)
   content!: string;
+}
+
+export class RequestInformationDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  note!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  followUpDate?: string | null;
 }
 
 export class UpdateApplicationDto {

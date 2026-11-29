@@ -36,38 +36,56 @@
   line-height: 1.55;
 }
 
-/* Surface rhythm: crisp enterprise card elevation, clear borders, harmonious in light & dark mode. */
+/* Surface rhythm: layered Apple glass containers, subtle specular border + hairline, calm hover lift. */
 [data-ui='v2'] .rf2-shell__content :is(
   .rf2-panel, .rf2-card, .rf2-jobhead, .rf2-team__kpis > li,
   .rf2-team__summary-cards > li, .rf2-cand__intake-banner,
   .rf2-mywork__card, .rf2-mywork__group, .rf2-team__member,
   .rf2-admin__card, .rf2-cvb__kpi, .rf2-cvb__card, .rf2-rep-kpi
 ) {
-  background: var(--rf2-card);
-  border: 1px solid var(--rf2-divider);
+  background: var(--rf2-glass);
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  border: 1px solid var(--rf2-glass-line);
+  outline: 1px solid var(--rf2-hair);
+  outline-offset: -1px;
   border-radius: var(--rf2-radius-card);
-  box-shadow: var(--rf2-card-shadow);
-  transition: border-color var(--rf2-motion-fast) var(--rf2-ease), box-shadow var(--rf2-motion-fast) var(--rf2-ease), transform var(--rf2-motion-fast) var(--rf2-ease);
+  box-shadow: var(--rf2-depth);
+  transition: border-color var(--rf2-motion-fast) var(--rf2-ease-soft), box-shadow 0.28s var(--rf2-ease-soft), transform 0.28s var(--rf2-ease-soft), background-color var(--rf2-motion-fast) var(--rf2-ease-soft);
+}
+
+[data-ui='v2'] .rf2-shell__content :is(
+  .rf2-team__kpis > li, .rf2-team__summary-cards > li, .rf2-cvb__kpi, .rf2-team__member, .rf2-rep-kpi
+) {
+  border-radius: var(--rf2-radius-kpi);
 }
 
 [data-ui='v2'] .rf2-shell__content :is(
   .rf2-team__kpis > li, .rf2-team__summary-cards > li, .rf2-cvb__kpi, .rf2-team__member, .rf2-rep-kpi
 ):hover {
-  border-color: color-mix(in srgb, var(--rf2-action) 34%, var(--rf2-divider));
-  box-shadow: var(--rf2-card-shadow-hover);
+  background: var(--rf2-glass-strong);
+  border-color: var(--rf2-glass-line);
+  box-shadow: var(--rf2-depth-hover);
+  transform: translateY(-2px);
 }
 
-/* Balanced KPI grids: prevent orphan 3rd or 5th cards across Approvals, Joinings, and Team Work. */
+/* Balanced KPI grids with clean 18px spacing. */
 [data-ui='v2'] .rf2-shell__content :is(.rf2-team__summary-cards, .rf2-team__kpis) {
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 18px;
 }
 
 [data-ui='v2'] .rf2-shell__content :is(
   .rf2-jobs__filters, .rf2-team__toolbar
 ) {
-  border-color: var(--rf2-divider);
+  background: var(--rf2-glass);
+  backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  border: 1px solid var(--rf2-glass-line);
+  outline: 1px solid var(--rf2-hair);
+  outline-offset: -1px;
   border-radius: var(--rf2-radius-card);
-  box-shadow: var(--rf2-card-shadow);
+  box-shadow: var(--rf2-depth);
 }
 
 /* Compact data tables with readable row separation and safe horizontal scroll. */

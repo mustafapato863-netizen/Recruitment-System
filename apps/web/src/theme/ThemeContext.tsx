@@ -52,25 +52,6 @@ function hasPersistedMotionPreference() {
 }
 
 function readInitialTheme(): Theme {
-  if (typeof document !== 'undefined') {
-    const bootstrappedTheme = document.documentElement.dataset.theme;
-    if (isTheme(bootstrappedTheme)) return bootstrappedTheme;
-  }
-
-  if (typeof window !== 'undefined') {
-    try {
-      const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (isTheme(storedTheme)) return storedTheme;
-
-      // The static v2 reference used this key. Accept it once so existing
-      // preview preferences survive the migration to the React app.
-      const legacyTheme = window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
-      if (isTheme(legacyTheme)) return legacyTheme;
-    } catch {
-      // Storage can be unavailable in hardened browser contexts.
-    }
-  }
-
   return 'light';
 }
 
@@ -147,10 +128,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === THEME_STORAGE_KEY && isTheme(event.newValue)) {
-        applyTheme(event.newValue, reducedMotion);
-        setThemeState(event.newValue);
-      }
       if (event.key === REDUCED_MOTION_STORAGE_KEY && (event.newValue === 'true' || event.newValue === 'false')) {
         setReducedMotionState(event.newValue === 'true');
       }
@@ -158,29 +135,26 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [reducedMotion]);
+  }, []);
 
-  const setTheme = useCallback((nextTheme: Theme) => {
-    applyTheme(nextTheme, reducedMotion);
+  const setTheme = useCallback(() => {
+    applyTheme('light', reducedMotion);
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+      window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
     } catch {
       // Storage can be unavailable in private browsing
     }
-    setThemeState(nextTheme);
+    setThemeState('light');
   }, [reducedMotion]);
 
   const toggleTheme = useCallback(() => {
-    setThemeState((current) => {
-      const nextTheme = current === 'light' ? 'dark' : 'light';
-      applyTheme(nextTheme, reducedMotion);
-      try {
-        window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
-      } catch {
-        // Storage can be unavailable in private browsing
-      }
-      return nextTheme;
-    });
+    applyTheme('light', reducedMotion);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    } catch {
+      // Storage can be unavailable in private browsing
+    }
+    setThemeState('light');
   }, [reducedMotion]);
 
   const setReducedMotion = useCallback((enabled: boolean) => {

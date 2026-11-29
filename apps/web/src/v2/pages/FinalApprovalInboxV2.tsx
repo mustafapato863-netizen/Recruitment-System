@@ -15,6 +15,7 @@ interface ApprovalRow {
   status: string;
   /** Meeting notes 2026-11-25 (item 4): expected joining date shown to approvers. */
   plannedJoiningDate?: string | null;
+  outstandingActions?: Array<{ item: string; status: string; ownerName: string; ownerRole?: string | null }>;
 }
 
 type LoadState =
@@ -115,7 +116,7 @@ export function FinalApprovalInboxV2() {
         {state.kind === 'ready' && items.length > 0 ? (
           <div className="rf2-jscroll">
             <table className="rf2-jtable" aria-label="Pending final hiring approvals">
-              <thead><tr><th scope="col">Candidate</th><th scope="col">Position</th><th scope="col">Site</th><th scope="col">Expected joining</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+              <thead><tr><th scope="col">Candidate</th><th scope="col">Position</th><th scope="col">Site</th><th scope="col">Expected joining</th><th scope="col">Status</th><th scope="col">Outstanding actions</th><th scope="col">Actions</th></tr></thead>
               <tbody>{items.map((row) => (
                 <tr key={row.id}>
                   <td><strong className="rf2-jtable__name">{row.candidateName}</strong></td>
@@ -123,6 +124,17 @@ export function FinalApprovalInboxV2() {
                   <td>{row.branchName}</td>
                   <td>{row.plannedJoiningDate ? new Date(row.plannedJoiningDate).toLocaleDateString('en-GB') : 'Not set'}</td>
                   <td><StatusChip tone="warning" label={row.status} /></td>
+                  <td>
+                    {(row.outstandingActions ?? []).length === 0 ? (
+                      <span className="rf2-muted">Ready for decision</span>
+                    ) : (
+                      <ul className="rf2-compact-list">
+                        {(row.outstandingActions ?? []).map((item, idx) => (
+                          <li key={idx}>{item.item} ({item.status}) · <span>{item.ownerName}</span></li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
                   <td>
                     <div className="rf2-row-between" style={{ gap: '0.5rem', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
                       <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={row.applicationId ? `/applications/${encodeURIComponent(row.applicationId)}` : `/hires/${encodeURIComponent(row.id)}`}>Review case</Link>

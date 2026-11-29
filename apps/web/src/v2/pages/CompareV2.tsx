@@ -30,6 +30,7 @@ import {
   matchErrorFromError,
   sourceLabel,
   type CompareInfoCell,
+  type CompareInfoRow,
   type CompareResponse,
 } from '../api/matching';
 import { compareCandidatesReturn, parseCompareIds, usePageReturn, withReturnTo } from '../returnTarget';
@@ -42,7 +43,7 @@ import './compare-skills.css';
 
 type App = { id: string; candidateId: string; stage: string; source?: string | null };
 
-function infoText(key: 'notice-period' | 'fit-note' | 'nationality', cell?: CompareInfoCell) {
+function infoText(key: CompareInfoRow['key'], cell?: CompareInfoCell) {
   if (!cell || cell.value === null || cell.value === '') return <p className="rf2-jtable__sub">Not recorded.</p>;
   const main =
     key === 'notice-period' && typeof cell.value === 'number'
@@ -483,16 +484,17 @@ function CompareCandidatesStudio() {
         else missingSkills.push(row.skill.name);
       }
       const matchPct = evidencedSkillPercentage(matchedSkills.length, totalSkills);
+      const roleFit = data.roleFits?.[cand.id] ?? null;
       const infoByKey = Object.fromEntries(
         (data.infoRows ?? []).map((row) => [row.key, row.cells.find((x) => x.candidateId === cand.id)]),
-      ) as Partial<Record<'notice-period' | 'fit-note' | 'nationality', CompareInfoCell>>;
+      ) as Partial<Record<'notice-period' | 'fit-note' | 'nationality' | 'experience' | 'certifications' | 'preferred-skills', CompareInfoCell>>;
       return {
         id: cand.id,
         name: cand.name,
         code: cand.code,
         role: cand.currentTitle ?? profile?.currentTitle ?? null,
         location: cand.location ?? profile?.location ?? null,
-        experienceYears: profile?.experienceYears ?? null,
+        experienceYears: cand.experienceYears ?? profile?.experienceYears ?? null,
         certifications: profile?.certifications ?? [],
         languages: profile?.languages ?? [],
         matchedSkills,
@@ -500,6 +502,7 @@ function CompareCandidatesStudio() {
         missingSkills,
         totalSkills,
         matchPct,
+        roleFit,
         app,
         infoByKey,
       };
@@ -861,11 +864,14 @@ function CompareCandidatesStudio() {
                             {cand.matchPct === null ? (
                               <StatusChip tone="neutral" label="Requirements needed" />
                             ) : (
-                              <div>
+                              <div className="rf2-jimp__card-badges">
                                 <StatusChip
                                   tone={cand.matchPct >= 80 ? 'success' : cand.matchPct >= 50 ? 'info' : 'warning'}
                                   label={`${cand.matchPct}% (${cand.matchedSkills.length}/${cand.totalSkills} evidenced)`}
                                 />
+                                {cand.roleFit ? (
+                                  <StatusChip tone="neutral" label={cand.roleFit.fitBand} />
+                                ) : null}
                               </div>
                             )}
                           </td>
@@ -947,12 +953,14 @@ function CompareCandidatesStudio() {
                               </td>
                             ))}
                           </tr>
-                          {(compareState.data.infoRows ?? []).map((row) => (
+                          {(compareState.data.infoRows ?? [])
+                            .filter((row) => row.key !== 'experience' && row.key !== 'certifications')
+                            .map((row) => (
                             <tr key={row.key} data-info={row.key}>
                               <th scope="row">
                                 <p className="rf2-jtable__name">{row.label}</p>
                                 <p className="rf2-jtable__sub">
-                                  {row.key === 'fit-note' ? 'From this job’s screening' : row.key === 'nationality' ? 'Soft signal only' : 'Screening, else profile'}
+                                  {row.key === 'fit-note' ? 'From this job’s screening' : row.key === 'nationality' ? 'Soft signal only' : row.key === 'preferred-skills' ? 'Preferred skills' : 'Screening, else profile'}
                                 </p>
                               </th>
                               {comparedCandidates.map((cand) => (

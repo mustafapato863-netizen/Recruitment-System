@@ -23,6 +23,7 @@ const cairoTime = new Intl.DateTimeFormat('en-GB', {
 
 export interface MessageInterviewSource {
   status: string;
+  interviewType?: string | null;
   scheduledStart: Date;
   locationUrl: string | null;
   legacyInterviewerName: string | null;
@@ -45,6 +46,7 @@ export interface MessageTemplateData {
   organizationName: string;
   stageName: string;
   recruiterName: string;
+  interviewType?: string;
   interviewDate: string;
   interviewTime: string;
   interviewerName: string;
@@ -126,6 +128,7 @@ export function messageTemplateData(source: MessageCompositionSource): MessageTe
     organizationName: blank(source.organizationName),
     stageName: blank(source.stage),
     recruiterName: blank(source.recruiterName),
+    ...(interview?.interviewType ? { interviewType: blank(interview.interviewType) } : {}),
     interviewDate: when.interviewDate,
     interviewTime: when.interviewTime,
     interviewerName: interview ? interviewerName(interview) : '',
@@ -139,6 +142,7 @@ const TEMPLATE_KEYS = new Set<keyof MessageTemplateData>([
   'organizationName',
   'stageName',
   'recruiterName',
+  'interviewType',
   'interviewDate',
   'interviewTime',
   'interviewerName',
@@ -147,7 +151,7 @@ const TEMPLATE_KEYS = new Set<keyof MessageTemplateData>([
 
 export function renderTemplate(text: string, vars: MessageTemplateData): string {
   return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_match, key: string) => (
-    TEMPLATE_KEYS.has(key as keyof MessageTemplateData) ? vars[key as keyof MessageTemplateData] : ''
+    TEMPLATE_KEYS.has(key as keyof MessageTemplateData) ? (vars[key as keyof MessageTemplateData] ?? '') : ''
   ));
 }
 

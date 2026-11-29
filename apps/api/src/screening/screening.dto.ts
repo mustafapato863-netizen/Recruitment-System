@@ -1,4 +1,4 @@
-import { IsBoolean, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import type { ScreeningOutcome } from '@recruitflow/contracts';
 
@@ -66,6 +66,10 @@ export class CreateScreeningLogDto {
   @IsString()
   @MaxLength(200)
   nextStep?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  screenedAt?: string | null;
 }
 
 export class UpsertScreeningDraftDto {

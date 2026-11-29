@@ -423,6 +423,26 @@ export class AssignTeamMemberDto {
   assignmentKind?: 'PRIMARY' | 'SUPPORT';
 }
 
+export class UpdateVacancyBlockerDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  ownerId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  nextAction?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  targetDate?: string | null;
+}
+
 /** B3: hold / reopen / close a job. */
 export class JobStatusReasonDto {
   /** Hold/close: a value from 'hold-reasons' / 'close-reasons' (or "Other" + note). Reopen: free text. */

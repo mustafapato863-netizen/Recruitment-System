@@ -224,7 +224,7 @@ export class ApplicationsService {
     const data = items.map((app) => this.toApplication(app, canViewPii));
     if (items.length > 0) {
       const applicationIds = items.map((app) => app.id);
-      const [histories, notes, followUps] = await Promise.all([
+      const [histories, notes, screenings, followUps] = await Promise.all([
         this.prisma.applicationStatusHistory.findMany({
           where: { applicationId: { in: applicationIds } },
           orderBy: { createdAt: 'desc' },
@@ -235,6 +235,13 @@ export class ApplicationsService {
           orderBy: { createdAt: 'desc' },
           select: { applicationId: true, createdAt: true },
         }),
+        typeof this.prisma.screeningLog?.findMany === 'function'
+          ? this.prisma.screeningLog.findMany({
+              where: { organizationId, applicationId: { in: applicationIds } },
+              orderBy: { screenedAt: 'desc' },
+              select: { applicationId: true, outcome: true, screenedAt: true },
+            })
+          : Promise.resolve([]),
         this.prisma.task.findMany({
           where: {
             organizationId,
@@ -252,6 +259,12 @@ export class ApplicationsService {
       const nextFollowUpByCandidate = new Map<string, Date>();
       for (const history of histories) {
         if (!latest.has(history.applicationId)) latest.set(history.applicationId, { at: history.createdAt, label: `Moved to ${history.toStage}` });
+      }
+      for (const screen of screenings) {
+        const current = latest.get(screen.applicationId);
+        if (!current || screen.screenedAt > current.at) {
+          latest.set(screen.applicationId, { at: screen.screenedAt, label: `Screened (${screen.outcome})` });
+        }
       }
       for (const note of notes) {
         const current = latest.get(note.applicationId);
@@ -594,6 +607,15 @@ export class ApplicationsService {
     }
 
     const applicationCode = await this.nextApplicationCode();
+    const resolvedSource = dto.source?.trim() ?? candidate.source ?? null;
+    const isReferral = Boolean(resolvedSource && /\breferral\b/i.test(resolvedSource));
+    const resolvedReferrer = isReferral
+      ? (dto.referrerName?.trim() || candidate.referrerName?.trim() || null)
+      : null;
+    if (isReferral && (!resolvedReferrer || resolvedReferrer.length < 2)) {
+      throw new BadRequestException({ code: 'REFERRER_REQUIRED', field: 'referrerName', message: 'Referrer name is required when source is Referral.' });
+    }
+    const defaultOwnerId = dto.primaryRecruiterId ?? vacancy.primaryRecruiterId ?? (user?.userId && !user.roleCodes.includes('ADMINISTRATOR') ? user.userId : null);
 
     let created;
     try {
@@ -605,9 +627,10 @@ export class ApplicationsService {
             vacancyId: dto.vacancyId,
             candidateId: dto.candidateId,
             stage: 'Applied',
-            source: dto.source?.trim() ?? candidate.source ?? null,
-            // Default the file owner to the job owner (B1); never an admin.
-            primaryRecruiterId: dto.primaryRecruiterId ?? vacancy.primaryRecruiterId ?? null,
+            source: resolvedSource,
+            referrerName: resolvedReferrer,
+            // Default the file owner to the job owner (B1), or acting recruiter if job unowned; never an admin.
+            primaryRecruiterId: defaultOwnerId,
             taskOwnerId: dto.taskOwnerId ?? null,
           },
           include: {
@@ -889,6 +912,51 @@ export class ApplicationsService {
     return this.toApplication(updated);
   }
 
+  async requestInformation(
+    organizationId: string,
+    id: string,
+    actorUserId: string,
+    dto: { note: string; followUpDate?: string | null },
+    user?: AuthUser,
+  ): Promise<Application> {
+    await this.getApplication(organizationId, id, user);
+    const note = dto.note.trim();
+    if (!note) throw new BadRequestException('Information request details are required.');
+    let followUp: Date | null = null;
+    if (dto.followUpDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dto.followUpDate) || Number.isNaN(Date.parse(`${dto.followUpDate}T00:00:00Z`))) {
+        throw new BadRequestException('followUpDate must be YYYY-MM-DD.');
+      }
+      followUp = new Date(`${dto.followUpDate}T00:00:00Z`);
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const app = await tx.application.update({
+        where: { id },
+        data: {
+          infoRequestedAt: new Date(),
+          infoRequestNote: note.slice(0, 500),
+          ...(followUp ? { followUpDate: followUp } : {}),
+        },
+        include: {
+          candidate: true,
+          vacancy: { include: { position: true, branch: true } },
+          primaryRecruiter: true,
+          taskOwner: true,
+        },
+      });
+      await tx.applicationNote.create({
+        data: {
+          organizationId,
+          applicationId: id,
+          authorId: actorUserId,
+          content: `[Information Requested] ${note}`,
+        },
+      });
+      return app;
+    });
+    return this.toApplication(updated);
+  }
+
   async getApplicationHistory(
     organizationId: string,
     id: string,
@@ -1095,6 +1163,9 @@ export class ApplicationsService {
       allowedTransitions: ALLOWED_STAGE_TRANSITIONS[record.stage as ApplicationStage] ?? [],
       version: record.version ?? 1,
       source: record.source,
+      referrerName: record.referrerName ?? null,
+      infoRequestedAt: record.infoRequestedAt?.toISOString() ?? null,
+      infoRequestNote: record.infoRequestNote ?? null,
       primaryRecruiterId: record.primaryRecruiterId,
       primaryRecruiterName: record.primaryRecruiter?.displayName,
       taskOwnerId: record.taskOwnerId,

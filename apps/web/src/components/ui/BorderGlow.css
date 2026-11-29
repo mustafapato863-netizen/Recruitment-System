@@ -1,19 +1,30 @@
 /* design-token-exception */
 .border-glow-card {
-  --border-radius: 24px;
+  --border-radius: 18px;
   position: relative;
   border-radius: var(--border-radius);
   display: grid;
-  border: 1px solid var(--color-border-subtle, rgba(0, 0, 0, 0.08)); /* design-token-exception */
-  background: var(--card-bg, var(--color-surface, #ffffff)); /* design-token-exception */
+  border: 1px solid var(--glass-line, var(--color-border-subtle));
+  outline: 1px solid var(--hair);
+  outline-offset: -1px;
+  background: var(--card-bg, var(--glass));
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
   overflow: hidden;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--depth);
+  transition: transform 0.28s var(--ease-soft), box-shadow 0.28s var(--ease-soft), background-color 0.2s var(--ease-soft);
+}
+
+.border-glow-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--depth-hover);
 }
 
 :root[data-theme='dark'] .border-glow-card,
 .dark .border-glow-card {
-  border: 1px solid var(--color-border-subtle, rgba(255, 255, 255, 0.12)); /* design-token-exception */
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--glass-line, rgba(255, 255, 255, 0.14)); /* design-token-exception */
+  outline: 1px solid var(--hair);
+  box-shadow: var(--depth);
 }
 
 .border-glow-inner {

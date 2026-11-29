@@ -66,9 +66,9 @@ import {
   GraduationCap,
   MapPin,
   SlidersHorizontal,
-  Sparkles,
   Star,
   Sun,
+  Target,
   Upload,
   User,
   UserCheck,
@@ -145,6 +145,7 @@ export type IconName =
   | 'copy'
   | 'edit'
   | 'sparkles'
+  | 'target'
   | 'file-text'
   | 'chat'
   | 'info'
@@ -246,7 +247,8 @@ const icons: Record<IconName, LucideIcon> = {
   copy: Copy,
   link: Copy,
   edit: Pencil,
-  sparkles: Sparkles,
+  sparkles: Target,
+  target: Target,
   star: Star,
   award: ShieldCheck,
   'file-text': FileText,

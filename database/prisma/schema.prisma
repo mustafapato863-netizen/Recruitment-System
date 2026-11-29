@@ -52,6 +52,9 @@ model Organization {
   createdAt           DateTime             @default(now()) @db.Timestamptz(6)
   updatedAt           DateTime             @updatedAt @db.Timestamptz(6)
   gradeBands          GradeBand[]
+  offerSendEvents     OfferSendEvent[]
+  joiningPostponements JoiningPostponement[]
+  candidateOutreaches CandidateOutreach[]
 
   @@index([status])
   @@map("organizations")
@@ -175,6 +178,11 @@ model User {
   filesReassignedBy        FileReassignment[]         @relation("FileReassignedBy")
   joiningChecksVerified    JoiningCheck[]             @relation("JoiningCheckVerifier")
   skillEvidenceAdded       CandidateSkillEvidence[]
+  vacancyBlockersOwned     Vacancy[]                  @relation("VacancyBlockerOwner")
+  complianceOwned          ComplianceRequirement[]    @relation("ComplianceOwner")
+  offerSendEventsSent      OfferSendEvent[]           @relation("OfferSender")
+  joiningPostponementsDone JoiningPostponement[]      @relation("JoiningPostponer")
+  candidateOutreachesSent  CandidateOutreach[]        @relation("CandidateOutreachSender")
 
   @@unique([organizationId, emailNormalized])
   @@index([status])
@@ -402,6 +410,13 @@ model Vacancy {
   applications       Application[]
   employeeActivityTargets EmployeeActivityTarget[]
   statusHistory      VacancyStatusHistory[]
+  outreaches         CandidateOutreach[]
+  blockerReason      String?                @db.VarChar(500)
+  blockerOwnerId     String?                @db.Uuid
+  blockerOwner       User?                  @relation("VacancyBlockerOwner", fields: [blockerOwnerId], references: [id], onDelete: SetNull)
+  blockerNextAction  String?                @db.VarChar(500)
+  blockerTargetDate  DateTime?              @db.Date
+  blockerUpdatedAt   DateTime?              @db.Timestamptz(6)
   createdAt          DateTime               @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime               @updatedAt @db.Timestamptz(6)
 
@@ -485,6 +500,7 @@ model Candidate {
   currentCompany        String?               @db.VarChar(120)
   summary               String?               @db.Text
   source                String?               @db.VarChar(80)
+  referrerName          String?               @db.VarChar(120)
   status                String                @default("Active") @db.VarChar(40)
   consentStatus         String                @default("Unknown") @db.VarChar(30)
   consentCapturedAt     DateTime?             @db.Timestamptz(6)
@@ -510,6 +526,7 @@ model Candidate {
   createdBy             User?                 @relation("CandidateCreator", fields: [createdById], references: [id], onDelete: SetNull)
   documents             CandidateDocument[]
   talentPoolMemberships TalentPoolCandidate[]
+  outreaches            CandidateOutreach[]
   createdAt             DateTime              @default(now()) @db.Timestamptz(6)
   updatedAt             DateTime              @updatedAt @db.Timestamptz(6)
 
@@ -535,6 +552,9 @@ model Application {
   stage              String                     @default("Applied") @db.VarChar(50)
   version            Int                        @default(1)
   source             String?                    @db.VarChar(80)
+  referrerName       String?                    @db.VarChar(120)
+  infoRequestedAt    DateTime?                  @db.Timestamptz(6)
+  infoRequestNote    String?                    @db.VarChar(500)
   primaryRecruiterId String?                    @db.Uuid
   primaryRecruiter   User?                      @relation("ApplicationPrimaryRecruiter", fields: [primaryRecruiterId], references: [id], onDelete: Restrict)
   taskOwnerId        String?                    @db.Uuid
@@ -869,6 +889,7 @@ model Offer {
   currentVersionId String?        @db.Uuid
   status           String         @default("Draft") @db.VarChar(50)
   versions         OfferVersion[]
+  sendEvents       OfferSendEvent[]
   hiringCase       HiringCase?
   createdAt        DateTime       @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime       @updatedAt @db.Timestamptz(6)
@@ -894,10 +915,11 @@ model OfferVersion {
   workingSchedule     String?                @db.VarChar(100)
   approvalStatus      String                 @default("Draft") @db.VarChar(50)
   // B5: version state (replaces isLocked). Draft, Pending Approval, Approved,
-  // Changes Requested, Sent, Accepted, Declined, Expired, Withdrawn.
+  // Changes Requested, Sent, Accepted, Declined, Expired, Withdrawn, Revised.
   status              String                 @default("Draft") @db.VarChar(30)
   components          OfferComponent[]
   approvals           OfferApproval[]
+  sendEvents          OfferSendEvent[]
   createdAt           DateTime               @default(now()) @db.Timestamptz(6)
   updatedAt           DateTime               @updatedAt @db.Timestamptz(6)
   decisions           OfferVersionDecision[]
@@ -907,6 +929,8 @@ model OfferVersion {
   sentAt              DateTime?              @db.Timestamptz(6)
   sentById            String?                @db.Uuid
   submittedById       String?                @db.Uuid
+  declineReason       String?                @db.VarChar(500)
+  declinedAt          DateTime?              @db.Timestamptz(6)
 
   @@unique([offerId, versionNumber])
   @@map("offer_versions")
@@ -976,6 +1000,7 @@ model HiringCase {
 
   complianceRequirements ComplianceRequirement[]
   approvals              HiringCaseApproval[]
+  postponements          JoiningPostponement[]
 
   @@index([organizationId, status])
   @@index([ownerUserId, status])
@@ -993,10 +1018,13 @@ model ComplianceRequirement {
   documentId   String?            @db.Uuid
   document     CandidateDocument? @relation(fields: [documentId], references: [id], onDelete: SetNull)
   expiryDate   DateTime?          @db.Timestamptz(6)
-  verifiedAt   DateTime?          @db.Timestamptz(6)
-  verifiedById String?            @db.Uuid
-  verifier     User?              @relation("ComplianceVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
-  createdAt    DateTime           @default(now()) @db.Timestamptz(6)
+  verifiedAt       DateTime?          @db.Timestamptz(6)
+  verifiedById     String?            @db.Uuid
+  verifier         User?              @relation("ComplianceVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  ownerUserId      String?            @db.Uuid
+  owner            User?              @relation("ComplianceOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  verificationNote String?            @db.VarChar(500)
+  createdAt        DateTime           @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
 
   @@index([hiringCaseId])
@@ -1488,4 +1516,60 @@ model EmployeeActivityTargetRevision {
 
   @@index([targetId, createdAt])
   @@map("employee_activity_target_revisions")
+}
+
+model OfferSendEvent {
+  id                  String       @id @default(uuid()) @db.Uuid
+  organizationId      String       @db.Uuid
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  offerId             String       @db.Uuid
+  offer               Offer        @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  offerVersionId      String       @db.Uuid
+  offerVersion        OfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Cascade)
+  channel             String       @db.VarChar(20)
+  templateId          String?      @db.Uuid
+  proposedJoiningDate DateTime?    @db.Timestamptz(6)
+  sentById            String?      @db.Uuid
+  sentBy              User?        @relation("OfferSender", fields: [sentById], references: [id], onDelete: SetNull)
+  sentAt              DateTime     @default(now()) @db.Timestamptz(6)
+
+  @@index([organizationId, sentAt])
+  @@index([offerVersionId, sentAt])
+  @@map("offer_send_events")
+}
+
+model JoiningPostponement {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  hiringCaseId   String       @db.Uuid
+  hiringCase     HiringCase   @relation(fields: [hiringCaseId], references: [id], onDelete: Cascade)
+  previousDate   DateTime?    @db.Timestamptz(6)
+  newDate        DateTime     @db.Timestamptz(6)
+  reason         String?      @db.VarChar(500)
+  postponedById  String?      @db.Uuid
+  postponedBy    User?        @relation("JoiningPostponer", fields: [postponedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+
+  @@index([hiringCaseId, createdAt])
+  @@map("joining_postponements")
+}
+
+model CandidateOutreach {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  candidateId    String       @db.Uuid
+  candidate      Candidate    @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  vacancyId      String?      @db.Uuid
+  vacancy        Vacancy?     @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  channel        String       @db.VarChar(40)
+  note           String?      @db.VarChar(500)
+  invitedById    String?      @db.Uuid
+  invitedBy      User?        @relation("CandidateOutreachSender", fields: [invitedById], references: [id], onDelete: SetNull)
+  invitedAt      DateTime     @default(now()) @db.Timestamptz(6)
+
+  @@index([organizationId, invitedAt])
+  @@index([candidateId, vacancyId])
+  @@map("candidate_outreaches")
 }

@@ -176,6 +176,7 @@ function InterviewLinks({ row }: { row: Row }) {
   return (
     <>
       {row.mine ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={`/my-interviews?interview=${encodeURIComponent(row.id)}&scorecard=1`}>Open my scorecard</Link> : null}
+      <Link className="rf2-btn rf2-btn--tertiary rf2-btn--sm" to={`/interviews/${encodeURIComponent(row.id)}/scorecard`}>SGH scorecard</Link>
       {row.applicationId ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={`/applications/${encodeURIComponent(row.applicationId)}`}>Open file</Link> : null}
       <ButtonV2 kind="secondary" size="sm" icon={<Download aria-hidden="true" />} disabled={downloading} onClick={() => void exportCalendar()}>
         {downloading ? 'Downloading…' : 'Download calendar'}

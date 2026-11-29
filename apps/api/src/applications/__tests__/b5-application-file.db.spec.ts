@@ -60,7 +60,7 @@ describe.skipIf(!url)('B5 application file: gates, scorecards, offers, interview
     expect(await codeOf(assertStageGate(prisma, app, 'Interview'))).toBe(GATE_CODES.screenNote);
     await prisma.screeningLog.create({ data: { organizationId: ORG, applicationId: app.id, screenerId: ids.rec!, outcome: 'Passed', notes: '   ' } as never });
     expect(await codeOf(assertStageGate(prisma, app, 'Interview'))).toBe(GATE_CODES.screenNote);
-    await prisma.screeningLog.create({ data: { organizationId: ORG, applicationId: app.id, screenerId: ids.rec!, outcome: 'Passed', notes: 'Good fit, licensed' } as never });
+    await prisma.screeningLog.create({ data: { organizationId: ORG, applicationId: app.id, screenerId: ids.rec!, outcome: 'Passed', notes: 'Good fit, licensed', expectedSalary: 12000, salaryCurrency: 'SAR', salaryPeriod: 'Monthly' } as never });
     expect(await codeOf(assertStageGate(prisma, app, 'Interview'))).toBe('ok');
   });
 

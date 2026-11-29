@@ -86,13 +86,13 @@ export function Drawer({
   return (
     <div className={['drawer-scrim', sheetClass].filter(Boolean).join(' ')} onMouseDown={(event) => event.target === event.currentTarget && onClose()} role="presentation">
       <div
-        className={['drawer-demo', 'ui-drawer', widthClass, sheetClass, 'bg-rf-surface border-l border-rf-border text-rf-ink'].filter(Boolean).join(' ')}
+        className={['drawer-demo', 'ui-drawer', widthClass, sheetClass, 'text-rf-ink'].filter(Boolean).join(' ')}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         ref={drawerRef}
       >
-        <header className="drawer-header border-b border-rf-border">
+        <header className="drawer-header">
           <div>
             <b id={titleId}>{title}</b>
             {subtitle && <small>{subtitle}</small>}

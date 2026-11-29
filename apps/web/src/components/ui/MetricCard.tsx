@@ -117,18 +117,18 @@ export function MetricCard({
 
   return (
     <BorderGlow
-      borderRadius={10}
+      borderRadius={18}
       edgeSensitivity={30}
       glowColor="217 91 60"
       colors={toneGlowColors[tone]}
       glowRadius={36}
-      backgroundColor="var(--color-surface)"
-      className="h-full shadow-[var(--shadow-2xs)] transition-shadow duration-150 hover:shadow-[var(--shadow-xs)] relative group flex flex-col"
+      backgroundColor="var(--glass)"
+      className="h-full relative group flex flex-col"
     >
       <article data-metric-tone={tone} className={[
         'flex flex-1 flex-col justify-between relative z-10 w-full',
-        density === 'compact' ? 'min-h-[82px] rf-metric-card-pad' : 'min-h-[104px] p-[8px]',
-        featured ? 'bg-rf-action-soft/5' : '',
+        density === 'compact' ? 'min-h-[104px] rf-metric-card-pad p-[18px]' : 'min-h-[120px] p-5',
+        featured ? 'bg-rf-action-soft/10' : '',
       ].filter(Boolean).join(' ')}>
         {action && (
           <div className="absolute inset-0 z-20 pointer-events-none">

@@ -1,13 +1,13 @@
 /* global document, localStorage */
 (() => {
   try {
-    const storedTheme = localStorage.getItem('recruitflow.theme');
-    const theme = storedTheme === 'dark' ? 'dark' : 'light';
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    document.documentElement.style.colorScheme = theme;
+    localStorage.setItem('recruitflow.theme', 'light');
+    document.documentElement.dataset.theme = 'light';
+    document.documentElement.classList.remove('dark');
+    document.documentElement.style.colorScheme = 'light';
   } catch {
     document.documentElement.dataset.theme = 'light';
+    document.documentElement.classList.remove('dark');
     document.documentElement.style.colorScheme = 'light';
   }
 

@@ -25,6 +25,7 @@ import {
   UpdateCandidateDto,
   CandidateQueryDto,
   AnonymizeCandidateDto,
+  RecordCandidateOutreachDto,
 } from './candidates.dto';
 import { UserPermissionsService } from '../common/user-permissions.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
@@ -212,5 +213,20 @@ export class CandidatesController {
   ) {
     await this.candidatesService.assertAdministrator(tenantId, user.userId);
     return this.candidatesService.anonymizeCandidate(tenantId, id, body.reason.trim(), user);
+  }
+
+  /** Explicit recruiter outreach / invite event (kept separate from CV upload). */
+  @Post(':id/outreach')
+  @RequirePermissions('CANDIDATE_EDIT')
+  @AuditAction('CANDIDATE_OUTREACH')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'candidate', param: 'id' })
+  async recordOutreach(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenantId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: RecordCandidateOutreachDto,
+  ) {
+    return this.candidatesService.recordOutreach(tenantId, id, body, user);
   }
 }

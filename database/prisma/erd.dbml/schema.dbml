@@ -41,6 +41,9 @@ Table organizations {
   createdAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
   gradeBands grade_bands [not null]
+  offerSendEvents offer_send_events [not null]
+  joiningPostponements joining_postponements [not null]
+  candidateOutreaches candidate_outreaches [not null]
 }
 
 Table branches {
@@ -161,6 +164,11 @@ Table users {
   filesReassignedBy file_reassignments [not null]
   joiningChecksVerified joining_checks [not null]
   skillEvidenceAdded candidate_skill_evidence [not null]
+  vacancyBlockersOwned vacancies [not null]
+  complianceOwned compliance_requirements [not null]
+  offerSendEventsSent offer_send_events [not null]
+  joiningPostponementsDone joining_postponements [not null]
+  candidateOutreachesSent candidate_outreaches [not null]
 
   indexes {
     (organizationId, emailNormalized) [unique]
@@ -355,6 +363,13 @@ Table vacancies {
   applications applications [not null]
   employeeActivityTargets employee_activity_targets [not null]
   statusHistory vacancy_status_histories [not null]
+  outreaches candidate_outreaches [not null]
+  blockerReason String
+  blockerOwnerId String
+  blockerOwner users
+  blockerNextAction String
+  blockerTargetDate DateTime
+  blockerUpdatedAt DateTime
   createdAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
   holdUntil DateTime [note: 'B3: optional hold-until date (data only; no auto-reopen)']
@@ -427,6 +442,7 @@ Table candidates {
   currentCompany String
   summary String
   source String
+  referrerName String
   status String [not null, default: 'Active']
   consentStatus String [not null, default: 'Unknown']
   consentCapturedAt DateTime
@@ -448,6 +464,7 @@ Table candidates {
   createdBy users
   documents candidate_documents [not null]
   talentPoolMemberships talent_pool_candidates [not null]
+  outreaches candidate_outreaches [not null]
   createdAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
 
@@ -470,6 +487,9 @@ Table applications {
   stage String [not null, default: 'Applied']
   version Int [not null, default: 1]
   source String
+  referrerName String
+  infoRequestedAt DateTime
+  infoRequestNote String
   primaryRecruiterId String
   primaryRecruiter users
   taskOwnerId String
@@ -757,6 +777,7 @@ Table offers {
   currentVersionId String
   status String [not null, default: 'Draft']
   versions offer_versions [not null]
+  sendEvents offer_send_events [not null]
   hiringCase hiring_cases
   createdAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
@@ -780,6 +801,7 @@ Table offer_versions {
   status String [not null, default: 'Draft']
   components offer_components [not null]
   approvals offer_approvals [not null]
+  sendEvents offer_send_events [not null]
   createdAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
   decisions offer_version_decisions [not null]
@@ -788,6 +810,8 @@ Table offer_versions {
   sentAt DateTime
   sentById String
   submittedById String
+  declineReason String
+  declinedAt DateTime
 
   indexes {
     (offerId, versionNumber) [unique]
@@ -844,6 +868,7 @@ Table hiring_cases {
   updatedAt DateTime [not null]
   complianceRequirements compliance_requirements [not null]
   approvals hiring_case_approvals [not null]
+  postponements joining_postponements [not null]
 }
 
 Table compliance_requirements {
@@ -860,6 +885,9 @@ Table compliance_requirements {
   verifiedAt DateTime
   verifiedById String
   verifier users
+  ownerUserId String
+  owner users
+  verificationNote String
   createdAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
 }
@@ -1279,6 +1307,51 @@ Table employee_activity_target_revisions {
   createdAt DateTime [default: `now()`, not null]
 }
 
+Table offer_send_events {
+  id String [pk]
+  organizationId String [not null]
+  organization organizations [not null]
+  offerId String [not null]
+  offer offers [not null]
+  offerVersionId String [not null]
+  offerVersion offer_versions [not null]
+  channel String [not null]
+  templateId String
+  proposedJoiningDate DateTime
+  sentById String
+  sentBy users
+  sentAt DateTime [default: `now()`, not null]
+}
+
+Table joining_postponements {
+  id String [pk]
+  organizationId String [not null]
+  organization organizations [not null]
+  hiringCaseId String [not null]
+  hiringCase hiring_cases [not null]
+  previousDate DateTime
+  newDate DateTime [not null]
+  reason String
+  postponedById String
+  postponedBy users
+  createdAt DateTime [default: `now()`, not null]
+}
+
+Table candidate_outreaches {
+  id String [pk]
+  organizationId String [not null]
+  organization organizations [not null]
+  candidateId String [not null]
+  candidate candidates [not null]
+  vacancyId String
+  vacancy vacancies
+  channel String [not null]
+  note String
+  invitedById String
+  invitedBy users
+  invitedAt DateTime [default: `now()`, not null]
+}
+
 Ref: branches.organizationId > organizations.id [delete: Restrict]
 
 Ref: positions.organizationId > organizations.id [delete: Restrict]
@@ -1336,6 +1409,8 @@ Ref: vacancies.positionId > positions.id [delete: Restrict]
 Ref: vacancies.vacancyRequestId - vacancy_requests.id [delete: Restrict]
 
 Ref: vacancies.primaryRecruiterId > users.id [delete: Restrict]
+
+Ref: vacancies.blockerOwnerId > users.id [delete: Restrict]
 
 Ref: vacancy_assignments.vacancyId > vacancies.id [delete: Restrict]
 
@@ -1441,6 +1516,8 @@ Ref: compliance_requirements.documentId > candidate_documents.id [delete: Set Nu
 
 Ref: compliance_requirements.verifiedById > users.id [delete: Set Null]
 
+Ref: compliance_requirements.ownerUserId > users.id [delete: Set Null]
+
 Ref: hiring_case_approvals.hiringCaseId > hiring_cases.id [delete: Cascade]
 
 Ref: hiring_case_approvals.approverUserId > users.id [delete: Restrict]
@@ -1532,3 +1609,25 @@ Ref: employee_activity_targets.vacancyId > vacancies.id [delete: Restrict]
 Ref: employee_activity_target_revisions.targetId > employee_activity_targets.id [delete: Cascade]
 
 Ref: employee_activity_target_revisions.actorId > users.id [delete: Restrict]
+
+Ref: offer_send_events.organizationId > organizations.id [delete: Restrict]
+
+Ref: offer_send_events.offerId > offers.id [delete: Cascade]
+
+Ref: offer_send_events.offerVersionId > offer_versions.id [delete: Cascade]
+
+Ref: offer_send_events.sentById > users.id [delete: Set Null]
+
+Ref: joining_postponements.organizationId > organizations.id [delete: Restrict]
+
+Ref: joining_postponements.hiringCaseId > hiring_cases.id [delete: Cascade]
+
+Ref: joining_postponements.postponedById > users.id [delete: Set Null]
+
+Ref: candidate_outreaches.organizationId > organizations.id [delete: Restrict]
+
+Ref: candidate_outreaches.candidateId > candidates.id [delete: Cascade]
+
+Ref: candidate_outreaches.vacancyId > vacancies.id [delete: Set Null]
+
+Ref: candidate_outreaches.invitedById > users.id [delete: Set Null]

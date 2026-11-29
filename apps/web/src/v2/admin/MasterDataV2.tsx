@@ -3,7 +3,7 @@ import { CircleCheck, CircleMinus, Info, Plus, RotateCw, Search, Undo2 } from 'l
 import { ButtonV2, DrawerV2, InputV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { toFormErrs } from './formErrors';
 import {
-  CATALOGS, addValue, canSeeBandAmounts, deactivatedStatus, createBand, fetchBands, fetchCatalog, fetchOptions, setValueStatus, updateBand,
+  CATALOGS, addValue, canSeeBandAmounts, deactivatedStatus, createBand, fetchBands, fetchCatalog, fetchOptions, setValueStatus, updateBand, updateBranchTimezone,
   type Band, type CatalogDef, type CatalogValue,
 } from './configApi';
 import { useAuth } from '../../auth/AuthContext';
@@ -54,9 +54,12 @@ export function MasterDataV2() {
 }
 
 function CatalogCard({ def }: { def: CatalogDef }) {
+  const isBranches = def.category === 'branches';
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
+  const [timezone, setTimezone] = useState('');
+  const [editingBranch, setEditingBranch] = useState<{ id: string; timezone: string } | null>(null);
   const [nameErr, setNameErr] = useState<string | undefined>();
   const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -73,12 +76,27 @@ function CatalogCard({ def }: { def: CatalogDef }) {
     if (!n) return setMsg({ tone: 'error', text: 'Enter a name.' });
     if (rows?.some((r) => r.name.toLowerCase() === n.toLowerCase())) return setMsg({ tone: 'error', text: `“${n}” is already on the list${rows.find((r) => r.name.toLowerCase() === n.toLowerCase())?.status !== 'Active' ? ' (inactive — reactivate it)' : ''}.` });
     setBusy('add');
-    try { await addValue(def.category, n); setName(''); setAdding(false); setMsg({ tone: 'success', text: `“${n}” added.` }); setAttempt((x) => x + 1); }
+    try { await addValue(def.category, n, isBranches ? { timezone } : undefined); setName(''); setTimezone(''); setAdding(false); setMsg({ tone: 'success', text: `“${n}” added.` }); setAttempt((x) => x + 1); }
     catch (e) {
       const fe = toFormErrs(e, { rows: 'name', name: 'name' }, 'Could not add.');
       setNameErr(fe.name);
       if (fe.form) setMsg({ tone: 'error', text: fe.form });
     } finally { setBusy(null); }
+  };
+  const saveTimezone = async (v: CatalogValue) => {
+    if (!editingBranch || editingBranch.id !== v.id) return;
+    setBusy(v.id);
+    setMsg(null);
+    try {
+      await updateBranchTimezone(v, editingBranch.timezone.trim() || null);
+      setEditingBranch(null);
+      setMsg({ tone: 'success', text: `Updated timezone for “${v.name}”.` });
+      setAttempt((x) => x + 1);
+    } catch (e) {
+      setMsg({ tone: 'error', text: (e as { message?: string })?.message || 'Could not save timezone.' });
+    } finally {
+      setBusy(null);
+    }
   };
   const flip = async (v: CatalogValue) => {
     const to = v.status === 'Active' ? 'Inactive' : 'Active';
@@ -109,20 +127,55 @@ function CatalogCard({ def }: { def: CatalogDef }) {
       {adding ? (
         <div className="rf2-admin__add">
           <InputV2 label={`New ${def.title.toLowerCase().replace(/s$/, '')}`} value={name} autoFocus onChange={(e) => { setName(e.target.value); setMsg(null); setNameErr(undefined); }} onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} error={nameErr} />
+          {isBranches ? (
+            <InputV2 label="Timezone (IANA)" placeholder="e.g. Africa/Cairo" value={timezone} onChange={(e) => { setTimezone(e.target.value); setMsg(null); }} onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} />
+          ) : null}
           <ButtonV2 size="sm" loading={busy === 'add'} onClick={() => void add()}>Save</ButtonV2>
-          <ButtonV2 kind="tertiary" size="sm" onClick={() => { setAdding(false); setName(''); }}>Cancel</ButtonV2>
+          <ButtonV2 kind="tertiary" size="sm" onClick={() => { setAdding(false); setName(''); setTimezone(''); }}>Cancel</ButtonV2>
         </div>
       ) : null}
       {rows ? (
         <ul className="rf2-admin__values" aria-label={def.title}>
-          {shown.map((v) => (
-            <li key={v.id} data-inactive={v.status !== 'Active' || undefined}>
-              <span>{v.name}</span>
-              <StatusChip tone={v.status === 'Active' ? 'success' : 'neutral'} label={v.status === 'Active' ? 'Active' : v.status === 'Archived' ? 'Archived' : 'Inactive'} />
-              <ButtonV2 kind="tertiary" size="sm" icon={v.status === 'Active' ? <CircleMinus /> : <Undo2 />} loading={busy === v.id} disabled={busy !== null}
-                onClick={() => void flip(v)} aria-label={`${v.status === 'Active' ? 'Deactivate' : 'Reactivate'} ${v.name}`} />
-            </li>
-          ))}
+          {shown.map((v) => {
+            const branchTz = typeof v.timezone === 'string' && v.timezone.trim()
+              ? v.timezone.trim()
+              : typeof v.metadata?.timezone === 'string'
+                ? v.metadata.timezone
+                : null;
+            const isEditingTz = isBranches && editingBranch?.id === v.id;
+            return (
+              <li key={v.id} data-inactive={v.status !== 'Active' || undefined}>
+                <span>{v.name}{isBranches && branchTz ? ` · ${branchTz}` : ''}</span>
+                <StatusChip tone={v.status === 'Active' ? 'success' : 'neutral'} label={v.status === 'Active' ? 'Active' : v.status === 'Archived' ? 'Archived' : 'Inactive'} />
+                {isBranches && !isEditingTz ? (
+                  <ButtonV2
+                    kind="tertiary"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => setEditingBranch({ id: v.id, timezone: branchTz ?? '' })}
+                    aria-label={`Edit timezone for ${v.name}`}
+                  >
+                    Timezone
+                  </ButtonV2>
+                ) : null}
+                {isEditingTz ? (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <InputV2
+                      label={`Timezone (IANA) for ${v.name}`}
+                      placeholder="e.g. Africa/Cairo"
+                      value={editingBranch.timezone}
+                      onChange={(e) => setEditingBranch({ id: v.id, timezone: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === 'Enter') void saveTimezone(v); }}
+                    />
+                    <ButtonV2 size="sm" loading={busy === v.id} onClick={() => void saveTimezone(v)}>Save</ButtonV2>
+                    <ButtonV2 kind="tertiary" size="sm" disabled={busy !== null} onClick={() => setEditingBranch(null)}>Cancel</ButtonV2>
+                  </div>
+                ) : null}
+                <ButtonV2 kind="tertiary" size="sm" icon={v.status === 'Active' ? <CircleMinus /> : <Undo2 />} loading={busy === v.id} disabled={busy !== null}
+                  onClick={() => void flip(v)} aria-label={`${v.status === 'Active' ? 'Deactivate' : 'Reactivate'} ${v.name}`} />
+              </li>
+            );
+          })}
           {rows.length === 0 ? <li className="rf2-jtable__sub">Empty — add the first entry.</li> : null}
         </ul>
       ) : null}

@@ -34,23 +34,23 @@
 [data-ui='v2'] .rf2-mywork__welcome {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin: 0;
-  font-size: 22px;
-  line-height: 1.25;
-  font-weight: 800;
+  font-size: var(--rf2-text-page);
+  line-height: var(--rf2-leading-page);
+  font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--rf2-ink);
 }
 
 [data-ui='v2'] .rf2-mywork__welcome svg {
-  width: 24px;
-  height: 24px;
-  padding: 4px;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
   box-sizing: border-box;
-  border-radius: 7px;
-  background: var(--rf2-warning-tint);
-  color: var(--rf2-warning);
+  border-radius: 10px;
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
   flex: none;
 }
 
@@ -852,17 +852,14 @@
 [data-ui='v2'] .rf2-mywork__mini-meta { max-width: 7rem; min-width: 0; overflow-wrap: anywhere; }
 [data-ui='v2'] .rf2-mywork__mini-meta-item { min-width: 0; white-space: normal; text-align: end; }
 [data-ui='v2'] .rf2-mywork__mini-meta-item svg { flex: none; }
-html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer, .rf2-select__menu),
-html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer, .rf2-select__menu) * { border: 0; outline: none; box-shadow: none; }
-html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) :is(.rf2-btn, button) { min-height: 44px; border: 0; outline: none; box-shadow: var(--shadow-sm); }
+html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) :is(.rf2-btn, button) { min-height: 44px; }
 /* Compact desktop controls; touch layouts retain a comfortable hit area. */
 html[data-ui='v2'][data-my-work-surface] .rf2-mywork :is(.rf2-btn, button) { box-sizing: border-box; min-height: 36px; }
-html[data-ui='v2'][data-my-work-surface] .rf2-mywork .rf2-btn { padding: 6px 10px; font-size: 13px; line-height: 18px; }
-html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) :is(.rf2-btn, button):is(:hover, :focus-visible) { border: 0; outline: none; box-shadow: var(--shadow-md); }
+html[data-ui='v2'][data-my-work-surface] .rf2-mywork .rf2-btn { padding: 6px 14px; font-size: 13px; line-height: 18px; }
 html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) :is(.rf2-btn, button):disabled { box-shadow: none; }
-html[data-ui='v2'][data-my-work-surface] .rf2-mywork .rf2-tab[aria-selected='true'] { background: var(--rf2-info-tint); border-radius: 8px; font-weight: 700; }
+html[data-ui='v2'][data-my-work-surface] .rf2-mywork .rf2-tab[aria-selected='true'] { background: var(--color-surface-elevated); border-radius: var(--rf2-radius-pill); font-weight: 600; }
 html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) a:not(.rf2-btn):focus-visible { background: color-mix(in srgb, var(--rf2-info-tint) 86%, var(--rf2-ink) 14%); }
-html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) .rf2-field__box:focus-within { background: var(--rf2-info-tint); }
+html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) .rf2-field__box:focus-within { background: var(--color-surface-elevated); }
 html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) .rf2-field:focus-within > label { color: var(--rf2-action); font-weight: 700; }
 @media (min-width: 1024px) { [data-ui='v2'] .rf2-mywork__workspace { grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr); } }
 @media (max-width: 1023px) { [data-ui='v2'] .rf2-work-targets__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { usePageReturn, withReturnTo } from '../returnTarget';
 import { useKeyboardListTriage } from '../useKeyboardListTriage';
 import { ArrowLeft, ArrowLeftRight, ArrowRight, BarChart3, Briefcase, CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Clock, Copy, Eye, FileSignature, FileText, Folder, Info, Pause, RotateCw, Search, Users, XCircle } from 'lucide-react';
-import { ButtonV2, DrawerV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, TextareaV2 } from '../../components/v2';
+import { ButtonV2, DiscardChangesDialog, DrawerV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, TextareaV2 } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import type { StatusTone } from '../../components/v2';
 import { useAuth } from '../../auth/AuthContext';
@@ -16,7 +16,7 @@ import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
 import { cairoToday, jobActions, type JobAction } from '../api/jobs';
 import { getInitials } from '../userIdentity';
 import {
-  approveRequisition, declineRequisition, deptOf, dueOf, fetchContext, fetchRequisitions, formatDue, mineOrTeam, ownerOf, reqError, requestRequisitionChanges, siteOf, titleOf,
+  approveRequisition, declineRequisition, deptOf, dueOf, fetchApproverInbox, fetchContext, fetchRequisitions, formatDue, mineOrTeam, ownerOf, reqError, requestRequisitionChanges, siteOf, titleOf,
   type ReqContext, type Requisition,
 } from '../api/requisitions';
 import { WorkflowShortcutsV2 } from './WorkflowShortcutsV2';
@@ -83,6 +83,7 @@ export function TeamWorkV2() {
     key: 'team-work',
     attempt,
     userId: user?.id ?? null,
+    revalidateOnVisible: true,
     fetcher: fetchTeamWork,
   });
 
@@ -119,13 +120,17 @@ export function TeamWorkV2() {
 
   const canViewReqs = !!user?.permissions?.includes('VACANCY_REQUEST_VIEW');
   const meId = user?.id;
-  const reqRes = useCachedResource<{ rows: Requisition[]; ctx: ReqContext | null } | null>({
+  const reqRes = useCachedResource<{ rows: Requisition[]; inbox: Requisition[]; ctx: ReqContext | null } | null>({
     key: 'team-work:reqs',
     enabled: canViewReqs,
     attempt,
     userId: user?.id ?? null,
-    fetcher: () => Promise.all([fetchRequisitions().catch(() => [] as Requisition[]), fetchContext()])
-      .then(([rows, ctx]) => ({ rows, ctx }))
+    fetcher: () => Promise.all([
+      fetchRequisitions().catch(() => [] as Requisition[]),
+      fetchApproverInbox().catch(() => [] as Requisition[]),
+      fetchContext(),
+    ])
+      .then(([rows, inbox, ctx]) => ({ rows, inbox, ctx }))
       .catch(() => null),
   });
 
@@ -140,16 +145,16 @@ export function TeamWorkV2() {
       return { status: 'ready', pending: [], changes: 0, ctx: null };
     }
     const scoped = mineOrTeam(reqRes.data.rows, meId, reports.map((r) => r.person));
+    const mergedMap = new Map<string, Requisition>();
+    for (const r of reqRes.data.inbox) mergedMap.set(r.id, r);
+    for (const r of scoped) mergedMap.set(r.id, r);
+    const allApprovals = Array.from(mergedMap.values());
     const isApprovableByMe = (r: Requisition) => {
       if (r.status !== 'Pending Approval') return false;
       if (meId && (r.requesterId === meId || r.submittedById === meId)) return false;
-      const withApprovals = r as Requisition & {
-        approvalRevision?: number;
-        approvals?: Array<{ revision?: number; status?: string; assigneeUserId?: string | null }>;
-      };
-      const pendingStep = [...(withApprovals.approvals ?? [])]
+      const pendingStep = [...(r.approvals ?? [])]
         .reverse()
-        .find((a) => a.revision === withApprovals.approvalRevision && a.status === 'Pending');
+        .find((a) => a.revision === r.approvalRevision && a.status === 'Pending');
       if (pendingStep?.assigneeUserId && meId && pendingStep.assigneeUserId !== meId && !user?.roles?.some((role) => role.code === 'ADMINISTRATOR')) {
         return false;
       }
@@ -157,7 +162,7 @@ export function TeamWorkV2() {
     };
     return {
       status: 'ready',
-      pending: scoped.filter(isApprovableByMe),
+      pending: allApprovals.filter(isApprovableByMe),
       changes: scoped.filter((r) => r.status === 'Changes Requested').length,
       ctx: reqRes.data.ctx,
     };
@@ -393,6 +398,7 @@ export function TeamWorkV2() {
                     <option value="">All open items</option>
                     <option value="overdue">Overdue</option>
                   </SelectV2>
+                  <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Refresh</ButtonV2>
                 </>
               )}
             </div>
@@ -1322,14 +1328,23 @@ function ApprovalDecision({ approvalId, reqBox, people, onBack, onDone }: {
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<DecisionKind | null>(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   useEffect(() => {
     setComment('');
     setCommentError(null);
     setConfirming(null);
+    setDiscardOpen(false);
     setFormError(null);
   }, [approvalId]);
+  const requestBack = () => {
+    if (!disabled && comment.trim().length > 0) {
+      setDiscardOpen(true);
+      return;
+    }
+    onBack();
+  };
   const start = (kind: DecisionKind) => {
     if (sample || !match) return;
     const trimmed = comment.trim();
@@ -1365,7 +1380,7 @@ function ApprovalDecision({ approvalId, reqBox, people, onBack, onDone }: {
   return (
     <section className="rf2-panel rf2-team__approval" aria-label="Approval decision">
       <p className="rf2-crumbs">Team work / Waiting on you / Approval decision</p>
-      <ButtonV2 kind="secondary" size="sm" icon={<ArrowLeft />} onClick={onBack}>Back to queue</ButtonV2>
+      <ButtonV2 kind="secondary" size="sm" icon={<ArrowLeft />} onClick={requestBack}>Back to queue</ButtonV2>
       {reqBox.status === 'loading' && !sample && !match ? <SkeletonV2 lines={4} label="Loading approval…" /> : null}
       {sample ? <p className="rf2-inline-note" data-tone="warning" role="status">SAMPLE / preview mode — Nothing is currently waiting in your live approval queue</p> : null}
       {match ? (
@@ -1411,6 +1426,15 @@ function ApprovalDecision({ approvalId, reqBox, people, onBack, onDone }: {
           onComment={() => undefined} onStart={() => undefined} onCommit={() => undefined} onCancelConfirm={() => undefined}
         />
       ) : null}
+      <DiscardChangesDialog
+        open={discardOpen}
+        body="Discard your approval comment and return to the queue?"
+        onKeepEditing={() => setDiscardOpen(false)}
+        onDiscard={() => {
+          setDiscardOpen(false);
+          onBack();
+        }}
+      />
     </section>
   );
 }

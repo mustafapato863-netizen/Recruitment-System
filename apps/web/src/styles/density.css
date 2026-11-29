@@ -5,24 +5,24 @@
 
 :root {
   /* Type */
-  --rf-type-brand: 12px;
-  --rf-type-brand-weight: 750;
-  --rf-type-page-title: 16px;
-  --rf-type-page-title-weight: 750;
-  --rf-type-metric: 16px;
-  --rf-type-metric-weight: 800;
-  --rf-type-metric-label: 9.5px;
-  --rf-type-user-name: 11px;
-  --rf-type-user-name-weight: 650;
-  --rf-type-user-role: 9px;
+  --rf-type-brand: 14px;
+  --rf-type-brand-weight: 700;
+  --rf-type-page-title: 26px;
+  --rf-type-page-title-weight: 700;
+  --rf-type-metric: 32px;
+  --rf-type-metric-weight: 700;
+  --rf-type-metric-label: 12px;
+  --rf-type-user-name: 13px;
+  --rf-type-user-name-weight: 600;
+  --rf-type-user-role: 11px;
 
   /* Space / chrome */
-  --rf-space-card: 8px;
-  --rf-header-height: 48px;
-  --rf-brand-height: 48px;
-  --rf-metric-icon: 32px;
-  --rf-brand-mark: 25px;
-  --rf-user-avatar: 27px;
+  --rf-space-card: 18px;
+  --rf-header-height: 56px;
+  --rf-brand-height: 56px;
+  --rf-metric-icon: 38px;
+  --rf-brand-mark: 30px;
+  --rf-user-avatar: 32px;
 
   /* Legacy layout aliases used by shell.css */
   --header: var(--rf-header-height);
@@ -31,21 +31,21 @@
 
 @media (min-width: 1024px) {
   :root {
-    --rf-type-page-title: 18px;
-    --rf-type-metric: 18px;
-    --rf-type-metric-label: 10px;
-    --rf-space-card: 8px;
+    --rf-type-page-title: 32px;
+    --rf-type-metric: 36px;
+    --rf-type-metric-label: 12px;
+    --rf-space-card: 20px;
   }
 }
 
-/* Shared page H1 - use on Wave 1+ chrome instead of text-2xl/3xl */
+/* Shared page H1 - Apple-style confident display */
 .rf-page-title {
   margin: 0;
   font-family: var(--font-heading, inherit);
   font-size: var(--rf-type-page-title);
   font-weight: var(--rf-type-page-title-weight);
-  line-height: 1.16;
-  letter-spacing: -0.03em;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
   color: var(--color-ink-950);
 }
 
@@ -59,17 +59,16 @@
   font-family: var(--font-heading, inherit);
   font-size: var(--rf-type-metric);
   font-weight: var(--rf-type-metric-weight);
-  line-height: 1;
-  letter-spacing: -0.03em;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   color: var(--color-ink-950);
   font-variant-numeric: tabular-nums;
 }
 
 .rf-metric-label {
   font-size: var(--rf-type-metric-label);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--color-ink-500);
 }
 

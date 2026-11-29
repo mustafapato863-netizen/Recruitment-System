@@ -163,4 +163,114 @@ describe('Ticket 09 — single application per candidate per vacancy, concurrenc
       }),
     ).rejects.toThrow(ConflictException);
   });
+
+  it('requires referrerName when source is Referral on both Candidate and Application creation', async () => {
+    const prisma = {
+      vacancy: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'vac-1',
+          organizationId: ORG_ID,
+          vacancyCode: 'VAC-001',
+          status: 'Open',
+          primaryRecruiterId: 'rec-1',
+          assignments: [{ id: 'a1' }],
+        }),
+      },
+      candidate: {
+        findFirst: vi.fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({
+            id: 'cand-1',
+            organizationId: ORG_ID,
+            firstName: 'Nour',
+            lastName: 'Adel',
+            source: 'LinkedIn',
+          }),
+      },
+      application: { findUnique: vi.fn().mockResolvedValue(null) },
+      codeSequence: { upsert: vi.fn().mockResolvedValue({ lastIssued: 12 }) },
+    };
+    const candSvc = new CandidatesService(prisma as unknown as PrismaService);
+    await expect(
+      candSvc.createCandidate(ORG_ID, { firstName: 'Rana', lastName: 'Ali', email: 'rana-ref-test@example.com', source: 'Referral' }),
+    ).rejects.toMatchObject({ status: 400, response: { code: 'REFERRER_REQUIRED' } });
+
+    const appSvc = new ApplicationsService(
+      prisma as unknown as PrismaService,
+      {} as EmailOutboxService,
+      {} as EmailTemplatesService,
+      {} as AccessControlService,
+    );
+    await expect(
+      appSvc.createApplication(ORG_ID, { vacancyId: 'vac-1', candidateId: 'cand-1', source: 'Referral' }),
+    ).rejects.toMatchObject({ status: 400, response: { code: 'REFERRER_REQUIRED' } });
+  });
+
+  it('records requestInformation without prematurely advancing stage out of Applied', async () => {
+    const appUpdate = vi.fn().mockResolvedValue({
+      id: 'app-1',
+      organizationId: ORG_ID,
+      vacancyId: 'vac-1',
+      candidateId: 'cand-1',
+      applicationCode: 'APP-001',
+      stage: 'Applied',
+      status: 'Active',
+      source: 'LinkedIn',
+      referrerName: null,
+      infoRequestedAt: new Date(),
+      infoRequestNote: 'Need SCFHS license',
+      appliedAt: new Date(),
+      updatedAt: new Date(),
+      createdAt: new Date(),
+      version: 1,
+      candidate: { id: 'cand-1', firstName: 'Nour', lastName: 'Adel', candidateCode: 'CND-1', currentTitle: null, location: null, source: 'LinkedIn', createdAt: new Date(), updatedAt: new Date() },
+      vacancy: { id: 'vac-1', vacancyCode: 'VAC-1', department: 'ICU', position: { id: 'p1', title: 'ICU Nurse' }, branch: null },
+      primaryRecruiter: null,
+      taskOwner: null,
+    });
+    const noteCreate = vi.fn().mockResolvedValue({ id: 'note-1' });
+    const prisma = {
+      application: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'app-1',
+          organizationId: ORG_ID,
+          vacancyId: 'vac-1',
+          candidateId: 'cand-1',
+          applicationCode: 'APP-001',
+          primaryRecruiterId: 'rec-1',
+          stage: 'Applied',
+          status: 'Active',
+          appliedAt: new Date(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          version: 1,
+          vacancy: { id: 'vac-1', vacancyCode: 'VAC-1', department: 'ICU', position: { id: 'p1', title: 'ICU Nurse' }, branch: null, primaryRecruiterId: 'rec-1', assignments: [] },
+          candidate: { id: 'cand-1', firstName: 'Nour', lastName: 'Adel', candidateCode: 'CND-1', currentTitle: null, location: null, source: 'LinkedIn', createdAt: new Date(), updatedAt: new Date() },
+          primaryRecruiter: null,
+          taskOwner: null,
+        }),
+      },
+      $transaction: vi.fn().mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({ application: { update: appUpdate }, applicationNote: { create: noteCreate } }),
+      ),
+    };
+    const appSvc = new ApplicationsService(
+      prisma as unknown as PrismaService,
+      {} as EmailOutboxService,
+      {} as EmailTemplatesService,
+      { hasPermission: vi.fn().mockResolvedValue(true) } as unknown as AccessControlService,
+    );
+    const out = await appSvc.requestInformation(ORG_ID, 'app-1', 'rec-1', { note: 'Need SCFHS license', followUpDate: '2099-05-01' });
+    expect(out.stage).toBe('Applied');
+    expect(appUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ infoRequestNote: 'Need SCFHS license' }),
+      }),
+    );
+    expect(noteCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ content: '[Information Requested] Need SCFHS license' }),
+      }),
+    );
+  });
 });

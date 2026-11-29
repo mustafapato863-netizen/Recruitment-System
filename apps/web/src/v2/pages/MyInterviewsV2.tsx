@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { PageFrame } from '../../components/ui/PageFrame';
 import { PageState } from '../../components/ui/PageState';
 import { Button } from '../../components/ui/Button';
@@ -856,6 +856,15 @@ function ScorecardModal({
           {loadError}
         </p>
       ) : null}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-rf-ink-muted">
+        <span>Need the full SGH competency & technical form?</span>
+        <Link
+          className="font-medium text-rf-accent underline"
+          to={`/interviews/${encodeURIComponent(interview.id)}/scorecard`}
+        >
+          Open full SGH scorecard
+        </Link>
+      </div>
       {mine === undefined && !loadError ? (
         <p role="status" className="text-sm text-rf-ink-muted">
           Loading your scorecard…

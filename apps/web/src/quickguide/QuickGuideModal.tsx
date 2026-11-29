@@ -257,7 +257,7 @@ export const QuickGuideModal: React.FC = () => {
               {currentGuide.proTips && currentGuide.proTips.length > 0 && (
                 <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-100 dark:bg-emerald-500/[0.07] dark:border-emerald-500/20">
                   <h4 className="font-bold text-emerald-950 flex items-center gap-1.5 text-xs dark:text-emerald-100">
-                    <Icon name="sparkles" size={14} className="text-emerald-700 dark:text-emerald-400" />
+                    <Icon name="check-circle" size={14} className="text-emerald-700 dark:text-emerald-400" />
                     <span>Recruiter Pro-Tips</span>
                   </h4>
                   <ul className="mt-2.5 space-y-2 text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">

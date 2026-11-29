@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ClipboardCheck, DollarSign, MessageSquare, RotateCw } from 'lucide-react';
+import { useAuth } from '../../auth/AuthContext';
+import { routeActor } from '../destinations';
+import { allowedReturn, withReturnTo } from '../returnTarget';
+import { resolveSeat } from '../seat';
 import { ApiError } from '../../api/client';
 import { ButtonV2 } from '../../components/v2/Button';
 import { DiscardChangesDialog } from '../../components/v2/DiscardChangesDialog';
@@ -10,6 +14,7 @@ import { StatusChip } from '../../components/v2/StatusChip';
 import { StageFormSection } from '../drawers/StageFormSection';
 import { errorText } from '../drawers/FileDrawers';
 import {
+  fetchScreeningCatalog,
   loadApplicationFile,
   loadScreeningContext,
   loadScreeningDraft,
@@ -18,6 +23,7 @@ import {
   needsReasonNote,
   OTHER_NOTE_MIN,
   rejectionReasons,
+  requestApplicationInformation,
   saveScreeningDraft,
   type ApplicationFile,
   type FileStage,
@@ -27,10 +33,19 @@ import { SYSTEM_REJECTION_REASONS } from '../api/gates';
 import '../../components/v2/v2-primitives.css';
 import './application-file.css';
 
-const SCREEN_METHODS = ['Phone', 'Video', 'In person'] as const;
-const SCREEN_NEXT_STEPS = ['Move to interview', 'Keep in screening', 'Do not proceed'] as const;
+const SCREEN_METHODS = ['Phone', 'Video', 'In person', 'WhatsApp', 'Email'] as const;
+const SCREEN_OUTCOMES = ['Passed', 'On Hold', 'Failed'] as const;
+const SCREEN_NEXT_STEPS = ['Move to interview', 'Keep in screening', 'Request information', 'Do not proceed'] as const;
 const CURRENCIES = ['EGP', 'SAR', 'AED', 'USD'] as const;
 const PERIODS = ['Monthly', 'Annual'] as const;
+
+function todayInputDate(): string {
+  try {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
 
 type SalaryFitStatus = 'below' | 'within' | 'above' | 'not_comparable' | 'range_missing' | 'not_recorded';
 
@@ -47,9 +62,9 @@ export function computeSalaryFit(
   if (!range || (range.min == null && range.max == null)) return 'range_missing';
   const rCurrency = (range.currency ?? '').trim().toUpperCase();
   const eCurrency = expectedCurrency.trim().toUpperCase();
-  const rPeriod = (range.period ?? 'Monthly').trim().toLowerCase();
+  const rPeriod = (range.period ?? '').trim().toLowerCase();
   const ePeriod = expectedPeriod.trim().toLowerCase();
-  if ((rCurrency && eCurrency && rCurrency !== eCurrency) || rPeriod !== ePeriod) {
+  if (!rCurrency || !eCurrency || !rPeriod || !ePeriod || rCurrency !== eCurrency || rPeriod !== ePeriod) {
     return 'not_comparable';
   }
   if (range.min != null && expected < range.min) return 'below';
@@ -58,16 +73,16 @@ export function computeSalaryFit(
 }
 
 const FIT_BADGE: Record<SalaryFitStatus, { tone: 'success' | 'warning' | 'neutral' | 'info'; label: string }> = {
-  within: { tone: 'success', label: 'Within vacancy salary range' },
-  below: { tone: 'info', label: 'Below vacancy salary range' },
-  above: { tone: 'warning', label: 'Above vacancy salary range' },
-  not_comparable: { tone: 'warning', label: 'Currency or period differs — manual comparison needed' },
-  range_missing: { tone: 'neutral', label: 'Salary range not set on this requisition' },
-  not_recorded: { tone: 'neutral', label: 'Enter expected salary to compare' },
+  within: { tone: 'success', label: 'Within Range' },
+  below: { tone: 'info', label: 'Below Range' },
+  above: { tone: 'warning', label: 'Overscale' },
+  not_comparable: { tone: 'warning', label: 'Incomparable salary data — currency or period differs / incomplete' },
+  range_missing: { tone: 'neutral', label: 'Salary range unavailable or restricted' },
+  not_recorded: { tone: 'neutral', label: 'Expected salary not recorded' },
 };
 
 function formatRange(range: ScreeningContext['vacancySalaryRange'] | null | undefined): string {
-  if (!range || (range.min == null && range.max == null)) return 'Not set on this requisition';
+  if (!range || (range.min == null && range.max == null)) return 'Unavailable (not set or restricted)';
   const minText = range.min != null ? range.min.toLocaleString('en-US') : '—';
   const maxText = range.max != null ? range.max.toLocaleString('en-US') : '—';
   const cur = range.currency ? ` ${range.currency}` : '';
@@ -77,7 +92,16 @@ function formatRange(range: ScreeningContext['vacancySalaryRange'] | null | unde
 
 export function ScreeningPageV2() {
   const { id = '' } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const returnTo = allowedReturn(searchParams.get('returnTo'), routeActor(resolveSeat(user), user));
+  const queueIds = useMemo(
+    () => (searchParams.get('queue') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    [searchParams],
+  );
+  const queueIndex = queueIds.indexOf(id);
+  const nextQueuedId = queueIndex >= 0 && queueIndex + 1 < queueIds.length ? queueIds[queueIndex + 1] : null;
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ status?: number; message: string } | null>(null);
@@ -85,15 +109,22 @@ export function ScreeningPageV2() {
   const [context, setContext] = useState<ScreeningContext | null>(null);
   const [file, setFile] = useState<ApplicationFile | null>(null);
 
+  const [screenMethods, setScreenMethods] = useState<string[]>([...SCREEN_METHODS]);
+  const [screenOutcomes, setScreenOutcomes] = useState<string[]>([...SCREEN_OUTCOMES]);
+  const [screenNextSteps, setScreenNextSteps] = useState<string[]>([...SCREEN_NEXT_STEPS]);
   const [outcome, setOutcome] = useState<'Passed' | 'Failed' | 'On Hold'>('Passed');
   const [method, setMethod] = useState<string>('Phone');
+  const [screenedAt, setScreenedAt] = useState<string>(() => todayInputDate());
   const [evidenceSource, setEvidenceSource] = useState('');
   const [notes, setNotes] = useState('');
   const [notice, setNotice] = useState('');
+  const [currentSalary, setCurrentSalary] = useState('');
   const [expectedSalary, setExpectedSalary] = useState('');
-  const [salaryCurrency, setSalaryCurrency] = useState<string>('SAR');
-  const [salaryPeriod, setSalaryPeriod] = useState<'Monthly' | 'Annual'>('Monthly');
+  const [salaryCurrency, setSalaryCurrency] = useState<string>('');
+  const [salaryPeriod, setSalaryPeriod] = useState<'Monthly' | 'Annual' | ''>('');
   const [nextStep, setNextStep] = useState<string>('Move to interview');
+  const [infoNote, setInfoNote] = useState('');
+  const [followUpDate, setFollowUpDate] = useState('');
   const [reasons, setReasons] = useState<string[]>(SYSTEM_REJECTION_REASONS);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectNote, setRejectNote] = useState('');
@@ -111,6 +142,17 @@ export function ScreeningPageV2() {
   useEffect(() => {
     rejectionReasons()
       .then((list) => setReasons(Array.from(new Set([...list, ...SYSTEM_REJECTION_REASONS]))))
+      .catch(() => undefined);
+    Promise.all([
+      fetchScreeningCatalog('screening-methods'),
+      fetchScreeningCatalog('screening-outcomes'),
+      fetchScreeningCatalog('screening-next-actions'),
+    ])
+      .then(([methods, outcomes, actions]) => {
+        if (methods.length > 0) setScreenMethods(methods);
+        if (outcomes.length > 0) setScreenOutcomes(outcomes);
+        if (actions.length > 0) setScreenNextSteps(actions);
+      })
       .catch(() => undefined);
   }, []);
 
@@ -132,17 +174,22 @@ export function ScreeningPageV2() {
 
         const defaultCurrency = ctx.latestExpectedSalary?.currency
           ?? ctx.vacancySalaryRange?.currency
-          ?? 'SAR';
-        const defaultPeriod = (ctx.latestExpectedSalary?.period
+          ?? '';
+        const defaultPeriod = ctx.latestExpectedSalary?.period
           ?? ctx.vacancySalaryRange?.period
-          ?? 'Monthly') as 'Monthly' | 'Annual';
+          ?? '';
 
         setSalaryCurrency(defaultCurrency);
-        setSalaryPeriod(defaultPeriod === 'Annual' ? 'Annual' : 'Monthly');
+        setSalaryPeriod(defaultPeriod === 'Annual' ? 'Annual' : defaultPeriod === 'Monthly' ? 'Monthly' : '');
         if (ctx.latestExpectedSalary?.amount != null) {
           setExpectedSalary(String(ctx.latestExpectedSalary.amount));
         } else {
           setExpectedSalary('');
+        }
+        if (ctx.latestCurrentSalary?.amount != null) {
+          setCurrentSalary(String(ctx.latestCurrentSalary.amount));
+        } else {
+          setCurrentSalary('');
         }
 
         if (draftRes.status === 'ready') {
@@ -175,15 +222,22 @@ export function ScreeningPageV2() {
   const app = file?.workspace.application;
   const canMove = Boolean(app && ['Applied', 'Screening'].includes(app.stage));
   const willMoveToInterview = canMove && outcome === 'Passed' && nextStep === 'Move to interview';
+  const willRequestInfo = canMove && nextStep === 'Request information';
   const willReject = canMove && nextStep === 'Do not proceed';
   const otherReject = needsReasonNote(rejectReason);
+  const canViewCurrentSalary = Boolean(
+    (context && 'latestCurrentSalary' in context && context.latestCurrentSalary !== undefined)
+    || user?.permissions?.includes('VIEW_CURRENT_SALARY'),
+  );
+
+  const backDestination = returnTo ?? `/applications/${encodeURIComponent(id)}`;
 
   const handleBack = () => {
     if (dirty) {
       setDiscardOpen(true);
       return;
     }
-    navigate(`/applications/${encodeURIComponent(id)}`);
+    navigate(backDestination);
   };
 
   const handleSaveDraft = async () => {
@@ -226,8 +280,21 @@ export function ScreeningPageV2() {
     if (parsedSalary !== null && (!Number.isFinite(parsedSalary) || parsedSalary < 0)) {
       next.expectedSalary = 'Expected salary must be a valid non-negative number.';
     }
+    const parsedCurrentSalary = currentSalary.trim() === '' ? null : Number(currentSalary);
+    if (canViewCurrentSalary && parsedCurrentSalary !== null && (!Number.isFinite(parsedCurrentSalary) || parsedCurrentSalary < 0)) {
+      next.currentSalary = 'Current salary must be a valid non-negative number.';
+    }
     if (willMoveToInterview && parsedSalary === null) {
       next.expectedSalary = 'Expected salary is required before moving to Interview.';
+    }
+    if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryCurrency.trim()) {
+      next.salaryCurrency = 'Choose the salary currency explicitly.';
+    }
+    if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryPeriod) {
+      next.salaryPeriod = 'Choose the pay period explicitly.';
+    }
+    if (willRequestInfo && (infoNote.trim() || notes.trim()).length < OTHER_NOTE_MIN) {
+      next.infoNote = 'Specify what information is needed from the candidate.';
     }
     if (willReject) {
       if (!rejectReason) next.rejectReason = 'Pick a rejection reason.';
@@ -249,8 +316,10 @@ export function ScreeningPageV2() {
         method: method.trim(),
         evidenceSource: evidenceSource.trim(),
         nextStep: nextStep.trim(),
+        ...(screenedAt ? { screenedAt: new Date(`${screenedAt}T12:00:00Z`).toISOString() } : {}),
         ...(notice.trim() ? { noticePeriodDays: Number(notice) } : {}),
-        ...(parsedSalary !== null ? { expectedSalary: parsedSalary, salaryCurrency, salaryPeriod } : {}),
+        ...(canViewCurrentSalary && parsedCurrentSalary !== null ? { currentSalary: parsedCurrentSalary } : {}),
+        ...(parsedSalary !== null ? { expectedSalary: parsedSalary, salaryCurrency, salaryPeriod: salaryPeriod as 'Monthly' | 'Annual' } : {}),
       });
 
       if (willMoveToInterview) {
@@ -264,12 +333,22 @@ export function ScreeningPageV2() {
             version: typeof res?.version === 'number' ? res.version : cursorRef.current.version + 1,
           };
         }
+      } else if (willRequestInfo) {
+        await requestApplicationInformation(app.id, {
+          note: infoNote.trim() || notes.trim(),
+          ...(followUpDate ? { followUpDate } : {}),
+        });
       } else if (willReject) {
         await moveStage(cursorRef.current, 'Rejected', rejectReason, otherReject ? rejectNote.trim() : undefined);
       }
 
       setDirty(false);
-      navigate(`/applications/${encodeURIComponent(app.id)}`);
+      if (nextQueuedId) {
+        const nextUrl = `/applications/${encodeURIComponent(nextQueuedId)}/screening?queue=${encodeURIComponent(queueIds.join(','))}`;
+        navigate(returnTo ? withReturnTo(nextUrl, returnTo) : nextUrl);
+      } else {
+        navigate(backDestination);
+      }
     } catch (err) {
       setFormError(errorText(err));
     } finally {
@@ -323,6 +402,9 @@ export function ScreeningPageV2() {
             </p>
           </div>
           <div className="rf2-file__identity-meta">
+            {queueIds.length > 1 && queueIndex >= 0 ? (
+              <StatusChip tone="info" label={`Screening queue ${queueIndex + 1} of ${queueIds.length}`} />
+            ) : null}
             <StatusChip tone={fitBadge.tone} label={fitBadge.label} />
           </div>
         </div>
@@ -338,9 +420,9 @@ export function ScreeningPageV2() {
                 value={outcome}
                 onChange={(e) => { setOutcome(e.target.value as typeof outcome); setDirty(true); }}
               >
-                <option value="Passed">Pass</option>
-                <option value="On Hold">On hold</option>
-                <option value="Failed">Fail</option>
+                {screenOutcomes.map((item) => (
+                  <option key={item} value={item}>{item === 'Passed' ? 'Pass' : item}</option>
+                ))}
               </SelectV2>
               <SelectV2
                 label="Method"
@@ -349,8 +431,14 @@ export function ScreeningPageV2() {
                 onChange={(e) => { setMethod(e.target.value); setDirty(true); }}
                 error={errs.method}
               >
-                {SCREEN_METHODS.map((item) => <option key={item} value={item}>{item}</option>)}
+                {screenMethods.map((item) => <option key={item} value={item}>{item}</option>)}
               </SelectV2>
+              <InputV2
+                label="Screening date"
+                type="date"
+                value={screenedAt}
+                onChange={(e) => { setScreenedAt(e.target.value); setDirty(true); }}
+              />
             </div>
             <div className="rf2-drawer-form__row">
               <InputV2
@@ -396,6 +484,19 @@ export function ScreeningPageV2() {
               </dd>
             </dl>
             <div className="rf2-drawer-form__row">
+              {canViewCurrentSalary ? (
+                <InputV2
+                  label="Current salary"
+                  type="number"
+                  min={0}
+                  step="any"
+                  placeholder="Optional"
+                  value={currentSalary}
+                  onChange={(e) => { setCurrentSalary(e.target.value); setDirty(true); }}
+                  error={errs.currentSalary}
+                  hint="Visible only to authorized reviewers."
+                />
+              ) : null}
               <InputV2
                 label="Expected salary"
                 type="number"
@@ -406,20 +507,24 @@ export function ScreeningPageV2() {
                 value={expectedSalary}
                 onChange={(e) => { setExpectedSalary(e.target.value); setDirty(true); }}
                 error={errs.expectedSalary}
-                hint="Required before moving to Interview. Out-of-range expectations are advisory — you still choose the next step."
+                hint="Required before moving to Interview. Out-of-range expectations stay independent of screening outcome."
               />
               <SelectV2
                 label="Currency"
                 value={salaryCurrency}
                 onChange={(e) => { setSalaryCurrency(e.target.value); setDirty(true); }}
+                error={errs.salaryCurrency}
               >
+                <option value="">Select currency…</option>
                 {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </SelectV2>
               <SelectV2
                 label="Salary period"
                 value={salaryPeriod}
-                onChange={(e) => { setSalaryPeriod(e.target.value as 'Monthly' | 'Annual'); setDirty(true); }}
+                onChange={(e) => { setSalaryPeriod(e.target.value as 'Monthly' | 'Annual' | ''); setDirty(true); }}
+                error={errs.salaryPeriod}
               >
+                <option value="">Select period…</option>
                 {PERIODS.map((p) => <option key={p} value={p}>{p}</option>)}
               </SelectV2>
             </div>
@@ -436,8 +541,27 @@ export function ScreeningPageV2() {
               onChange={(e) => { setNextStep(e.target.value); setDirty(true); }}
               error={errs.nextStep}
             >
-              {SCREEN_NEXT_STEPS.map((item) => <option key={item} value={item}>{item}</option>)}
+              {screenNextSteps.map((item) => <option key={item} value={item}>{item}</option>)}
             </SelectV2>
+            {willRequestInfo ? (
+              <div className="rf2-drawer-form__row">
+                <TextareaV2
+                  label="Information requested"
+                  required
+                  rows={2}
+                  value={infoNote}
+                  onChange={(e) => { setInfoNote(e.target.value); setDirty(true); }}
+                  error={errs.infoNote}
+                  placeholder="Clarify missing certificate, notice period, or portfolio link."
+                />
+                <InputV2
+                  label="Follow-up target date"
+                  type="date"
+                  value={followUpDate}
+                  onChange={(e) => { setFollowUpDate(e.target.value); setDirty(true); }}
+                />
+              </div>
+            ) : null}
             {willReject ? (
               <>
                 <SelectV2
@@ -470,7 +594,9 @@ export function ScreeningPageV2() {
 
           <div className="rf2-drawer-form__actions">
             <ButtonV2 type="submit" kind={willReject ? 'danger' : 'primary'} loading={busy} disabled={draftBusy}>
-              {willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to Interview' : 'Save screening'}
+              {nextQueuedId
+                ? (willReject ? 'Save, reject & next' : willMoveToInterview ? 'Save, move & next candidate' : willRequestInfo ? 'Save, request info & next' : 'Save & next candidate')
+                : (willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to Interview' : willRequestInfo ? 'Save and request information' : 'Save screening')}
             </ButtonV2>
             <ButtonV2 type="button" kind="secondary" loading={draftBusy} disabled={busy} onClick={() => void handleSaveDraft()}>
               Save draft
@@ -488,7 +614,7 @@ export function ScreeningPageV2() {
         onDiscard={() => {
           setDiscardOpen(false);
           setDirty(false);
-          navigate(`/applications/${encodeURIComponent(id)}`);
+          navigate(backDestination);
         }}
       />
     </div>

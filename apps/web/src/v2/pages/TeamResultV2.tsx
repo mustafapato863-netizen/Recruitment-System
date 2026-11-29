@@ -37,6 +37,7 @@ import {
   type TeamRow,
 } from '../api/teamResult';
 import { returnFromLocation } from '../returnTarget';
+import { getApi } from '../../api/client';
 import { OperationalReportsPanel } from '../components/OperationalReportsPanel';
 import './jobs.css';
 import './team.css';
@@ -573,6 +574,11 @@ export function TeamResultV2() {
   const week = /^\d{4}-W\d{2}$/.test(params.get('week') ?? '') ? params.get('week')! : cairoWeek();
   const site = params.get('site') ?? '';
   const job = params.get('job') ?? '';
+  const dept = params.get('dept') ?? '';
+  const ownerFilter = params.get('owner') ?? '';
+  const reportParam = params.get('report');
+  const reportOpen = reportParam === 'monthly' || reportParam === 'vacancy' || reportParam === 'activity';
+  const reportTab: 'monthly' | 'vacancy' | 'activity' = reportParam === 'vacancy' || reportParam === 'activity' ? reportParam : 'monthly';
   const recruiterId = params.get('recruiter');
 
   const [state, setState] = useState<{ kind: 'loading' } | TeamResultLoad | { kind: 'error'; message: string }>({ kind: 'loading' });
@@ -582,7 +588,27 @@ export function TeamResultV2() {
   const [reloadedTargets, setReloadedTargets] = useState<EmployeeTargetItem[] | null>(null);
   const [monthlyTargetRetryError, setMonthlyTargetRetryError] = useState<string | null>(null);
   const [knownJobs, setKnownJobs] = useState<Array<{ id: string; title: string }>>([]);
+  const [departmentOptions, setDepartmentOptions] = useState<Array<{ id: string; name: string }>>([]);
   const targetRequestId = useRef(0);
+
+  useEffect(() => {
+    if (!reportOpen && !dept) return undefined;
+    let alive = true;
+    getApi<Array<{ id?: string; name?: string; status?: string }> | { data?: Array<{ id?: string; name?: string; status?: string }> }>('/master-data/catalog/departments')
+      .then((res) => {
+        if (!alive) return;
+        const rows = Array.isArray(res) ? res : res?.data ?? [];
+        setDepartmentOptions(
+          rows
+            .filter((d): d is { id: string; name: string; status?: string } => Boolean(d.id && d.name && (d.status ?? 'Active') === 'Active'))
+            .map((d) => ({ id: d.id, name: d.name })),
+        );
+      })
+      .catch(() => {
+        // Keep department filter resilient if catalog is not available in test/mock environments.
+      });
+    return () => { alive = false; };
+  }, [reportOpen, dept]);
 
   useEffect(() => {
     if (rawMonth <= cairoMonth()) return;
@@ -835,6 +861,16 @@ export function TeamResultV2() {
               {jobOptions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
               {job && !jobKnown ? <option value={job}>Selected job</option> : null}
             </SelectV2>
+            <SelectV2 label="Department" fieldClassName="rf2-sr-label" value={dept} onChange={(event) => updateParams({ dept: event.target.value || null })}>
+              <option value="">All departments</option>
+              {departmentOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {dept && !departmentOptions.some((d) => d.id === dept) ? <option value={dept}>Selected department</option> : null}
+            </SelectV2>
+            <SelectV2 label="Recruiter" fieldClassName="rf2-sr-label" value={ownerFilter} onChange={(event) => updateParams({ owner: event.target.value || null })}>
+              <option value="">All recruiters</option>
+              {authorizedPeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+              {ownerFilter && !authorizedPeople.some((p) => p.id === ownerFilter) ? <option value={ownerFilter}>Selected recruiter</option> : null}
+            </SelectV2>
             <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={handleRefresh} aria-label="Refresh">
               Refresh
             </ButtonV2>
@@ -949,10 +985,15 @@ export function TeamResultV2() {
             />
 
           <OperationalReportsPanel
-            defaultOpen={false}
+            defaultOpen={reportOpen}
+            initialTab={reportTab}
+            onReportStateChange={(isOpen, nextTab) => updateParams({ report: isOpen ? nextTab : null })}
             filters={{
-              month,
+              month: periodType === 'monthly' ? month : null,
               branchId: site || null,
+              departmentId: dept || null,
+              ownerId: ownerFilter || null,
+              vacancyId: job || null,
             }}
           />
 

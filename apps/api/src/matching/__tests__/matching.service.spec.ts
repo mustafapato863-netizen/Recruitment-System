@@ -445,4 +445,42 @@ describe('suggestions contract', () => {
     }));
     expect(listed.map((item) => item.skill.name)).toEqual(['SQL', 'Python', 'Go', 'Excel']);
   });
+
+  it('evaluateFitDraft separates evidence_found, confirmation_needed (unknown experience), and missing requirements without mutating skills', async () => {
+    const owner: AuthUser = { userId: 'u-1', organizationId: 'org', tokenVersion: 0, roleCodes: ['RECRUITER'] };
+    const prisma = {
+      vacancy: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'vac-1',
+          organizationId: 'org',
+          primaryRecruiterId: 'u-1',
+          requiredSkills: ['ICU', 'ACLS'],
+          minExperienceYears: 4,
+          jdCriteria: {
+            requiredSkills: ['ICU', 'ACLS'],
+            preferredSkills: ['Ventilator Care'],
+            requiredCertifications: ['BLS'],
+            minExperienceYears: 4,
+          },
+          assignments: [],
+        }),
+      },
+      masterDataValue: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const svc = new MatchingService(prisma as never, { hasPermission: vi.fn().mockResolvedValue(false) } as never);
+    const res = await svc.evaluateFitDraft(owner, 'vac-1', {
+      skills: ['ICU'],
+      certifications: [],
+      experienceYears: null,
+      rawText: 'ICU nurse with 4+ years experience and BLS',
+    });
+    expect(res.requirementsStatus).toBe('ready');
+    expect(res.criteria.find((c) => c.label === 'ICU')?.status).toBe('evidence_found');
+    expect(res.criteria.find((c) => c.label === 'ACLS')?.status).toBe('missing');
+    expect(res.criteria.find((c) => c.label === 'BLS')?.status).toBe('evidence_found');
+    expect(res.criteria.find((c) => c.kind === 'experience')?.status).toBe('confirmation_needed');
+    expect(res.criteria.find((c) => c.kind === 'experience')?.detail).toContain('Not recorded');
+    expect(res.confirmationNeededCount).toBe(1);
+    expect(res.missingCount).toBe(1); // ACLS missing
+  });
 });

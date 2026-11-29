@@ -64,6 +64,15 @@ type OfferVersionRecord = {
   sentChannel?: string | null;
   sentTemplateId?: string | null;
   sentAt?: Date | null;
+  declineReason?: string | null;
+  sendEvents?: Array<{
+    id: string;
+    channel: string;
+    templateId: string | null;
+    proposedJoiningDate: Date | null;
+    sentById: string | null;
+    sentAt: Date;
+  }>;
   createdAt: Date;
   components?: Array<{
     id: string;
@@ -274,7 +283,11 @@ export class OffersService {
           },
         },
         versions: {
-          include: { components: { where: { supersededAt: null } }, approvals: { include: { approver: true } } },
+          include: {
+            components: { where: { supersededAt: null } },
+            approvals: { include: { approver: true } },
+            sendEvents: { orderBy: { sentAt: 'asc' } },
+          },
           orderBy: { versionNumber: 'desc' },
         },
       },
@@ -299,6 +312,7 @@ export class OffersService {
           include: {
             components: { where: { supersededAt: null } },
             approvals: { include: { approver: true } },
+            sendEvents: { orderBy: { sentAt: 'asc' } },
           },
           orderBy: { versionNumber: 'desc' },
         },
@@ -398,9 +412,12 @@ export class OffersService {
     const workLocation = dto.workLocation?.trim() || vacancyWorkLocation;
 
     const versionId = await this.prisma.$transaction(async (tx) => {
-      // A version that never got approved is superseded by the new Draft.
+      // Previous version is superseded as Revised once a new version replaces it.
       if (offer.currentVersionId) {
-        await tx.offerVersion.updateMany({ where: { id: offer.currentVersionId, status: { in: ['Draft', 'Changes Requested', 'Pending Approval'] } }, data: { status: 'Withdrawn' } });
+        await tx.offerVersion.updateMany({
+          where: { id: offer.currentVersionId, status: { in: ['Draft', 'Changes Requested', 'Pending Approval', 'Approved', 'Sent', 'Expired'] } },
+          data: { status: 'Revised' },
+        });
         await tx.offerApproval.updateMany({ where: { offerVersionId: offer.currentVersionId, status: 'Pending' }, data: { status: 'Cancelled' } });
       }
       const version = await tx.offerVersion.create({
@@ -584,6 +601,20 @@ export class OffersService {
       });
       if (moved.count !== 1) throw new ConflictException({ code: 'OFFER_NOT_APPROVED', message: 'The version changed; reload and try again.' });
       await tx.offer.update({ where: { id }, data: { status: 'Sent' } });
+      if (typeof (tx as { offerSendEvent?: { create?: unknown } }).offerSendEvent?.create === 'function') {
+        await (tx as unknown as { offerSendEvent: { create(args: unknown): Promise<unknown> } }).offerSendEvent.create({
+          data: {
+            organizationId: user.organizationId,
+            offerId: id,
+            offerVersionId: current.id,
+            channel,
+            templateId: template.id,
+            proposedJoiningDate: effectiveJoiningDate,
+            sentById: user.userId,
+            sentAt,
+          },
+        });
+      }
       if (channel === 'email' && this.outbox) {
         await this.outbox.enqueueWithTx(tx, { organizationId: user.organizationId, toEmail: candidate.email!, subject, template: 'notification', payload: { title: subject, message: body } });
       }
@@ -895,7 +926,10 @@ export class OffersService {
       // B5: the version carries the state (replaces isLocked).
       await tx.offerVersion.update({
         where: { id: currentVersion.id },
-        data: { status: dto.status },
+        data: {
+          status: dto.status,
+          ...(dto.status === 'Declined' ? { declineReason: dto.reason?.trim() || DECLINED_OFFER_REASON } : {}),
+        },
       });
 
       // B5 exit rule: a declined offer rejects the file with reason "Declined offer".
@@ -1052,6 +1086,19 @@ export class OffersService {
       status: v.status,
       sentChannel: v.sentChannel ?? null,
       sentAt: v.sentAt ? v.sentAt.toISOString() : null,
+      declineReason: v.declineReason ?? null,
+      ...(v.sendEvents
+        ? {
+            sendEvents: v.sendEvents.map((ev) => ({
+              id: ev.id,
+              channel: ev.channel,
+              templateId: ev.templateId,
+              proposedJoiningDate: ev.proposedJoiningDate ? ev.proposedJoiningDate.toISOString() : null,
+              sentById: ev.sentById,
+              sentAt: ev.sentAt.toISOString(),
+            })),
+          }
+        : {}),
       /** R07: Approval-request timestamp (latest pending approval createdAt, or latest approval createdAt). */
       submittedAt: (() => {
         const pending = [...(v.approvals ?? [])]

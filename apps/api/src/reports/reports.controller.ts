@@ -116,4 +116,27 @@ export class ReportsController {
       disposition: 'attachment; filename="candidate-activity.xlsx"',
     });
   }
+
+  /** Consolidated Monthly Manager Report (reconciled screen totals, drill-downs, and Excel export). */
+  @Get('monthly-manager')
+  @RequirePermissions('APPLICATION_VIEW')
+  async getMonthlyManagerReport(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ReportOverviewQueryDto,
+  ) {
+    return this.reportsService.getMonthlyManagerReport(user.organizationId, query, user);
+  }
+
+  @Get('monthly-manager/export.xlsx')
+  @RequirePermissions('APPLICATION_VIEW')
+  async exportMonthlyManagerExcel(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ReportOverviewQueryDto,
+  ) {
+    const workbook = await this.reportsService.exportMonthlyManagerExcel(user.organizationId, query, user);
+    return new StreamableFile(workbook, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: 'attachment; filename="monthly-manager-report.xlsx"',
+    });
+  }
 }

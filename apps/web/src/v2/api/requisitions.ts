@@ -41,10 +41,27 @@ export interface Requisition {
   requestedHeadcount: number; targetFillDate: string | null; dueDate?: string | null;
   gradeId?: string | null; assignedEmployeeId?: string | null; justification: string | null;
   /** Ticket 01: requisition salary range (shown on requisition form/details; omitted from list rows). */
+  budgetStatus?: string | null;
   budgetMin?: number | null;
   budgetMax?: number | null;
   budgetCurrency?: 'AED' | 'EGP' | 'SAR' | 'USD' | null;
   budgetPeriod?: 'Monthly' | 'Annual' | null;
+  recruitmentTiming?: 'After Approval' | 'Deferred' | null;
+  plannedOpenDate?: string | null;
+  targetStartDate?: string | null;
+  qualifications?: string | null;
+  approvalRevision?: number;
+  approvals?: Array<{
+    id: string;
+    revision: number;
+    step: number;
+    roleCode: string;
+    assigneeUserId?: string | null;
+    status: string;
+    comment?: string | null;
+    decidedAt?: string | null;
+    createdAt: string;
+  }>;
   /** Meeting notes 2026-11-25 (items 1–2): opening kind, replaced employee, hiring type, reason, nationality preference. */
   employmentType?: string | null;
   openingType?: string | null;
@@ -89,6 +106,7 @@ function sanitizeRequisition(raw: Requisition): Requisition {
 }
 
 export const fetchRequisitions = async () => list(await getApi<Requisition[] | { data: Requisition[] }>('/vacancy-requests')).map(sanitizeRequisition);
+export const fetchApproverInbox = async () => list(await getApi<Requisition[] | { data: Requisition[] }>('/vacancy-requests/inbox')).map(sanitizeRequisition);
 export const fetchRequisition = async (id: string) => sanitizeRequisition(await getApi<Requisition>(`/vacancy-requests/${enc(id)}`));
 export async function fetchContext(): Promise<ReqContext | null> {
   try {
@@ -119,8 +137,13 @@ export async function fetchPeople(): Promise<Person[] | null> {
 /** The fields M1 edits, including the requisition salary range (Ticket 01). */
 export interface ReqFields {
   departmentId?: string | null; positionId: string; branchId: string; requestedHeadcount: number; dueDate: string | null; gradeId: string | null; assignedEmployeeId: string | null; justification: string | null;
-  /** Ticket 01: minimum/maximum salary, currency, and period. */
+  /** Ticket 01: minimum/maximum salary, currency, period, budget status, and timing. */
+  budgetStatus?: string | null;
   budgetMin?: number | null; budgetMax?: number | null; budgetCurrency?: 'AED' | 'EGP' | 'SAR' | 'USD' | null; budgetPeriod?: 'Monthly' | 'Annual' | null;
+  recruitmentTiming?: 'After Approval' | 'Deferred' | null;
+  plannedOpenDate?: string | null;
+  targetStartDate?: string | null;
+  qualifications?: string | null;
   /** Meeting notes 2026-11-25 (items 1–2). */
   employmentType?: string | null; openingType?: string | null; replacedEmployeeId?: string | null;
   nationalityPreference?: string[] | null; reason?: string | null; reasonNote?: string | null;

@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, BriefcaseBusiness, Building2, Calendar, Check, ChevronDown,
   ChevronLeft, ChevronRight, ExternalLink, FileText, MapPin, MoreVertical,
-  Pencil, PlusCircle, RotateCcw, Search, Sparkles, Tags, Users,
+  Pencil, PlusCircle, RotateCcw, Search, Tags, Users,
 } from 'lucide-react';
 import { getApi, postApi } from '../../api/client';
 import { PageState } from '../../components/ui/PageState';
@@ -697,12 +697,14 @@ export function TalentPoolPage() {
 
       const matchesSearch = !q || fullName.includes(q) || title.includes(q) || loc.includes(q) || skillsText.includes(q);
       const matchesLoc = !locationFilter || c.location === locationFilter;
-      const exp = c.experienceYears ?? 0;
+      const exp = c.experienceYears;
       const matchesExp =
         !expFilter ||
-        (expFilter === '0-3' && exp <= 3) ||
-        (expFilter === '4-6' && exp >= 4 && exp <= 6) ||
-        (expFilter === '7+' && exp >= 7);
+        (typeof exp === 'number' && (
+          (expFilter === '0-3' && exp <= 3) ||
+          (expFilter === '4-6' && exp >= 4 && exp <= 6) ||
+          (expFilter === '7+' && exp >= 7)
+        ));
       const matchesAvail = !availFilter || item.availability === availFilter;
 
       const matchesTier =
@@ -938,7 +940,7 @@ export function TalentPoolPage() {
   const compareCountOk = selectedIds.length >= 2 && selectedIds.length <= 4;
   const compareReady = compareCountOk && Boolean(selectedVacancy) && !jobIsRedacted;
   const compareHref = selectedVacancy
-    ? `/candidates/compare?vacancyId=${encodeURIComponent(selectedVacancy.id)}&ids=${selectedIds.map((id) => encodeURIComponent(id)).join(',')}`
+    ? `/candidates/compare?job=${encodeURIComponent(selectedVacancy.id)}&ids=${selectedIds.map((id) => encodeURIComponent(id)).join(',')}`
     : '/candidates/compare';
 
   return (
@@ -981,7 +983,7 @@ export function TalentPoolPage() {
                 >
                   {skillMatchReady ? (
                     <>
-                      <Sparkles aria-hidden="true" />
+                      <Check aria-hidden="true" />
                       <span>Match ready · {activeRequiredSkills.length} {activeRequiredSkills.length === 1 ? 'skill' : 'skills'}</span>
                     </>
                   ) : jobIsRedacted ? (
@@ -1068,7 +1070,7 @@ export function TalentPoolPage() {
               </span>
               {!jobIsRedacted && typeof selectedVacancy?.minExperienceYears === 'number' && selectedVacancy.minExperienceYears > 0 ? (
                 <span className="rf2-ms__job-meta-item">
-                  <Sparkles aria-hidden="true" />
+                  <BriefcaseBusiness aria-hidden="true" />
                   <span>{selectedVacancy.minExperienceYears}+ yrs experience</span>
                 </span>
               ) : null}

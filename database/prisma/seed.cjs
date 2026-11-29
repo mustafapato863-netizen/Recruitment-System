@@ -56,6 +56,10 @@ const REASON_LISTS = {
 const NATIONALITIES = [['EGYPTIAN', 'Egyptian'], ['SAUDI', 'Saudi'], ['INDIAN', 'Indian'], ['FILIPINO', 'Filipino'], ['PAKISTANI', 'Pakistani'], ['BANGLADESHI', 'Bangladeshi'], ['JORDANIAN', 'Jordanian'], ['SUDANESE', 'Sudanese'], ['SYRIAN', 'Syrian'], ['LEBANESE', 'Lebanese'], ['YEMENI', 'Yemeni'], ['NIGERIAN', 'Nigerian'], ['KENYAN', 'Kenyan'], ['ETHIOPIAN', 'Ethiopian'], ['MOROCCAN', 'Moroccan'], ['TUNISIAN', 'Tunisian'], ['SRI_LANKAN', 'Sri Lankan'], ['NEPALESE', 'Nepalese']];
 /** Meeting notes 2026-11-25: interview-type catalog values (incl. the new 'Assessment' type). */
 const INTERVIEW_TYPES = [['SCREENING', 'Screening'], ['TECHNICAL', 'Technical'], ['BEHAVIORAL', 'Behavioral'], ['MANAGERIAL', 'Managerial'], ['ASSESSMENT', 'Assessment']];
+const CANDIDATE_SOURCES = [['LINKEDIN', 'LinkedIn'], ['REFERRAL', 'Referral'], ['JOB_BOARD', 'Job Board'], ['DIRECT', 'Direct Application'], ['AGENCY', 'Agency'], ['INTERNAL', 'Internal']];
+const SCREENING_METHODS = [['PHONE', 'Phone'], ['VIDEO', 'Video'], ['IN_PERSON', 'In person'], ['WHATSAPP', 'WhatsApp'], ['EMAIL', 'Email']];
+const SCREENING_OUTCOMES = [['PASSED', 'Passed'], ['ON_HOLD', 'On Hold'], ['FAILED', 'Failed']];
+const SCREENING_NEXT_ACTIONS = [['MOVE_TO_INTERVIEW', 'Move to interview'], ['KEEP_IN_SCREENING', 'Keep in screening'], ['REQUEST_INFO', 'Request information'], ['DO_NOT_PROCEED', 'Do not proceed']];
 /** B5 seeding path (inside the org transaction); same single list as seedReasonLists. */
 async function seedRejectionReasons(tx, organizationId) {
   await tx.masterDataValue.createMany({
@@ -102,6 +106,20 @@ async function seedReasonLists(organizationId) {
       create: { organizationId, category: 'interview-types', name, code },
       update: {},
     });
+  }
+  for (const [category, list] of [
+    ['candidate-sources', CANDIDATE_SOURCES],
+    ['screening-methods', SCREENING_METHODS],
+    ['screening-outcomes', SCREENING_OUTCOMES],
+    ['screening-next-actions', SCREENING_NEXT_ACTIONS],
+  ]) {
+    for (const [code, name] of list) {
+      await prisma.masterDataValue.upsert({
+        where: { organizationId_category_name: { organizationId, category, name } },
+        create: { organizationId, category, name, code },
+        update: {},
+      });
+    }
   }
 }
 

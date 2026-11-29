@@ -158,11 +158,11 @@ function destination(file: ApplicationFile, mode: FileMode, raw: string | null, 
     return { href: '/licenses', label: 'Licences', crumb: 'Licences' };
   }
   if (mode === 'manager') {
-    if (dest?.kind === 'my-work') return { href: dest.href, label: 'Team work', crumb: 'Team work' };
+    if (dest?.kind === 'team-work' || dest?.kind === 'my-work') return { href: dest.href, label: 'Team work', crumb: 'Team work' };
     if (dest?.kind === 'reports') return { href: dest.href, label: 'Back to Reports', crumb: 'Reports' };
     if (dest?.kind === 'notifications') return { href: dest.href, label: 'Back to Notifications', crumb: 'Notifications' };
     if (dest?.kind === 'search') return { href: dest.href, label: 'Back to Search', crumb: 'Search' };
-    return { href: '/my-work', label: 'Team work', crumb: 'Team work' };
+    return { href: '/team-work', label: 'Team work', crumb: 'Team work' };
   }
   if (dest?.kind === 'candidates') return { href: dest.href, label: 'Back to Candidates', crumb: 'Candidates' };
   if (dest?.kind === 'cv-bank') return { href: dest.href, label: 'Back to CV Bank', crumb: 'CV Bank' };
@@ -822,7 +822,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                       <ButtonV2 kind="secondary" size="md" icon={<Briefcase />} onClick={() => { setMoreOpen(false); setSuggestJobsOpen(true); }}>Suggest roles</ButtonV2>
                       {!closed ? (
                         <>
-                          <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={`/applications/${encodeURIComponent(app.id)}/screening`}>Screening page</Link>
+                          <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={withReturnTo(`/applications/${encodeURIComponent(app.id)}/screening`, back.href)}>Screening page</Link>
                           <ButtonV2 kind="secondary" size="md" icon={<CalendarDays />} disabled={facts.unknown.interviews || ((app.stage === 'Applied' || app.stage === 'Screening') && facts.unknown.screening)} onClick={() => openDrawer('schedule')}>Schedule</ButtonV2>
                           {app.stage === 'Pre-Hire' ? (
                             <ButtonV2 kind="secondary" size="md" icon={<CalendarDays />} disabled={facts.unknown.interviews} onClick={() => openDrawer('schedule', { context: 'prehire' })}>Assessment interview</ButtonV2>

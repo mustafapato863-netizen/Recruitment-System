@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft, ChevronRight, CloudUpload, Info, LayoutGrid, List, RotateCcw,
-  RotateCw, Scale, Search, Sparkles,
+  RotateCw, Scale, Search, ListChecks,
 } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, type StatusTone } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
@@ -18,7 +18,7 @@ import './candidates.css';
 const STAGE_LABEL: Record<string, string> = { Applied: 'Applied', Screening: 'Screening', Interview: 'Interview', Offer: 'Offer', 'Pre-Hire': 'Pre-hire' };
 const STAGE_TONE: Record<string, StatusTone> = { Applied: 'neutral', Screening: 'info', Interview: 'info', Offer: 'warning', 'Pre-Hire': 'success' };
 const PAGE_SIZE = 15;
-const QUERY_KEYS = ['tab', 'search', 'job', 'source', 'stage'] as const;
+const QUERY_KEYS = ['tab', 'search', 'job', 'source', 'stage', 'view', 'page'] as const;
 
 function buildPageWindow(current: number, total: number): Array<number | 'ellipsis'> {
   if (total <= 7) {
@@ -80,9 +80,13 @@ export function CandidatesV2() {
   const seededIdsRef = useRef<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
-  const [viewMode, setViewMode] = useState<'list' | 'cards'>('list');
-  const [activePage, setActivePage] = useState(1);
-  const [bankPage, setBankPage] = useState(1);
+  const viewMode: 'list' | 'cards' = params.get('view') === 'cards' ? 'cards' : 'list';
+  const urlPage = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
+  const activePage = tab === 'active' ? urlPage : 1;
+  const bankPage = tab === 'bank' ? urlPage : 1;
+  const setViewMode = (mode: 'list' | 'cards') => updateQuery({ view: mode === 'cards' ? 'cards' : null });
+  const setActivePage = (nextPage: number) => updateQuery({ page: nextPage > 1 ? String(nextPage) : null });
+  const setBankPage = (nextPage: number) => updateQuery({ page: nextPage > 1 ? String(nextPage) : null });
   const nextActiveSliceRef = useRef<{ source: ActiveRow[]; page: number; rows: ActiveRow[] } | null>(null);
   const nextBankSliceRef = useRef<{ source: BankRow[]; page: number; rows: BankRow[] } | null>(null);
   const [narrowedActive, setNarrowedActive] = useState<ActiveState | null>(null);
@@ -119,7 +123,7 @@ export function CandidatesV2() {
     setParams((prev) => orderedQuery(prev, patch));
   };
   const setTab = (next: 'active' | 'bank') => {
-    updateQuery({ tab: next === 'bank' ? 'bank' : null });
+    updateQuery({ tab: next === 'bank' ? 'bank' : null, page: null });
     setPicked([]);
   };
 
@@ -240,7 +244,10 @@ export function CandidatesV2() {
   const cvBankParams = new URLSearchParams();
   if (job) cvBankParams.set('job', job);
   if (candidateId) cvBankParams.set('candidateId', candidateId);
-  const cvBankHref = withReturnTo(`/cv-bank${cvBankParams.toString() ? `?${cvBankParams.toString()}` : ''}`, returnTo);
+  const uploadCvTarget = job
+    ? `/vacancies/${encodeURIComponent(job)}/upload-cv`
+    : `/candidates/upload-cv${cvBankParams.toString() ? `?${cvBankParams.toString()}` : ''}`;
+  const cvBankHref = withReturnTo(uploadCvTarget, returnTo);
 
   const sameJob = pickedRows.length > 0 && pickedRows.every((row) => row.vacancyId === pickedRows[0].vacancyId);
   const canCompare = pickedRows.length >= 2 && pickedRows.length <= 4 && sameJob;
@@ -262,11 +269,15 @@ export function CandidatesV2() {
   const shown = tab === 'active' ? activeRows.length : bank.kind === 'ready' ? bank.rows.length : 0;
   const hasFilters = Boolean(q || job || source || stage);
 
-  // Reset pagination to page 1 when filters/search/tab change
+  // Keep page query valid without resetting initial deep-linked page.
+  const filterKey = `${tab}|${q}|${job}|${source}|${stage}`;
+  const prevFilterKeyRef = useRef(filterKey);
   useEffect(() => {
-    setActivePage(1);
-    setBankPage(1);
-  }, [tab, q, job, source, stage]);
+    if (prevFilterKeyRef.current !== filterKey) {
+      prevFilterKeyRef.current = filterKey;
+      if (params.get('page')) updateQuery({ page: null });
+    }
+  });
 
   const activeTotalPages = Math.max(1, Math.ceil(activeRows.length / PAGE_SIZE));
   const safeActivePage = Math.min(activePage, activeTotalPages);
@@ -342,7 +353,7 @@ export function CandidatesV2() {
 
         <div className="rf2-cand__intake-right">
           <div className="rf2-cand__next-head">
-            <span className="rf2-cand__next-icon" aria-hidden="true"><Sparkles /></span>
+            <span className="rf2-cand__next-icon" aria-hidden="true"><ListChecks /></span>
             <span className="rf2-cand__intake-title">What happens next?</span>
           </div>
           <ol className="rf2-cand__steps">

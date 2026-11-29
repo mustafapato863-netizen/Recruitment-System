@@ -22,12 +22,14 @@ function ruleBody(css: string, selector: string): string {
   return css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 }
 
-describe('notion visual rollout tokens', () => {
-  it('defines flat solid surfaces and the 8px / 10px radii', () => {
-    expect(tokens).toMatch(/--rf2-neo-raise:\s*none/);
-    expect(tokens).toMatch(/--rf2-glass-card:\s*var\(--color-surface\)/);
-    expect(tokens).toMatch(/--rf2-radius-control:\s*8px/);
-    expect(tokens).toMatch(/--rf2-radius-card:\s*10px/);
+describe('Apple layered glass rollout tokens', () => {
+  it('defines translucent glass surfaces and Apple radii', () => {
+    expect(tokens).toMatch(/--rf2-glass:\s*var\(--glass\)/);
+    expect(tokens).toMatch(/--rf2-glass-card:\s*var\(--glass\)/);
+    expect(tokens).toMatch(/--rf2-radius-control:\s*12px/);
+    expect(tokens).toMatch(/--rf2-radius-kpi:\s*18px/);
+    expect(tokens).toMatch(/--rf2-radius-card:\s*20px/);
+    expect(tokens).toMatch(/--rf2-radius-pill:\s*999px/);
   });
 
   it('zeros fast motion when the user prefers reduced motion', () => {
@@ -36,46 +38,34 @@ describe('notion visual rollout tokens', () => {
   });
 });
 
-describe('operational surfaces stay solid', () => {
-  it('does not blur shell cards or vacancy cards', () => {
-    expect(glass).not.toMatch(/backdrop-filter:\s*blur\(12px\)/);
-    expect(glass).not.toMatch(/-webkit-backdrop-filter:\s*blur\(12px\)/);
-    expect(glass).toMatch(/background-color:\s*var\(--rf2-card\)/);
-    expect(ruleBody(glass, "[data-ui='v2'] .rf2-shell__content .rf2-col")).toMatch(/background:\s*var\(--color-surface-subtle\)/);
-    expect(glass).toMatch(/article\.rf-vacancy-card[\s\S]*backdrop-filter:\s*none/);
+describe('layered glass containers preserve performance and reduced-transparency fallback', () => {
+  it('applies blur(22px) saturate(1.6) to shell cards and clears blur on reduced transparency', () => {
+    expect(glass).toMatch(/backdrop-filter:\s*blur\(22px\)\s+saturate\(1\.6\)/);
+    expect(glass).toMatch(/background:\s*var\(--rf2-glass\)/);
+    expect(ruleBody(glass, "[data-ui='v2'] .rf2-shell__content .rf2-col")).toMatch(/background:\s*var\(--rf2-glass\)/);
+    expect(glass).toMatch(/@media \(prefers-reduced-transparency:\s*reduce\)[\s\S]*backdrop-filter:\s*none/);
   });
 
-  it('drops backdrop blur from job panels, job cards, and pipeline cards', () => {
+  it('keeps small pipeline and job cards fast without per-row blur', () => {
     expect(jobs).not.toMatch(/backdrop-filter:\s*blur\(12px\)/);
-    expect(ruleBody(jobs, "[data-ui='v2'] .rf2-panel")).not.toMatch(/backdrop-filter/);
     expect(ruleBody(jobs, "[data-ui='v2'] .rf2-jcard")).not.toMatch(/backdrop-filter/);
     expect(ruleBody(jobs, "[data-ui='v2'] .rf2-pipeline .rf2-kcard")).not.toMatch(/backdrop-filter/);
   });
 });
 
-describe('page cards do not shift on hover', () => {
-  it('keeps metric and elevated card hover on the border and background', () => {
-    const hover = ruleBody(pages, '.rf-metric-card:hover, .rf-elevated-card:hover');
-    expect(hover).not.toMatch(/translateY\(-2px\)/);
-    expect(hover).toMatch(/border-color:/);
-    expect(hover).toMatch(/background-color:/);
-    expect(pages).not.toMatch(/translateY\(-2px\)/);
-    expect(pages).not.toMatch(/translateX\(2px\)/);
-  });
-
-  it('turns the page hero blur orb off', () => {
+describe('Apple glass shell header action and hero surfaces', () => {
+  it('keeps metric and elevated card hover calm without decorative hero blur orbs', () => {
     const hero = ruleBody(pages, '.rf-page-hero');
     const orb = ruleBody(pages, '.rf-page-hero::after');
-    expect(hero).toMatch(/background:\s*var\(--color-surface\)/);
-    expect(hero).toMatch(/box-shadow:\s*none/);
+    expect(hero).toMatch(/box-shadow:/);
     expect(orb).toMatch(/display:\s*none/);
     expect(orb).not.toMatch(/blur\(/);
   });
 
-  it('keeps the header action flat and skips the page entrance', () => {
-    expect(ruleBody(polish, '.header-new-action')).toMatch(/background:\s*var\(--color-action\)/);
-    expect(ruleBody(polish, '.header-new-action')).toMatch(/box-shadow:\s*none/);
-    expect(ruleBody(polish, '.header-new-action:hover')).not.toMatch(/translateY\(-1px\)/);
+  it('styles the header action as a primary gradient pill and skips page entrance', () => {
+    expect(ruleBody(polish, '.header-new-action')).toMatch(/border-radius:\s*999px/);
+    expect(ruleBody(polish, '.header-new-action')).toMatch(/background:\s*var\(--rf2-btn-primary-bg/);
+    expect(ruleBody(polish, '.header-new-action:hover')).toMatch(/translateY\(-1px\)/);
     expect(ruleBody(polish, '.rf-page')).toMatch(/animation:\s*none/);
   });
 });

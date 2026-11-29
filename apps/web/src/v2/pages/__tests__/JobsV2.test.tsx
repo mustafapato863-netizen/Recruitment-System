@@ -575,7 +575,7 @@ describe('E12 Hold / Reopen / Close (B3 reason lists + holdUntil)', () => {
 
 describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
   const pdf = (n: string) => new File(['%PDF-1.4'], n, { type: 'application/pdf' });
-  it('parses, shows the duplicate evidence (no %), links the existing person, creates the new one, adds both to Applied', async () => {
+  it('parses, shows the duplicate evidence (no %), links the existing person, creates the new one, and confirms both', async () => {
     const u = userEvent.setup({ applyAccept: false });
     api.postFormDataApi.mockImplementation(async (p: string, fd: FormData) => {
       if (p === '/resume/parse') return (fd.get('file') as File).name.startsWith('nourhan') ? fx.parsedDup : fx.parsed;
@@ -587,29 +587,31 @@ describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
       return { id: 'app-new' };
     });
     const { baseElement } = renderAt('/vacancies/v1?drawer=import');
-    const d = await screen.findByRole('dialog', { name: 'Add candidates to Applied' });
-    expect(within(d).getByRole('button', { name: 'Import 0 to Applied' })).toBeDisabled();
+    const d = await screen.findByRole('dialog', { name: 'CV Intake & First Decision' });
+    expect(within(d).getByRole('button', { name: 'Confirm & save (0)' })).toBeDisabled();
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [pdf('rania-kamel-cv.pdf'), pdf('nourhan-sami-2026.pdf'), new File(['x'], 'all.zip')]);
-    const rows = await within(d).findAllByRole('listitem');
-    await waitFor(() => expect(within(d).getByRole('button', { name: 'Import 2 to Applied' })).toBeEnabled());
+    const list = within(d).getByRole('list', { name: 'CVs' });
+    const rows = await within(list).findAllByRole('listitem');
+    await waitFor(() => expect(rows[0]).toHaveTextContent('Parsed'));
+    await u.selectOptions(within(d).getByLabelText('Batch source'), 'LinkedIn');
+    await waitFor(() => expect(within(d).getByRole('button', { name: 'Confirm & save (2)' })).toBeEnabled());
     expect(rows[0]).toHaveTextContent(/Parsed.*Rania Kamel.*HR Systems Analyst, Andalusia Group/);
-    expect(rows[1]).toHaveTextContent('Duplicate');
+    expect(rows[1]).toHaveTextContent('Bank match');
     const dupBox = within(rows[1]).getByRole('group');
-    expect(dupBox).toHaveTextContent('linked to the existing person, not copied');
-    expect(within(dupBox).getByRole('radio', { name: /Link to Nourhan Sami \(CAN-2026-0007\)/ })).toBeChecked();
+    expect(dupBox).toHaveTextContent('reuse');
+    expect(within(dupBox).getByRole('radio', { name: /Reuse Nourhan Sami \(CAN-2026-0007\)/ })).toBeChecked();
     expect(dupBox).toHaveTextContent('Evidence: same email (nourhan.sami@gmail.com)');
     expect(d.textContent).not.toMatch(/\d\s?%/);
     expect(rows[2]).toHaveTextContent(/Not accepted.*ZIP is not supported/);
-    expect(api.postApi).toHaveBeenCalledWith('/candidates/duplicate-check', { email: 'Rania.Kamel@Gmail.com', phone: '+20 100 555 0192' });
+    expect(api.postApi).toHaveBeenCalledWith('/candidates/duplicate-check', { email: 'Rania.Kamel@Gmail.com', phone: '+20 100 555 0192', vacancyId: 'v1' });
     expect(await axeViolations(baseElement)).toEqual([]);
-    await u.click(within(d).getByRole('button', { name: 'Import 2 to Applied' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.postApi).toHaveBeenCalledTimes(6); // 2 checks + 1 create + 2 applications + 1 fill-from-cv
-    expect(api.postApi).toHaveBeenCalledWith('/candidates', expect.objectContaining({ firstName: 'Rania', lastName: 'Kamel', source: 'CV import' }));
-    expect(api.postApi).toHaveBeenCalledWith('/applications', { vacancyId: 'v1', candidateId: 'c-new', source: 'CV import' });
-    expect(api.postApi).toHaveBeenCalledWith('/applications', { vacancyId: 'v1', candidateId: 'c-a4', source: 'CV import' });
+    await u.click(within(d).getByRole('button', { name: 'Confirm & save (2)' }));
+    await waitFor(() => expect(within(d).getByText(/2 saved \(1 reused from candidate bank\)/)).toBeInTheDocument());
+    expect(api.postApi).toHaveBeenCalledWith('/candidates', expect.objectContaining({ firstName: 'Rania', lastName: 'Kamel', source: 'LinkedIn' }));
+    expect(api.postApi).toHaveBeenCalledWith('/applications', { vacancyId: 'v1', candidateId: 'c-new', source: 'LinkedIn' });
+    expect(api.postApi).toHaveBeenCalledWith('/applications', { vacancyId: 'v1', candidateId: 'c-a4', source: 'LinkedIn' });
   });
-  it('after linking: empty fields are filled, conflicts are listed (never overwritten) and the drawer stays open to read them', async () => {
+  it('after linking: empty fields are filled, conflicts are listed (never overwritten) and outcomes stay visible to read them', async () => {
     const u = userEvent.setup();
     serve({ '/candidates/c-a4': { id: 'c-a4', firstName: 'Nourhan', currentTitle: 'HR Officer', currentCompany: null, location: 'Giza', skills: ['HRIS'], expectedSalary: 42000 } });
     api.postFormDataApi.mockImplementation(async (p: string) => (p === '/resume/parse' ? { ...fx.parsedDup, title: 'HR Systems Analyst', currentCompany: 'Andalusia Group', location: 'Cairo', skills: ['HRIS', 'SQL'] } : { id: 'doc1' }));
@@ -622,12 +624,14 @@ describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
     renderAt('/vacancies/v1?drawer=import');
     const d = await screen.findByRole('dialog');
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [pdf('nourhan-sami.pdf')]);
-    await waitFor(() => expect(within(d).getByRole('button', { name: 'Import 1 to Applied' })).toBeEnabled());
-    await u.click(within(d).getByRole('button', { name: 'Import 1 to Applied' }));
+    await waitFor(() => expect(within(d).getByLabelText(/^Candidate source/i)).toBeInTheDocument());
+    await u.selectOptions(within(d).getByLabelText(/^Candidate source/i), 'LinkedIn');
+    await waitFor(() => expect(within(d).getByRole('button', { name: 'Confirm & save (1)' })).toBeEnabled());
+    await u.click(within(d).getByRole('button', { name: 'Confirm & save (1)' }));
     const box = await within(d).findByRole('group', { name: 'Not overwritten for nourhan-sami.pdf' });
     expect(box).toHaveTextContent('Current title: bank “HR Officer” · CV “HR Systems Analyst”');
     expect(box).toHaveTextContent('Location: bank “Giza” · CV “Cairo”');
-    expect(within(d).getByText(/Filled from the CV: Current company, Skills\./)).toBeInTheDocument();
+    expect(within(d).getByText(/Filled: Current company, Skills\./)).toBeInTheDocument();
     expect(api.postApi).toHaveBeenCalledWith('/candidates/c-a4/fill-from-cv', expect.objectContaining({ documentId: 'doc1', parsed: expect.objectContaining({ currentCompany: 'Andalusia Group', skills: ['HRIS', 'SQL'] }) }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(d.textContent).not.toMatch(PAY);
@@ -645,11 +649,13 @@ describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
     renderAt('/vacancies/v1?drawer=import');
     const d = await screen.findByRole('dialog');
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [pdf('scan_0042.pdf'), pdf('nourhan-sami.pdf')]);
-    await waitFor(() => expect(within(d).getByRole('button', { name: 'Import 1 to Applied' })).toBeEnabled());
-    expect(within(d).getAllByRole('listitem')[0]).toHaveTextContent(/Unreadable.*No readable text/);
-    await u.click(within(d).getByRole('button', { name: 'Import 1 to Applied' }));
+    const list = within(d).getByRole('list', { name: 'CVs' });
+    await waitFor(() => expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent(/Unreadable.*No readable text/));
+    await u.selectOptions(within(d).getByLabelText('Batch source'), 'LinkedIn');
+    await waitFor(() => expect(within(d).getByRole('button', { name: 'Confirm & save (1)' })).toBeEnabled());
+    await u.click(within(d).getByRole('button', { name: 'Confirm & save (1)' }));
     expect(await within(d).findByRole('alert')).toHaveTextContent('has already applied to vacancy');
-    expect(within(d).getByRole('status')).toHaveTextContent('0 added to Applied · 1 failed.');
+    expect(within(d).getByText(/0 saved · 1 failed\./i)).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
   it('retries a failed CV upload on the person and application already saved', async () => {
@@ -668,20 +674,20 @@ describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
       return { id: 'x' };
     });
     renderAt('/vacancies/v1?drawer=import');
-    const d = await screen.findByRole('dialog', { name: 'Add candidates to Applied' });
+    const d = await screen.findByRole('dialog', { name: 'CV Intake & First Decision' });
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [pdf('rania-kamel-cv.pdf')]);
-    await waitFor(() => expect(within(d).getByRole('button', { name: 'Import 1 to Applied' })).toBeEnabled());
-    await u.click(within(d).getByRole('button', { name: 'Import 1 to Applied' }));
+    await waitFor(() => expect(within(d).getByLabelText(/^Candidate source/i)).toBeInTheDocument());
+    await u.selectOptions(within(d).getByLabelText(/^Candidate source/i), 'LinkedIn');
+    await waitFor(() => expect(within(d).getByRole('button', { name: 'Confirm & save (1)' })).toBeEnabled());
+    await u.click(within(d).getByRole('button', { name: 'Confirm & save (1)' }));
     const alert = await within(d).findByRole('alert');
-    expect(alert).toHaveTextContent('Added to Applied, but CV upload failed: Storage unavailable. Retry to attach the CV or open the file.');
-    expect(within(d).getByRole('link', { name: 'Open the file' }).getAttribute('href')).toContain('/applications/app-new');
+    expect(alert).toHaveTextContent('Storage unavailable.');
+    expect(within(d).getByRole('link', { name: 'Open file' }).getAttribute('href')).toContain('/applications/app-new');
     expect(api.postApi.mock.calls.filter((call) => call[0] === '/candidates')).toHaveLength(1);
     expect(api.postApi.mock.calls.filter((call) => call[0] === '/applications')).toHaveLength(1);
 
     await u.click(within(d).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(within(d).getByRole('button', { name: 'Import 1 to Applied' })).toBeEnabled());
-    await u.click(within(d).getByRole('button', { name: 'Import 1 to Applied' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(within(d).getByText(/Saved — ready for Screening/)).toBeInTheDocument());
     expect(api.postApi.mock.calls.filter((call) => call[0] === '/candidates')).toHaveLength(1);
     expect(api.postApi.mock.calls.filter((call) => call[0] === '/applications')).toHaveLength(1);
     const uploaded = api.postFormDataApi.mock.calls.filter((call) => call[0] === '/documents/upload');

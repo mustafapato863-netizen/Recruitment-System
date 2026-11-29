@@ -19,9 +19,9 @@
 
 /* shadcn utilities are mapped to the canonical RecruitFlow semantic tokens. */
 @theme inline {
-  --color-blue-600: oklch(0.51 0.14 249.51);
-  --color-blue-700: oklch(0.44 0.14 249.51);
-  --color-blue-500: oklch(0.58 0.14 249.51);
+  --color-blue-600: #0084ce;
+  --color-blue-700: #0069b4;
+  --color-blue-500: #00a3e0;
   --font-rf: var(--font-sans);
   --font-rf-heading: var(--font-heading);
   /* v2 tokens (F1): new utility names only; values exist only under [data-ui='v2']. */
@@ -172,9 +172,11 @@
     min-width: 320px;
     min-height: 100vh;
     margin: 0;
-    background: var(--color-canvas);
+    background: var(--rf-app-canvas);
+    background-attachment: fixed;
     color: var(--color-ink-950);
     font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
   }
 
   * {
@@ -187,16 +189,16 @@
   }
 }
 
-/* User brand color: replace bg-blue-600 with brand color oklch(0.51 0.14 249.51) */
+/* Brand blue utilities aligned to #0084ce / #0069b4 */
 .bg-blue-600,
 button.bg-blue-600,
 [role="button"].bg-blue-600,
 .btn.bg-blue-600 {
-  background-color: oklch(0.51 0.14 249.51);
+  background-color: var(--color-action);
 }
 
 .hover\:bg-blue-700:hover,
 button.hover\:bg-blue-700:hover,
 [role="button"].hover\:bg-blue-700:hover {
-  background-color: oklch(0.44 0.14 249.51);
+  background-color: var(--color-action-strong);
 }

@@ -623,8 +623,8 @@ describe('B2F-6 job Hold/Close for the owner’s manager', () => {
     await u.click(screen.getByRole('button', { name: /^Noura Al-Dosari$/ }));
     await u.click(screen.getByRole('tab', { name: /Assignments/ }));
     const noura = screen.getByRole('heading', { name: 'Noura Al-Dosari' }).closest('section')!;
+    expect(await within(noura).findByRole('button', { name: 'Close Payroll Lead' })).toBeInTheDocument();
     expect(within(noura).queryByRole('button', { name: 'Hold Payroll Lead' })).toBeNull();
-    expect(within(noura).getByRole('button', { name: 'Close Payroll Lead' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Back to Team work' }));
     await u.click(screen.getByRole('button', { name: /^Mariam Farag$/ }));
     await u.click(screen.getByRole('tab', { name: /Assignments/ }));

@@ -164,7 +164,7 @@ describe.skipIf(!url)('B11 rules pack — Postgres', () => {
 
     it('gate 1 screen note → Interview', async () => {
       await expectBlocked('Interview', GATE_CODES.screenNote);
-      await prisma.screeningLog.create({ data: { organizationId: ORG, applicationId: appId, screenerId: u.owner, outcome: 'Passed', notes: 'fit' } });
+      await prisma.screeningLog.create({ data: { organizationId: ORG, applicationId: appId, screenerId: u.owner, outcome: 'Passed', notes: 'fit', expectedSalary: 12000, salaryCurrency: 'SAR', salaryPeriod: 'Monthly' } });
       await expect(assertStageGate(prisma as never, await app(), 'Interview')).resolves.toBeUndefined();
     });
     it('gate 2 submitted scorecard → Offer', async () => {

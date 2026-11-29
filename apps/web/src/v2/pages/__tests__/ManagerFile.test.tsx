@@ -38,7 +38,7 @@ describe('B2-23: the Manager decides on the same file', () => {
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
     const team = screen.getAllByRole('link', { name: /Team work/ });
     expect(team.length).toBeGreaterThan(0);
-    for (const link of team) expect(link).toHaveAttribute('href', '/my-work');
+    for (const link of team) expect(link).toHaveAttribute('href', '/team-work');
     expect(screen.queryByRole('link', { name: 'Back to Candidates' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Scorecards and fit' })).toHaveTextContent('1 submitted · average 4 / 5');
     const salary = screen.getByRole('region', { name: 'Salary' });

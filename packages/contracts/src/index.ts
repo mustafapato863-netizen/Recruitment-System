@@ -295,6 +295,12 @@ export interface Vacancy {
   responsibilities?: string | null;
   qualifications?: string | null;
   benefits?: string | null;
+  blockerReason?: string | null;
+  blockerOwnerId?: string | null;
+  blockerOwnerName?: string | null;
+  blockerNextAction?: string | null;
+  blockerTargetDate?: string | null;
+  blockerUpdatedAt?: string | null;
   vacancyRequestId: string;
   vacancyCode: string;
   status: VacancyStatus;
@@ -796,6 +802,7 @@ export interface BranchRecord {
   name: string;
   country: string;
   city: string | null;
+  timezone?: string | null;
   status: string;
   version?: number;
   createdAt: string;
@@ -855,6 +862,7 @@ export interface Candidate {
   currentCompany?: string | null;
   summary?: string | null;
   source?: string | null;
+  referrerName?: string | null;
   status: 'Active' | 'Blacklisted' | 'Archived';
   consentStatus?: string;
   consentCapturedAt?: string | null;
@@ -890,6 +898,7 @@ export interface CreateCandidateInput {
   currentCompany?: string | null;
   summary?: string | null;
   source?: string | null;
+  referrerName?: string | null;
   skills?: string[];
   experienceYears?: number | null;
   location?: string | null;
@@ -910,6 +919,7 @@ export interface UpdateCandidateInput {
   currentCompany?: string | null;
   summary?: string | null;
   source?: string | null;
+  referrerName?: string | null;
   status?: 'Active' | 'Blacklisted' | 'Archived';
   skills?: string[];
   experienceYears?: number | null;
@@ -997,6 +1007,9 @@ export interface Application {
   /** Incremented atomically for every workflow transition. */
   version: number;
   source?: string | null | undefined;
+  referrerName?: string | null | undefined;
+  infoRequestedAt?: string | null | undefined;
+  infoRequestNote?: string | null | undefined;
   primaryRecruiterId?: string | null | undefined;
   primaryRecruiterName?: string | null | undefined;
   taskOwnerId?: string | null | undefined;
@@ -1030,6 +1043,7 @@ export interface CreateApplicationInput {
   vacancyId: string;
   candidateId: string;
   source?: string | null | undefined;
+  referrerName?: string | null | undefined;
   primaryRecruiterId?: string | null | undefined;
   taskOwnerId?: string | null | undefined;
 }
@@ -1143,6 +1157,7 @@ export interface ScreeningLog {
   expectedSalary?: number | null | undefined;
   currentSalary?: number | null | undefined;
   salaryCurrency?: string | undefined;
+  salaryPeriod?: 'Monthly' | 'Annual' | string | null | undefined;
   method?: string | null | undefined;
   evidenceSource?: string | null | undefined;
   nextStep?: string | null | undefined;
@@ -1158,9 +1173,11 @@ export interface CreateScreeningLogInput {
   expectedSalary?: number | undefined;
   currentSalary?: number | undefined;
   salaryCurrency?: string | undefined;
+  salaryPeriod?: 'Monthly' | 'Annual' | undefined;
   method?: string | null | undefined;
   evidenceSource?: string | null | undefined;
   nextStep?: string | null | undefined;
+  screenedAt?: string | undefined;
 }
 
 /** Private to one signed-in user, organization, and application. No pay, documents, or tokens. */
@@ -1205,6 +1222,7 @@ export interface InterviewAttendeeItem {
   interviewId: string;
   userId: string;
   userName?: string | undefined;
+  displayName?: string | undefined;
   role: string;
   jobTitle?: string | null | undefined;
   response: string;
@@ -1212,7 +1230,16 @@ export interface InterviewAttendeeItem {
 
 export type InterviewAttendeeResponse = 'Pending' | 'Accepted' | 'Confirmed' | 'Reschedule Requested' | 'Declined';
 
-export type MasterDataCategory = 'departments' | 'skills' | 'candidate-sources' | 'interview-types' | 'nationalities' | 'opening-reasons';
+export type MasterDataCategory =
+  | 'departments'
+  | 'skills'
+  | 'candidate-sources'
+  | 'interview-types'
+  | 'nationalities'
+  | 'opening-reasons'
+  | 'screening-methods'
+  | 'screening-outcomes'
+  | 'screening-next-actions';
 
 export interface MasterDataValueRecord {
   id: string;
@@ -1318,12 +1345,25 @@ export interface InterviewScorecardItem {
   previousRevisionId?: string | null;
   revisedById?: string | null;
   revisionReason?: string | null;
+  evaluationTemplate?: string | null;
+  nextStep?: string | null;
+  nextStepOwnerId?: string | null;
+  followUpAt?: string | null;
+  decisionSummary?: string | null;
   /** B5: derived (status === 'Submitted'); no longer stored. */
   /** TODO(E3): deprecated mirror of status === Submitted; removed once Frontend reads status. */
   isLocked: boolean;
   submittedAt: string;
   ratings?: InterviewScorecardCriterionRating[];
 }
+
+export type InterviewDisplayStatus =
+  | 'Awaiting scheduling'
+  | 'Scheduled'
+  | 'Completed — awaiting assessment'
+  | 'Completed'
+  | 'Cancelled'
+  | 'No-show';
 
 export interface Interview {
   id: string;
@@ -1333,8 +1373,13 @@ export interface Interview {
   applicationCode?: string | undefined;
   candidateName?: string | undefined;
   positionTitle?: string | undefined;
+  vacancyCode?: string | undefined;
+  branchName?: string | undefined;
+  departmentName?: string | undefined;
+  jdTechnicalCriteria?: string[] | undefined;
   title: string;
   interviewType: InterviewType;
+  stageContext?: 'Interview' | 'Pre-Hire' | string | null | undefined;
   scheduledStart: string;
   scheduledEnd: string;
   timezone: string;
@@ -1347,6 +1392,7 @@ export interface Interview {
   legacyInterviewerName?: string | null | undefined;
   interviewerJobTitle?: string | null | undefined;
   status: InterviewStatus;
+  displayStatus?: InterviewDisplayStatus | undefined;
   attendees?: InterviewAttendeeItem[] | undefined;
   scorecards?: InterviewScorecardItem[] | undefined;
   cancellationReason?: string | null | undefined;
@@ -1458,8 +1504,8 @@ export interface BookSelfScheduleResult {
 
 // ─── Offers (Phase 5) ────────────────────────────────────────
 
-export type OfferStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Sent' | 'Accepted' | 'Declined' | 'Withdrawn' | 'Expired';
-export type OfferVersionApprovalStatus = 'Draft' | 'Pending' | 'Approved' | 'Rejected' | 'Changes Requested';
+export type OfferStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Sent' | 'Accepted' | 'Declined' | 'Withdrawn' | 'Expired' | 'Revised';
+export type OfferVersionApprovalStatus = 'Draft' | 'Pending' | 'Approved' | 'Rejected' | 'Changes Requested' | 'Revised';
 export type OfferComponentType = 'Salary' | 'Allowance' | 'Benefit';
 export type OfferCurrency = 'AED' | 'EGP';
 
@@ -1507,6 +1553,16 @@ export interface OfferApprovalInboxItem {
   step: number;
 }
 
+export interface OfferSendEventItem {
+  id: string;
+  channel: 'email' | 'whatsapp' | string;
+  templateId?: string | null;
+  proposedJoiningDate?: string | null;
+  sentById?: string | null;
+  sentByName?: string | null;
+  sentAt: string;
+}
+
 export interface OfferVersionItem {
   id: string;
   offerId: string;
@@ -1523,6 +1579,11 @@ export interface OfferVersionItem {
   status?: string;
   sentChannel?: 'email' | 'whatsapp' | string | null;
   sentAt?: string | null;
+  sentById?: string | null;
+  sendDates?: string[];
+  sendEvents?: OfferSendEventItem[];
+  declineReason?: string | null;
+  declinedAt?: string | null;
   /** B5 follow-up: the approver's note (who, when, text). */
   approverNote?: { byUserId: string | null; byName: string | null; at: string; text: string } | null;
   /** TODO(E3): deprecated, derived from status; removed once Frontend reads status. */
@@ -1595,6 +1656,26 @@ export interface ComplianceRequirementItem {
   expiryDate?: string | null;
   verifiedAt?: string | null;
   verifiedBy?: string | null;
+  ownerUserId?: string | null;
+  ownerName?: string | null;
+  verificationNote?: string | null;
+}
+
+export interface JoiningPostponementItem {
+  id: string;
+  previousDate?: string | null;
+  newDate: string;
+  reason?: string | null;
+  postponedById?: string | null;
+  postponedByName?: string | null;
+  createdAt: string;
+}
+
+export interface OutstandingHiringAction {
+  item: string;
+  status: string;
+  ownerName: string;
+  ownerRole?: string | null;
 }
 
 export interface HiringCaseApprovalItem {
@@ -1629,6 +1710,8 @@ export interface HiringCase {
 
   complianceRequirements?: ComplianceRequirementItem[];
   approvals?: HiringCaseApprovalItem[];
+  postponements?: JoiningPostponementItem[];
+  outstandingActions?: OutstandingHiringAction[];
 
   createdAt: string;
   updatedAt: string;
@@ -1653,6 +1736,7 @@ export interface JoiningUpdateInput {
   actualJoiningDate?: string | null;
   /** Meeting notes 2026-11-25: edit the expected joining date on the hiring case. */
   plannedJoiningDate?: string | null;
+  reason?: string | null;
 }
 
 // --- Phase 7: Talent Pool & Import ---

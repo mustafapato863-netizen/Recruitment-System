@@ -1023,3 +1023,107 @@
   font-weight: 600;
   color: var(--rf2-ink-2);
 }
+
+[data-ui='v2'] .rf2-intake__criteria-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+
+[data-ui='v2'] .rf2-intake__fit-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__fit-col {
+  padding: 8px 10px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+[data-ui='v2'] .rf2-intake__fit-col-title {
+  margin: 0;
+  font-size: var(--rf2-text-caption);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-intake__decision-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--rf2-border);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-neutral-tint);
+}
+
+[data-ui='v2'] .rf2-intake__decision-radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__decision-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-card);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+[data-ui='v2'] .rf2-intake__decision-pill[data-selected='true'] {
+  border-color: var(--rf2-action);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-intake__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--rf2-border);
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-card);
+}
+
+[data-ui='v2'] .rf2-intake__preview-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-intake__substeps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--rf2-text-caption);
+}
+
+[data-ui='v2'] .rf2-intake__work-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding: 8px;
+  border: 1px solid var(--rf2-divider);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-card);
+}

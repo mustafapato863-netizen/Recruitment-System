@@ -28,6 +28,7 @@ import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2
 import { fetchOpenJobs, type JobStatus, type MyJobRow, type OpenJobs, type OtherJobRow } from '../api/jobs';
 import { useCachedResource } from '../api/useCachedResource';
 import { JdReviewDrawer } from '../drawers/JdReviewDrawer';
+import { withReturnTo } from '../returnTarget';
 import { getInitials } from '../userIdentity';
 import './jobs.css';
 
@@ -54,11 +55,12 @@ function pipelineHref(id: string, returnTo: string | null): string {
   return `${path}?${new URLSearchParams({ returnTo }).toString()}`;
 }
 
-function jobsQuery(q: string, filter: Filter, site: string, view: Layout): URLSearchParams {
+function jobsQuery(q: string, filter: Filter, site: string, view: Layout, dept = ''): URLSearchParams {
   const params = new URLSearchParams();
   if (q.trim()) params.set('q', q);
   if (filter !== 'open') params.set('status', filter);
   if (site) params.set('site', site);
+  if (dept) params.set('dept', dept);
   if (view === 'list') params.set('view', 'list');
   return params;
 }
@@ -83,14 +85,14 @@ export function OpenJobsV2() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
   const [jdJob, setJdJob] = useState<{ id: string; title: string } | null>(null);
-  const [dept, setDept] = useState('');
+  const dept = searchParams.get('dept') ?? '';
   const q = searchParams.get('q') ?? '';
   const statusParam = searchParams.get('status');
   const filter: Filter = isFilter(statusParam) ? statusParam : 'open';
   const site = searchParams.get('site') ?? '';
   const view: Layout = searchParams.get('view') === 'list' ? 'list' : 'cards';
-  const writeQuery = (patch: { q?: string; filter?: Filter; site?: string; view?: Layout }) => {
-    setSearchParams(jobsQuery(patch.q ?? q, patch.filter ?? filter, patch.site ?? site, patch.view ?? view), { replace: true });
+  const writeQuery = (patch: { q?: string; filter?: Filter; site?: string; view?: Layout; dept?: string }) => {
+    setSearchParams(jobsQuery(patch.q ?? q, patch.filter ?? filter, patch.site ?? site, patch.view ?? view, patch.dept ?? dept), { replace: true });
   };
 
   const jobsRes = useCachedResource<OpenJobs>({
@@ -118,11 +120,11 @@ export function OpenJobsV2() {
   );
 
   const activeFilterReturn = useMemo(() => {
-    if (q.trim() === '' && filter === 'open' && site === '' && view === 'cards') return null;
-    const params = jobsQuery(q.trim(), filter, site, view);
+    if (q.trim() === '' && filter === 'open' && site === '' && dept === '' && view === 'cards') return null;
+    const params = jobsQuery(q.trim(), filter, site, view, dept);
     const query = params.toString();
     return query ? `/vacancies?${query}` : '/vacancies';
-  }, [q, filter, site, view]);
+  }, [q, filter, site, dept, view]);
   const sites = useMemo(() => (state.kind === 'ready' ? [...new Set(state.data.mine.map((j) => j.site).filter(Boolean) as string[])].sort() : []), [state]);
   const rows = useMemo(() => {
     if (state.kind !== 'ready') return [];
@@ -204,7 +206,7 @@ export function OpenJobsV2() {
                 <option value="">All sites</option>
                 {sites.map((s) => <option key={s} value={s}>{s}</option>)}
               </SelectV2>
-              <SelectV2 label="Department" fieldClassName="rf2-jobs__select rf2-sr-label" value={dept} onChange={(e) => setDept(e.target.value)}>
+              <SelectV2 label="Department" fieldClassName="rf2-jobs__select rf2-sr-label" value={dept} onChange={(e) => writeQuery({ dept: e.target.value })}>
                 <option value="">All departments</option>
                 {[...new Set(state.data.mine.flatMap(job => job.department ? [job.department] : []))].sort().map(department => <option key={department}>{department}</option>)}
               </SelectV2>
@@ -212,8 +214,7 @@ export function OpenJobsV2() {
                 className="rf2-open__reset-link"
                 aria-hidden="true"
                 onClick={() => {
-                  setDept('');
-                  writeQuery({ q: '', filter: 'open', site: '' });
+                  writeQuery({ q: '', filter: 'open', site: '', dept: '' });
                 }}
               >
                 <RotateCw aria-hidden="true" /> Reset filters
@@ -360,6 +361,15 @@ function JobCards({ rows, returnTo, onCalibrateJd }: { rows: MyJobRow[]; returnT
                   {filled > 0 ? <span className="rf2-jcard__bar" aria-hidden="true"><span style={{ width: `${filled}%` }} /></span> : null}
                 </p>
                 <div className="rf2-jcard__act">
+                  {j.status === 'Open' || j.status === 'Partially Filled' ? (
+                    <Link
+                      className="rf2-btn rf2-btn--secondary rf2-btn--md"
+                      to={withReturnTo(`/vacancies/${encodeURIComponent(j.id)}/upload-cv`, returnTo)}
+                      aria-label={`Upload CVs: ${j.title}`}
+                    >
+                      Upload CVs
+                    </Link>
+                  ) : null}
                   {onCalibrateJd ? (
                     <ButtonV2
                       kind="secondary"
@@ -610,6 +620,15 @@ function JobsTable({ rows, returnTo, onCalibrateJd }: { rows: MyJobRow[]; return
             </td>
             <td data-label="Status"><StatusChip tone={STATUS_TONE[j.status]} label={STATUS_LABEL[j.status]} /></td>
             <td className="rf2-jtable__act">
+              {j.status === 'Open' || j.status === 'Partially Filled' ? (
+                <Link
+                  className="rf2-btn rf2-btn--secondary rf2-btn--md"
+                  to={withReturnTo(`/vacancies/${encodeURIComponent(j.id)}/upload-cv`, returnTo)}
+                  aria-label={`Upload CVs: ${j.title}`}
+                >
+                  Upload CVs
+                </Link>
+              ) : null}
               {onCalibrateJd ? (
                 <ButtonV2
                   kind="secondary"

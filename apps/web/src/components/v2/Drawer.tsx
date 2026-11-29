@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { SkeletonV2, ForbiddenStateV2, ErrorStateV2 } from './PageStates';
 
 const FOCUSABLE = 'a[href],area[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
@@ -27,6 +28,10 @@ export interface DrawerV2Props {
    * backdrop and the close button.
    */
   confirmClose?: () => boolean;
+  /** When true, closing shows the in-app DiscardChangesDialog instead of closing immediately. */
+  dirty?: boolean;
+  discardTitle?: string;
+  discardBody?: string;
   /** Element to focus first; defaults to the first focusable in the body, then the close button. */
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   closeLabel?: string;
@@ -39,18 +44,23 @@ export interface DrawerV2Props {
  */
 export function DrawerV2({
   open, onClose, kicker, title, subtitle, children, primaryAction, secondaryAction,
-  status = 'ready', errorMessage, onRetry, confirmClose, initialFocusRef, closeLabel = 'Close',
+  status = 'ready', errorMessage, onRetry, confirmClose, dirty = false, discardTitle, discardBody, initialFocusRef, closeLabel = 'Close',
 }: DrawerV2Props) {
   const panelRef = React.useRef<HTMLDivElement>(null);
   const closeRef = React.useRef<HTMLButtonElement>(null);
   const returnFocusRef = React.useRef<HTMLElement | null>(null);
+  const [discardOpen, setDiscardOpen] = React.useState(false);
   const titleId = React.useId();
   const descId = React.useId();
 
   const requestClose = React.useCallback(() => {
     if (confirmClose && !confirmClose()) return;
+    if (dirty) {
+      setDiscardOpen(true);
+      return;
+    }
     onClose();
-  }, [confirmClose, onClose]);
+  }, [confirmClose, dirty, onClose]);
 
   // Remember the trigger, lock body scroll, set initial focus; restore on close.
   React.useEffect(() => {
@@ -132,6 +142,16 @@ export function DrawerV2({
           </footer>
         ) : null}
       </div>
+      <DiscardChangesDialog
+        open={discardOpen}
+        title={discardTitle}
+        body={discardBody}
+        onKeepEditing={() => setDiscardOpen(false)}
+        onDiscard={() => {
+          setDiscardOpen(false);
+          onClose();
+        }}
+      />
     </div>,
     document.body,
   );

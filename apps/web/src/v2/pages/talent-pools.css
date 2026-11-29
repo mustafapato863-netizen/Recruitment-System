@@ -48,10 +48,10 @@
   align-items: start;
   gap: 12px;
   padding: 14px 16px;
-  border: 1px solid var(--rf2-divider);
-  border-left: 4px solid var(--rf2-action);
+  border: 1px solid var(--rf2-glass-line);
+  border-inline-start: 4px solid var(--rf2-action);
   border-radius: var(--rf2-radius-card);
-  background: var(--rf2-card);
+  background: var(--rf2-glass);
 }
 [data-ui='v2'] .rf2-pools .rf2-pools__form .rf2-textarea {
   min-height: 36px;

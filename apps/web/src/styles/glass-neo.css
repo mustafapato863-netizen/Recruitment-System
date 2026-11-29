@@ -1,36 +1,42 @@
-/* Solid token surfaces for pages that still paint a card inside the v2 shell.
-   Loaded after v2-parity. Keep a soft elevation so shared cards and controls
-   do not lose their shadow or keyboard focus ring.
-   Match Skills (.rf2-ms) owns its elevation; these resets must not reach it. */
+/* Layered Apple-glass surfaces for pages inside the V2 shell.
+   Match Skills (.rf2-ms) owns its elevation; these resets do not reach it. */
 [data-ui='v2'] .rf2-shell__content :is(.bg-white, .bg-rf-surface, .bg-slate-50):not(:where(.rf2-ms, .rf2-ms *)) {
-  background-color: var(--rf2-card);
+  background: var(--rf2-glass);
   border: 1px solid var(--rf2-glass-line);
-  box-shadow: var(--rf2-card-shadow, 0 1px 2px rgba(15, 23, 42, 0.04));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  outline: 1px solid var(--rf2-hair);
+  outline-offset: -1px;
+  box-shadow: var(--rf2-depth);
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
   border-radius: var(--rf2-radius-card);
 }
 
 [data-ui='v2'] .rf2-shell .rf-page article.rf-vacancy-card:not(.rf2-ms__card),
 [data-ui='v2'] .rf2-shell article.rf-vacancy-card:not(.rf2-ms__card) {
-  /* v2-parity paints a gradient border with !important; the image must clear or the solid fill never shows. */
-  background-color: var(--rf2-card) !important;
+  background: var(--rf2-glass) !important;
   background-image: none !important;
   border: 1px solid var(--rf2-glass-line) !important;
-  box-shadow: var(--rf2-card-shadow, 0 1px 2px rgba(15, 23, 42, 0.04));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  outline: 1px solid var(--rf2-hair);
+  outline-offset: -1px;
+  box-shadow: var(--rf2-depth) !important;
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
   border-radius: var(--rf2-radius-card);
+  transition: transform 0.28s var(--rf2-ease-soft), box-shadow 0.28s var(--rf2-ease-soft), background-color var(--rf2-motion-fast) var(--rf2-ease-soft);
 }
 
 [data-ui='v2'] .rf2-shell .rf-page article.rf-vacancy-card:not(.rf2-ms__card):hover,
 [data-ui='v2'] .rf2-shell article.rf-vacancy-card:not(.rf2-ms__card):hover {
-  box-shadow: var(--rf2-card-shadow, 0 1px 2px rgba(15, 23, 42, 0.04));
+  background: var(--rf2-glass-strong) !important;
+  box-shadow: var(--rf2-depth-hover) !important;
+  transform: translateY(-2px);
 }
 
 [data-ui='v2'] .rf2-shell__content .rf2-col {
-  background: var(--color-surface-subtle);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-hair);
   border-radius: var(--rf2-radius-card);
+  box-shadow: var(--rf2-depth-nested);
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -38,7 +44,15 @@
   [data-ui='v2'] .rf2-shell__header,
   [data-ui='v2'] .rf2-card,
   [data-ui='v2'] .rf2-panel,
-  [data-ui='v2'] .rf2-task-row,
+  [data-ui='v2'] .rf2-table-wrap,
+  [data-ui='v2'] .rf2-state,
+  [data-ui='v2'] .rf2-tabs,
+  [data-ui='v2'] .rf2-drawer,
+  [data-ui='v2'] .rf2-confirm,
+  [data-ui='v2'] .rf2-select__menu,
+  [data-ui='v2'] .rf2-popover,
+  [data-ui='v2'] .rf2-back-to-top,
+  [data-ui='v2'] .rf2-shell__content :is(.bg-white, .bg-rf-surface, .bg-slate-50):not(:where(.rf2-ms, .rf2-ms *)),
   [data-ui='v2'] .rf2-shell article.rf-vacancy-card {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;

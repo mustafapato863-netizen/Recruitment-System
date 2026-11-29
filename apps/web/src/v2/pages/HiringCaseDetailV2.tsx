@@ -44,6 +44,14 @@ interface ConfirmState {
 type HiringCaseDetail = HiringCase & {
   approvedHeadcount?: number | null;
   joinedHeadcount?: number | null;
+  postponements?: Array<{
+    id: string;
+    previousDate: string | null;
+    newDate: string;
+    reason: string | null;
+    postponedByName: string | null;
+    createdAt: string;
+  }>;
 };
 
 const initialConfirmState: ConfirmState = {
@@ -76,6 +84,7 @@ export function HiringCasePage() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmState>(initialConfirmState);
   const [actualJoiningDate, setActualJoiningDate] = useState<string>(() => cairoCalendarDate(new Date()));
+  const [postponedDate, setPostponedDate] = useState<string>(() => cairoCalendarDate(new Date(Date.now() + 7 * 86_400_000)));
 
   useSetBreadcrumbTitle(
     hiringCase?.candidateName
@@ -137,9 +146,19 @@ export function HiringCasePage() {
   };
 
   const handleItemNoteSave = async (itemId: string, notes: string) => {
-    const item = checklistItems.find((i) => i.id === itemId);
-    const label = item?.label ?? 'Compliance Item';
-    setActionMessage(`Saved verification details for ${label}: "${notes}"`);
+    if (!id || !hiringCase) return;
+    const req = (hiringCase.complianceRequirements ?? []).find((i) => i.id === itemId);
+    const label = req?.name ?? 'Compliance Item';
+    try {
+      await patchApi(`/hiring/${id}/compliance/${itemId}`, {
+        status: (req?.status ?? 'Pending') as ComplianceStatus,
+        verificationNote: notes,
+      });
+      setActionMessage(`Saved verification details for ${label}.`);
+      await loadCase();
+    } catch (reason: unknown) {
+      setError(getErrorMessage(reason));
+    }
   };
 
   const recordJoining = async () => {
@@ -179,6 +198,39 @@ export function HiringCasePage() {
         try {
           await postApi(`/hiring/${id}/final-approval`, { decision, comment });
           setActionMessage(`Final approval ${decision.toLowerCase()}d successfully.`);
+          await loadCase();
+        } catch (reason: unknown) {
+          setError(getErrorMessage(reason));
+        } finally {
+          setBusyAction(null);
+          setConfirmDialog(initialConfirmState);
+        }
+      },
+    });
+  };
+
+  const triggerPostponeJoining = () => {
+    if (!id || !hiringCase) return;
+    setConfirmDialog({
+      isOpen: true,
+      title: `Postpone Joining — ${hiringCase.candidateName ?? '—'}`,
+      description: `Record postponement for ${hiringCase.candidateName ?? '—'} to ${postponedDate}. History is preserved and the hire can still join on the updated date.`,
+      confirmLabel: 'Confirm Postponement',
+      tone: 'warning',
+      icon: 'clock',
+      withComment: true,
+      commentPlaceholder: 'Reason for postponing actual joining...',
+      action: async (comment?: string) => {
+        setBusyAction('postpone');
+        setError(null);
+        setActionMessage(null);
+        try {
+          await postApi(`/hiring/${id}/joining`, {
+            status: 'Postponed',
+            plannedJoiningDate: `${postponedDate}T00:00:00.000Z`,
+            ...(comment?.trim() ? { notes: comment.trim() } : {}),
+          });
+          setActionMessage(`Expected joining postponed to ${postponedDate}.`);
           await loadCase();
         } catch (reason: unknown) {
           setError(getErrorMessage(reason));
@@ -259,7 +311,7 @@ export function HiringCasePage() {
     requirements,
   });
 
-  const compliancePercentage = requirements.length === 0 ? 100 : Math.round((requirements.filter((item) => requirementCleared(item)).length / requirements.length) * 100);
+  const compliancePercentage = requirements.length === 0 ? 0 : Math.round((requirements.filter((item) => requirementCleared(item)).length / requirements.length) * 100);
   const complianceTone = compliancePercentage >= 80 ? 'success' : compliancePercentage >= 50 ? 'warning' : 'danger';
 
   const checklistItems: ComplianceItem[] = requirements.map((item) => {
@@ -271,7 +323,7 @@ export function HiringCasePage() {
       isRequired: item.isRequired,
       expiryDate: item.expiryDate ?? null,
       isCompleted: !expired && (item.status === 'Verified' || item.status === 'Not Required'),
-      notes: item.status === 'Not Required' ? 'Exempt / Not Required' : null,
+      notes: item.status === 'Not Required' ? 'Exempt / Not Required' : ((item as { verificationNote?: string | null }).verificationNote ?? null),
       completedAt: expired ? null : (item.verifiedAt ?? null),
     };
   });
@@ -419,7 +471,7 @@ export function HiringCasePage() {
               </Button>
             </>
           )}
-          {!licenseOnly && canConfirmJoining && hiringCase.status === 'Awaiting Joining' && joiningBlockers.length === 0 && (
+          {!licenseOnly && canConfirmJoining && (hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed') && joiningBlockers.length === 0 && (
             <Button
               variant="success"
               size="sm"
@@ -477,12 +529,12 @@ export function HiringCasePage() {
                 : `Finish ${Math.max(0, requiredCount - verifiedCount)} required check${requiredCount - verifiedCount === 1 ? '' : 's'}.`
               : hiringCase.status === 'Pending Final Approval'
                 ? 'This hire is waiting for final approval.'
-                : hiringCase.status === 'Awaiting Joining'
+                : hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed'
                   ? joiningBlockers.length > 0
                     ? joiningBlockers.join(' ')
                     : isReady
                     ? canConfirmJoining
-                      ? 'Record actual joining. This counts the hire once.'
+                      ? 'Record actual joining (or postpone with a new expected date). This counts the hire once.'
                       : 'Waiting for the responsible recruiter to record joining.'
                     : 'Finish required checks, then record joining.'
                   : hiringCase.status === 'Joined'
@@ -509,22 +561,35 @@ export function HiringCasePage() {
               Approve
             </Button>
           )}
-          {canConfirmJoining && hiringCase.status === 'Awaiting Joining' && joiningBlockers.length === 0 && (
-            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-              <span>Actual joining date</span>
-              <input
-                type="date"
-                aria-label="Actual joining date"
-                value={actualJoiningDate}
-                onChange={(e) => setActualJoiningDate(e.target.value)}
-                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </label>
-          )}
-          {canConfirmJoining && hiringCase.status === 'Awaiting Joining' && joiningBlockers.length === 0 && (
-            <Button variant="primary" size="sm" loading={busyAction === 'joining'} disabled={!isReady} onClick={triggerConfirmJoining}>
-              Record actual joining
-            </Button>
+          {canConfirmJoining && (hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed') && joiningBlockers.length === 0 && (
+            <>
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                <span>Actual joining date</span>
+                <input
+                  type="date"
+                  aria-label="Actual joining date"
+                  value={actualJoiningDate}
+                  onChange={(e) => setActualJoiningDate(e.target.value)}
+                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </label>
+              <Button variant="primary" size="sm" loading={busyAction === 'joining'} disabled={!isReady} onClick={triggerConfirmJoining}>
+                Record actual joining
+              </Button>
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                <span>Postpone to</span>
+                <input
+                  type="date"
+                  aria-label="Postpone expected joining date"
+                  value={postponedDate}
+                  onChange={(e) => setPostponedDate(e.target.value)}
+                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </label>
+              <Button variant="secondary" size="sm" loading={busyAction === 'postpone'} onClick={triggerPostponeJoining}>
+                Postpone joining
+              </Button>
+            </>
           )}
           {hiringCase.applicationId && (
             <Button variant="secondary" size="sm" asChild>
@@ -536,6 +601,33 @@ export function HiringCasePage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className={licenseOnly ? 'flex flex-col gap-6 lg:col-span-3' : 'lg:col-span-2 flex flex-col gap-6'}>
+          {(hiringCase.outstandingActions ?? []).length > 0 && (
+            <section className="rf-panel rounded-2xl border border-amber-300/70 bg-amber-50/40 p-5 shadow-xs dark:border-amber-700/50 dark:bg-amber-950/20" aria-label="Outstanding actions">
+              <h3 className="text-xs font-bold text-rf-ink m-0 mb-2">Outstanding actions &amp; owners</h3>
+              <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                {(hiringCase.outstandingActions ?? []).map((item, idx) => (
+                  <li key={idx}>
+                    <strong>{item.item}</strong> ({item.status}) — Owner: {item.ownerName}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {(hiringCase.postponements ?? []).length > 0 && (
+            <section className="rf-panel rounded-2xl border border-rf-border-subtle/90 bg-white p-5 shadow-xs" aria-label="Postponement history">
+              <h3 className="text-xs font-bold text-rf-ink m-0 mb-2">Joining postponement history</h3>
+              <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                {(hiringCase.postponements ?? []).map((p) => (
+                  <li key={p.id}>
+                    {p.previousDate ? new Date(p.previousDate).toLocaleDateString('en-GB') : 'Unset'} → <strong>{new Date(p.newDate).toLocaleDateString('en-GB')}</strong>
+                    {p.reason ? ` · ${p.reason}` : ''}{p.postponedByName ? ` (${p.postponedByName})` : ''}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* Compliance Progress Bar */}
           <section className="rf-panel rounded-2xl border border-rf-border-subtle/90 bg-white p-5 shadow-xs">
             <div className="flex justify-between items-center mb-2">

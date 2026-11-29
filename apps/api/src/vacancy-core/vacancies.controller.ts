@@ -21,7 +21,7 @@ import type { AuthUser, JdCriteriaDefinition } from '@recruitflow/contracts';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { VacancyCoreService } from './vacancy-core.service';
 import { VacancyDocumentsService } from './vacancy-documents.service';
-import { UpdateVacancyStatusDto, UpdateVacancyDto, AssignTeamMemberDto, VacancyWorkQueueQueryDto, JobStatusReasonDto, DeleteVacancyDto } from './vacancy-core.dto';
+import { UpdateVacancyStatusDto, UpdateVacancyDto, AssignTeamMemberDto, VacancyWorkQueueQueryDto, JobStatusReasonDto, DeleteVacancyDto, UpdateVacancyBlockerDto } from './vacancy-core.dto';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { TenantScopedGuard } from '../common/guards/tenant-scoped.guard';
@@ -139,6 +139,20 @@ export class VacanciesController {
     @Body() body: UpdateVacancyDto,
   ) {
     return this.vacancyCoreService.updateVacancy(id, user.organizationId, body, user);
+  }
+
+  /** Record or clear a single job-wide blocker for monthly follow-up reporting. */
+  @Patch(':id/blocker')
+  @RequireAnyPermissions('VACANCY_MANAGE', 'VACANCY_VIEW')
+  @AuditAction('VACANCY_BLOCKER_UPDATE')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'vacancy', param: 'id' })
+  updateVacancyBlocker(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateVacancyBlockerDto,
+  ) {
+    return this.vacancyCoreService.updateVacancyBlocker(id, user.organizationId, body, user);
   }
 
   /** B2: DELETE deactivates (status Cancelled); nothing is removed. */

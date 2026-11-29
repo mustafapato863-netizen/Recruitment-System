@@ -1,4 +1,5 @@
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsArray, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { Type } from 'class-transformer';
 import { EVIDENCE_SOURCE_TYPES, type EvidenceSourceType } from './skill-evidence';
 
 export class AddSkillEvidenceDto {
@@ -30,4 +31,36 @@ export class DuplicateCheckDto {
   @IsString()
   @MaxLength(40)
   phone?: string;
+
+  @IsOptional()
+  @IsUUID()
+  vacancyId?: string;
+}
+
+export class EvaluateRoleFitDto {
+  @IsOptional()
+  @IsUUID()
+  candidateId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  skills?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  certifications?: string[];
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(60)
+  experienceYears?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50000)
+  rawText?: string;
 }

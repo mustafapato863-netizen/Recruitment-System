@@ -78,7 +78,7 @@ export function OfferDecisionDrawer({ offerId, ownerName, showPay, onClose, onDo
       status={state.kind === 'loading' ? 'loading' : state.kind === 'error' ? 'error' : 'ready'} errorMessage={state.kind === 'error' ? state.message : undefined} onRetry={() => setAttempt((n) => n + 1)}
       primaryAction={pending ? <ButtonV2 icon={<CircleCheck />} loading={busy === 'Approve'} disabled={!!busy || !v} onClick={() => void run('Approve')}>Approve offer</ButtonV2> : <ButtonV2 onClick={onClose}>Close</ButtonV2>}
       secondaryAction={pending ? <ButtonV2 kind="secondary" icon={<PencilLine />} loading={busy === 'RequestChanges'} disabled={!!busy} onClick={() => void run('RequestChanges')}>Request changes</ButtonV2> : null}
-      confirmClose={() => !reason.trim() || window.confirm('Discard your comment?')}>
+      dirty={Boolean(reason.trim())} discardBody="Discard your decision comment?">
       {offer && v ? (
         <div className="rf2-drawer-form rf2-decide">
           <div className="rf2-decide__by">

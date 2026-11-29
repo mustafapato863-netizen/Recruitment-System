@@ -54,6 +54,11 @@ export class CreateCandidateDto {
   source?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  referrerName?: string | null;
+
+  @IsOptional()
   @IsString({ each: true })
   skills?: string[];
 
@@ -129,6 +134,11 @@ export class UpdateCandidateDto {
   @IsString()
   @MaxLength(80)
   source?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  referrerName?: string | null;
 
   @IsOptional()
   @IsEnum(['Active', 'Blacklisted', 'Archived'])
@@ -216,4 +226,21 @@ export class AnonymizeCandidateDto {
   @MinLength(10, { message: `A reason of at least 10 characters is required. ${ANONYMIZE_REASON_DESCRIPTION}` })
   @MaxLength(1000, { message: `The reason must be at most 1000 characters. ${ANONYMIZE_REASON_DESCRIPTION}` })
   reason!: string;
+}
+
+export class RecordCandidateOutreachDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  vacancyId?: string | null;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  channel!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string | null;
 }

@@ -794,7 +794,7 @@ export function OverrideDrawer({ job, onClose, onDone }: { job: OrgJob; onClose:
       kicker="Admin override"
       title={job.title}
       subtitle={`${job.site ?? ''}${job.owner ? ` · owner ${job.owner}` : ''} · ${job.status}`}
-      confirmClose={() => !reason.trim() || window.confirm('Discard this override?')}
+      dirty={Boolean(reason.trim())} discardBody="Discard this override?"
       primaryAction={
         <ButtonV2 icon={<ShieldAlert />} loading={busy} onClick={() => void submit()}>
           Apply override

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, Archive, ArrowUpDown, Briefcase, CheckCircle2, ChevronLeft, ChevronRight, Clock, Database,
-  Download, Eye, FileText, FolderUp, Link2, MoreVertical, RefreshCw, Search,
-  ShieldCheck, Sparkles, Upload, X,
+  Download, Eye, FileSearch, FileText, FolderUp, Link2, MoreVertical, RefreshCw, Search,
+  ShieldCheck, Target, Upload, X,
 } from 'lucide-react';
 import { withReturnTo } from '../returnTarget';
 import { importBankCv, type BankCvImportResult, type ValidatedCvIntakeResult } from '../api/cvImport';
@@ -815,7 +815,7 @@ export function CVBankPage() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="rf2-cvb__card-title flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[var(--rf2-action)]" aria-hidden="true" />
+                <FileSearch className="w-4 h-4 text-[var(--rf2-action)]" aria-hidden="true" />
                 <span>Latest ATS Extraction, Duplicate Check &amp; Best-Fit Positions</span>
               </h2>
               <p className="rf2-cvb__card-sub">
@@ -1341,7 +1341,7 @@ export function CVBankPage() {
             <section className="rf2-cvb__review-file space-y-2" aria-label="ATS job fit recommendations">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="m-0 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[var(--rf2-action)]" aria-hidden="true" />
+                  <Target className="w-4 h-4 text-[var(--rf2-action)]" aria-hidden="true" />
                   <span>Best-fit open positions (ATS keywords)</span>
                 </h3>
                 <button

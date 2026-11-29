@@ -3,14 +3,18 @@ import { claimApplicationJoin, recordJoin } from '../vacancy-core/vacancy-lifecy
 import {
   RECORD_ACTUAL_JOINING,
   assertCanMarkJoined,
+  checkPreHireAssessmentBlock,
   compliancePlan,
   currentCaseFingerprint,
   invalidateStaleApproval,
   isResponsibleRecruiter,
   joiningTypeForRequirement,
+  panelAssessmentFacts,
   parseSnapshot,
+  preHireAssessmentQuery,
   resolveSnapshot,
   snapshotForNewCase,
+  throwJoiningDecision,
 } from './joining-policy';
 import {
   BadRequestException,
@@ -26,7 +30,7 @@ import type { Prisma } from '@recruitflow/database';
 import { PrismaService } from '../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
-import type { AuthUser } from '@recruitflow/contracts';
+import type { AuthUser, OutstandingHiringAction } from '@recruitflow/contracts';
 import type {
   CreateHiringCaseDto,
   FinalApprovalDto,
@@ -189,7 +193,7 @@ export class HiringService {
     });
 
     if (existingCase) {
-      throw new BadRequestException('Hiring case already exists for this application');
+      return existingCase;
     }
 
     const snapshot = snapshotForNewCase(offer.application.vacancy.position?.metadata);
@@ -286,7 +290,7 @@ export class HiringService {
     });
 
     if (await this.isLicenseOnly(user)) return cases.map(licenseView);
-    if (await this.isFinalApproverOnly(user)) return cases.map(finalApproverView);
+    if (await this.isFinalApproverOnly(user)) return cases.map((c) => finalApproverView(c));
     // Meeting notes 2026-11-25 (item 6): targets status = the NewJoinerTargets task
     // created when the case reached Joined (Open/In Progress → Pending, Completed → Done).
     const targetsTasks = await this.prisma.task.findMany({
@@ -342,17 +346,30 @@ export class HiringService {
     const hiringCase = await this.prisma.hiringCase.findFirst({
       where: { id, organizationId, ...(visibility ? { application: visibility } : {}) },
       include: {
-        complianceRequirements: true,
+        complianceRequirements: { include: { verifier: true, owner: true } },
         approvals: { include: { approver: true } },
-        application: { include: { candidate: true, vacancy: { include: { position: true, branch: true } } } }
-      }
+        postponements: { include: { postponedBy: true }, orderBy: { createdAt: 'desc' } },
+        application: {
+          include: {
+            candidate: true,
+            primaryRecruiter: { select: { displayName: true } },
+            vacancy: { include: { position: true, branch: true, primaryRecruiter: { select: { displayName: true } } } },
+          },
+        },
+      },
     });
 
     if (!hiringCase) {
       throw new NotFoundException('Hiring case not found');
     }
+    const assessmentInterviews = typeof this.prisma.interview?.findMany === 'function'
+      ? await this.prisma.interview.findMany({
+        where: { applicationId: hiringCase.applicationId, ...preHireAssessmentQuery.where },
+        select: preHireAssessmentQuery.select,
+      })
+      : undefined;
     if (await this.isLicenseOnly(user)) return licenseView(hiringCase);
-    if (await this.isFinalApproverOnly(user)) return finalApproverView(hiringCase);
+    if (await this.isFinalApproverOnly(user)) return finalApproverView(hiringCase, assessmentInterviews);
     const seeSalary = user ? await this.userHas(user, 'VIEW_CURRENT_SALARY') : false;
 
     // Meeting notes 2026-11-25 (item 6): targets status for this case.
@@ -361,6 +378,8 @@ export class HiringService {
       select: { status: true },
       orderBy: { createdAt: 'desc' },
     });
+
+    const outstandingActions = buildOutstandingActions(hiringCase, assessmentInterviews);
 
     return {
       ...hiringCase,
@@ -376,8 +395,18 @@ export class HiringService {
       // Meeting notes 2026-11-25 (item 6): reporting cycle recorded at Joined.
       reportingCycle: hiringCase.reportingCycle ?? null,
       newJoinerTargetsStatus: targetsTask ? (targetsTask.status === 'Completed' ? 'Done' : 'Pending') : null,
+      outstandingActions,
+      postponements: ((hiringCase as { postponements?: Array<{ id: string; previousDate: Date | null; newDate: Date; reason: string | null; postponedBy?: { displayName: string } | null; createdAt: Date }> }).postponements ?? []).map((p) => ({
+        id: p.id,
+        previousDate: p.previousDate?.toISOString() ?? null,
+        newDate: p.newDate.toISOString(),
+        reason: p.reason ?? null,
+        postponedByName: p.postponedBy?.displayName ?? null,
+        createdAt: p.createdAt.toISOString(),
+      })),
       complianceRequirements: hiringCase.complianceRequirements.map(req => ({
          ...req,
+         ownerName: (req as { owner?: { displayName: string } | null }).owner?.displayName ?? null,
          expiryDate: req.expiryDate?.toISOString() ?? null,
          verifiedAt: req.verifiedAt?.toISOString() ?? null,
       })),
@@ -408,7 +437,9 @@ export class HiringService {
 
     const data: Prisma.ComplianceRequirementUpdateInput = {
       status: dto.status,
-      expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : null,
+      ...(dto.expiryDate !== undefined ? { expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : null } : {}),
+      ...(dto.verificationNote !== undefined ? { verificationNote: dto.verificationNote?.trim() || null } : {}),
+      ...(dto.ownerUserId !== undefined ? (dto.ownerUserId ? { owner: { connect: { id: dto.ownerUserId } } } : { owner: { disconnect: true } }) : {}),
     };
 
     if (dto.status === 'Verified') {
@@ -479,12 +510,20 @@ export class HiringService {
           gate: 'joining-checks',
         });
       }
-      if (snapshot.profile === 'clinical') {
+      if (snapshot.checks.includes('SCFHS_LICENCE')) {
         const licence = joiningChecks.find((check) => check.type === 'SCFHS_LICENCE');
-        if (!licence?.expiryDate) {
+        if (snapshot.profile === 'clinical' && !licence?.expiryDate) {
           throw new ConflictException({
             code: 'LICENCE_EXPIRY_REQUIRED',
             message: 'A clinical hire needs a valid SCFHS licence expiry before joining.',
+            missing: ['SCFHS licence expiry'],
+            gate: 'licence-expiry',
+          });
+        }
+        if (licence?.expiryDate && new Date(licence.expiryDate).toISOString().slice(0, 10) < new Date().toISOString().slice(0, 10)) {
+          throw new ConflictException({
+            code: 'LICENCE_EXPIRED',
+            message: 'The required SCFHS licence is expired. Renew it before final approval.',
             missing: ['SCFHS licence expiry'],
             gate: 'licence-expiry',
           });
@@ -497,6 +536,17 @@ export class HiringService {
 
       if (!allVerified) {
         throw new BadRequestException('Not all required compliance checks are verified');
+      }
+    }
+
+    if (typeof this.prisma.interview?.findMany === 'function') {
+      const assessmentInterviews = await this.prisma.interview.findMany({
+        where: { applicationId: hiringCase.applicationId, ...preHireAssessmentQuery.where },
+        select: preHireAssessmentQuery.select,
+      });
+      const assessmentBlock = checkPreHireAssessmentBlock(panelAssessmentFacts(assessmentInterviews));
+      if (assessmentBlock) {
+        throwJoiningDecision(assessmentBlock);
       }
     }
 
@@ -542,6 +592,22 @@ export class HiringService {
               });
             }
           }
+          if (tx.task?.create && assignedManagerId) {
+            await tx.task.create({
+              data: {
+                organizationId,
+                assigneeUserId: assignedManagerId,
+                createdById: user.userId,
+                type: 'FinalApprovalReview',
+                title: `Final hiring approval: case ${caseId}`,
+                description: `Review Pre-Hire assessment & compliance before authorizing joining: /hires/${caseId}`,
+                priority: 'High',
+                status: 'Open',
+                entityType: 'HiringCase',
+                entityId: caseId,
+              },
+            });
+          }
           return row;
         })
       : await (async () => {
@@ -562,6 +628,22 @@ export class HiringService {
                 },
               });
             }
+          }
+          if (this.prisma.task?.create && assignedManagerId) {
+            await this.prisma.task.create({
+              data: {
+                organizationId,
+                assigneeUserId: assignedManagerId,
+                createdById: user.userId,
+                type: 'FinalApprovalReview',
+                title: `Final hiring approval: case ${caseId}`,
+                description: `Review Pre-Hire assessment & compliance before authorizing joining: /hires/${caseId}`,
+                priority: 'High',
+                status: 'Open',
+                entityType: 'HiringCase',
+                entityId: caseId,
+              },
+            });
           }
           return row;
         })();
@@ -585,8 +667,15 @@ export class HiringService {
     const cases = await this.prisma.hiringCase.findMany({
       where: { organizationId, status: 'Pending Final Approval', ...(visibility ? { application: visibility } : {}) },
       include: {
-        application: { include: { candidate: true, vacancy: { include: { position: true, branch: true } } } },
-        approvals: { where: { status: 'Pending' }, select: { approverUserId: true } },
+        complianceRequirements: { include: { owner: true } },
+        application: {
+          include: {
+            candidate: true,
+            primaryRecruiter: { select: { displayName: true } },
+            vacancy: { include: { position: true, branch: true, primaryRecruiter: { select: { displayName: true } } } },
+          },
+        },
+        approvals: { where: { status: 'Pending' }, include: { approver: { select: { displayName: true } } } },
       }
     });
 
@@ -619,6 +708,7 @@ export class HiringService {
       status: c.status,
       // Meeting notes 2026-11-25 (item 4): approvers see the expected joining date.
       plannedJoiningDate: c.plannedJoiningDate ? c.plannedJoiningDate.toISOString() : null,
+      outstandingActions: buildOutstandingActions(c),
     }));
   }
 
@@ -677,6 +767,16 @@ export class HiringService {
     }
 
     const status = dto.decision === 'Approve' ? 'Approved' : 'Rejected';
+    if (dto.decision === 'Approve' && typeof this.prisma.interview?.findMany === 'function') {
+      const assessmentInterviews = await this.prisma.interview.findMany({
+        where: { applicationId: hiringCase.applicationId, ...preHireAssessmentQuery.where },
+        select: preHireAssessmentQuery.select,
+      });
+      const assessmentBlock = checkPreHireAssessmentBlock(panelAssessmentFacts(assessmentInterviews));
+      if (assessmentBlock) {
+        throwJoiningDecision(assessmentBlock);
+      }
+    }
 
     const fingerprint = dto.decision === 'Approve'
       ? await currentCaseFingerprint(this.prisma, hiringCase.applicationId, organizationId)
@@ -721,6 +821,12 @@ export class HiringService {
           approvalFingerprint: fingerprint,
         },
       });
+      if (typeof tx.task?.updateMany === 'function') {
+        await tx.task.updateMany({
+          where: { organizationId, entityType: 'HiringCase', entityId: caseId, type: 'FinalApprovalReview', status: 'Open' },
+          data: { status: 'Completed', completedAt: new Date(), completedById: user.userId },
+        });
+      }
     });
 
     await this.auditService.log({
@@ -768,7 +874,7 @@ export class HiringService {
     if (hiringCase.status === 'Joined' || hiringCase.application.stage === 'Joined') {
       return { success: true, alreadyJoined: true };
     }
-    if (hiringCase.status !== 'Awaiting Joining') {
+    if (!['Awaiting Joining', 'Postponed'].includes(hiringCase.status)) {
       throw new ConflictException({ code: 'FINAL_APPROVAL_REQUIRED', message: 'Joined needs a current final hiring approval. Offer approval does not replace it.', missing: ['final hiring approval'], gate: 'final-approval' });
     }
 
@@ -779,15 +885,28 @@ export class HiringService {
 
     const outcome = await this.prisma.$transaction(async (tx) => {
       if (dto.status !== 'Joined') {
+        const nextPlannedDate = dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null;
         await tx.hiringCase.update({
           where: { id: caseId },
           data: {
             status: dto.status,
             ...(joiningDate ? { actualJoiningDate: joiningDate } : {}),
             // Meeting notes 2026-11-25 (item 4): the expected joining date is editable on the case.
-            ...(dto.plannedJoiningDate !== undefined ? { plannedJoiningDate: dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null } : {}),
+            ...(dto.plannedJoiningDate !== undefined ? { plannedJoiningDate: nextPlannedDate } : {}),
           },
         });
+        if (dto.status === 'Postponed' && typeof (tx as { joiningPostponement?: { create?: unknown } }).joiningPostponement?.create === 'function') {
+          await (tx as unknown as { joiningPostponement: { create(args: unknown): Promise<unknown> } }).joiningPostponement.create({
+            data: {
+              organizationId,
+              hiringCaseId: caseId,
+              previousDate: hiringCase.plannedJoiningDate ?? null,
+              newDate: nextPlannedDate ?? hiringCase.plannedJoiningDate ?? new Date(),
+              reason: dto.notes?.trim() || 'Joining postponed',
+              postponedById: user.userId,
+            },
+          });
+        }
         return 'updated' as const;
       }
       await assertCanMarkJoined(tx, { applicationId: hiringCase.applicationId, actor, actualJoiningDate: joiningDate, enforceActor: true, enforceRecord: true });
@@ -1175,15 +1294,116 @@ export function licenseAssignmentWhere(userId: string, organizationId: string): 
   };
 }
 
+export function buildOutstandingActions(
+  c: {
+    status: string;
+    complianceRequirements?: Array<{
+      type?: string;
+      name: string;
+      status: string;
+      isRequired: boolean;
+      expiryDate?: Date | string | null;
+      owner?: { displayName: string } | null;
+    }>;
+    approvals?: Array<{
+      roleCode: string;
+      status: string;
+      approver?: { displayName: string } | null;
+    }>;
+    application?: {
+      primaryRecruiter?: { displayName: string } | null;
+      vacancy?: { primaryRecruiter?: { displayName: string } | null } | null;
+    };
+  },
+  assessmentInterviews?: Array<{
+    title: string;
+    status: string;
+    attendees?: Array<{ userId: string }>;
+    scorecards?: Array<{ interviewerId: string }>;
+  }>,
+): OutstandingHiringAction[] {
+  const out: OutstandingHiringAction[] = [];
+  const recruiterOwner = c.application?.primaryRecruiter?.displayName
+    ?? c.application?.vacancy?.primaryRecruiter?.displayName
+    ?? 'Responsible recruiter';
+
+  if (assessmentInterviews !== undefined) {
+    const active = assessmentInterviews.filter((i) => i.status !== 'Cancelled' && i.status !== 'No-show');
+    if (active.length === 0) {
+      out.push({ item: 'Pre-Hire assessment interview', status: 'Pending', ownerName: recruiterOwner, ownerRole: 'Recruiter' });
+    } else {
+      for (const iv of active) {
+        const submitted = new Set((iv.scorecards ?? []).map((s) => s.interviewerId));
+        const expected = iv.attendees?.length ?? 0;
+        if (iv.status !== 'Completed' || expected === 0 || submitted.size < expected) {
+          out.push({
+            item: `Panel scorecards for "${iv.title}" (${submitted.size}/${expected || 1})`,
+            status: 'Pending',
+            ownerName: 'Assessment panel',
+            ownerRole: 'Interviewer',
+          });
+        }
+      }
+    }
+  }
+
+  for (const req of c.complianceRequirements ?? []) {
+    if (!req.isRequired) continue;
+    const ownerName = req.owner?.displayName ?? recruiterOwner;
+    if (req.status !== 'Verified' && req.status !== 'Not Required') {
+      out.push({ item: req.name, status: req.status, ownerName, ownerRole: 'Recruiter / Compliance' });
+    } else if (req.type !== 'Check' && req.expiryDate && new Date(req.expiryDate).getTime() < Date.now()) {
+      out.push({ item: `${req.name} (expired)`, status: 'Expired', ownerName, ownerRole: 'Recruiter / Compliance' });
+    }
+  }
+
+  const pendingApprovals = (c.approvals ?? []).filter((a) => a.status === 'Pending');
+  if (c.status === 'Pending Final Approval' || pendingApprovals.length > 0) {
+    for (const app of pendingApprovals) {
+      out.push({
+        item: `Final hiring approval (${app.roleCode})`,
+        status: 'Pending',
+        ownerName: app.approver?.displayName ?? 'Final hiring approver',
+        ownerRole: app.roleCode,
+      });
+    }
+  }
+
+  if (c.status === 'Awaiting Joining' || c.status === 'Postponed') {
+    out.push({ item: 'Record actual joining', status: c.status, ownerName: recruiterOwner, ownerRole: 'Recruiter' });
+  }
+  return out;
+}
+
 type ApproverCase = {
   id: string;
   applicationId?: string;
   status: string;
-  application: { candidate: { firstName: string; lastName: string }; vacancy: { position: { title: string }; branch: { name: string } } };
-  approvals?: Array<{ id: string; roleCode: string; status: string; comment?: string | null; decidedAt?: Date | string | null; invalidatedAt?: Date | string | null }>;
+  complianceRequirements?: Array<{
+    type?: string;
+    name: string;
+    status: string;
+    isRequired: boolean;
+    expiryDate?: Date | string | null;
+    owner?: { displayName: string } | null;
+  }>;
+  application: {
+    candidate: { firstName: string; lastName: string };
+    primaryRecruiter?: { displayName: string } | null;
+    vacancy: { position: { title: string }; branch: { name: string }; primaryRecruiter?: { displayName: string } | null };
+  };
+  approvals?: Array<{ id: string; roleCode: string; status: string; comment?: string | null; decidedAt?: Date | string | null; invalidatedAt?: Date | string | null; approver?: { displayName: string } | null }>;
 };
 
-export function finalApproverView(c: ApproverCase) {
+export function finalApproverView(
+  c: ApproverCase,
+  assessmentInterviews?: Array<{
+    title: string;
+    status: string;
+    attendees?: Array<{ userId: string }>;
+    scorecards?: Array<{ interviewerId: string }>;
+  }>,
+) {
   const iso = (d: Date | string | null | undefined) => (d instanceof Date ? d.toISOString() : d ?? null);
   return {
     id: c.id,
@@ -1192,6 +1412,9 @@ export function finalApproverView(c: ApproverCase) {
     candidateName: `${c.application.candidate.firstName} ${c.application.candidate.lastName}`,
     positionTitle: c.application.vacancy.position.title,
     branchName: c.application.vacancy.branch.name,
+    ...(c.complianceRequirements !== undefined || assessmentInterviews !== undefined
+      ? { outstandingActions: buildOutstandingActions(c, assessmentInterviews) }
+      : {}),
     approvals: (c.approvals ?? []).map((approval) => ({
       id: approval.id,
       roleCode: approval.roleCode,

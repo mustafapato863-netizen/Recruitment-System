@@ -179,7 +179,7 @@ describe('TalentPoolPage employee actions', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Select Beta Synthetic' }));
     expect(screen.getByRole('link', { name: 'Compare selected (2)' })).toHaveAttribute(
       'href',
-      '/candidates/compare?vacancyId=v1&ids=a,b',
+      '/candidates/compare?job=v1&ids=a,b',
     );
     expect(screen.queryByText('Select 2 to 4 candidates to compare')).not.toBeInTheDocument();
 

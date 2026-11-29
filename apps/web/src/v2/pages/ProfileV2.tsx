@@ -10,7 +10,6 @@ import {
   Laptop,
   Smartphone,
   Lock,
-  Sparkles,
 } from 'lucide-react';
 import type {
   ChangePasswordInput,
@@ -71,7 +70,7 @@ function formatLastLogin(value: string | null) {
 
 export function ProfilePage() {
   const { user, refreshUser, logout } = useAuth();
-  const { setTheme, setReducedMotion, hasPersistedThemePreference, hasPersistedMotionPreference } = useTheme();
+  const { setReducedMotion, hasPersistedMotionPreference } = useTheme();
   const { show } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -122,7 +121,6 @@ export function ProfilePage() {
       setProfile(profileResponse);
       setPreferences(preferencesResponse);
       setDisplayName(profileResponse.displayName);
-      if (!hasPersistedThemePreference) setTheme(preferencesResponse.theme);
       if (!hasPersistedMotionPreference) setReducedMotion(preferencesResponse.reducedMotion);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load your profile settings.');
@@ -134,7 +132,7 @@ export function ProfilePage() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasPersistedMotionPreference, hasPersistedThemePreference, setReducedMotion, setTheme]);
+  }, [hasPersistedMotionPreference, setReducedMotion]);
 
   const saveProfile = async (event: FormEvent) => {
     event.preventDefault();
@@ -159,7 +157,7 @@ export function ProfilePage() {
     setSavingPreferences(true);
     setError(null);
     const payload: UpdateUserPreferencesInput = {
-      theme: preferences.theme,
+      theme: 'light',
       timezone: preferences.timezone,
       dateFormat: preferences.dateFormat,
       timeFormat: preferences.timeFormat,
@@ -173,7 +171,6 @@ export function ProfilePage() {
     try {
       const updated = await patchApi<UserPreferences>('/me/preferences', payload);
       setPreferences(updated);
-      setTheme(updated.theme);
       setReducedMotion(updated.reducedMotion);
       show({ tone: 'success', title: 'Preferences saved', message: 'Your workspace preferences have been updated.' });
     } catch (err: unknown) {
@@ -286,7 +283,7 @@ export function ProfilePage() {
                 <Avatar initials={initialsFor(profile.displayName)} size="lg" aria-hidden="true" />
                 <div className="min-w-0">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-rf-action-soft px-2.5 py-0.5 text-[10.5px] font-bold text-rf-action mb-1">
-                    <Sparkles className="h-3 w-3" />
+                    <ShieldCheck className="h-3 w-3" />
                     <span>Saudi German Health Member</span>
                   </div>
                   <h2 id="profile-identity-title" className="m-0 truncate font-rf-heading text-[18px] font-extrabold tracking-tight text-rf-ink">
@@ -346,20 +343,6 @@ export function ProfilePage() {
             <p className="m-0 mt-1 text-xs text-rf-ink-muted">Configure formatting, timezone, and appearance across your account.</p>
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <FormField id="preference-theme" label="Theme">
-                <Select
-                  id="preference-theme"
-                  value={preferences.theme}
-                  onChange={(event) => {
-                    const next = event.target.value as UserPreferences['theme'];
-                    updatePreference('theme', next);
-                    setTheme(next);
-                  }}
-                >
-                  <option value="light">Light theme</option>
-                  <option value="dark">Dark theme</option>
-                </Select>
-              </FormField>
               <FormField id="preference-timezone" label="Timezone" hint="Used for interviews and notifications.">
                 <Input id="preference-timezone" value={preferences.timezone} onChange={(event) => updatePreference('timezone', event.target.value)} />
               </FormField>

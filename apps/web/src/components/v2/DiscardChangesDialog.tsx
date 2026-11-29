@@ -109,3 +109,27 @@ export function DiscardChangesDialog({
     document.body,
   );
 }
+
+/**
+ * Helper hook for drawers and views that need a Keep editing / Discard changes modal on close.
+ */
+export function useDiscardGuard(dirty: boolean, onClose: () => void, body?: string) {
+  const [open, setOpen] = React.useState(false);
+  const requestClose = React.useCallback(() => {
+    if (dirty) {
+      setOpen(true);
+      return;
+    }
+    onClose();
+  }, [dirty, onClose]);
+  const dialogProps: DiscardChangesDialogProps = {
+    open,
+    ...(body ? { body } : {}),
+    onKeepEditing: () => setOpen(false),
+    onDiscard: () => {
+      setOpen(false);
+      onClose();
+    },
+  };
+  return { requestClose, dialogProps };
+}

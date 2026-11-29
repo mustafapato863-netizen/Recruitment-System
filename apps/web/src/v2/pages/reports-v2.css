@@ -36,11 +36,11 @@
 
 [data-ui='v2'] .rf2-rep-header__title {
   margin: 0;
-  font-size: 24px;
-  font-weight: 800;
+  font-size: var(--rf2-text-page);
+  font-weight: 700;
   letter-spacing: -0.025em;
-  line-height: 1.2;
-  color: var(--rf2-ink, #0f172a);
+  line-height: var(--rf2-leading-page);
+  color: var(--rf2-ink);
 }
 
 [data-ui='v2'] .rf2-rep-header__sub {

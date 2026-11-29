@@ -70,11 +70,16 @@ export interface ScreeningItem {
 export interface InterviewItem {
   id: string; interviewCode: string; applicationId: string; title: string; interviewType: string;
   stageContext?: string | null;
+  vacancyCode?: string | null;
+  branchName?: string | null;
+  departmentName?: string | null;
+  jdTechnicalCriteria?: string[];
+  displayStatus?: string;
   scheduledStart: string; scheduledEnd: string; timezone: string; locationUrl?: string | null; roomName?: string | null;
   interviewerName?: string | null; status: 'Scheduled' | 'Completed' | 'Cancelled' | 'Rescheduled' | 'No-show';
   /** Already returned by the interview payload. Absent means the appointment has no recorded creation time. */
   createdAt?: string;
-  attendees?: Array<{ userId?: string | null; displayName?: string | null; name?: string | null }>;
+  attendees?: Array<{ userId?: string | null; displayName?: string | null; userName?: string | null; name?: string | null }>;
 }
 export interface ScorecardCriterionRating {
   criterionKey: string;
@@ -668,10 +673,28 @@ export interface ScreeningContext {
     currency: string | null;
     period: 'Monthly' | 'Annual' | null;
   } | null;
-  salaryFit: 'below' | 'within' | 'above' | 'not_comparable' | 'range_missing' | 'not_recorded';
+  latestCurrentSalary?: {
+    amount: number | null;
+    currency: string | null;
+    period: 'Monthly' | 'Annual' | null;
+  } | null;
+  salaryFit: 'below' | 'within' | 'above' | 'not_comparable' | 'incomparable' | 'range_missing' | 'range-missing' | 'not_recorded' | 'not-recorded';
 }
 export const loadScreeningContext = (applicationId: string) =>
   getApi<ScreeningContext>(`/screening/application/${enc(applicationId)}/context`);
+
+export async function fetchScreeningCatalog(category: 'screening-methods' | 'screening-outcomes' | 'screening-next-actions'): Promise<string[]> {
+  try {
+    const res = await getApi<Array<{ name?: string; status?: string }> | { data?: Array<{ name?: string; status?: string }> }>(`/master-data/catalog/${category}`);
+    const items = Array.isArray(res) ? res : (res?.data ?? []);
+    return items.filter((i) => i.name?.trim() && (i.status ?? 'Active') === 'Active').map((i) => i.name!.trim());
+  } catch {
+    return [];
+  }
+}
+
+export const requestApplicationInformation = (applicationId: string, body: { note: string; followUpDate?: string }) =>
+  postApi(`/applications/${enc(applicationId)}/request-information`, body);
 
 /** = CreateScreeningLogDto. Next step is stored text; it does not move the stage. */
 export const logScreening = (body: {
@@ -683,8 +706,10 @@ export const logScreening = (body: {
   nextStep: string;
   noticePeriodDays?: number;
   expectedSalary?: number | null;
+  currentSalary?: number | null;
   salaryCurrency?: string | null;
   salaryPeriod?: 'Monthly' | 'Annual' | null;
+  screenedAt?: string | null;
 }) => postApi<ScreeningItem>('/screening', body);
 
 function emptyToNull(value: string | null | undefined): string | null {
@@ -880,8 +905,14 @@ export function gateState(f: ApplicationFile): GateState {
     joining: unknownSection(f, 'joiningChecks'),
   };
   const screenNote = !unknown.screening && f.screening.some((s) => Boolean(s.notes?.trim()));
-  const live = new Set(f.interviews.filter((i) => i.status !== 'Cancelled').map((i) => i.id));
-  const scorecard = !unknown.scorecards && !unknown.interviews && Object.entries(f.scorecards).some(([iid, cards]) => live.has(iid) && cards.some(isScorecardSubmitted));
+  const liveInterviews = f.interviews.filter((i) => i.status !== 'Cancelled' && i.status !== 'No-show');
+  const scorecard = !unknown.scorecards && !unknown.interviews && liveInterviews.some((iv) => {
+    const cards = (f.scorecards[iv.id] ?? []).filter(isScorecardSubmitted);
+    const panelIds = (iv.attendees ?? []).map((a) => a.userId).filter((id): id is string => Boolean(id));
+    if (panelIds.length === 0) return cards.length > 0;
+    const submittedIds = new Set(cards.map((c) => c.interviewerId));
+    return panelIds.every((uid) => submittedIds.has(uid));
+  });
   const offerAccepted = !unknown.offer && (f.offer?.status === 'Accepted' || Boolean(f.offer?.versions?.some((v) => v.status === 'Accepted')));
   const joining = unknown.joining ? [] : f.joiningChecks.map((c) => ({ type: c.type, label: c.label, done: c.verified }));
   return { screenNote, scorecard, offerAccepted, joining, unknown };

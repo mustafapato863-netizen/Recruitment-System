@@ -34,8 +34,9 @@ export interface RawTeamApp {
   id: string; applicationCode: string; vacancyId: string; stage: string; primaryRecruiterId?: string | null;
   followUpDate?: string | null; positionTitle?: string | null; vacancyBranchName?: string | null; vacancyLocation?: string | null;
   candidate?: { firstName?: string; lastName?: string } | null; gates?: FileGate[]; interview?: CardInterview | null; updatedAt?: string;
+  lastActivityAt?: string | null; lastActivityLabel?: string | null;
 }
-export interface TeamFile { id: string; code: string; candidate: string; vacancyId: string; job: string; site: string | null; stage: string; followUpDate: string | null; gates?: FileGate[]; interview?: CardInterview | null; updatedAt?: string }
+export interface TeamFile { id: string; code: string; candidate: string; vacancyId: string; job: string; site: string | null; stage: string; followUpDate: string | null; gates?: FileGate[]; interview?: CardInterview | null; updatedAt?: string; lastActivityAt?: string | null; lastActivityLabel?: string | null }
 export type TaskTone = 'overdue' | 'today' | 'week' | 'waiting' | null;
 export type TaskKind = 'followup-overdue' | 'gate' | 'offer' | 'followup' | 'interview' | 'next';
 export interface TeamTask { fileId: string; kind: TaskKind; title: string; meta: string; tone: TaskTone; blockerLabel?: string }
@@ -61,13 +62,17 @@ export interface TeamWorkApi {
   reports: Array<{ user: { id: string; displayName?: string; name?: string; roleName?: string | null }; files: RawTeamApp[]; open?: number; overdue?: number }>;
 }
 
-const toFile = (a: RawTeamApp): TeamFile => ({
-  id: a.id, code: a.applicationCode, vacancyId: a.vacancyId, stage: a.stage, followUpDate: a.followUpDate?.slice(0, 10) ?? null,
-  candidate: `${a.candidate?.firstName ?? ''} ${a.candidate?.lastName ?? ''}`.trim() || a.applicationCode,
-  job: a.positionTitle ?? 'Job', site: a.vacancyBranchName ?? a.vacancyLocation ?? null, gates: a.gates, updatedAt: a.updatedAt,
-  // Missing `interview` is unknown. An explicit null means this file has no scheduled interview.
-  interview: a.interview === undefined ? undefined : a.interview,
-});
+const toFile = (a: RawTeamApp): TeamFile => {
+  const effectiveUpdatedAt = a.lastActivityAt && (!a.updatedAt || a.lastActivityAt > a.updatedAt) ? a.lastActivityAt : a.updatedAt;
+  return {
+    id: a.id, code: a.applicationCode, vacancyId: a.vacancyId, stage: a.stage, followUpDate: a.followUpDate?.slice(0, 10) ?? null,
+    candidate: `${a.candidate?.firstName ?? ''} ${a.candidate?.lastName ?? ''}`.trim() || a.applicationCode,
+    job: a.positionTitle ?? 'Job', site: a.vacancyBranchName ?? a.vacancyLocation ?? null, gates: a.gates, updatedAt: effectiveUpdatedAt,
+    lastActivityAt: a.lastActivityAt ?? null, lastActivityLabel: a.lastActivityLabel ?? null,
+    // Missing `interview` is unknown. An explicit null means this file has no scheduled interview.
+    interview: a.interview === undefined ? undefined : a.interview,
+  };
+};
 
 /** Sunday–Saturday week containing `today` (YYYY-MM-DD), using the calendar date (Cairo dates are already calendar days). */
 export function cairoWeekBounds(today = cairoToday()): { start: string; end: string } {
@@ -133,7 +138,23 @@ export function taskFor(f: TeamFile, today = cairoToday()): TeamTask {
 const RANK: Record<string, number> = { overdue: 0, today: 1, waiting: 2, week: 3, null: 4 };
 
 export async function fetchReportFiles(personId: string): Promise<TeamFile[]> {
-  const rows = list(stripPay(await getApi<RawTeamApp[] | { data: RawTeamApp[] }>(`/applications?${new URLSearchParams({ primaryRecruiterId: personId, pageSize: '100' })}`)));
+  const first = await getApi<RawTeamApp[] | { data?: RawTeamApp[]; total?: number; meta?: { total?: number } }>(
+    `/applications?${new URLSearchParams({ primaryRecruiterId: personId, pageSize: '100' })}`,
+  );
+  const firstRows = Array.isArray(first) ? first : (first?.data ?? []);
+  const allRows: RawTeamApp[] = [...firstRows];
+  if (!Array.isArray(first)) {
+    const total = first?.total ?? first?.meta?.total;
+    for (let page = 2; page <= 5 && firstRows.length === 100 && (typeof total !== 'number' || allRows.length < total); page += 1) {
+      const next = await getApi<RawTeamApp[] | { data?: RawTeamApp[] }>(
+        `/applications?${new URLSearchParams({ primaryRecruiterId: personId, page: String(page), pageSize: '100' })}`,
+      );
+      const nextRows = Array.isArray(next) ? next : (next?.data ?? []);
+      allRows.push(...nextRows);
+      if (nextRows.length < 100) break;
+    }
+  }
+  const rows = stripPay(allRows);
   // Defence-in-depth: only this person's open files, whatever the filter returned.
   return rows.filter((a) => (a.primaryRecruiterId ?? personId) === personId && !(CLOSED_STAGES as readonly string[]).includes(a.stage)).map(toFile);
 }

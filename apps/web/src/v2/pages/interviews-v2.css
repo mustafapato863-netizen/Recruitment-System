@@ -39,11 +39,11 @@
 
 .rf2-intv__hero-title {
   margin: 0;
-  font-size: clamp(1.35rem, 1.75vw, 1.55rem);
-  font-weight: 800;
+  font-size: var(--rf2-text-page);
+  font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--rf2-ink);
-  line-height: 1.2;
+  line-height: var(--rf2-leading-page);
 }
 
 .rf2-intv__hero-badge {

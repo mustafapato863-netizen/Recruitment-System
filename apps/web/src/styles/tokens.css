@@ -1,50 +1,66 @@
-/* RecruitFlow canonical semantic design tokens — SGH Brand Edition.
+/* RecruitFlow canonical semantic design tokens — Apple-inspired SGH Calm Glass Edition.
  * Components consume semantic roles; light and dark values remain centralized here.
- * Brand: Saudi German Health (SGH) — Cyan #00A3E0 / Emerald #00A859 */
+ * Brand: Saudi German Health (SGH) — Cyan #00A3E0 / Blue #0084CE / Deep #0069B4 / Emerald #00A859 / #00843D */
 :root {
-  /* Typography — approved SGH desktop: IBM Plex Sans */
-  --font-sans: 'IBM Plex Sans', 'Segoe UI', sans-serif;
-  --font-heading: 'IBM Plex Sans', 'Segoe UI', sans-serif;
-  --font-rf-heading: 'IBM Plex Sans', 'Segoe UI', sans-serif;
+  /* Typography — Apple system font stack across body & headings */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-heading: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-rf-heading: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
 
-  /* Surfaces & Canvas */
-  --color-canvas: #f8fafc;
-  --gradient-canvas: linear-gradient(135deg, #f8fafc 0%, #eef4ff 52%, #f5f3ff 100%);
-  --color-surface: #ffffff;
-  --color-surface-elevated: #ffffff;
-  --color-surface-subtle: #f8f9fb;
-  --color-surface-muted: #f1f5f9;
-  --color-surface-hover: #f4f6f8;
-  --color-surface-selected: #e6f4fb;
-  --color-field: #ffffff;
-  --color-field-disabled: #f2f4f6;
-  --color-border: #e2e8f0;
-  --color-border-subtle: #eceff3;
-  --color-border-strong: #c8d0da;
+  /* Apple-style Calm Glass Material Tokens */
+  --glass: rgba(255, 255, 255, 0.78);
+  --glass-strong: rgba(255, 255, 255, 0.93);
+  --glass-line: rgba(255, 255, 255, 0.80);
+  --hair: rgba(20, 50, 90, 0.08);
+  --border: rgba(20, 50, 90, 0.10);
+  --depth: 0 1px 2px rgba(20, 50, 90, 0.05), 0 10px 32px rgba(20, 70, 120, 0.09);
+  --depth-hover: 0 2px 4px rgba(20, 50, 90, 0.06), 0 16px 40px rgba(20, 70, 120, 0.14);
+  --depth-nested: 0 1px 2px rgba(20, 50, 90, 0.05);
+  --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Surfaces & Canvas (fixed tinted mesh canvas) */
+  --color-canvas: #f1f6fb;
+  --rf-app-canvas:
+    radial-gradient(900px 600px at 8% -10%, rgba(0, 163, 224, 0.16), transparent 60%),
+    radial-gradient(800px 560px at 100% 105%, rgba(0, 168, 89, 0.12), transparent 60%),
+    #f1f6fb;
+  --gradient-canvas: var(--rf-app-canvas);
+  --color-surface: rgba(255, 255, 255, 0.70);
+  --color-surface-elevated: rgba(255, 255, 255, 0.82);
+  --color-surface-subtle: rgba(255, 255, 255, 0.56);
+  --color-surface-muted: rgba(20, 50, 90, 0.045);
+  --color-surface-hover: rgba(0, 132, 206, 0.06);
+  --color-surface-selected: rgba(0, 132, 206, 0.12);
+  --color-field: #f8fafc;
+  --color-field-border: #c3cfdb;
+  --color-field-disabled: #f1f5f9;
+  --color-border: rgba(20, 50, 90, 0.10);
+  --color-border-subtle: rgba(20, 50, 90, 0.08);
+  --color-border-strong: rgba(20, 50, 90, 0.18);
 
   /* Text & Ink */
-  --color-ink-950: #0f172a;
+  --color-ink-950: #14233a;
   --color-ink-800: #1e293b;
-  --color-ink-700: #334155;
-  --color-ink-500: #475569;
+  --color-ink-700: #2b3c54;
+  --color-ink-500: #566579;
   --color-ink-400: #64748b;
-  --color-link: #005a9c;
+  --color-link: #005f9f;
 
-  --color-action: oklch(0.51 0.14 249.51);
-  --color-action-strong: oklch(0.44 0.14 249.51);
-  --color-action-secondary: #007a41;
-  --color-action-focus: oklch(0.42 0.14 249.51);
-  --color-action-soft: oklch(0.51 0.14 249.51 / 0.10);
-  --color-action-glow: oklch(0.51 0.14 249.51 / 0.18);
+  --color-action: #0084ce;
+  --color-action-strong: #0069b4;
+  --color-action-secondary: #00843d;
+  --color-action-focus: #00a3e0;
+  --color-action-soft: rgba(0, 132, 206, 0.12);
+  --color-action-glow: rgba(0, 132, 206, 0.18);
   --color-on-action: #ffffff;
   --color-on-status: #ffffff;
   --color-overlay: rgba(11, 19, 43, 0.42);
-  --color-scrollbar: rgba(100, 116, 139, 0.28);
-  --color-skeleton-base: #eaf0f7;
-  --color-skeleton-highlight: rgba(255, 255, 255, 0.76);
+  --color-scrollbar: rgba(20, 50, 90, 0.22);
+  --color-skeleton-base: rgba(20, 50, 90, 0.07);
+  --color-skeleton-highlight: rgba(255, 255, 255, 0.72);
   --color-atmosphere-indigo: #00a3e0;
   --color-atmosphere-cyan: #00a859;
-  --rf-app-art: url('/assets/app-bg-light.svg');
+  --rf-app-art: none;
 
   /* SGH Brand Identity Tokens */
   --sgh-cyan: #00a3e0;
@@ -61,48 +77,61 @@
   --color-neon-cyan: #00a3e0;
   --color-neon-violet: #00a859;
 
-  /* Semantic Palettes */
-  --color-success: #007a41;
-  --color-success-strong: #006b35;
-  --color-success-soft: #e8faf2;
-  --color-success-border: rgba(0, 168, 89, 0.3);
+  /* Semantic Palettes (tonal Apple status fills) */
+  --color-success: #047857;
+  --color-success-strong: #065f46;
+  --color-success-soft: rgba(4, 120, 87, 0.11);
+  --color-success-border: rgba(4, 120, 87, 0.28);
 
-  --color-warning: #a85400;
-  --color-warning-strong: #7c3a00;
-  --color-warning-soft: #fff7e8;
-  --color-warning-border: #fde68a;
+  --color-warning: #b45309;
+  --color-warning-strong: #9a4a06;
+  --color-warning-soft: rgba(255, 244, 222, 0.85);
+  --color-warning-border: rgba(228, 170, 70, 0.55);
 
-  --color-danger: #dc2626;
-  --color-danger-strong: #991b1b;
-  --color-danger-soft: #fff0f1;
-  --color-danger-border: #ffc8cc;
+  --color-danger: #be123c;
+  --color-danger-strong: #9f1239;
+  --color-danger-soft: rgba(190, 18, 60, 0.10);
+  --color-danger-border: rgba(190, 18, 60, 0.28);
 
-  --color-info: #0069b4;
-  --color-info-strong: #005a9c;
-  --color-info-soft: #e6f4fb;
-  --color-info-border: rgba(0, 163, 224, 0.3);
+  --color-info: #0084ce;
+  --color-info-strong: #005f9f;
+  --color-info-soft: rgba(0, 132, 206, 0.12);
+  --color-info-border: rgba(0, 132, 206, 0.28);
 
   --color-purple: #5b3cc4;
-  --color-purple-soft: #f2efff;
-  --color-purple-border: #dcd4ff;
+  --color-purple-soft: rgba(91, 60, 196, 0.10);
+  --color-purple-border: rgba(91, 60, 196, 0.26);
 
   --color-cyan: #00a3e0;
-  --color-cyan-soft: #e6f4fb;
-  --color-cyan-border: rgba(0, 163, 224, 0.25);
+  --color-cyan-soft: rgba(0, 163, 224, 0.12);
+  --color-cyan-border: rgba(0, 163, 224, 0.28);
 
-  --color-orange: #c2410c;
+  --color-orange: #b45309;
 
-  /* Gradients — SGH Dual-Wing */
-  --gradient-canvas: linear-gradient(180deg, #f8fafc 0%, #f5f7fa 100%);
-  --gradient-action: linear-gradient(135deg, #0084ce 0%, #00a3e0 45%, #00a859 100%);
+  /* Light Login Surface Tokens */
+  --rf-login-bg: #eef3f8;
+  --rf-login-card-bg: #ffffff;
+  --rf-login-card-border: #dbe4ee;
+  --rf-login-card-shadow: 0 18px 50px rgba(20, 70, 120, 0.12);
+  --rf-login-brand-pane:
+    radial-gradient(420px 320px at 15% 15%, rgba(0, 163, 224, 0.16), transparent 65%),
+    radial-gradient(380px 300px at 90% 95%, rgba(0, 168, 89, 0.14), transparent 65%),
+    linear-gradient(155deg, rgba(0, 163, 224, 0.10), rgba(0, 168, 89, 0.07));
+  --rf-login-ink: #0f2236;
+  --rf-login-subtitle: #0084ce;
+  --rf-login-btn-grad: linear-gradient(135deg, #0072b8, #00748f, #00763f);
+  --rf-login-btn-shadow: 0 4px 14px rgba(0, 132, 206, 0.25);
+
+  /* Gradients — Apple/SGH */
+  --gradient-action: linear-gradient(180deg, #1a97dc, #0079c0);
   --gradient-selection: linear-gradient(100deg, rgba(0, 163, 224, 0.12), rgba(0, 168, 89, 0.08));
   --gradient-neon: linear-gradient(135deg, #00a3e0, #00a859 100%);
   --gradient-brand: linear-gradient(135deg, #00a3e0 0%, #00a859 100%);
 
   /* SGH Brand Glow Effects */
-  --sgh-glow-brand: 0 10px 30px rgba(0, 163, 224, 0.3), 0 0 20px rgba(0, 168, 89, 0.2);
-  --sgh-glow-cyan: 0 0 25px rgba(0, 163, 224, 0.45);
-  --sgh-glow-button: 0 4px 14px rgba(0, 163, 224, 0.35);
+  --sgh-glow-brand: 0 10px 30px rgba(0, 163, 224, 0.22), 0 0 20px rgba(0, 168, 89, 0.14);
+  --sgh-glow-cyan: 0 0 24px rgba(0, 163, 224, 0.30);
+  --sgh-glow-button: 0 6px 16px rgba(0, 121, 192, 0.28);
 
   /* Layout */
   --sidebar: 208px;
@@ -159,27 +188,28 @@
   --leading-relaxed: 1.65;
 
   /* Radii */
-  --radius-sm: 5px;
-  --radius-md: 7px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --radius-card: 12px;
-  --radius-control: 8px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 18px;
+  --radius-2xl: 20px;
+  --radius-card: 20px;
+  --radius-control: 12px;
   --radius-full: 9999px;
 
-  /* Multi-Layer Ambient Occlusion Shadows */
-  --shadow-2xs: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.045), 0 1px 1px rgba(15, 23, 42, 0.025);
-  --shadow-sm: 0 2px 5px rgba(15, 23, 42, 0.055), 0 1px 2px rgba(15, 23, 42, 0.03);
-  --shadow-md: 0 8px 20px -12px rgba(15, 23, 42, 0.18), 0 2px 5px rgba(15, 23, 42, 0.04);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-hover: 0 6px 18px -10px rgba(15, 23, 42, 0.20), 0 2px 5px rgba(15, 23, 42, 0.04);
-  --shadow-float: 0 24px 48px -18px rgba(15, 23, 42, 0.24), 0 8px 18px -10px rgba(15, 23, 42, 0.12);
+  /* Depth & Glass Shadows */
+  --shadow-2xs: 0 1px 2px rgba(20, 50, 90, 0.05);
+  --shadow-xs: 0 1px 2px rgba(20, 50, 90, 0.05);
+  --shadow-sm: var(--depth-nested);
+  --shadow-md: var(--depth);
+  --shadow-card: var(--depth);
+  --shadow-hover: var(--depth-hover);
+  --shadow-float: 0 18px 50px rgba(20, 70, 120, 0.16), 0 4px 12px rgba(20, 50, 90, 0.08);
 
   /* Focus & Motion */
-  --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px rgba(0, 163, 224, 0.5);
-  --focus-ring-color: rgba(0, 163, 224, 0.5);
-  --focus-ring-offset: var(--color-surface);
+  --focus-ring: 0 0 0 3px rgba(0, 132, 206, 0.18);
+  --focus-ring-color: #00a3e0;
+  --focus-ring-offset: #ffffff;
   --z-base: 0;
   --z-sticky: 30;
   --z-dropdown: 60;
@@ -235,46 +265,60 @@ html.dark,
 body.dark,
 .dark,
 [data-theme='dark'] {
-  --color-canvas: #0b132b;
-  --gradient-canvas: linear-gradient(160deg, #0b1020 0%, #0f172a 50%, #111c2e 100%);
-  --color-surface: #0f1a2e;
-  --color-surface-elevated: #152236;
-  --color-surface-subtle: #131d2f;
-  --color-surface-muted: #1b2a40;
-  --color-surface-hover: #182638;
-  --color-surface-selected: #112744;
-  --color-field: #0f1a2e;
-  --color-field-disabled: #15202f;
-  --color-border: rgba(255, 255, 255, 0.28);
-  --color-border-subtle: rgba(255, 255, 255, 0.14);
-  --color-border-strong: rgba(255, 255, 255, 0.42);
+  --glass: rgba(15, 26, 46, 0.76);
+  --glass-strong: rgba(20, 34, 60, 0.92);
+  --glass-line: rgba(255, 255, 255, 0.14);
+  --hair: rgba(255, 255, 255, 0.09);
+  --border: rgba(255, 255, 255, 0.14);
+  --depth: 0 1px 2px rgba(2, 6, 23, 0.28), 0 10px 32px rgba(2, 6, 23, 0.42);
+  --depth-hover: 0 2px 6px rgba(2, 6, 23, 0.34), 0 16px 40px rgba(2, 6, 23, 0.56);
+  --depth-nested: 0 1px 2px rgba(2, 6, 23, 0.28);
 
-  --color-ink-950: #f8fafc;
+  --color-canvas: #0b132b;
+  --rf-app-canvas:
+    radial-gradient(900px 600px at 8% -10%, rgba(0, 163, 224, 0.18), transparent 60%),
+    radial-gradient(800px 560px at 100% 105%, rgba(0, 168, 89, 0.14), transparent 60%),
+    #0b132b;
+  --gradient-canvas: var(--rf-app-canvas);
+  --color-surface: rgba(15, 26, 46, 0.74);
+  --color-surface-elevated: rgba(20, 34, 60, 0.86);
+  --color-surface-subtle: rgba(18, 30, 54, 0.62);
+  --color-surface-muted: rgba(255, 255, 255, 0.06);
+  --color-surface-hover: rgba(56, 189, 248, 0.10);
+  --color-surface-selected: rgba(56, 189, 248, 0.16);
+  --color-field: rgba(15, 26, 46, 0.82);
+  --color-field-border: rgba(255, 255, 255, 0.18);
+  --color-field-disabled: rgba(21, 32, 47, 0.75);
+  --color-border: rgba(255, 255, 255, 0.14);
+  --color-border-subtle: rgba(255, 255, 255, 0.09);
+  --color-border-strong: rgba(255, 255, 255, 0.28);
+
+  --color-ink-950: #f1f5f9;
   --color-ink-800: #e2e8f0;
-  --color-ink-700: #e2e8f0;
-  --color-ink-500: #cbd5e1;
-  --color-ink-400: #cbd5e1;
+  --color-ink-700: #cbd5e1;
+  --color-ink-500: #94a3b8;
+  --color-ink-400: #94a3b8;
   --color-link: #38bdf8;
 
   --color-action: #38bdf8;
-  --color-action-strong: #7dd3fc;
+  --color-action-strong: #0ea5e9;
   --color-action-secondary: #34d399;
-  --color-action-focus: #00a3e0;
-  --color-action-soft: rgba(56, 189, 248, 0.14);
+  --color-action-focus: #38bdf8;
+  --color-action-soft: rgba(56, 189, 248, 0.16);
   --color-action-glow: rgba(56, 189, 248, 0.24);
-  --color-on-action: #0b132b;
+  --color-on-action: #ffffff;
   --color-on-status: #0b132b;
-  --color-overlay: rgba(2, 6, 23, 0.7);
+  --color-overlay: rgba(2, 6, 23, 0.68);
   --color-scrollbar: rgba(148, 163, 184, 0.3);
-  --color-skeleton-base: #1b3050;
-  --color-skeleton-highlight: rgba(148, 163, 184, 0.18);
+  --color-skeleton-base: rgba(255, 255, 255, 0.08);
+  --color-skeleton-highlight: rgba(255, 255, 255, 0.16);
   --color-atmosphere-indigo: #38bdf8;
   --color-atmosphere-cyan: #34d399;
-  --rf-app-art: url('/assets/app-bg-dark.svg');
+  --rf-app-art: none;
 
   /* SGH Brand Identity (Dark) */
   --sgh-cyan: #38bdf8;
-  --sgh-cyan-dark: #0284c7;
+  --sgh-cyan-dark: #0084ce;
   --sgh-emerald: #34d399;
   --sgh-emerald-dark: #059669;
 
@@ -283,48 +327,61 @@ body.dark,
 
   --color-success: #34d399;
   --color-success-strong: #6ee7b7;
-  --color-success-soft: rgba(52, 211, 153, 0.13);
-  --color-success-border: rgba(52, 211, 153, 0.3);
+  --color-success-soft: rgba(52, 211, 153, 0.15);
+  --color-success-border: rgba(52, 211, 153, 0.34);
 
   --color-warning: #fbbf24;
   --color-warning-strong: #fcd34d;
-  --color-warning-soft: rgba(251, 191, 36, 0.13);
-  --color-warning-border: rgba(251, 191, 36, 0.3);
+  --color-warning-soft: rgba(251, 191, 36, 0.16);
+  --color-warning-border: rgba(251, 191, 36, 0.36);
 
-  --color-danger: #f87171;
-  --color-danger-strong: #fca5a5;
-  --color-danger-soft: rgba(248, 113, 113, 0.13);
-  --color-danger-border: rgba(248, 113, 113, 0.3);
+  --color-danger: #fb7185;
+  --color-danger-strong: #fda4af;
+  --color-danger-soft: rgba(251, 113, 133, 0.16);
+  --color-danger-border: rgba(251, 113, 133, 0.36);
 
   --color-info: #38bdf8;
   --color-info-strong: #7dd3fc;
-  --color-info-soft: rgba(56, 189, 248, 0.13);
-  --color-info-border: rgba(56, 189, 248, 0.3);
+  --color-info-soft: rgba(56, 189, 248, 0.16);
+  --color-info-border: rgba(56, 189, 248, 0.36);
   --color-purple: #c4b5fd;
   --color-purple-soft: rgba(196, 181, 253, 0.16);
   --color-purple-border: rgba(196, 181, 253, 0.42);
   --color-orange: #fb923c;
 
   --color-cyan: #38bdf8;
-  --color-cyan-soft: rgba(56, 189, 248, 0.13);
-  --color-cyan-border: rgba(56, 189, 248, 0.25);
+  --color-cyan-soft: rgba(56, 189, 248, 0.15);
+  --color-cyan-border: rgba(56, 189, 248, 0.3);
 
-  --gradient-canvas: linear-gradient(180deg, #0b132b 0%, #0f1a2e 100%);
-  --gradient-action: linear-gradient(135deg, #38bdf8 0%, #00a3e0 45%, #34d399 100%);
+  /* Dark Login Surface Tokens (when theme toggle switched on login) */
+  --rf-login-bg: #0b132b;
+  --rf-login-card-bg: rgba(15, 26, 46, 0.88);
+  --rf-login-card-border: rgba(255, 255, 255, 0.14);
+  --rf-login-card-shadow: 0 24px 60px rgba(2, 6, 23, 0.65);
+  --rf-login-brand-pane:
+    radial-gradient(420px 320px at 15% 15%, rgba(0, 163, 224, 0.20), transparent 65%),
+    radial-gradient(380px 300px at 90% 95%, rgba(0, 168, 89, 0.16), transparent 65%),
+    linear-gradient(155deg, rgba(0, 163, 224, 0.12), rgba(0, 168, 89, 0.08));
+  --rf-login-ink: #f8fafc;
+  --rf-login-subtitle: #38bdf8;
+  --rf-login-btn-grad: linear-gradient(135deg, #0072b8, #00748f, #00763f);
+  --rf-login-btn-shadow: 0 4px 16px rgba(0, 163, 224, 0.35);
+
+  --gradient-action: linear-gradient(180deg, #1a97dc, #0079c0);
   --gradient-selection: linear-gradient(100deg, rgba(56, 189, 248, 0.22), rgba(52, 211, 153, 0.12));
   --gradient-neon: linear-gradient(135deg, #38bdf8, #34d399 100%);
   --gradient-brand: linear-gradient(135deg, #38bdf8 0%, #34d399 100%);
 
-  --shadow-2xs: 0 1px 2px rgba(2, 6, 23, 0.18);
-  --shadow-xs: 0 2px 4px rgba(2, 6, 23, 0.22);
-  --shadow-sm: 0 4px 10px -4px rgba(2, 6, 23, 0.34);
-  --shadow-md: 0 10px 24px -12px rgba(2, 6, 23, 0.52);
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.025), 0 16px 32px -24px rgba(2, 6, 23, 0.85);
-  --shadow-hover: 0 22px 42px -24px rgba(2, 6, 23, 0.92);
+  --shadow-2xs: 0 1px 2px rgba(2, 6, 23, 0.24);
+  --shadow-xs: 0 2px 4px rgba(2, 6, 23, 0.28);
+  --shadow-sm: var(--depth-nested);
+  --shadow-md: var(--depth);
+  --shadow-card: var(--depth);
+  --shadow-hover: var(--depth-hover);
   --shadow-float: 0 26px 54px -20px rgba(2, 6, 23, 0.88);
-  --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px rgba(56, 189, 248, 0.72);
-  --focus-ring-color: rgba(56, 189, 248, 0.72);
-  --focus-ring-offset: var(--color-surface);
+  --focus-ring: 0 0 0 3px rgba(56, 189, 248, 0.28);
+  --focus-ring-color: #38bdf8;
+  --focus-ring-offset: #0f1a2e;
 }
 
 *,
@@ -336,9 +393,10 @@ body.dark,
 html {
   color-scheme: light;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
-  background: var(--gradient-canvas);
+  background: var(--rf-app-canvas);
+  background-attachment: fixed;
   color: var(--color-ink-950);
   -webkit-font-smoothing: antialiased;
 }
@@ -352,8 +410,10 @@ body {
   padding: 0;
   min-height: 100vh;
   font-family: var(--font-sans);
-  background: var(--gradient-canvas);
+  background: var(--rf-app-canvas);
+  background-attachment: fixed;
   color: var(--color-ink-950);
+  -webkit-font-smoothing: antialiased;
 }
 
 @layer base {

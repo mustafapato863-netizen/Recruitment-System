@@ -365,22 +365,15 @@ describe('header', () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it('switches and persists the theme from the account menu without leaving the workflow', async () => {
-    document.documentElement.dataset.theme = 'light';
+  it('keeps the workspace in light mode without dark-mode toggles', async () => {
     const u = userEvent.setup();
     renderShell('employee');
+    expect(screen.queryByRole('button', { name: /dark mode/i })).not.toBeInTheDocument();
     const trigger = screen.getByRole('button', { name: /Mariam Farag/ });
     await u.click(trigger);
-    await u.click(screen.getByRole('menuitem', { name: 'Switch to dark mode' }));
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(document.documentElement.style.colorScheme).toBe('dark');
-    expect(localStorage.getItem('recruitflow.theme')).toBe('dark');
-    expect(trigger).toHaveFocus();
-    expect(screen.getByText('page content')).toBeInTheDocument();
-    await u.click(trigger);
-    await u.click(screen.getByRole('menuitem', { name: 'Switch to light mode' }));
+    expect(screen.queryByRole('menuitem', { name: /Switch to dark mode/i })).not.toBeInTheDocument();
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(localStorage.getItem('recruitflow.theme')).toBe('light');
+    expect(document.documentElement.style.colorScheme).toBe('light');
   });
 
   it('never renders pay data', () => {

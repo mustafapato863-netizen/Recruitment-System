@@ -110,6 +110,7 @@ function App() {
                   <Route path="/vacancies/:id/upload-cv" element={<PermissionGate requiredPermission="VACANCY_VIEW"><UploadCvPage /></PermissionGate>} />
                   <Route path="/vacancies/:id" element={<PermissionGate requiredPermission="VACANCY_VIEW"><JobDetailRoute /></PermissionGate>} />
                   <Route path="/candidates" element={<PermissionGate requiredPermission="CANDIDATE_VIEW"><CandidatesListRoute /></PermissionGate>} />
+                  <Route path="/candidates/upload-cv" element={<PermissionGate requiredPermission="CANDIDATE_VIEW"><UploadCvPage /></PermissionGate>} />
                   <Route path="/candidates/compare" element={<PermissionGate requiredPermission="CANDIDATE_VIEW"><CandidatesCompareRoute /></PermissionGate>} />
                   <Route path="/talent-pools" element={<Navigate to="/sourcing-match" replace />} />
                   <Route path="/talent-pools/:id" element={<Navigate to="/sourcing-match" replace />} />

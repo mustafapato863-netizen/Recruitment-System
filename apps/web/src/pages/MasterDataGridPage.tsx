@@ -51,7 +51,7 @@ function cityOptions(currentCity: string): string[] {
 }
 
 const METADATA_FIELDS: Record<CatalogKey, MetadataField[]> = {
-  branches: [],
+  branches: [{ key: 'timezone', label: 'Timezone (IANA)' }],
   departments: [{ key: 'branchId', label: 'Applicable branch', type: 'select' }],
   'job-titles': [
     { key: 'departmentId', label: 'Department', type: 'select' },
@@ -68,6 +68,9 @@ const METADATA_FIELDS: Record<CatalogKey, MetadataField[]> = {
   // Meeting notes 2026-11-25: no extra metadata fields for these catalogs.
   nationalities: [],
   'opening-reasons': [],
+  'screening-methods': [],
+  'screening-outcomes': [],
+  'screening-next-actions': [],
 };
 
 const TABS: Array<{ key: CatalogKey; label: string }> = [
@@ -80,6 +83,9 @@ const TABS: Array<{ key: CatalogKey; label: string }> = [
   // Meeting notes 2026-11-25: new catalogs (seeded by the migration).
   { key: 'nationalities', label: 'Nationalities' },
   { key: 'opening-reasons', label: 'Opening Reasons' },
+  { key: 'screening-methods', label: 'Screening Methods' },
+  { key: 'screening-outcomes', label: 'Screening Outcomes' },
+  { key: 'screening-next-actions', label: 'Screening Next Actions' },
 ];
 
 // Meeting notes 2026-11-25: nationalities / opening-reasons have no bulk-import

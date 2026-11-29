@@ -13,6 +13,14 @@ export class UpdateComplianceDto {
   @IsOptional()
   @IsDateString()
   expiryDate?: string;
+
+  @IsOptional()
+  @IsString()
+  verificationNote?: string;
+
+  @IsOptional()
+  @IsString()
+  ownerUserId?: string;
 }
 
 export class FinalApprovalDto {
@@ -35,6 +43,10 @@ export class JoiningUpdateDto {
   @IsOptional()
   @IsDateString()
   plannedJoiningDate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }
 
 /** Meeting notes 2026-11-25 (item 4): edit only the expected joining date (no status change). */

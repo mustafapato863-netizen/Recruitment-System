@@ -380,7 +380,7 @@ export function allowedReturn(raw: string | null | undefined, actor: RoutePolicy
   return allowedReturnDest(raw, actor)?.href ?? null;
 }
 
-const RECORD = /^\/(?:applications\/[^/?#]+|offers\/[^/?#]+|hires\/[^/?#]+|candidates\/(?!compare(?:\/|$))[^/?#]+(?:\/documents)?|cv-bank|import(?:\/(?:candidates|vacancy-requests|branches|positions|departments|skills|candidate-sources|interview-types)\/[^/?#]+)?)$/;
+const RECORD = /^\/(?:applications\/[^/?#]+|offers\/[^/?#]+|hires\/[^/?#]+|vacancies\/[^/?#]+\/upload-cv|candidates\/(?!compare(?:\/|$))[^/?#]+(?:\/documents)?|cv-bank|import(?:\/(?:candidates|vacancy-requests|branches|positions|departments|skills|candidate-sources|interview-types)\/[^/?#]+)?)$/;
 
 /** Append a shaped return onto an application, offer, hire, candidate, or import link. Other hrefs stay as they are. */
 export function withReturnTo(href: string, returnTo: string | null | undefined): string {

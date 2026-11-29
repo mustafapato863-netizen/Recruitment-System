@@ -49,6 +49,7 @@ const applicationForMessage = {
     orderBy: { scheduledStart: 'asc' as const },
     select: {
       status: true,
+      interviewType: true,
       scheduledStart: true,
       locationUrl: true,
       legacyInterviewerName: true,
@@ -133,7 +134,7 @@ export class MessageAttemptsService {
     user: AuthUser,
     applicationId: string,
     input?: { templateId?: string; message?: string },
-  ): Promise<{ url: string; message: string }> {
+  ): Promise<{ waLink: string; url: string; message: string; templateId?: string; templateName?: string }> {
     const visibility = await this.access.getApplicationVisibilityWhere(user);
     const authorized = await this.prisma.application.findFirst({
       where: { AND: [visibility, { id: applicationId, organizationId: user.organizationId }] },
@@ -157,14 +158,17 @@ export class MessageAttemptsService {
       });
     }
 
-    let message = input?.message?.trim() ?? '';
-    if (input?.templateId && this.prisma.whatsAppTemplate?.findFirst) {
-      const template = await this.prisma.whatsAppTemplate.findFirst({
+    const template = input?.templateId && typeof this.prisma.whatsAppTemplate?.findFirst === 'function'
+      ? await this.prisma.whatsAppTemplate.findFirst({
         where: { id: input.templateId, organizationId: user.organizationId, status: 'Active' },
-      });
-      if (!template) {
-        throw new NotFoundException('WhatsApp template not found.');
-      }
+      })
+      : null;
+    if (input?.templateId && typeof this.prisma.whatsAppTemplate?.findFirst === 'function' && !template) {
+      throw new NotFoundException('WhatsApp template not found.');
+    }
+
+    let message = input?.message?.trim() ?? '';
+    if (!message && template) {
       const vars = await this.composition(user.organizationId, applicationId);
       message = renderTemplate(template.bodyTemplate, vars).trim();
     } else if (!message) {
@@ -180,9 +184,12 @@ export class MessageAttemptsService {
       });
     }
 
+    const linkUrl = `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
     return {
-      url: `https://wa.me/${digits}?text=${encodeURIComponent(message)}`,
+      waLink: linkUrl,
+      url: linkUrl,
       message,
+      ...(template ? { templateId: template.id, templateName: template.name } : {}),
     };
   }
 
@@ -247,6 +254,7 @@ export class MessageAttemptsService {
       recruiterName: app.primaryRecruiter?.displayName ?? null,
       interviews: app.interviews.map((interview) => ({
         status: interview.status,
+        interviewType: interview.interviewType,
         scheduledStart: interview.scheduledStart,
         locationUrl: interview.locationUrl,
         legacyInterviewerName: interview.legacyInterviewerName,

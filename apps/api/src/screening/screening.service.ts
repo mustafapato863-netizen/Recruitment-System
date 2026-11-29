@@ -95,8 +95,14 @@ export class ScreeningService {
           ? 'SAR'
           : rawCurrency === 'USD'
             ? 'USD'
-            : 'AED';
-    const normalizedPeriod = dto.salaryPeriod === 'Annual' ? 'Annual' : 'Monthly';
+            : rawCurrency === 'AED'
+              ? 'AED'
+              : '';
+    const normalizedPeriod = dto.salaryPeriod === 'Annual' || dto.salaryPeriod === 'Monthly' ? dto.salaryPeriod : null;
+    const screenedAt = dto.screenedAt ? new Date(dto.screenedAt) : undefined;
+    if (screenedAt && Number.isNaN(screenedAt.getTime())) {
+      throw new BadRequestException({ code: 'VALIDATION_ERROR', field: 'screenedAt', message: 'Invalid screening date.' });
+    }
 
     const created = await this.prisma.screeningLog.create({
       data: {
@@ -115,6 +121,7 @@ export class ScreeningService {
         method: blankToNull(dto.method),
         evidenceSource: blankToNull(dto.evidenceSource),
         nextStep: blankToNull(dto.nextStep),
+        ...(screenedAt ? { screenedAt } : {}),
       },
       include: { screener: true },
     });
@@ -193,14 +200,16 @@ export class ScreeningService {
     organizationId: string,
     applicationId: string,
     user?: AuthUser,
+    options: { viewSalary?: boolean } = {},
   ): Promise<{
     applicationId: string;
     stage: string;
     version: number;
     candidateName: string;
     positionTitle: string;
-    vacancySalaryRange: { min: number; max: number; currency: string; period: 'Monthly' | 'Annual' } | null;
-    latestExpectedSalary: { amount: number; currency: string; period: 'Monthly' | 'Annual' } | null;
+    vacancySalaryRange: { min: number; max: number; currency: string | null; period: 'Monthly' | 'Annual' | null } | null;
+    latestExpectedSalary: { amount: number; currency: string | null; period: 'Monthly' | 'Annual' | null } | null;
+    latestCurrentSalary?: { amount: number; currency: string | null; period: 'Monthly' | 'Annual' | null } | null;
     salaryFit: 'below' | 'within' | 'above' | 'incomparable' | 'range-missing' | 'not-recorded';
   }> {
     if (user) await this.accessControl.assertApplicationAccess(user, applicationId);
@@ -220,33 +229,43 @@ export class ScreeningService {
           },
         },
         screeningLogs: {
-          where: { expectedSalary: { not: null } },
           orderBy: { screenedAt: 'desc' },
-          take: 1,
-          select: { expectedSalary: true, salaryCurrency: true, salaryPeriod: true },
+          take: 10,
+          select: { expectedSalary: true, currentSalary: true, salaryCurrency: true, salaryPeriod: true },
         },
       },
     });
     if (!app) throw new NotFoundException(`Application ${applicationId} was not found.`);
 
     const req = app.vacancy?.vacancyRequest;
+    const reqPeriod = (req?.budgetPeriod === 'Annual' ? 'Annual' : req?.budgetPeriod === 'Monthly' ? 'Monthly' : null) as 'Monthly' | 'Annual' | null;
     const vacancySalaryRange =
-      req && req.budgetMin != null && req.budgetMax != null && req.budgetCurrency
+      req && req.budgetMin != null && req.budgetMax != null
         ? {
             min: Number(req.budgetMin),
             max: Number(req.budgetMax),
-            currency: req.budgetCurrency,
-            period: (req.budgetPeriod === 'Annual' ? 'Annual' : 'Monthly') as 'Monthly' | 'Annual',
+            currency: req.budgetCurrency?.trim() || null,
+            period: reqPeriod,
           }
         : null;
 
-    const latest = app.screeningLogs?.[0] ?? null;
+    const latestExpectedRow = app.screeningLogs?.find((l) => l.expectedSalary != null) ?? null;
     const latestExpectedSalary =
-      latest && latest.expectedSalary != null
+      latestExpectedRow && latestExpectedRow.expectedSalary != null
         ? {
-            amount: Number(latest.expectedSalary),
-            currency: latest.salaryCurrency || 'AED',
-            period: (latest.salaryPeriod === 'Annual' ? 'Annual' : 'Monthly') as 'Monthly' | 'Annual',
+            amount: Number(latestExpectedRow.expectedSalary),
+            currency: latestExpectedRow.salaryCurrency?.trim() || null,
+            period: (latestExpectedRow.salaryPeriod === 'Annual' ? 'Annual' : latestExpectedRow.salaryPeriod === 'Monthly' ? 'Monthly' : null) as 'Monthly' | 'Annual' | null,
+          }
+        : null;
+
+    const latestCurrentRow = app.screeningLogs?.find((l) => l.currentSalary != null) ?? null;
+    const latestCurrentSalary =
+      options.viewSalary && latestCurrentRow && latestCurrentRow.currentSalary != null
+        ? {
+            amount: Number(latestCurrentRow.currentSalary),
+            currency: latestCurrentRow.salaryCurrency?.trim() || null,
+            period: (latestCurrentRow.salaryPeriod === 'Annual' ? 'Annual' : latestCurrentRow.salaryPeriod === 'Monthly' ? 'Monthly' : null) as 'Monthly' | 'Annual' | null,
           }
         : null;
 
@@ -255,6 +274,10 @@ export class ScreeningService {
       if (!vacancySalaryRange) {
         salaryFit = 'range-missing';
       } else if (
+        !latestExpectedSalary.currency ||
+        !latestExpectedSalary.period ||
+        !vacancySalaryRange.currency ||
+        !vacancySalaryRange.period ||
         latestExpectedSalary.currency.toUpperCase() !== vacancySalaryRange.currency.toUpperCase() ||
         latestExpectedSalary.period !== vacancySalaryRange.period
       ) {
@@ -276,6 +299,7 @@ export class ScreeningService {
       positionTitle: app.vacancy?.position?.title ?? 'Vacancy',
       vacancySalaryRange,
       latestExpectedSalary,
+      ...(options.viewSalary ? { latestCurrentSalary } : {}),
       salaryFit,
     };
   }
@@ -311,6 +335,7 @@ export class ScreeningService {
             expectedSalary: record.expectedSalary !== null ? Number(record.expectedSalary) : null,
             currentSalary: record.currentSalary !== null ? Number(record.currentSalary) : null,
             salaryCurrency: record.salaryCurrency,
+            salaryPeriod: record.salaryPeriod ?? null,
           }
         : {}),
       // How the person was screened, where the evidence came from, and the intended

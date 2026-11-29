@@ -103,11 +103,11 @@
   max-width: 100%;
 }
 
-/* Four compact results, followed by analysis and editable targets. */
+/* Four calm glass KPI results, followed by analysis and editable targets. */
 [data-ui='v2'] .rf2-tres__kpis {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 18px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -117,14 +117,17 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 0;
-  outline: none;
-  border-radius: var(--rf2-radius-card);
-  background: var(--rf2-card);
-  box-shadow: none;
+  padding: 18px;
+  border: 1px solid var(--rf2-glass-line);
+  outline: 1px solid var(--rf2-hair);
+  outline-offset: -1px;
+  border-radius: var(--rf2-radius-kpi);
+  background: var(--rf2-glass);
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: var(--rf2-depth);
 }
 
 [data-ui='v2'] .rf2-tres__kpi-icon {
@@ -176,9 +179,10 @@
 }
 
 [data-ui='v2'] .rf2-tres__kpi-value {
-  font-size: var(--rf2-text-page);
-  font-weight: var(--rf2-weight-page);
+  font-size: var(--rf2-text-kpi);
+  font-weight: 700;
   line-height: 1.1;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--rf2-ink);
 }

@@ -10,9 +10,9 @@ export function Card({ children, className = '', interactive = false, ...props }
     <div
       {...props}
       className={[
-        'rounded-[10px] border border-rf-border bg-rf-surface p-[10px] shadow-[var(--shadow-xs)]',
-        'transition-[border-color,box-shadow,background-color,transform] duration-150 ease-[var(--ease-standard)]',
-        interactive ? 'hover:border-rf-border-strong hover:bg-rf-surface-elevated hover:shadow-[var(--shadow-sm)]' : '',
+        'rounded-[20px] border border-[var(--glass-line)] bg-[var(--glass)] p-4 shadow-[var(--depth)] backdrop-blur-[22px] backdrop-saturate-[1.6]',
+        'transition-[border-color,box-shadow,background-color,transform] duration-200 ease-[var(--ease-soft)]',
+        interactive ? 'hover:-translate-y-0.5 hover:bg-[var(--glass-strong)] hover:shadow-[var(--depth-hover)]' : '',
         className,
       ].filter(Boolean).join(' ')}
     >

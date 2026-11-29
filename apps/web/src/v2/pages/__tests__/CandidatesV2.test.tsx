@@ -452,13 +452,13 @@ describe('Ticket 09 person identity', () => {
 });
 
 describe('Ticket 10 intake', () => {
-  it('forwards job, candidateId, and returnTo on Upload CVs and omits manual bank forms and retired links', async () => {
+  it('forwards job and returnTo on Upload CVs, supports intake without preselected job, and omits manual bank forms and retired links', async () => {
     const here = '/candidates?tab=bank&job=v1&candidateId=c-heba';
     renderAt(here);
     expect(await screen.findByText('Heba Mansour')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Upload CVs/i })).toHaveAttribute(
       'href',
-      `/cv-bank?job=v1&candidateId=c-heba&returnTo=${encodeURIComponent('/candidates?tab=bank&job=v1')}`,
+      `/vacancies/v1/upload-cv?returnTo=${encodeURIComponent('/candidates?tab=bank&job=v1')}`,
     );
     expect(screen.queryByRole('link', { name: 'Review a workbook' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Talent pools' })).not.toBeInTheDocument();

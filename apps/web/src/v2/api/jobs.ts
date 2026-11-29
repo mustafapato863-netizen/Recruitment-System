@@ -13,7 +13,7 @@
  * Error codes: the registry is the normalizer allowlist now, so B3/B5/B6 codes arrive as `code`. No message matching.
  * Nothing here carries pay; every response goes through stripPay() anyway.
  */
-import { getApi, postApi } from '../../api/client';
+import { getApi, patchApi, postApi } from '../../api/client';
 import { stripPay } from './paySafety';
 import { fetchAllPages } from './paged';
 import { domainError, type DomainError, type GateCode } from './gates';
@@ -83,6 +83,12 @@ export interface JobDetail {
   qualifications?: string | null;
   location?: string | null;
   jdCriteria?: unknown;
+  blockerReason?: string | null;
+  blockerOwnerId?: string | null;
+  blockerOwnerName?: string | null;
+  blockerNextAction?: string | null;
+  blockerTargetDate?: string | null;
+  blockerUpdatedAt?: string | null;
   assignments?: Array<{ userId: string; assignmentKind?: 'PRIMARY' | 'SUPPORT'; isActive: boolean; user?: { id: string; displayName: string } }>;
   targetChip?: TargetChip;
   holdUntil?: string | null;
@@ -112,6 +118,7 @@ export interface BoardApplication {
   lastActivityLabel?: string | null;
   nextFollowUpAt?: string | null;
   followUpDate?: string | null;
+  primaryRecruiterName?: string | null;
   candidate?: { id: string; firstName?: string; lastName?: string; currentTitle?: string | null } | null;
   gates?: FileGate[];
   interview?: CardInterview | null;
@@ -407,6 +414,10 @@ export const changeJobStatus = (id: string, action: JobAction, body: JobStatusBo
   return postApi<JobDetail>(`/vacancies/${enc(id)}/${action}`, out).then((v) => stripPay(v));
 };
 export const jobStatusHistory = (id: string) => getApi<JobStatusHistoryItem[]>(`/vacancies/${enc(id)}/status-history`);
+export const updateJobBlocker = (
+  id: string,
+  body: { reason?: string | null; ownerId?: string | null; nextAction?: string | null; targetDate?: string | null },
+) => patchApi<JobDetail>(`/vacancies/${enc(id)}/blocker`, body).then((v) => stripPay(v));
 
 /** Which E12 actions B3 allows from a status. Reopen is only from On Hold (reopenVacancy). Closed is terminal. */
 export function jobActions(status: JobStatus): JobAction[] {

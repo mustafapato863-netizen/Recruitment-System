@@ -14,12 +14,20 @@
  * No pay fields exist on these DTOs.
  */
 import type { ExtractedCandidate } from '@recruitflow/contracts';
-import { postApi, postFormDataApi } from '../../api/client';
+import { getApi, patchApi, postApi, postFormDataApi } from '../../api/client';
 import { findExistingFile, isApplicationExists } from './applicationExists';
+import { invalidateViewCache } from './viewCache';
 
 export type ExtractedCv = ExtractedCandidate;
 export type MatchedBy = 'email' | 'phone';
-export interface DuplicateMatch { candidateId: string; candidateCode: string; name: string; status: string; matchedBy: MatchedBy[] }
+export interface DuplicateMatch {
+  candidateId: string;
+  candidateCode: string;
+  name: string;
+  status: string;
+  matchedBy: MatchedBy[];
+  existingApplication?: { id: string; applicationCode: string; stage: string } | null;
+}
 export interface DuplicateCheckResult {
   normalized: { email: string | null; phone: string | null };
   isDuplicate: boolean;
@@ -27,12 +35,69 @@ export interface DuplicateCheckResult {
   matches: DuplicateMatch[];
 }
 
+export type FitRequirementStatus = 'evidence_found' | 'confirmation_needed' | 'missing';
+export interface RoleFitCriterion {
+  key: string;
+  label: string;
+  kind: 'required_skill' | 'preferred_skill' | 'experience' | 'certification';
+  status: FitRequirementStatus;
+  detail: string;
+  evidence: Array<{ id: string; sourceType: string; sourceRef: string | null; snippet: string | null; addedBy: { id: string; name: string } | null; addedAt: string }>;
+}
+export interface RoleFitSummary {
+  requirementsStatus: 'ready' | 'requirements_needed';
+  fitBand: 'Strong fit' | 'Good fit' | 'Partial fit' | 'Low fit' | 'Requirements needed';
+  evidencedRequiredSkills: number;
+  totalRequiredSkills: number;
+  evidencedPreferredSkills: number;
+  totalPreferredSkills: number;
+  experienceYears: number | null;
+  minExperienceYears: number | null;
+  experienceStatus: FitRequirementStatus | 'not_required';
+  evidencedCertifications: number;
+  totalRequiredCertifications: number;
+  evidenceFoundCount: number;
+  confirmationNeededCount: number;
+  missingCount: number;
+  criteria: RoleFitCriterion[];
+}
+
 export const parseCv = (file: File) => {
   const fd = new FormData();
   fd.append('file', file);
   return postFormDataApi<ExtractedCv>('/resume/parse', fd);
 };
-export const duplicateCheck = (body: { email?: string; phone?: string }) => postApi<DuplicateCheckResult>('/candidates/duplicate-check', body);
+export const duplicateCheck = (body: { email?: string; phone?: string; vacancyId?: string }) =>
+  postApi<DuplicateCheckResult>('/candidates/duplicate-check', body);
+
+export const evaluateRoleFitOnServer = (
+  vacancyId: string,
+  body: { candidateId?: string; skills?: string[]; certifications?: string[]; experienceYears?: number | null; rawText?: string },
+) => postApi<RoleFitSummary>(`/vacancies/${encodeURIComponent(vacancyId)}/evaluate-fit`, body);
+
+export async function fetchCandidateSources(): Promise<string[]> {
+  try {
+    const res = await getApi<Array<{ name?: string; status?: string }> | { data?: Array<{ name?: string; status?: string }> }>('/master-data/catalog/candidate-sources');
+    const items = Array.isArray(res) ? res : (res?.data ?? []);
+    const active = items.filter((i) => i.name?.trim() && (i.status ?? 'Active') === 'Active').map((i) => i.name!.trim());
+    return active.length > 0 ? active : ['LinkedIn', 'Referral', 'Job Board', 'Direct Application', 'Agency', 'Internal'];
+  } catch {
+    return ['LinkedIn', 'Referral', 'Job Board', 'Direct Application', 'Agency', 'Internal'];
+  }
+}
+
+export interface LibrarySkill { id: string; name: string }
+export async function fetchSkillsCatalog(): Promise<LibrarySkill[]> {
+  try {
+    const res = await getApi<Array<{ id?: string; name?: string; status?: string }> | { data?: Array<{ id?: string; name?: string; status?: string }> }>('/master-data/catalog/skills');
+    const items = Array.isArray(res) ? res : (res?.data ?? []);
+    return items.filter((i): i is LibrarySkill => Boolean(i.id && i.name?.trim() && (i.status ?? 'Active') === 'Active'));
+  } catch {
+    return [];
+  }
+}
+
+export const isReferralSource = (source?: string | null): boolean => Boolean(source && /\breferral\b/i.test(source.trim()));
 
 /**
  * #23 (B2-12): POST /candidates answers 409 CANDIDATE_EXISTS when the email or phone is already in the bank
@@ -76,12 +141,26 @@ export function splitName(cv: ExtractedCv, fileName: string): { firstName: strin
 }
 
 export type ImportDecision = { kind: 'link'; candidateId: string } | { kind: 'create' };
+export type IntakeWorkflowDecision =
+  | { action: 'proceed_to_screening' }
+  | { action: 'request_information'; infoNote: string; followUpDate?: string }
+  | { action: 'stop_with_reason'; rejectionReason: string; rejectionNote?: string }
+  | { action: 'bank_only' };
+
+export interface RecruiterAddedEvidence {
+  skillName: string;
+  sourceLabel: string;
+  snippet: string;
+}
+
 export interface PartialImportProgress {
   candidateId: string;
   applicationId?: string | null;
   documentId?: string | null;
   alreadyOnJob?: boolean;
   link?: LinkResult;
+  evidenceSaved?: boolean;
+  decisionApplied?: boolean;
 }
 
 /** Field labels for the conflicts list (same field names as the B6 import report). */
@@ -111,7 +190,7 @@ export function diffForLink(existing: Record<string, unknown>, cv: ExtractedCv):
 }
 
 function importProgressStorageKey(vacancyId: string, file: File): string {
-  return `rf2:cv-import:${vacancyId}:${file.name}:${file.size}`;
+  return `rf2:cv-import:${vacancyId || 'bank'}:${file.name}:${file.size}:${file.lastModified ?? 0}`;
 }
 
 export function readStoredImportProgress(vacancyId: string, file: File): PartialImportProgress | undefined {
@@ -157,15 +236,28 @@ async function serverLinkFill(candidateId: string, documentId: string | null, cv
  * R03: CV document is uploaded before calling POST /candidates/:id/fill-from-cv so the backend enrichment service
  * can validate the stored CV and transactionally fill only empty fields without overwriting concurrent manual edits.
  */
-function buildCandidateCreatePayload(cv: ExtractedCv, firstName: string, lastName: string) {
+function buildCandidateCreatePayload(
+  cv: ExtractedCv,
+  firstName: string,
+  lastName: string,
+  opts?: { source?: string; referrerName?: string; evidenceNotes?: RecruiterAddedEvidence[] },
+) {
   const atsMeta: Record<string, unknown> = {
     ...(cv.clinicalDomain ? { clinicalDomain: cv.clinicalDomain } : {}),
     ...(cv.subspecialties?.length ? { subspecialties: cv.subspecialties } : {}),
     ...(cv.keyHighlights?.length ? { keyHighlights: cv.keyHighlights } : {}),
     ...(cv.education ? { education: cv.education } : {}),
+    ...(cv.workHistory?.length ? { workHistory: cv.workHistory } : {}),
+    ...(cv.educationHistory?.length ? { educationHistory: cv.educationHistory } : {}),
+    ...(cv.projectHistory?.length ? { projectHistory: cv.projectHistory } : {}),
+    ...(cv.evidenceChunks?.length ? { evidenceChunks: cv.evidenceChunks } : {}),
+    ...(cv.rawText?.trim() ? { rawText: cv.rawText.trim().slice(0, 50000) } : {}),
     ...(cv.parsingQuality ? { parsingQuality: cv.parsingQuality } : {}),
     ...(cv.parserSource ? { parserSource: cv.parserSource } : {}),
+    ...(opts?.evidenceNotes?.length ? { recruiterAddedEvidence: opts.evidenceNotes } : {}),
   };
+  const cleanSource = opts?.source?.trim() || 'CV import';
+  const cleanReferrer = isReferralSource(cleanSource) ? opts?.referrerName?.trim() : undefined;
   return {
     firstName,
     lastName,
@@ -180,8 +272,165 @@ function buildCandidateCreatePayload(cv: ExtractedCv, firstName: string, lastNam
     ...(cv.certifications?.length ? { certifications: cv.certifications } : {}),
     ...(cv.languages?.length ? { languages: cv.languages } : {}),
     ...(Object.keys(atsMeta).length > 0 ? { metadata: { ...atsMeta, cvExtractionStatus: 'Completed' } } : {}),
-    source: 'CV import',
+    source: cleanSource,
+    ...(cleanReferrer ? { referrerName: cleanReferrer } : {}),
   };
+}
+
+export async function commitIntakeRow(params: {
+  vacancyId: string | null;
+  file: File;
+  cv: ExtractedCv;
+  decision: ImportDecision;
+  workflowDecision: IntakeWorkflowDecision;
+  source?: string;
+  referrerName?: string;
+  recruiterEvidence?: RecruiterAddedEvidence[];
+  resume?: PartialImportProgress;
+}): Promise<{
+  candidateId: string;
+  applicationId: string | null;
+  documentId?: string | null;
+  link?: LinkResult;
+  alreadyOnJob?: boolean;
+  progress: PartialImportProgress;
+}> {
+  const { vacancyId, file, cv, decision, workflowDecision, resume } = params;
+  const scopeKey = vacancyId || 'bank';
+  const stored = resume ?? readStoredImportProgress(scopeKey, file);
+  const cleanSource = params.source?.trim() || 'CV import';
+  const cleanReferrer = isReferralSource(cleanSource) ? params.referrerName?.trim() : undefined;
+
+  let candidateId: string;
+  if (stored?.candidateId) {
+    candidateId = stored.candidateId;
+  } else if (decision.kind === 'link') {
+    candidateId = decision.candidateId;
+  } else {
+    const { firstName, lastName } = splitName(cv, file.name);
+    const created = await postApi<{ id: string }>(
+      '/candidates',
+      buildCandidateCreatePayload(cv, firstName, lastName, {
+        source: cleanSource,
+        referrerName: cleanReferrer,
+        evidenceNotes: params.recruiterEvidence,
+      }),
+    );
+    candidateId = created.id;
+    writeStoredImportProgress(scopeKey, file, { candidateId });
+  }
+
+  let applicationId: string | null = stored?.applicationId ?? null;
+  let documentId: string | null = stored?.documentId ?? null;
+  let alreadyOnJob = Boolean(stored?.alreadyOnJob);
+  let link: LinkResult | undefined = stored?.link;
+  let evidenceSaved = Boolean(stored?.evidenceSaved);
+  let decisionApplied = Boolean(stored?.decisionApplied);
+
+  const persistProgress = () => {
+    const state: PartialImportProgress = {
+      candidateId,
+      applicationId,
+      documentId,
+      alreadyOnJob,
+      link,
+      evidenceSaved,
+      decisionApplied,
+    };
+    writeStoredImportProgress(scopeKey, file, state);
+    return state;
+  };
+
+  try {
+    if (vacancyId && workflowDecision.action !== 'bank_only' && !applicationId) {
+      try {
+        const app = await postApi<{ id?: string }>('/applications', {
+          vacancyId,
+          candidateId,
+          source: cleanSource,
+          ...(cleanReferrer ? { referrerName: cleanReferrer } : {}),
+        });
+        applicationId = app?.id ?? null;
+      } catch (e) {
+        if (!isApplicationExists(e)) throw e;
+        alreadyOnJob = true;
+        applicationId = await findExistingFile(vacancyId, candidateId);
+      }
+      persistProgress();
+    }
+
+    if (!documentId) {
+      const doc = new FormData();
+      doc.append('candidateId', candidateId);
+      doc.append('documentType', 'CV');
+      doc.append('file', file);
+      if (cv.rawText?.trim()) doc.append('extractionText', cv.rawText.trim().slice(0, 50000));
+      const uploaded = await postFormDataApi<{ id?: string } | null>('/documents/upload', doc);
+      documentId = uploaded?.id ?? 'uploaded';
+      persistProgress();
+    }
+
+    if (decision.kind === 'link' && !link) {
+      link = await serverLinkFill(candidateId, documentId === 'uploaded' ? null : documentId, cv);
+      persistProgress();
+    }
+
+    if (!evidenceSaved && params.recruiterEvidence?.length) {
+      const catalog = await fetchSkillsCatalog();
+      const byName = new Map(catalog.map((s) => [s.name.toLowerCase(), s.id]));
+      for (const item of params.recruiterEvidence) {
+        const skillId = byName.get(item.skillName.trim().toLowerCase());
+        if (!skillId) continue;
+        await postApi(`/candidates/${encodeURIComponent(candidateId)}/skills/evidence`, {
+          skillId,
+          sourceType: 'MANUAL',
+          sourceRef: item.sourceLabel.slice(0, 80),
+          snippet: `${item.sourceLabel}: ${item.snippet}`.slice(0, 1000),
+        });
+      }
+      evidenceSaved = true;
+      persistProgress();
+    } else {
+      evidenceSaved = true;
+    }
+
+    if (!decisionApplied && applicationId && !alreadyOnJob) {
+      if (workflowDecision.action === 'request_information') {
+        await postApi(`/applications/${encodeURIComponent(applicationId)}/request-information`, {
+          note: workflowDecision.infoNote,
+          ...(workflowDecision.followUpDate ? { followUpDate: workflowDecision.followUpDate } : {}),
+        });
+      } else if (workflowDecision.action === 'stop_with_reason') {
+        await patchApi(`/applications/${encodeURIComponent(applicationId)}/stage`, {
+          stage: 'Rejected',
+          expectedStage: 'Applied',
+          expectedVersion: 1,
+          reason: workflowDecision.rejectionReason,
+          ...(workflowDecision.rejectionNote?.trim() ? { note: workflowDecision.rejectionNote.trim() } : {}),
+        });
+      }
+      decisionApplied = true;
+      persistProgress();
+    } else {
+      decisionApplied = true;
+    }
+
+    writeStoredImportProgress(scopeKey, file, null);
+    invalidateViewCache('team-work');
+    invalidateViewCache('my-work');
+    return {
+      candidateId,
+      applicationId,
+      ...(documentId && documentId !== 'uploaded' ? { documentId } : {}),
+      ...(link ? { link } : {}),
+      ...(alreadyOnJob ? { alreadyOnJob } : {}),
+      progress: { candidateId, applicationId, documentId, alreadyOnJob, link, evidenceSaved, decisionApplied },
+    };
+  } catch (err) {
+    const partialState = persistProgress();
+    (err as { partialImport?: PartialImportProgress }).partialImport = partialState;
+    throw err;
+  }
 }
 
 export async function importRow(
@@ -234,6 +483,8 @@ export async function importRow(
       link = await serverLinkFill(candidateId, documentId === 'uploaded' ? null : documentId, cv);
     }
     writeStoredImportProgress(vacancyId, file, null);
+    invalidateViewCache('team-work');
+    invalidateViewCache('my-work');
   } catch (err) {
     const partialState: PartialImportProgress = { candidateId, applicationId, documentId, alreadyOnJob, link };
     writeStoredImportProgress(vacancyId, file, partialState);

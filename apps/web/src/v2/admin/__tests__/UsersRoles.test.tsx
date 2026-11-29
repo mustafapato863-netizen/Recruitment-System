@@ -167,19 +167,21 @@ describe('A02 Users', () => {
     }));
     expect(await screen.findByRole('status')).toHaveTextContent('Ahmed Fathy updated.');
   });
-  it('guards closing the edit drawer when changes are unsaved', async () => {
+  it('guards closing the edit drawer when changes are unsaved using in-app DiscardChangesDialog', async () => {
     const u = userEvent.setup();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const confirm = vi.spyOn(window, 'confirm');
     renderAt();
     const table = await screen.findByRole('table', { name: 'Users' });
     await u.click(within(within(table).getByRole('row', { name: /Ahmed Fathy/ })).getByRole('button', { name: 'Edit Ahmed Fathy' }));
     const d = await screen.findByRole('dialog', { name: 'Edit Ahmed Fathy' });
     await u.click(await within(d).findByRole('checkbox', { name: /Manager · Hiring Manager/ }));
     await u.click(within(d).getByRole('button', { name: 'Cancel' }));
-    expect(confirm).toHaveBeenCalledWith('Discard your unsaved user changes?');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByRole('dialog', { name: 'Edit Ahmed Fathy' })).toBeInTheDocument();
-    confirm.mockReturnValue(true);
     await u.click(within(d).getByRole('button', { name: 'Cancel' }));
+    await u.click(await screen.findByRole('button', { name: 'Discard changes' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     confirm.mockRestore();
   });

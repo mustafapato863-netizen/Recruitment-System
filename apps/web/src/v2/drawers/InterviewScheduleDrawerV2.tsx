@@ -14,34 +14,8 @@ import { scheduleInterview, updateInterview } from '../api/applicationFile';
 import { StageFormSection } from './StageFormSection';
 import '../pages/application-file.css';
 
-const FALLBACK_INTERVIEWERS: UserOption[] = [
-  { id: 'u-sa', name: 'Sarah Ahmed', detail: 'Recruiter · Talent Acquisition' },
-  { id: 'u-na', name: 'Nour Ali', detail: 'Hiring Manager · Clinical Operations' },
-  { id: 'u-me', name: 'Mariam Essam', detail: 'Radiology & HIM Lead' },
-  { id: 'u-mw', name: 'Mai Wahba', detail: 'IT Operations Lead' },
-  { id: 'u-ha', name: 'Dr. Hany Adel', detail: 'Medical Coding Director' },
-];
-
 function createResilientInterviewersAdapter(): UserPickerAdapter {
-  const base = interviewersAdapter();
-  return {
-    async search(query, signal) {
-      try {
-        const res = await base.search(query, signal);
-        if (res.length > 0) return res;
-      } catch {
-        // Fall through to fallback options when endpoint is unavailable for the role
-      }
-      const q = query.trim().toLowerCase();
-      return q
-        ? FALLBACK_INTERVIEWERS.filter(
-            (u) =>
-              u.name.toLowerCase().includes(q) ||
-              (u.detail ?? '').toLowerCase().includes(q)
-          )
-        : FALLBACK_INTERVIEWERS;
-    },
-  };
+  return interviewersAdapter();
 }
 
 export interface InterviewScheduleCandidateOption {

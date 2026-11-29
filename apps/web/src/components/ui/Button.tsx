@@ -5,15 +5,15 @@ import { cn } from '@/lib/utils';
 import { Spinner } from '../Spinner';
 
 export const buttonVariants = cva(
-  'relative inline-flex items-center justify-center gap-2 rounded-[7px] border font-rf font-semibold leading-none no-underline transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-[var(--ease-standard)] select-none whitespace-nowrap active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-action/30 focus-visible:ring-offset-2 focus-visible:ring-offset-rf-surface disabled:pointer-events-none disabled:opacity-45',
+  'relative inline-flex items-center justify-center gap-2 rounded-full border font-rf font-semibold leading-none no-underline transition-[background,border-color,color,box-shadow,transform] duration-200 ease-[var(--ease-soft)] select-none whitespace-nowrap active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-action/35 focus-visible:ring-offset-2 focus-visible:ring-offset-rf-surface disabled:pointer-events-none disabled:opacity-45',
   {
     variants: {
       variant: {
-        default: 'border-rf-action bg-rf-action text-rf-on-action shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:border-rf-action-strong hover:bg-rf-action-strong',
-        primary: 'border-rf-action bg-rf-action text-rf-on-action shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:border-rf-action-strong hover:bg-rf-action-strong',
-        secondary: 'border-rf-border bg-rf-surface text-rf-ink shadow-[var(--shadow-2xs)] hover:border-rf-border-strong hover:bg-rf-surface-hover',
+        default: 'border-transparent bg-[image:var(--rf2-btn-primary-bg,var(--gradient-brand))] bg-rf-action text-rf-on-action shadow-[var(--rf2-btn-primary-shadow,var(--shadow-sm))] hover:bg-rf-action-strong hover:shadow-[var(--rf2-btn-primary-shadow-hover,var(--shadow-md))]',
+        primary: 'border-transparent bg-[image:var(--rf2-btn-primary-bg,var(--gradient-brand))] bg-rf-action text-rf-on-action shadow-[var(--rf2-btn-primary-shadow,var(--shadow-sm))] hover:bg-rf-action-strong hover:shadow-[var(--rf2-btn-primary-shadow-hover,var(--shadow-md))]',
+        secondary: 'border-[var(--hair)] bg-[var(--glass-strong)] text-rf-ink shadow-[var(--shadow-2xs)] hover:border-rf-border-strong hover:bg-rf-surface-elevated',
         tertiary: 'border-transparent bg-rf-surface-subtle text-rf-ink hover:bg-rf-surface-muted',
-        outline: 'border-rf-border bg-transparent text-rf-ink hover:border-rf-border-strong hover:bg-rf-surface-hover',
+        outline: 'border-[var(--border)] bg-transparent text-rf-ink hover:border-rf-border-strong hover:bg-[var(--glass)]',
         success: 'border-rf-success bg-rf-success text-rf-on-status shadow-[var(--shadow-2xs)] hover:brightness-95',
         danger: 'border-rf-danger bg-rf-danger text-rf-on-status shadow-[var(--shadow-2xs)] hover:brightness-95',
         destructive: 'border-rf-danger bg-rf-danger text-rf-on-status shadow-[var(--shadow-2xs)] hover:brightness-95',
@@ -23,11 +23,11 @@ export const buttonVariants = cva(
         link: 'border-transparent bg-transparent px-0 text-rf-action underline-offset-4 hover:text-rf-action-strong hover:underline',
       },
       size: {
-        default: 'h-8 min-h-8 px-3 text-[11px]',
-        sm: 'h-7 min-h-7 px-2 text-[10px] max-md:h-9 max-md:min-h-9',
-        md: 'h-8 min-h-8 px-3 text-[11px]',
-        lg: 'h-9 min-h-9 px-3.5 text-[11.5px]',
-        icon: 'h-8 w-8 p-0',
+        default: 'h-9 min-h-9 px-3.5 text-xs',
+        sm: 'h-8 min-h-8 px-3 text-[11px] max-md:h-9 max-md:min-h-9',
+        md: 'h-9 min-h-9 px-3.5 text-xs',
+        lg: 'h-10 min-h-10 px-4 text-xs',
+        icon: 'h-9 w-9 p-0',
       },
     },
     defaultVariants: {

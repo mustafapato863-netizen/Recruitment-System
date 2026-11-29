@@ -96,7 +96,7 @@ export class ApplicationFileController {
 
   /** Ticket 08: Server-resolved WhatsApp link for assigned recruiter/authorized user (no sent counter increment). */
   @Post(':id/whatsapp-link')
-  @RequirePermissions('APPLICATION_VIEW')
+  @RequirePermissions('APPLICATION_MOVE_STAGE')
   buildWhatsAppLink(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,

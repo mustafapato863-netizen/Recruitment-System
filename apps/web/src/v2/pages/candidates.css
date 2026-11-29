@@ -27,9 +27,9 @@
   clip: auto;
   white-space: normal;
   margin: 0;
-  font-size: 24px;
-  line-height: 1.25;
-  font-weight: 800;
+  font-size: var(--rf2-text-page);
+  line-height: var(--rf2-leading-page);
+  font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--rf2-ink);
 }

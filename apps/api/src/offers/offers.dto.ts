@@ -115,8 +115,8 @@ export class OfferDecisionDto {
 }
 
 export class UpdateOfferStatusDto {
-  @IsEnum(['Sent', 'Accepted', 'Declined', 'Withdrawn', 'Expired'])
-  status!: 'Sent' | 'Accepted' | 'Declined' | 'Withdrawn' | 'Expired';
+  @IsEnum(['Sent', 'Accepted', 'Declined', 'Withdrawn', 'Expired', 'Revised'])
+  status!: 'Sent' | 'Accepted' | 'Declined' | 'Withdrawn' | 'Expired' | 'Revised';
   @IsOptional() @IsString() reason?: string;
 }
 

@@ -14,6 +14,7 @@ import { ApplicationsService } from './applications.service';
 import {
   CreateApplicationDto,
   CreateApplicationNoteDto,
+  RequestInformationDto,
   UpdateApplicationStageDto,
   UpdateApplicationDto,
   ApplicationQueryDto,
@@ -120,6 +121,25 @@ export class ApplicationsController {
     @Body() body: UpdateApplicationStageDto,
   ) {
     return this.applicationsService.updateStage(
+      user.organizationId,
+      id,
+      user.userId,
+      body,
+      user,
+    );
+  }
+
+  @Post(':id/request-information')
+  @RequirePermissions('CANDIDATE_EDIT')
+  @AuditAction('APPLICATION_REQUEST_INFO')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'application', param: 'id' })
+  requestInformation(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: RequestInformationDto,
+  ) {
+    return this.applicationsService.requestInformation(
       user.organizationId,
       id,
       user.userId,

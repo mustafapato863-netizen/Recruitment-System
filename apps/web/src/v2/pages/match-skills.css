@@ -77,9 +77,9 @@
 
 .rf2-ms__title {
   margin: 0;
-  font-size: 24px;
-  line-height: 1.25;
-  font-weight: 800;
+  font-size: var(--rf2-text-page);
+  line-height: var(--rf2-leading-page);
+  font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--rf2-ink);
 }
@@ -97,15 +97,19 @@
 .rf2-ms__card,
 .rf2-ms__tabs,
 .rf2-ms__empty {
-  border: 1px solid var(--rf2-ms-line, rgba(226, 232, 240, 0.55));
-  background: var(--rf2-card);
-  box-shadow: var(--rf2-ms-shadow, 0 2px 10px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03));
+  border: 1px solid var(--rf2-glass-line, var(--rf2-ms-line));
+  outline: 1px solid var(--rf2-hair);
+  outline-offset: -1px;
+  background: var(--rf2-glass, var(--rf2-card));
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: var(--rf2-depth);
 }
 
 :where(:root[data-theme='dark'], html.dark, [data-theme='dark']) :is(.rf2-ms__job-card, .rf2-ms__toolbar, .rf2-ms__card, .rf2-ms__tabs, .rf2-ms__empty) {
-  background: var(--color-surface-elevated);
-  border-color: rgba(226, 232, 240, 0.22);
-  box-shadow: 0 4px 16px rgba(2, 6, 23, 0.32);
+  background: var(--rf2-glass);
+  border-color: var(--rf2-glass-line);
+  box-shadow: var(--rf2-depth);
 }
 
 .rf2-ms__job-card {
@@ -113,7 +117,7 @@
   flex-direction: column;
   gap: 16px;
   padding: 20px 22px;
-  border-radius: 14px;
+  border-radius: var(--rf2-radius-card);
 }
 
 .rf2-ms__job-head {

@@ -28,7 +28,7 @@ function getScoreTone(score: number, matchLevel: MatchLevel) {
       barBg: 'bg-emerald-600 dark:bg-emerald-500',
       barTrack: 'bg-emerald-100 dark:bg-emerald-950',
       label: 'High Match',
-      icon: 'sparkles',
+      icon: 'award',
     };
   }
   if (matchLevel === 'moderate' || score >= 60) {
@@ -197,7 +197,7 @@ export function CandidateFitScorecard({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                  <Icon name="sparkles" size={13} className="text-sky-600 dark:text-cyan-400" />
+                  <Icon name="target" size={13} className="text-sky-600 dark:text-cyan-400" />
                   Skills Match (40%)
                 </span>
                 <span className="text-xs font-black text-slate-900 dark:text-white">

@@ -121,7 +121,7 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
 
     // Entering an above-range salary shows warning but still allows advancing
     await user.type(screen.getByLabelText(/Expected salary/i), '18000');
-    expect(screen.getByTestId('salary-fit-status')).toHaveTextContent('Above vacancy salary range');
+    expect(screen.getByTestId('salary-fit-status')).toHaveTextContent('Overscale');
     await user.click(screen.getByRole('button', { name: 'Save and move to Interview' }));
 
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/screening', expect.objectContaining({

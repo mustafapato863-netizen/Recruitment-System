@@ -9,23 +9,28 @@ import './jobs.css';
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'ready'; job: JobDetail }
+  | { kind: 'ready'; job: JobDetail | null }
   | { kind: 'forbidden'; message?: string }
   | { kind: 'missing' }
   | { kind: 'error'; message: string };
 
 /**
- * Ticket 10: Full-page CV Upload & ATS Extraction workflow (/vacancies/:id/upload-cv).
- * Replaces the cramped drawer with a full-width page showing ATS extraction →
- * duplicate check → skills match → review & add to Applied, including certifications.
+ * Full-page CV Intake & First Decision workspace:
+ * - /vacancies/:id/upload-cv (preselected vacancy + requirements visible)
+ * - /candidates/upload-cv (vacancy-optional intake; choose a job after review or save to bank)
  */
 export function UploadCvPageV2() {
-  const { id = '' } = useParams();
+  const { id } = useParams();
   const navigate = useNavigate();
-  const [state, setState] = useState<State>({ kind: 'loading' });
+  const hasVacancyParam = Boolean(id);
+  const [state, setState] = useState<State>(hasVacancyParam ? { kind: 'loading' } : { kind: 'ready', job: null });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!id) {
+      setState({ kind: 'ready', job: null });
+      return;
+    }
     let live = true;
     setState({ kind: 'loading' });
     loadJobBoard(id)
@@ -48,10 +53,10 @@ export function UploadCvPageV2() {
     };
   }, [id, attempt]);
 
-  const backHref = `/vacancies/${encodeURIComponent(id)}`;
+  const backHref = id ? `/vacancies/${encodeURIComponent(id)}` : '/candidates';
 
   if (state.kind === 'loading') {
-    return <div className="rf2-jobs"><SkeletonV2 lines={6} label="Loading job for CV upload…" /></div>;
+    return <div className="rf2-jobs"><SkeletonV2 lines={6} label="Loading CV intake workspace…" /></div>;
   }
   if (state.kind === 'forbidden') {
     return (
@@ -87,32 +92,49 @@ export function UploadCvPageV2() {
   }
 
   const { job } = state;
-  const title = jobTitle(job);
-  const accepting = ACCEPTING_JOB_STATUSES.includes(job.status);
+  const title = job ? jobTitle(job) : 'Candidates';
+  const accepting = job ? ACCEPTING_JOB_STATUSES.includes(job.status) : true;
 
   return (
     <div className="rf2-jobs">
       <nav aria-label="Breadcrumb" className="rf2-crumbs">
-        <Link to="/vacancies">Open jobs</Link>
-        {' › '}
-        <Link to={backHref}>{title}</Link>
-        {' › '}
-        <span aria-current="page">Upload CVs</span>
+        {job ? (
+          <>
+            <Link to="/vacancies">Open jobs</Link>
+            {' › '}
+            <Link to={backHref}>{title}</Link>
+            {' › '}
+            <span aria-current="page">Upload CVs</span>
+          </>
+        ) : (
+          <>
+            <Link to="/candidates">Candidates</Link>
+            {' › '}
+            <span aria-current="page">Upload CVs</span>
+          </>
+        )}
       </nav>
 
-      <section className="rf2-panel rf2-jobhead" aria-label="Target job header">
+      <section className="rf2-panel rf2-jobhead" aria-label="CV intake header">
         <div className="rf2-jobhead__top">
           <div className="rf2-jobhead__id">
             <span className="rf2-jobhead__mark" aria-hidden="true"><BriefcaseBusiness /></span>
             <div className="rf2-jobhead__copy">
               <h1 className="rf2-jobhead__title">
-                Upload CVs — {title} <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} />
+                {job ? `Upload CVs — ${title}` : 'Upload CVs — Candidate Intake'}{' '}
+                {job ? <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} /> : null}
               </h1>
-              <p className="rf2-jobhead__meta">
-                {job.vacancyCode ? <span>{job.vacancyCode}</span> : null}
-                {job.department ? <span>{job.department}</span> : null}
-                {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
-              </p>
+              {job ? (
+                <p className="rf2-jobhead__meta">
+                  {job.vacancyCode ? <span>{job.vacancyCode}</span> : null}
+                  {job.department ? <span>{job.department}</span> : null}
+                  {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
+                </p>
+              ) : (
+                <p className="rf2-jobhead__meta">
+                  <span>Review extracted CVs, check bank duplicates, select a vacancy if ready, and record first decisions.</span>
+                </p>
+              )}
             </div>
           </div>
           <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={backHref}>
@@ -121,7 +143,7 @@ export function UploadCvPageV2() {
         </div>
       </section>
 
-      {!accepting ? (
+      {!accepting && job ? (
         <EmptyStateV2
           title="Job is not accepting new CVs"
           body={`This job is ${STATUS_LABEL[job.status].toLowerCase()}. Reopen it to add candidates.`}

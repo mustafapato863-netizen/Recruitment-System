@@ -577,6 +577,7 @@ export class VacancyCoreService {
     // Ticket 03: replacement requests do not require selecting a replaced employee.
     const replacedEmployeeId = openingType === 'Replacement' ? (input.replacedEmployeeId ?? null) : null;
     if (replacedEmployeeId) await this.assertReplacedEmployee(organizationId, replacedEmployeeId);
+    const nationalityPreference = await this.resolveNationalityPreferences(organizationId, input.nationalityPreference);
     const payload: CreateVacancyRequestInput = {
       organizationId,
       branchId: input.branchId,
@@ -586,7 +587,7 @@ export class VacancyCoreService {
       employmentType: input.employmentType ?? null,
       openingType,
       replacedEmployeeId,
-      nationalityPreference: input.nationalityPreference ?? [],
+      nationalityPreference,
       reason: input.reason ? await this.resolveOpeningReason(organizationId, input.reason, input.reasonNote) : null,
       budgetStatus: input.budgetStatus ?? null,
       budgetMin: input.budgetMin ?? null,
@@ -615,6 +616,36 @@ export class VacancyCoreService {
     await this.assertRequisitionRefs(organizationId, payload);
     if (payload.assignedEmployeeId) await this.assertAssigneeInTree(organizationId, actorUserId, payload.assignedEmployeeId);
     return this.repository.createRequest(payload);
+  }
+
+  /** Resolve preferred nationalities against MasterDataValue ('nationalities') when catalog is present. */
+  private async resolveNationalityPreferences(
+    organizationId: string,
+    values: string[] | null | undefined,
+  ): Promise<string[]> {
+    const cleaned = (values ?? []).map((v) => v.trim()).filter(Boolean);
+    if (cleaned.length === 0) return [];
+    const deduped = Array.from(new Map(cleaned.map((v) => [v.toLowerCase(), v])).values());
+    if (typeof this.prisma.masterDataValue?.findMany !== 'function') return deduped;
+    const rows = await this.prisma.masterDataValue.findMany({
+      where: { organizationId, category: 'nationalities', status: 'Active' },
+      select: { name: true },
+    });
+    if (rows.length === 0) return deduped;
+    const byKey = new Map(rows.map((r) => [r.name.trim().toLowerCase(), r.name.trim()]));
+    const resolved: string[] = [];
+    for (const item of deduped) {
+      const canonical = byKey.get(item.toLowerCase());
+      if (!canonical) {
+        throw new BadRequestException({
+          code: 'NATIONALITY_NOT_IN_LIST',
+          field: 'nationalityPreference',
+          message: `"${item}" is not an active nationality in master data.`,
+        });
+      }
+      resolved.push(canonical);
+    }
+    return resolved;
   }
 
   /**
@@ -709,12 +740,28 @@ export class VacancyCoreService {
     }
   }
 
+  private async assertDraftOwnerOrManager(
+    organizationId: string,
+    requesterId: string,
+    actor?: Pick<AuthUser, 'userId' | 'roleCodes'> | null,
+  ): Promise<void> {
+    if (!actor) return;
+    if (actor.userId === requesterId || actor.roleCodes.includes('ADMINISTRATOR')) return;
+    if (await this.isInReportingTree(organizationId, actor.userId, requesterId)) return;
+    throw new ForbiddenException({
+      code: 'FORBIDDEN',
+      message: 'Only the requester, their reporting manager, or an administrator can edit or submit this requisition.',
+    });
+  }
+
   async updateRequest(
     id: string,
     organizationId: string,
     input: UpdateVacancyRequestDto,
+    actor?: Pick<AuthUser, 'userId' | 'roleCodes'>,
   ): Promise<VacancyRequest> {
     const request = await this.requireRequest(id, organizationId);
+    await this.assertDraftOwnerOrManager(organizationId, request.requesterId, actor);
     if (request.status !== 'Draft' && request.status !== 'Changes Requested') {
       throw new ConflictException(`Request ${request.requestCode} cannot be updated from ${request.status}.`);
     }
@@ -731,7 +778,9 @@ export class VacancyCoreService {
     } else if (input.openingType === 'New position') {
       request.replacedEmployeeId = null;
     }
-    if (input.nationalityPreference !== undefined) request.nationalityPreference = input.nationalityPreference ?? [];
+    if (input.nationalityPreference !== undefined) {
+      request.nationalityPreference = await this.resolveNationalityPreferences(organizationId, input.nationalityPreference);
+    }
     if (input.reason !== undefined) {
       request.reason = input.reason ? await this.resolveOpeningReason(organizationId, input.reason, input.reasonNote) : null;
     }
@@ -768,8 +817,10 @@ export class VacancyCoreService {
     organizationId: string,
     actorUserId: string,
     action?: VacancyRequestActionDto,
+    actorRoleCodes: string[] = [],
   ): Promise<VacancyRequest> {
     const request = await this.requireRequest(id, organizationId);
+    await this.assertDraftOwnerOrManager(organizationId, request.requesterId, { userId: actorUserId, roleCodes: actorRoleCodes });
 
     if (request.status !== 'Draft' && request.status !== 'Changes Requested') {
       throw new ConflictException(
@@ -1219,10 +1270,19 @@ export class VacancyCoreService {
       throw new ForbiddenException('You are not authorized for the current approval step.');
     }
 
+    const trimmedComment = action?.comment?.trim() ?? '';
+    if ((outcome === 'Changes Requested' || outcome === 'Rejected') && trimmedComment.length < 3) {
+      throw new BadRequestException({
+        code: 'COMMENT_REQUIRED',
+        field: 'comment',
+        message: 'Provide a clear reason (at least 3 characters) when requesting changes or rejecting.',
+      });
+    }
+
     const now = new Date().toISOString();
 
     approval.status = outcome;
-    approval.comment = action.comment ?? null;
+    approval.comment = trimmedComment || null;
     approval.decidedAt = now;
     approval.assigneeUserId = actorUserId;
 
@@ -1731,6 +1791,34 @@ export class VacancyCoreService {
     }
 
     return { id, deactivated: true, status: 'Closed' };
+  }
+
+  async updateVacancyBlocker(
+    id: string,
+    organizationId: string,
+    dto: { reason?: string | null; ownerId?: string | null; nextAction?: string | null; targetDate?: string | null },
+    user?: AuthUser,
+  ): Promise<Vacancy> {
+    await this.assertVacancyVisible(organizationId, id, user);
+    if (!user) throw new ForbiddenException('Only the job owner or their manager can update a job blocker.');
+    await assertJobOwnerOrManager(this.prisma, organizationId, id, user.userId);
+    const reason = dto.reason?.trim() || null;
+    if (dto.ownerId) {
+      await this.repository.ensureUserInOrganization(organizationId, dto.ownerId);
+    }
+    await this.prisma.vacancy.update({
+      where: { id },
+      data: {
+        blockerReason: reason,
+        blockerOwnerId: reason ? (dto.ownerId ?? user.userId) : null,
+        blockerNextAction: reason ? (dto.nextAction?.trim() || null) : null,
+        blockerTargetDate: reason && dto.targetDate ? new Date(`${dto.targetDate.slice(0, 10)}T00:00:00Z`) : null,
+        blockerUpdatedAt: new Date(),
+      },
+    });
+    const updated = await this.repository.getVacancy(organizationId, id);
+    if (!updated) throw new NotFoundException(`Vacancy ${id} was not found.`);
+    return updated;
   }
 
   /** 404 unless the job exists in this organization. */

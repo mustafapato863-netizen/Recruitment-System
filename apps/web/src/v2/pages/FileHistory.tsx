@@ -458,7 +458,9 @@ function WhatsAppMessage({
     setWaError(null);
     try {
       const res = await requestWhatsAppLink(applicationId, { templateId: active.id });
-      window.open(res.waLink, '_blank', 'noopener,noreferrer');
+      const href = res.waLink || (res as { url?: string }).url;
+      if (!href) throw new Error('WhatsApp link could not be generated.');
+      window.open(href, '_blank', 'noopener,noreferrer');
     } catch (e) {
       setWaError(e instanceof ApiError || e instanceof Error ? e.message : 'Could not open WhatsApp for this candidate.');
     } finally {

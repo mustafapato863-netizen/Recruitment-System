@@ -71,7 +71,7 @@ export function ReassignDrawer({ from, reports, fileId, vacancyId, managerName, 
     <DrawerV2 open onClose={onClose} kicker="Reassign · primary recruiter" title={title}
       primaryAction={<ButtonV2 icon={<ArrowLeftRight />} loading={busy} disabled={busy || !from.files.length} onClick={() => jobOnly && !reviewing ? openReview() : void submit()}>{jobOnly ? reviewing ? 'Confirm redistribution' : 'Review redistribution' : 'Reassign'}</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" disabled={busy} onClick={jobOnly && reviewing ? () => setReviewing(false) : onClose}>{jobOnly && reviewing ? 'Back' : 'Cancel'}</ButtonV2>}
-      confirmClose={() => (!reason.trim() && !picked) || window.confirm('Discard this reassignment?')}>
+      dirty={Boolean(reason.trim() || picked)} discardBody="Discard this reassignment?">
       <div className="rf2-drawer-form rf2-reassign">
         {errs.form ? <p className="rf2-form-error" role="alert">{errs.form}</p> : null}
         {reviewing ? (

@@ -361,7 +361,7 @@ describe('Recruiter workflow integration (Tickets 01–08)', () => {
     expect(res).toEqual({ success: true, status: 'Declined' });
     expect(prismaMock.offerVersion.update).toHaveBeenCalledWith({
       where: { id: 'ver-2' },
-      data: { status: 'Declined' },
+      data: { status: 'Declined', declineReason: 'Accepted competing hospital offer' },
     });
     expect(noteCreate).toHaveBeenCalledWith({
       data: {

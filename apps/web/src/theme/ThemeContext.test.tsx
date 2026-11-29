@@ -14,24 +14,16 @@ describe('ThemeProvider', () => {
     document.documentElement.classList.remove('dark');
   });
 
-  it('defaults to Light and persists a Dark selection', async () => {
-    render(<ThemeProvider><ThemeProbe /></ThemeProvider>);
-    expect(screen.getByRole('button')).toHaveTextContent('light:light');
-    fireEvent.click(screen.getByRole('button'));
-    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-theme', 'dark'));
-    expect(document.documentElement).toHaveClass('dark');
-    expect(localStorage.getItem('recruitflow.theme')).toBe('dark');
-  });
-
-  it('synchronizes a valid theme change from another tab', async () => {
-    render(<ThemeProvider><ThemeProbe /></ThemeProvider>);
-    window.dispatchEvent(new StorageEvent('storage', { key: 'recruitflow.theme', newValue: 'dark' }));
-    await waitFor(() => expect(screen.getByRole('button')).toHaveTextContent('dark:dark'));
-  });
-
-  it('migrates the static v2 theme preference when the canonical key is absent', () => {
+  it('enforces Light mode even when toggled or when dark storage keys are present', async () => {
     localStorage.setItem('rf-theme', 'dark');
     render(<ThemeProvider><ThemeProbe /></ThemeProvider>);
-    expect(screen.getByRole('button')).toHaveTextContent('dark:dark');
+    expect(screen.getByRole('button')).toHaveTextContent('light:light');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    expect(document.documentElement).not.toHaveClass('dark');
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => expect(localStorage.getItem('recruitflow.theme')).toBe('light'));
+    expect(screen.getByRole('button')).toHaveTextContent('light:light');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'recruitflow.theme', newValue: 'dark' }));
+    expect(screen.getByRole('button')).toHaveTextContent('light:light');
   });
 });

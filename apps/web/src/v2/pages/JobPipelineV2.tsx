@@ -4,13 +4,13 @@ import { allowedReturn, usePageReturn, withReturnTo } from '../returnTarget';
 import { routeActor } from '../destinations';
 import { resolveSeat } from '../seat';
 import { useDndContext } from '@dnd-kit/core';
-import { ArrowRight, BriefcaseBusiness, Building2, CalendarDays, CircleAlert, CircleX, Clock, LayoutGrid, List, MoveRight, Pause, Play, RotateCw, Search, Sparkles, Upload } from 'lucide-react';
+import { ArrowRight, BriefcaseBusiness, Building2, CalendarDays, CircleAlert, CircleX, Clock, LayoutGrid, List, MoveRight, Pause, Play, RotateCw, Search, Upload, UserSearch } from 'lucide-react';
 import { Kanban, KanbanBoard, KanbanColumn, KanbanColumnContent, KanbanItem, KanbanItemHandle, KanbanOverlay, type KanbanMoveEvent } from '../../components/ui/kanban';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { patchApi } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  ACCEPTING_JOB_STATUSES, ADMIN_STATUS_TEXT, BOARD_LABEL, BOARD_STAGES, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, savePipelineSourceSet,
+  ACCEPTING_JOB_STATUSES, ADMIN_STATUS_TEXT, BOARD_LABEL, BOARD_STAGES, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, savePipelineSourceSet, updateJobBlocker,
   type AssignablePerson, type BoardApplication, type BoardStage, type JobBoard, type JobDetail,
 } from '../api/jobs';
 import { GATE_COPY, type GateCode } from '../api/gates';
@@ -89,6 +89,12 @@ export function JobPipelineV2() {
   const [moving, setMoving] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
   const [closedOpen, setClosedOpen] = useState(false);
+  const [blockerOpen, setBlockerOpen] = useState(false);
+  const [blockerReason, setBlockerReason] = useState('');
+  const [blockerNextAction, setBlockerNextAction] = useState('');
+  const [blockerTargetDate, setBlockerTargetDate] = useState('');
+  const [blockerBusy, setBlockerBusy] = useState(false);
+  const [blockerError, setBlockerError] = useState<string | null>(null);
   const { user } = useAuth();
   const jobsBackHref = allowedReturn(params.get('returnTo'), routeActor(resolveSeat(user), user)) ?? '/vacancies';
   const me = user ? { id: user.id, isAdmin: (user.roles ?? []).some((r) => r.code === 'ADMINISTRATOR') } : null;
@@ -222,7 +228,20 @@ export function JobPipelineV2() {
           <div className="rf2-jobhead__actions">
             {actions.includes('reopen') ? <ButtonV2 kind="tertiary" icon={<Play />} onClick={() => setDrawer('status')}>Reopen job</ButtonV2>
               : actions.length ? <ButtonV2 kind="tertiary" icon={<Pause />} onClick={() => setDrawer('status')}>Hold job</ButtonV2> : null}
-            <ButtonV2 kind="secondary" icon={<Sparkles />} onClick={() => setDrawer('suggest')}>Suggest from bank</ButtonV2>
+            <ButtonV2
+              kind="tertiary"
+              icon={<CircleAlert />}
+              onClick={() => {
+                setBlockerError(null);
+                setBlockerReason(job.blockerReason ?? '');
+                setBlockerNextAction(job.blockerNextAction ?? '');
+                setBlockerTargetDate(job.blockerTargetDate ? job.blockerTargetDate.slice(0, 10) : '');
+                setBlockerOpen((v) => !v);
+              }}
+            >
+              {job.blockerReason ? 'Edit blocker' : 'Record blocker'}
+            </ButtonV2>
+            <ButtonV2 kind="secondary" icon={<UserSearch />} onClick={() => setDrawer('suggest')}>Suggest from bank</ButtonV2>
             <ButtonV2 icon={<Upload />} onClick={() => navigate(`/vacancies/${encodeURIComponent(job.id)}/upload-cv`)} disabled={!accepting} aria-describedby={accepting ? undefined : 'import-why'}>Import CVs</ButtonV2>
             {!accepting ? <span id="import-why" className="rf2-sr-only">{job.status === 'On Hold' ? 'A held job takes no new applications.' : `A ${STATUS_LABEL[job.status].toLowerCase()} job takes no new applications.`}</span> : null}
           </div>
@@ -234,6 +253,74 @@ export function JobPipelineV2() {
           <div><dt>Gate blocked</dt><dd className="rf2-num" data-tone={blockedCount ? 'warning' : undefined}>{blockedCount}</dd></div>
         </dl>
         {job.status === 'On Hold' ? <p className="rf2-jobhead__note"><Clock aria-hidden="true" /> On hold{job.holdUntil ? ` until ${formatDay(`${job.holdUntil.slice(0, 10)}T12:00:00Z`)}` : ''}: new applications are paused. Scheduled interviews, sent offers, and joining commitments stay on My Work.</p> : null}
+        {job.blockerReason && !blockerOpen ? (
+          <p className="rf2-jobhead__note" data-testid="job-blocker-banner">
+            <CircleAlert aria-hidden="true" />
+            <span>
+              <strong>Vacancy blocker:</strong> {job.blockerReason}
+              {job.blockerNextAction ? ` · Next action: ${job.blockerNextAction}` : ''}
+              {job.blockerTargetDate ? ` · Target: ${formatDay(`${job.blockerTargetDate.slice(0, 10)}T12:00:00Z`)}` : ''}
+              {job.blockerOwnerName ? ` · Owner: ${job.blockerOwnerName}` : ''}
+            </span>
+          </p>
+        ) : null}
+        {blockerOpen ? (
+          <form
+            className="rf2-jobhead__note"
+            style={{ display: 'grid', gap: '0.75rem', alignItems: 'end', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setBlockerBusy(true);
+              setBlockerError(null);
+              try {
+                await updateJobBlocker(job.id, {
+                  reason: blockerReason.trim() || null,
+                  nextAction: blockerNextAction.trim() || null,
+                  targetDate: blockerTargetDate || null,
+                });
+                setBlockerOpen(false);
+                setToast({ tone: 'success', title: blockerReason.trim() ? 'Vacancy blocker saved' : 'Vacancy blocker cleared' });
+                reload();
+              } catch (err) {
+                setBlockerError(errorMessage(err, 'Could not update the vacancy blocker.'));
+              } finally {
+                setBlockerBusy(false);
+              }
+            }}
+          >
+            <InputV2 label="Job-wide blocker reason" placeholder="e.g. Awaiting salary band sign-off" value={blockerReason} onChange={(e) => setBlockerReason(e.target.value)} />
+            <InputV2 label="Next action" placeholder="e.g. Follow up with Finance" value={blockerNextAction} onChange={(e) => setBlockerNextAction(e.target.value)} />
+            <InputV2 label="Target date" type="date" value={blockerTargetDate} onChange={(e) => setBlockerTargetDate(e.target.value)} />
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <ButtonV2 type="submit" disabled={blockerBusy}>{blockerBusy ? 'Saving…' : 'Save blocker'}</ButtonV2>
+              {job.blockerReason ? (
+                <ButtonV2
+                  type="button"
+                  kind="tertiary"
+                  disabled={blockerBusy}
+                  onClick={async () => {
+                    setBlockerBusy(true);
+                    setBlockerError(null);
+                    try {
+                      await updateJobBlocker(job.id, { reason: null, nextAction: null, targetDate: null });
+                      setBlockerOpen(false);
+                      setToast({ tone: 'success', title: 'Vacancy blocker cleared' });
+                      reload();
+                    } catch (err) {
+                      setBlockerError(errorMessage(err, 'Could not clear the vacancy blocker.'));
+                    } finally {
+                      setBlockerBusy(false);
+                    }
+                  }}
+                >
+                  Clear blocker
+                </ButtonV2>
+              ) : null}
+              <ButtonV2 type="button" kind="secondary" disabled={blockerBusy} onClick={() => setBlockerOpen(false)}>Cancel</ButtonV2>
+            </div>
+            {blockerError ? <p role="alert" className="rf2-jtable__sub">{blockerError}</p> : null}
+          </form>
+        ) : null}
       </section>
 
       <div className="rf2-jobs__filters" role="search" aria-label="Filter candidates in this job">
@@ -464,6 +551,7 @@ function PipelineList({ title, apps, job, moving, onMove, pageReturn }: { title:
               <tr>
                 <th scope="col">Candidate</th>
                 <th scope="col">Stage</th>
+                <th scope="col">Owner</th>
                 <th scope="col">Status & signals</th>
                 <th scope="col">Next action</th>
                 <th scope="col">Move</th>
@@ -485,6 +573,7 @@ function PipelineList({ title, apps, job, moving, onMove, pageReturn }: { title:
                       {factLine ? <p className="rf2-jtable__sub">{factLine}</p> : null}
                     </td>
                     <td><StatusChip tone="neutral" label={stageLabel} /></td>
+                    <td>{app.primaryRecruiterName?.trim() || jobOwner(job)?.name || 'Unassigned'}</td>
                     <td><CardSignals app={app} /></td>
                     <td>{next ? <Link className="rf2-kcard__next" to={withReturnTo(cardFileHref(app), pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : '—'}</td>
                     <td><MoveMenu app={app} job={job} moving={moving === app.id} onMove={onMove} /></td>

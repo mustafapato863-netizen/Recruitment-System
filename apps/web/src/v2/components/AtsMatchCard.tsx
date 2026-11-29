@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Briefcase, CheckCircle2, ChevronDown, ChevronUp, FileSearch, Sparkles, XCircle } from 'lucide-react';
+import { AlertTriangle, Briefcase, CheckCircle2, ChevronDown, ChevronUp, FileSearch, RefreshCw, XCircle } from 'lucide-react';
 import { fetchApplicationAts } from '../api/ats';
 import type { AtsEvaluationResult } from '@recruitflow/contracts';
 import { ButtonV2 } from '../../components/v2/Button';
@@ -43,7 +43,7 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
     return (
       <section className="rf2-card rf2-ats-card" aria-label="ATS candidate evaluation">
         <div className="rf2-ats-card__loading">
-          <Sparkles className="rf2-ats-card__pulse-icon" aria-hidden="true" />
+          <RefreshCw className="rf2-ats-card__pulse-icon" aria-hidden="true" />
           <span>Evaluating candidate qualifications against JD criteria…</span>
         </div>
       </section>
@@ -80,7 +80,7 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
     <section className="rf2-card rf2-ats-card" aria-labelledby="ats-fit-heading">
       <header className="rf2-ats-card__header">
         <div className="rf2-ats-card__title-group">
-          <Sparkles className="rf2-ats-card__icon" aria-hidden="true" />
+          <FileSearch className="rf2-ats-card__icon" aria-hidden="true" />
           <h3 id="ats-fit-heading" className="rf2-card__title">ATS Fit & Requirement Analysis</h3>
         </div>
         <StatusChip tone={scoreTone} label={scoreLabel} />

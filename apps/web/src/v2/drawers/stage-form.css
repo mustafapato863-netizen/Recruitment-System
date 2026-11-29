@@ -11,9 +11,9 @@ html[data-ui='v2'] .rf2-stage-section__title svg { width: 17px; height: 17px; }
 html[data-ui='v2'] .rf2-stage-section__body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 html[data-ui='v2'] .rf2-stage-section__body > * { min-width: 0; max-width: 100%; }
 html[data-ui='v2'] .rf2-stage-form .rf2-gates { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--rf2-neutral-tint); }
-html[data-ui='v2'] .rf2-drawer .rf2-stage-form .rf2-stage-section .rf2-field__box { min-height: 44px; background: var(--rf2-card); border: 0; outline: none; box-shadow: none; }
+html[data-ui='v2'] .rf2-drawer .rf2-stage-form .rf2-stage-section .rf2-field__box { min-height: 44px; background: var(--rf2-well); border: 1px solid var(--rf2-well-border); outline: none; box-shadow: none; }
 html[data-ui='v2'] .rf2-drawer .rf2-stage-form .rf2-stage-section :is(input, select, textarea).rf2-field__control { min-width: 0; background: transparent; border: 0; outline: none; box-shadow: none; }
-html[data-ui='v2'] .rf2-drawer .rf2-stage-form .rf2-stage-section .rf2-field:focus-within .rf2-field__box { background: var(--rf2-neutral-tint); }
+html[data-ui='v2'] .rf2-drawer .rf2-stage-form .rf2-stage-section .rf2-field:focus-within .rf2-field__box { background: var(--color-surface-elevated); border-color: var(--rf2-action); box-shadow: var(--rf2-focus-ring); }
 html[data-ui='v2'] .rf2-drawer .rf2-stage-form .rf2-stage-section .rf2-field:focus-within > label { color: var(--stage-accent); font-weight: 700; }
 html[data-ui='v2'] .rf2-drawer .rf2-stage-form .rf2-stage-section .rf2-field:is([data-disabled], [data-readonly]) .rf2-field__box { background: var(--rf2-neutral-tint); color: var(--rf2-muted); }
 html[data-ui='v2'] .rf2-drawer .rf2-stage-form .rf2-stage-section .rf2-field[data-state='error'] .rf2-field__box { background: var(--rf2-danger-tint); }

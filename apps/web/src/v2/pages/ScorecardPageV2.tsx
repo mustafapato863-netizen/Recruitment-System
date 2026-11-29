@@ -44,10 +44,29 @@ export const SGH_EVALUATION_CRITERIA: readonly SghCriterionDef[] = [
 
 type CriterionState = { rating: number | null; notObserved: boolean; comment: string };
 
-function buildInitialCriteria(existing?: ScorecardItem): Record<string, CriterionState> {
+export function buildCriteriaDefs(jdCriteria?: string[] | null): SghCriterionDef[] {
+  const base: SghCriterionDef[] = [...SGH_EVALUATION_CRITERIA];
+  if (!Array.isArray(jdCriteria) || jdCriteria.length === 0) return base;
+  const seenNames = new Set(base.map((c) => c.name.trim().toLowerCase()));
+  jdCriteria.forEach((skill, idx) => {
+    const clean = skill?.trim();
+    if (!clean || seenNames.has(clean.toLowerCase())) return;
+    seenNames.add(clean.toLowerCase());
+    const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    base.push({
+      key: `jd_${slug || idx}`,
+      name: clean,
+      section: 'TECHNICAL',
+      category: 'SKILL',
+    });
+  });
+  return base;
+}
+
+function buildInitialCriteria(existing?: ScorecardItem, defs: readonly SghCriterionDef[] = SGH_EVALUATION_CRITERIA): Record<string, CriterionState> {
   const byKey = new Map((existing?.ratings ?? []).map((r) => [r.criterionKey, r]));
   const map: Record<string, CriterionState> = {};
-  for (const def of SGH_EVALUATION_CRITERIA) {
+  for (const def of defs) {
     const saved = byKey.get(def.key);
     map[def.key] = {
       rating: saved && !saved.notObserved && typeof saved.rating === 'number' ? saved.rating : null,
@@ -109,7 +128,8 @@ export function ScorecardPageV2() {
         const mine = cards
           .filter((c) => c.interviewerId === user?.id)
           .sort((a, b) => (b.revision ?? 1) - (a.revision ?? 1))[0];
-        setCriteria(buildInitialCriteria(mine));
+        const defs = buildCriteriaDefs(iv.jdTechnicalCriteria);
+        setCriteria(buildInitialCriteria(mine, defs));
         setOverallRating(mine?.overallRating ?? 0);
         setRecommendation((mine?.recommendation ?? 'Hire') as Recommendation);
         setDecisionSummary(mine?.decisionSummary ?? '');
@@ -156,13 +176,15 @@ export function ScorecardPageV2() {
     navigate(backHref);
   };
 
+  const criteriaDefs = useMemo(() => buildCriteriaDefs(interview?.jdTechnicalCriteria), [interview?.jdTechnicalCriteria]);
+
   const updateCriterion = (key: string, patch: Partial<CriterionState>) => {
     setCriteria((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
     setDirty(true);
   };
 
   const buildPayload = (status: 'Draft' | 'Submitted') => {
-    const criteriaRatings: ScorecardCriterionRating[] = SGH_EVALUATION_CRITERIA.flatMap((def) => {
+    const criteriaRatings: ScorecardCriterionRating[] = criteriaDefs.flatMap((def) => {
       const state = criteria[def.key];
       if (!state) return [];
       if (!state.notObserved && state.rating === null && !state.comment.trim()) return [];
@@ -318,7 +340,16 @@ export function ScorecardPageV2() {
               SGH Evaluation — {interview.title}
             </h1>
             <p className="rf2-file__meta rf2-file__sub">
-              {[interview.interviewType, interview.status, interview.locationUrl ? 'Online room link' : 'In-person / no link'].filter(Boolean).join(' · ')}
+              {[
+                interview.candidateName,
+                interview.positionTitle,
+                interview.vacancyCode,
+                interview.branchName,
+                interview.departmentName,
+                interview.interviewType,
+                interview.displayStatus ?? interview.status,
+                interview.locationUrl ? 'Online room link' : 'In-person / no link',
+              ].filter(Boolean).join(' · ')}
             </p>
           </div>
           <div className="rf2-file__identity-meta">
@@ -335,13 +366,16 @@ export function ScorecardPageV2() {
           <h2 id="panel-progress-h" className="rf2-card__title">Assigned panel progress</h2>
           <p className="rf2-file__muted">
             Every assigned interviewer must submit a scorecard before the application can advance.
+            {attendees.length > 0
+              ? ` ${attendees.filter((a) => a.userId && submittedByUser.has(a.userId)).length} of ${attendees.length} submitted (${attendees.filter((a) => !a.userId || !submittedByUser.has(a.userId)).length} outstanding).`
+              : ''}
           </p>
           <ul className="rf2-approvals" aria-label="Panel scorecards">
             {attendees.length === 0 ? (
               <li>No assigned interviewers recorded on this interview.</li>
             ) : (
               attendees.map((att, idx) => {
-                const name = att.displayName ?? att.name ?? 'Interviewer';
+                const name = att.displayName ?? att.userName ?? att.name ?? 'Interviewer';
                 const uid = att.userId ?? '';
                 const statusLabel = uid && submittedByUser.has(uid)
                   ? 'Submitted'
@@ -370,16 +404,16 @@ export function ScorecardPageV2() {
             <section className="rf2-card" aria-labelledby="hr-eval-h">
               <h2 id="hr-eval-h" className="rf2-card__title">1. HR & Behavioral Evaluation (SGH)</h2>
               <StageFormSection title="Core competencies" icon={Users}>
-                {SGH_EVALUATION_CRITERIA.filter((c) => c.section === 'HR').map(renderCriterionRow)}
+                {criteriaDefs.filter((c) => c.section === 'HR').map(renderCriterionRow)}
               </StageFormSection>
             </section>
 
             <section className="rf2-card" aria-labelledby="tech-eval-h">
               <h2 id="tech-eval-h" className="rf2-card__title">2. Technical & Role Competency Evaluation</h2>
               <StageFormSection title="Role competencies" icon={ClipboardCheck} tone="success">
-                {SGH_EVALUATION_CRITERIA.filter((c) => c.section === 'TECHNICAL').map(renderCriterionRow)}
+                {criteriaDefs.filter((c) => c.section === 'TECHNICAL').map(renderCriterionRow)}
                 <p className="rf2-file__muted" data-testid="observed-average">
-                  Observed ratings: {summary.observedCount} of {SGH_EVALUATION_CRITERIA.length}
+                  Observed ratings: {summary.observedCount} of {criteriaDefs.length}
                   {summary.notObservedCount > 0 ? ` (${summary.notObservedCount} marked Not observed, excluded from average)` : ''}
                   {summary.avg !== null ? ` · Average ${summary.avg} / 5` : ''}
                 </p>

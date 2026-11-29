@@ -57,6 +57,7 @@ export const SCREEN_ROUTE_GROUPS: readonly ScreenRouteGroup[] = [
     '/vacancies/:id/upload-cv',
     '/vacancies/:id/analytics',
     '/candidates',
+    '/candidates/upload-cv',
     '/candidates/compare',
     '/candidates/:id',
     '/candidates/:id/documents',

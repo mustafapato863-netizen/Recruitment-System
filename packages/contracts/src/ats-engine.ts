@@ -23,6 +23,7 @@ export interface JdCriteriaDefinition {
   workMode?: 'On-site' | 'Hybrid' | 'Remote';
   mustHaveSkills: Array<{ id: string; name: string; masterSkillId?: string | null }>;
   niceToHaveSkills: Array<{ id: string; name: string; masterSkillId?: string | null }>;
+  requiredCertifications?: string[];
   knockoutRules: JdKnockoutRule[];
   weights: {
     skills: number; // default 50
@@ -133,7 +134,8 @@ export interface CandidateJobRecommendation {
 export interface InterviewScorecardCriterionRating {
   criterionKey: string;
   criterionName: string;
-  category?: 'SKILL' | 'COMPETENCY' | 'REQUIREMENT';
-  rating: number; // 1-5
+  category?: 'SKILL' | 'COMPETENCY' | 'REQUIREMENT' | 'HR' | 'TECHNICAL';
+  rating: number | null; // 1-5, or null when notObserved
+  notObserved?: boolean;
   comment?: string | null;
 }

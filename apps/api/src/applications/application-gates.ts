@@ -1,7 +1,7 @@
 import { findActiveReason } from '../master-data/reason-lists';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@recruitflow/database';
-import { JOINING_CHECK_LABELS, JOINING_CHECK_TYPES, assertCanMarkJoined, resolveSnapshot, type JoiningCheckType } from '../hiring/joining-policy';
+import { BASE_JOINING_CHECK_TYPES, JOINING_CHECK_LABELS, JOINING_CHECK_TYPES, assertCanMarkJoined, resolveSnapshot, type JoiningCheckType } from '../hiring/joining-policy';
 
 export { JOINING_CHECK_LABELS, JOINING_CHECK_TYPES, type JoiningCheckType };
 
@@ -43,7 +43,7 @@ export function blocked(code: string, gate: string, message: string, missing: st
 /** Missing typed checks (types, e.g. ['CONTRACT']). */
 export async function missingJoiningChecks(tx: Pick<Tx, 'joiningCheck'>, applicationId: string): Promise<JoiningCheckType[]> {
   const done = await tx.joiningCheck.findMany({ where: { applicationId, verified: true }, select: { type: true } });
-  return JOINING_CHECK_TYPES.filter((t) => !done.some((d) => d.type === t));
+  return BASE_JOINING_CHECK_TYPES.filter((t) => !done.some((d) => d.type === t));
 }
 
 export async function assertJoiningChecks(tx: Pick<Tx, 'joiningCheck'>, applicationId: string): Promise<void> {
@@ -80,8 +80,8 @@ export async function assertStageGate(tx: Tx, application: { id: string; stage: 
       orderBy: { createdAt: 'desc' },
     });
     if (!note?.notes?.trim()) throw blocked(GATE_CODES.screenNote, 'screen-note', 'Interview needs a saved screen note.', ['screen note']);
-    // Ticket 11: require Expected Salary recorded during Screening before moving to Interview.
-    if (from === 'Screening' && 'expectedSalary' in note) {
+    // Ticket 11: require Expected Salary recorded during Screening before moving to Interview (including direct Applied -> Interview).
+    if ((from === 'Applied' || from === 'Screening') && 'expectedSalary' in note) {
       const hasExpectedSalary =
         (note.expectedSalary !== null && Number(note.expectedSalary) > 0) ||
         Boolean(
@@ -195,6 +195,10 @@ export interface GateState { gate: GateKey; code: string; met: boolean; missing:
  */
 export async function gateStates(
   tx: Pick<Tx, 'screeningLog' | 'interviewScorecard' | 'offerVersion' | 'joiningCheck'> & {
+    interview?: {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      findMany(args: unknown): Promise<any>;
+    };
     application?: {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       findMany(args: unknown): Promise<any>;
@@ -212,23 +216,48 @@ export async function gateStates(
     })
     : [];
   const required = new Map(profiles.map((row) => [row.id, resolveSnapshot(row.hiringCase?.requirementSnapshot, row.vacancy.position?.metadata).checks]));
-  const [notes, cards, offers, checks] = await Promise.all([
+  const [notes, cards, activeInterviews, offers, checks] = await Promise.all([
     tx.screeningLog.findMany({ where: { applicationId: { in: ids }, notes: { not: null } }, select: { applicationId: true, notes: true } }),
-    tx.interviewScorecard.findMany({ where: { status: 'Submitted', interview: { applicationId: { in: ids }, status: { not: 'Cancelled' } } }, select: { interview: { select: { applicationId: true } } } }),
+    tx.interviewScorecard.findMany({ where: { status: 'Submitted', interview: { applicationId: { in: ids }, status: { notIn: ['Cancelled', 'No-show'] } } }, select: { interview: { select: { applicationId: true } } } }),
+    typeof tx.interview?.findMany === 'function'
+      ? tx.interview.findMany({
+        where: { applicationId: { in: ids }, status: { notIn: ['Cancelled', 'No-show'] } },
+        select: {
+          applicationId: true,
+          attendees: { select: { userId: true } },
+          scorecards: { where: { status: 'Submitted' }, select: { interviewerId: true } },
+        },
+      })
+      : Promise.resolve([]),
     tx.offerVersion.findMany({ where: { status: 'Accepted', offer: { applicationId: { in: ids } } }, select: { offer: { select: { applicationId: true } } } }),
     tx.joiningCheck.findMany({ where: { applicationId: { in: ids }, verified: true }, select: { applicationId: true, type: true } }),
   ]);
   const noted = new Set(notes.filter((n) => n.notes?.trim()).map((n) => n.applicationId));
   const carded = new Set(cards.map((c) => c.interview.applicationId));
+  const interviewsByApp = new Map<string, Array<{ attendees: Array<{ userId: string }>; scorecards: Array<{ interviewerId: string }> }>>();
+  for (const iv of activeInterviews) {
+    const list = interviewsByApp.get(iv.applicationId) ?? [];
+    list.push(iv);
+    interviewsByApp.set(iv.applicationId, list);
+  }
   const accepted = new Set(offers.map((o) => o.offer.applicationId));
   for (const a of apps) {
+    const appInterviews = interviewsByApp.get(a.id);
+    const scorecardMet = appInterviews
+      ? appInterviews.length > 0 && appInterviews.every((iv) => {
+        const submitted = new Set(iv.scorecards.map((s) => s.interviewerId));
+        return iv.attendees.length > 0
+          ? iv.attendees.every((att) => submitted.has(att.userId))
+          : submitted.size > 0;
+      })
+      : carded.has(a.id);
     const done = new Set(checks.filter((c) => c.applicationId === a.id).map((c) => c.type));
-    const needed = required.get(a.id) ?? [...JOINING_CHECK_TYPES];
+    const needed = required.get(a.id) ?? [...BASE_JOINING_CHECK_TYPES];
     const missingChecks = needed.filter((t) => !done.has(t));
     const rejectedWithReason = a.stage === 'Rejected' && Boolean(a.rejectionReason?.trim());
     out.set(a.id, [
       { gate: 'screen-note', code: GATE_CODES.screenNote, met: noted.has(a.id), missing: noted.has(a.id) ? [] : ['screen note'] },
-      { gate: 'scorecard', code: GATE_CODES.scorecard, met: carded.has(a.id), missing: carded.has(a.id) ? [] : ['submitted scorecard'] },
+      { gate: 'scorecard', code: GATE_CODES.scorecard, met: scorecardMet, missing: scorecardMet ? [] : ['submitted scorecard'] },
       { gate: 'offer-accepted', code: GATE_CODES.offer, met: accepted.has(a.id), missing: accepted.has(a.id) ? [] : ['accepted offer'] },
       { gate: 'joining-checks', code: GATE_CODES.joining, met: missingChecks.length === 0, missing: [...missingChecks] },
       { gate: 'reject-reason', code: GATE_CODES.rejectReason, met: rejectedWithReason, missing: rejectedWithReason ? [] : ['reason'] },

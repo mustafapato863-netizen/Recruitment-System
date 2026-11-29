@@ -603,7 +603,7 @@ export function CandidateDetailPage() {
       actions={
         <>
           <Button variant="secondary" size="sm" onClick={() => setIsSuggestJobsOpen(true)}>
-            <Icon name="sparkles" size={13} />
+            <Icon name="target" size={13} />
             Find matching roles
           </Button>
           {canAssign ? <Button variant="primary" size="sm" onClick={() => setIsApplyModalOpen(true)}>

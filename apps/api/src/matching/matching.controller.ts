@@ -4,7 +4,7 @@ import type { AuthUser } from '@recruitflow/contracts';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { MatchingService } from './matching.service';
 import { AtsScoringService } from './ats-scoring.service';
-import { AddSkillEvidenceDto, DuplicateCheckDto } from './matching.dto';
+import { AddSkillEvidenceDto, DuplicateCheckDto, EvaluateRoleFitDto } from './matching.dto';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { TenantScopedGuard } from '../common/guards/tenant-scoped.guard';
@@ -47,6 +47,12 @@ export class MatchingController {
   @RequirePermissions('VACANCY_VIEW')
   compare(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query('candidateIds') candidateIds?: string) {
     return this.matching.compare(user, id, (candidateIds ?? '').split(','));
+  }
+
+  @Post('vacancies/:id/evaluate-fit')
+  @RequirePermissions('VACANCY_VIEW')
+  evaluateFit(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: EvaluateRoleFitDto) {
+    return this.matching.evaluateFitDraft(user, id, body);
   }
 
   @Post('candidates/duplicate-check')

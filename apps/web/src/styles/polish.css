@@ -130,21 +130,21 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 12px;
+  padding: 0 14px;
   border: 1px solid transparent;
-  border-radius: 11px;
-  background: var(--color-action);
+  border-radius: 999px;
+  background: var(--rf2-btn-primary-bg, var(--color-action));
   color: #fff;
-  box-shadow: none;
-  font-size: 11px;
-  font-weight: 750;
+  box-shadow: 0 6px 16px rgba(0, 121, 192, 0.28);
+  font-size: 12px;
+  font-weight: 700;
   text-decoration: none;
-  transition: filter var(--motion-fast);
+  transition: transform var(--motion-fast) var(--ease-soft), box-shadow var(--motion-fast) var(--ease-soft), filter var(--motion-fast);
 }
 
 .header-new-action:hover {
-  filter: saturate(1.08);
-  box-shadow: none;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(0, 121, 192, 0.36);
 }
 
 .quick-create {
@@ -159,13 +159,17 @@ body {
 .quick-create__menu {
   position: absolute;
   top: calc(100% + 10px);
-  right: 0;
+  inset-inline-end: 0;
   z-index: 65;
   width: 286px;
   padding: 7px;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 15px;
-  background: var(--color-surface-elevated);
+  border: 1px solid var(--glass-line);
+  outline: 1px solid var(--hair);
+  outline-offset: -1px;
+  border-radius: 20px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(24px) saturate(1.7);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
   box-shadow: var(--shadow-float);
 }
 

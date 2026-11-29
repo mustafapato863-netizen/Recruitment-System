@@ -14,11 +14,15 @@
 .rf-page-hero {
   position: relative;
   isolation: isolate;
-  padding: 1.1rem 1.2rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-card, 10px);
-  box-shadow: none;
+  padding: 1.25rem 1.4rem;
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  border: 1px solid var(--glass-line);
+  outline: 1px solid var(--hair);
+  outline-offset: -1px;
+  border-radius: var(--radius-xl, 20px);
+  box-shadow: var(--depth);
   overflow: hidden;
 }
 
@@ -30,13 +34,15 @@
 .rf-table-shell,
 .rf-elevated-card,
 .rf-metric-card {
-  border-color: var(--rf-page-border) !important;
-  box-shadow: var(--rf-page-shadow) !important;
+  border-color: var(--glass-line) !important;
+  box-shadow: var(--depth) !important;
 }
 
 .rf-panel,
 .rf-table-shell {
-  background: color-mix(in srgb, var(--color-surface) 96%, transparent) !important;
+  background: var(--glass) !important;
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
 }
 
 .rf-panel {
@@ -289,27 +295,24 @@
   position: relative;
   overflow: hidden;
   min-height: 116px;
-  border-radius: 1.1rem;
-  transition: border-color 160ms ease, background-color 160ms ease !important;
+  border-radius: var(--rf2-radius-kpi, 18px);
+  transition: border-color var(--motion-fast) var(--ease-soft), background-color var(--motion-fast) var(--ease-soft), box-shadow 0.28s var(--ease-soft), transform 0.28s var(--ease-soft) !important;
 }
 
 .rf-metric-card::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 2px;
-  background: linear-gradient(90deg, var(--color-action), var(--color-info), transparent 85%);
-  opacity: 0.7;
+  display: none;
 }
 
 .rf-metric-card:hover,
 .rf-elevated-card:hover {
-  border-color: color-mix(in srgb, var(--color-action) 45%, var(--color-border)) !important;
-  background-color: var(--color-surface-subtle);
+  border-color: var(--glass-line) !important;
+  background: var(--glass-strong) !important;
+  box-shadow: var(--depth-hover) !important;
+  transform: translateY(-2px);
 }
 
 .rf-elevated-card {
-  transition: border-color 160ms ease, background-color 160ms ease !important;
+  transition: border-color var(--motion-fast) var(--ease-soft), background-color var(--motion-fast) var(--ease-soft), box-shadow 0.28s var(--ease-soft), transform 0.28s var(--ease-soft) !important;
 }
 
 .rf-detail-hero {

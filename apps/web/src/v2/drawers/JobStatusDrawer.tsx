@@ -82,7 +82,7 @@ export function JobStatusDrawer({ job, initial, onClose, onDone }: { job: JobDet
 
   return (
     <DrawerV2 open onClose={onClose} kicker={`Job status · ${jobTitle(job)}`} title={allowed.includes('reopen') ? 'Reopen or close this job' : 'Hold or close this job'}
-      confirmClose={() => !note.trim() || window.confirm('Discard this change?')}
+      dirty={Boolean(note.trim())} discardBody="Discard this status change?"
       primaryAction={primary ? <ButtonV2 icon={primary === 'hold' ? <Pause /> : <Play />} loading={busy} onClick={() => void submit()}>{ACTION_LABEL[primary]}</ButtonV2> : undefined}
       secondaryAction={<>
         <ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>

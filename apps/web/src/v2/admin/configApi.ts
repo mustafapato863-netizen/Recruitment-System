@@ -92,11 +92,17 @@ export const saveTemplate = (ch: Channel, id: string | null, body: TemplateInput
 export const archiveTemplate = (ch: Channel, id: string) => deleteApi<unknown>(`${TPL_PATH[ch]}/${enc(id)}`);
 
 // ── Master data ──
-export interface CatalogValue { id: string; name: string; code?: string | null; status: string; version?: number; metadata?: Record<string, unknown> | null }
+export interface CatalogValue { id: string; name: string; code?: string | null; status: string; version?: number; timezone?: string | null; metadata?: Record<string, unknown> | null }
 export interface CatalogDef { category: string; title: string; hint: string }
 export const CATALOGS: CatalogDef[] = [
   { category: 'skills', title: 'Skills', hint: 'Skill library for matching and Compare' },
   { category: 'departments', title: 'Departments', hint: 'Owning department on a requisition' },
+  { category: 'branches', title: 'Branches & Sites', hint: 'Hospital branches and clinic locations' },
+  { category: 'nationalities', title: 'Nationalities', hint: 'Optional soft preference on requisitions and bank profiles' },
+  { category: 'opening-reasons', title: 'Opening reasons', hint: 'Structured reasons for opening a requisition' },
+  { category: 'screening-methods', title: 'Screening methods', hint: 'Agreed screening contact methods (Phone, Video, In person, WhatsApp)' },
+  { category: 'screening-outcomes', title: 'Screening outcomes', hint: 'Configured outcomes separated from salary comparison' },
+  { category: 'screening-next-actions', title: 'Screening next actions', hint: 'Recruiter next steps recorded at the end of screening' },
   { category: 'rejection-reasons', title: 'Rejection reasons', hint: 'Required on Reject and Withdrawn' },
   { category: 'hold-reasons', title: 'Hold reasons', hint: 'Required to put a job on hold' },
   { category: 'close-reasons', title: 'Close reasons', hint: 'Required to close a job' },
@@ -107,7 +113,14 @@ export async function fetchCatalog(category: string): Promise<CatalogValue[] | n
   try { return list(await getApi<CatalogValue[] | { data: CatalogValue[] }>(`/master-data/catalog/${enc(category)}`)); }
   catch (e) { const s = (e as { statusCode?: number })?.statusCode; if (s === 404 || s === 400) return null; throw e; }
 }
-export const addValue = (category: string, name: string) => postApi(`/master-data/catalog/${enc(category)}/batch`, { rows: [{ name }] });
+export const addValue = (category: string, name: string, extra?: { timezone?: string }) =>
+  postApi(`/master-data/catalog/${enc(category)}/batch`, {
+    rows: [{ name, ...(extra?.timezone?.trim() ? { timezone: extra.timezone.trim() } : {}) }],
+  });
+export const updateBranchTimezone = (v: CatalogValue, timezone: string | null) =>
+  postApi('/master-data/catalog/branches/batch', {
+    rows: [{ id: v.id, name: v.name, timezone: timezone?.trim() ?? '', ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}) }],
+  });
 /**
  * #21/#23 (B2-21, B2R-7): a deactivated catalog value is `Archived`, sent as DELETE /master-data/catalog/:category/:id
  * (→ {status:'Archived'}, nothing is deleted). PATCH only accepts 'Active'|'Inactive', so it never sends 'Inactive' for these.

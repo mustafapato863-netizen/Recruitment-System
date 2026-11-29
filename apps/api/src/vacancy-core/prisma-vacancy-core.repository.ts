@@ -223,7 +223,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async listVacancies(organizationId: string): Promise<Vacancy[]> {
     const vacancies = await this.prisma.vacancy.findMany({
       where: { organizationId },
-      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect },
+      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } } },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -233,7 +233,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async getVacancyByRequestId(organizationId: string, requestId: string): Promise<Vacancy | null> {
     const vacancy = await this.prisma.vacancy.findUnique({
       where: { vacancyRequestId: requestId },
-      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect },
+      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } } },
     });
 
     return vacancy && vacancy.organizationId === organizationId ? this.toVacancy(vacancy) : null;
@@ -242,7 +242,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async getVacancy(organizationId: string, id: string): Promise<Vacancy | null> {
     const vacancy = await this.prisma.vacancy.findUnique({
       where: { id },
-      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect },
+      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } } },
     });
 
     return vacancy && vacancy.organizationId === organizationId ? this.toVacancy(vacancy) : null;
@@ -355,6 +355,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         organization: true,
         branch: true,
         position: true,
+        blockerOwner: { select: { displayName: true } },
       },
     });
 
@@ -520,7 +521,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
 
     const saved = await transaction.vacancy.findUnique({
       where: { id: vacancy.id },
-      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect },
+      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } } },
     });
     if (!saved) {
       throw new Error(`Vacancy ${vacancy.id} disappeared during save.`);
@@ -609,7 +610,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
     };
   }
 
-  private toVacancy(vacancy: NonNullable<VacancyWithAssignments> & { vacancyRequest?: { requestedHeadcount: number; targetFillDate: Date | null } | null }): Vacancy {
+  private toVacancy(vacancy: NonNullable<VacancyWithAssignments> & { vacancyRequest?: { requestedHeadcount: number; targetFillDate: Date | null } | null; blockerOwner?: { displayName: string } | null }): Vacancy {
     const position = vacancy.position
       ? { id: vacancy.position.id, title: vacancy.position.title, code: vacancy.position.code }
       : null;
@@ -649,6 +650,12 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       requiredSkills: vacancy.requiredSkills ?? [],
       nationalityPreference: vacancy.nationalityPreference ?? [],
       minExperienceYears: vacancy.minExperienceYears ?? null,
+      blockerReason: vacancy.blockerReason ?? null,
+      blockerOwnerId: vacancy.blockerOwnerId ?? null,
+      blockerOwnerName: vacancy.blockerOwner?.displayName ?? null,
+      blockerNextAction: vacancy.blockerNextAction ?? null,
+      blockerTargetDate: toDateOnlyString(vacancy.blockerTargetDate),
+      blockerUpdatedAt: toIsoString(vacancy.blockerUpdatedAt),
       assignments: vacancy.assignments
         .filter((assignment) => assignment.isActive)
         .map((assignment) => this.toAssignment(assignment)),

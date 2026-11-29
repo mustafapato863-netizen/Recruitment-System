@@ -276,7 +276,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   const primaryLabel = willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to Interview' : 'Save screen';
   return (
     <DrawerV2 open onClose={onClose} kicker="Screen" title={`Log screen — ${candidateName(app)}`} subtitle={`${app.positionTitle ?? ''} · ${cursorRef.current.stage}`}
-      confirmClose={() => !notes.trim() || window.confirm('Discard the screen note?')}
+      dirty={Boolean(notes.trim())} discardBody="Discard your unsaved screen note?"
       primaryAction={<ButtonV2 kind={willReject ? 'danger' : 'primary'} onClick={() => submit()} loading={s.busy} disabled={draftBusy || draftBlocked}>{primaryLabel}</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <form className="rf2-drawer-form rf2-stage-form" onSubmit={submit} noValidate>
@@ -817,7 +817,8 @@ export function WaitingDrawer({ file, onClose, onDone, params }: DrawerProps) {
 export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
   const app = file.workspace.application;
   const offer = file.offer;
-  const approved = offer?.status === 'Approved';
+  const approved = offer?.status === 'Approved' || offer?.status === 'Sent';
+  const isResend = offer?.status === 'Sent';
   const savedJoiningDate = (currentVersion(offer)?.proposedJoiningDate ?? '').slice(0, 10);
   const channel: SendChannel = 'whatsapp';
   const [templates, setTemplates] = useState<OfferTemplate[] | null>(null);
@@ -866,6 +867,7 @@ export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
       const res = await sendOffer(offer.id, {
         channel,
         templateId,
+        ...(isResend ? { resend: true } : {}),
         ...(prepareOnly ? { prepareOnly: true } : {}),
         ...(dateChanged ? { proposedJoiningDate: isoDate(expectedJoiningDate.trim()) } : {}),
       });
@@ -913,7 +915,7 @@ export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
   }
   return (
     <DrawerV2 open onClose={onClose} kicker={`Offer · ${offer?.offerCode ?? ''}`} title={`Send offer — ${candidateName(app)}`}
-      primaryAction={<ButtonV2 onClick={() => void send(true)} loading={busy} disabled={!approved || !templateId || Boolean(templatesError)}>Prepare WhatsApp offer</ButtonV2>}
+      primaryAction={<ButtonV2 onClick={() => void send(true)} loading={busy} disabled={!approved || !templateId || Boolean(templatesError)}>{isResend ? 'Prepare WhatsApp resend' : 'Prepare WhatsApp offer'}</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form">
         <ul className="rf2-gates" aria-label="Before sending"><Gate ok={approved} label="The manager approved this version" hint="waiting on approval" /></ul>
@@ -1051,7 +1053,7 @@ export function PreHireDrawer({ file, onDone }: DrawerProps) {
   const status = file.hiring?.status ?? '';
   const canRecord = Boolean(user?.permissions?.includes('RECORD_ACTUAL_JOINING'));
   const waitingApproval = status === 'Pending Final Approval';
-  const awaiting = status === 'Awaiting Joining';
+  const awaiting = status === 'Awaiting Joining' || status === 'Postponed';
   const joined = cursorRef.current.stage === 'Joined' || status === 'Joined';
   const toggle = async (type: (typeof checks)[number]['type'], verified: boolean, expiryDate?: string, documentId?: string) => {
     setBusyType(type); setCheckErr(null);
@@ -1133,7 +1135,7 @@ export function PreHireDrawer({ file, onDone }: DrawerProps) {
         <StageFormSection title="Pre-hire assessment interview" icon={CalendarClock}>
           {(() => {
             const assessments = file.interviews.filter(
-              (i) => (i.stageContext === 'Pre-Hire' || i.interviewType === 'Assessment') && i.status !== 'Cancelled' && i.status !== 'No-show',
+              (i) => i.stageContext === 'Pre-Hire' && i.status !== 'Cancelled' && i.status !== 'No-show',
             );
             if (assessments.length === 0) {
               return (

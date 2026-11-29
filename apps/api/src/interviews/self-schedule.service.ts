@@ -21,6 +21,7 @@ import { PrismaService } from '../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { generateIcsCalendar } from './ics-generator';
+import { validateInterviewRoom } from './interview-rules';
 
 export interface SelfScheduleTokenPayload {
   applicationId: string;
@@ -131,6 +132,7 @@ export class SelfScheduleService {
       }
     }
 
+    const room = validateInterviewRoom({ locationUrl: input.locationUrl });
     const payload: SelfScheduleTokenPayload = {
       applicationId: app.id,
       organizationId,
@@ -138,7 +140,7 @@ export class SelfScheduleService {
       interviewType: input.interviewType,
       durationMinutes,
       attendeeUserIds,
-      locationUrl: input.locationUrl?.trim() || null,
+      locationUrl: room.locationUrl,
       expiresAt,
       nonce,
     };

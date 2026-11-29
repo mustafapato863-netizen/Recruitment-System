@@ -8,7 +8,6 @@ import { Button } from '../components/ui/Button';
 import { FormField } from '../components/ui/FormField';
 import { Input } from '../components/ui/Input';
 import { BorderGlow } from '../components/ui/BorderGlow';
-import { ThemeToggle } from '../components/ui/ThemeToggle';
 import { SghBrandEmblem, SghLogo } from '../design-system/brand/sgh-logo';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 
@@ -203,7 +202,7 @@ export function LoginPage() {
   };
 
   return (
-    <main className="relative isolate min-h-screen overflow-hidden bg-rf-canvas">
+    <main className="relative isolate min-h-screen overflow-hidden bg-[image:var(--rf-login-bg)] bg-rf-canvas">
       {isSubmitting && (
         <div
           className="fixed inset-0 flex items-center justify-center p-4"
@@ -213,46 +212,41 @@ export function LoginPage() {
           aria-label="Signing in"
         >
           <div
-            className="flex w-full max-w-sm flex-col items-center gap-2 rounded-3xl border border-rf-border-subtle px-8 py-8 text-center shadow-[var(--shadow-float)]"
-            style={{ background: 'var(--color-surface)' }}
+            className="flex w-full max-w-sm flex-col items-center gap-2 rounded-3xl border border-[var(--rf-login-card-border)] px-8 py-8 text-center shadow-[var(--rf-login-card-shadow)]"
+            style={{ background: 'var(--rf-login-card-bg)' }}
           >
             <SghBrandEmblem size={72} />
-            <p className="m-0 font-rf-heading text-xl font-extrabold text-rf-ink">Saudi German Health</p>
+            <p className="m-0 font-rf-heading text-xl font-bold text-[var(--rf-login-ink)]">Saudi German Health</p>
             <p className="m-0 text-sm font-medium text-rf-ink-muted">Signing in</p>
           </div>
         </div>
       )}
 
-      <ThemeToggle
-        className="fixed right-4 top-4 z-30 sm:right-6 sm:top-6"
-        showLabel
-      />
-
-      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1180px] items-center px-4 py-5 sm:px-6 lg:px-8">
+      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1140px] items-center px-4 py-6 sm:px-6 lg:px-8">
         <BorderGlow
-          borderRadius={16}
-          className="mx-auto w-full max-w-[1180px] rounded-2xl border border-rf-border-subtle shadow-[var(--shadow-float)] lg:min-h-[640px]"
-          backgroundColor="var(--color-surface)"
+          borderRadius={24}
+          className="mx-auto w-full max-w-[1060px] rounded-[24px] border border-[var(--rf-login-card-border)] shadow-[var(--rf-login-card-shadow)] lg:min-h-[620px]"
+          backgroundColor="var(--rf-login-card-bg)"
         >
-          <section className="flex-1 grid h-full w-full overflow-hidden rounded-2xl lg:grid-cols-[1.05fr_0.95fr]">
+          <section className="flex-1 grid h-full w-full overflow-hidden lg:grid-cols-[1.05fr_0.95fr]">
             {/* Brand / product story */}
-            <div className="relative hidden overflow-hidden border-r border-rf-border-subtle bg-rf-action-soft/45 p-8 lg:flex lg:flex-col lg:justify-between xl:p-10 h-full">
+            <div className="relative hidden overflow-hidden border-e border-[var(--rf-login-card-border)] bg-[image:var(--rf-login-brand-pane)] p-8 lg:flex lg:flex-col lg:justify-between xl:p-10 h-full">
               <div className="relative">
                 <div className="flex items-center gap-3.5">
                   <SghBrandEmblem size={52} />
-                  <div className="h-9 w-px bg-rf-border-subtle" aria-hidden="true" />
+                  <div className="h-9 w-px bg-[var(--rf-login-card-border)]" aria-hidden="true" />
                   <div>
-                    <p className="m-0 font-rf-heading text-[16px] font-extrabold tracking-[-0.02em] text-rf-ink">
+                    <p className="m-0 font-rf-heading text-[17px] font-bold tracking-[-0.02em] text-[var(--rf-login-ink)]">
                       RecruitFlow
                     </p>
-                    <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-rf-action">
+                    <p className="mt-0.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[var(--rf-login-subtitle)]">
                       Saudi German Health
                     </p>
                   </div>
                 </div>
 
                 <div className="mt-12 max-w-[500px]">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-rf-action/15 bg-rf-surface/75 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-rf-action shadow-sm">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-rf-action/20 bg-[var(--rf-login-card-bg)] px-3.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[var(--rf-login-subtitle)] shadow-2xs">
                     <span
                       className="h-1.5 w-1.5 rounded-full bg-rf-success"
                       aria-hidden="true"
@@ -260,7 +254,7 @@ export function LoginPage() {
                     Built for focused hiring teams
                   </div>
 
-                  <h2 className="mt-4 max-w-[500px] font-rf-heading text-[36px] font-extrabold leading-[1.08] tracking-[-0.04em] text-rf-ink xl:text-[40px]">
+                  <h2 className="mt-4 max-w-[500px] font-rf-heading text-[34px] font-bold leading-[1.1] tracking-[-0.035em] text-[var(--rf-login-ink)] xl:text-[38px]">
                     Move hiring forward with less operational noise.
                   </h2>
 
@@ -305,24 +299,24 @@ export function LoginPage() {
             </div>
 
             {/* Login */}
-            <div className="flex items-center justify-center p-5 sm:p-7 lg:p-9 xl:p-10 h-full bg-rf-surface/90">
+            <div className="flex items-center justify-center p-6 sm:p-8 lg:p-10 xl:p-12 h-full bg-[var(--rf-login-card-bg)]">
               <div className="w-full max-w-[420px]">
                 {/* Mobile brand */}
                 <div className="mb-6 flex items-center gap-3 lg:hidden">
                   <SghLogo size="sm" variant="horizontal" showSubtitle={false} />
-                  <div className="h-5 w-px bg-rf-border-subtle mx-1" aria-hidden="true" />
+                  <div className="h-5 w-px bg-[var(--rf-login-card-border)] mx-1" aria-hidden="true" />
                   <div>
-                    <p className="m-0 font-rf-heading text-[14px] font-extrabold text-rf-ink">
+                    <p className="m-0 font-rf-heading text-[15px] font-bold text-[var(--rf-login-ink)]">
                       RecruitFlow
                     </p>
-                    <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.11em] text-rf-ink-muted">
+                    <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-[var(--rf-login-subtitle)]">
                       Talent Operations
                     </p>
                   </div>
                 </div>
 
                 <header className="mb-6">
-                  <div className="mb-3.5 inline-flex items-center gap-2 rounded-full border border-rf-action/20 bg-rf-action-soft px-3 py-1 text-[10.5px] font-bold text-rf-action shadow-2xs">
+                  <div className="mb-3.5 inline-flex items-center gap-2 rounded-full border border-rf-action/20 bg-rf-action-soft px-3 py-1 text-[11px] font-bold text-[var(--rf-login-subtitle)]">
                     <span
                       className="h-2 w-2 rounded-full bg-rf-success"
                       aria-hidden="true"
@@ -330,11 +324,11 @@ export function LoginPage() {
                     <span>Saudi German Health • Secure Workspace</span>
                   </div>
 
-                  <h1 className="font-rf-heading text-[28px] font-extrabold tracking-[-0.04em] text-rf-ink sm:text-[32px]">
+                  <h1 className="font-rf-heading text-[28px] font-bold tracking-[-0.03em] text-[var(--rf-login-ink)] sm:text-[32px]">
                     Welcome back
                   </h1>
 
-                  <p className="mt-2 max-w-[390px] text-[13px] leading-6 text-rf-ink-muted">
+                  <p className="mt-2 max-w-[390px] text-[13.5px] leading-6 text-rf-ink-muted">
                     Enter your work credentials to continue to your recruiting
                     workspace.
                   </p>
@@ -458,7 +452,7 @@ export function LoginPage() {
                   </div>
 
                   <Button
-                    className="sgh-btn-gradient mt-1 h-12 w-full rounded-xl text-[13px] font-bold"
+                    className="mt-1 h-12 w-full rounded-full border-transparent bg-[image:var(--rf-login-btn-grad)] text-[14px] font-bold shadow-[var(--rf-login-btn-shadow)]"
                     type="submit"
                     variant="primary"
                     size="lg"

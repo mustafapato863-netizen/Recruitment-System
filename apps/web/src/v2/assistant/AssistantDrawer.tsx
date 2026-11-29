@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, Bot, RefreshCw, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Compass, RefreshCw, Send, X } from 'lucide-react';
 import type {
   AssistantActionLink,
   AssistantAnswerMode,
@@ -266,7 +266,7 @@ export function AssistantDrawer({
         <header className="rf2-assistant-header">
           <div className="rf2-assistant-title-wrap">
             <span className="rf2-assistant-emblem" aria-hidden="true">
-              <Bot size={18} />
+              <Compass size={18} />
             </span>
             <div>
               <h2 id={titleId} className="rf2-assistant-title">
@@ -275,7 +275,7 @@ export function AssistantDrawer({
               <div className="rf2-assistant-meta">
                 <span className="rf2-assistant-badge">{SEAT_DISPLAY[seat]}</span>
                 <span className={`rf2-assistant-badge${mode === 'llm' ? ' rf2-assistant-badge--live' : ''}`}>
-                  <Sparkles size={12} aria-hidden="true" />
+                  <BookOpen size={12} aria-hidden="true" />
                   {mode === 'llm' ? 'AI Guide' : 'Verified Guide Search'}
                 </span>
               </div>

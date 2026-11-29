@@ -1,11 +1,12 @@
 import { useEffect, useState, useRef, type ChangeEvent } from 'react';
 import {
+  FileSearch,
   FileText,
   Upload,
   CircleCheck,
   Lock,
   Plus,
-  Sparkles,
+  Tags,
   ShieldCheck,
   Scale,
   AlertTriangle,
@@ -417,7 +418,7 @@ export function JdReviewDrawer({
                     type="button"
                     kind="secondary"
                     size="sm"
-                    icon={<Sparkles size={14} className="text-[var(--rf2-action)]" />}
+                    icon={<FileSearch size={14} className="text-[var(--rf2-action)]" />}
                     loading={analyzingText}
                     disabled={!jdText.trim()}
                     onClick={() => void handleExtractFromText()}
@@ -502,7 +503,7 @@ export function JdReviewDrawer({
           <div className="rounded-2xl border border-[var(--rf2-divider)] bg-[var(--rf2-card)] p-4 shadow-sm">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <Sparkles className="text-[var(--rf2-action)]" size={18} />
+                <Tags className="text-[var(--rf2-action)]" size={18} />
                 <h3 className="text-sm font-bold text-[var(--rf2-ink)] m-0">Nice-to-Have Skills (Preferred)</h3>
               </div>
               <span className="text-[11px] font-semibold text-[var(--rf2-muted)]">

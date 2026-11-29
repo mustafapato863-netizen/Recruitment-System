@@ -13,7 +13,7 @@ export class CreateOrganizationDto {
 
 export class CreateBranchDto {
   @IsString()
-  @IsIn(['EGY', 'UAE'])
+  @IsIn(['EGY', 'UAE', 'SAU'])
   @IsOptional()
   country?: string;
 
@@ -28,6 +28,11 @@ export class CreateBranchDto {
   @IsString()
   @IsOptional()
   city?: string;
+
+  @IsString()
+  @MaxLength(80)
+  @IsOptional()
+  timezone?: string;
 }
 
 export class CreatePositionDto {
@@ -70,8 +75,13 @@ export class MasterDataBatchRowDto {
 
   @IsOptional()
   @IsString()
-  @IsIn(['EGY', 'UAE'])
+  @IsIn(['EGY', 'UAE', 'SAU'])
   country?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  timezone?: string | null;
 
   @IsOptional()
   @IsObject()

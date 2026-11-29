@@ -15,10 +15,10 @@ const COMMON = ['/profile', '/notifications', '/search'];
 
 /** Path prefixes per seat ("/x" allows "/x" and "/x/…"). Keep in step with navConfig + the v2 pages. */
 export const SEAT_DESTINATIONS: Record<Seat, string[]> = {
-  employee: ['/offers/:id', '/my-work', '/my-result', '/interviews', '/interviews/:id/scorecard', '/reports', '/vacancies', '/vacancies/:id', '/vacancies/:id/upload-cv', '/candidates', '/candidates/compare', '/applications/:id', '/applications/:id/screening', '/sourcing-match'],
+  employee: ['/offers/:id', '/my-work', '/my-result', '/interviews', '/interviews/:id/scorecard', '/reports', '/vacancies', '/vacancies/:id', '/vacancies/:id/upload-cv', '/candidates', '/candidates/upload-cv', '/candidates/compare', '/applications/:id', '/applications/:id/screening', '/sourcing-match'],
   // '/interviews/:id' stays for the Manager's own scorecard (Team work → Waiting on you → Submit scorecard).
   // v2 default: '/vacancy-requests' is the list only (the drawers carry ?req= / ?req=new); detail and create URLs redirect.
-  manager: ['/offers/:id', '/my-work', '/team-work', '/vacancy-requests', '/approvals', '/team-interviews', '/interviews/:id/scorecard', '/reports', '/applications/:id', '/applications/:id/screening', '/vacancies', '/vacancies/:id', '/vacancies/:id/upload-cv', '/candidates', '/joinings'],
+  manager: ['/offers/:id', '/my-work', '/team-work', '/vacancy-requests', '/approvals', '/team-interviews', '/interviews/:id/scorecard', '/reports', '/applications/:id', '/applications/:id/screening', '/vacancies', '/vacancies/:id', '/vacancies/:id/upload-cv', '/candidates', '/candidates/upload-cv', '/joinings'],
   admin: ['/users', '/roles', '/licenses', '/pipeline-settings', '/master-data', '/email-templates', '/whatsapp-templates', '/reports', '/audit-log', '/integrations'],
 };
 

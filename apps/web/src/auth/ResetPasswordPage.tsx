@@ -8,7 +8,6 @@ import { FormField } from '../components/ui/FormField';
 import { Input } from '../components/ui/Input';
 import { AtmosphericBackground } from '../components/ui/AtmosphericBackground';
 import { BorderGlow } from '../components/ui/BorderGlow';
-import { ThemeToggle } from '../components/ui/ThemeToggle';
 import { SghLogo } from '../design-system/brand/sgh-logo';
 
 export function ResetPasswordPage() {
@@ -59,7 +58,6 @@ export function ResetPasswordPage() {
   return (
     <main className="relative isolate min-h-screen overflow-hidden bg-rf-canvas">
       <AtmosphericBackground className="z-0" variant="auth" />
-      <ThemeToggle className="fixed right-4 top-4 z-30" showLabel />
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[520px] items-center px-4 py-8">
         <BorderGlow animated borderRadius={24} className="w-full shadow-[var(--shadow-float)] backdrop-blur-xl bg-rf-surface/90" backgroundColor="var(--color-surface)">
           <div className="p-8 sm:p-10">

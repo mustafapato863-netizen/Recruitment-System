@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Briefcase, CircleCheck, Clock, FileText, Info, Play, Plus, Save, Sparkles, Target, Upload, X } from 'lucide-react';
+import { Briefcase, CircleCheck, Clock, FileSearch, FileText, Info, Play, Plus, Save, Target, Upload, X } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, InputV2, SelectV2, StatusChip, TextareaV2 } from '../../components/v2';
 import { getApi, postApi } from '../../api/client';
 import { parseJobDescriptionFile } from '../../utils/jdParser';
@@ -11,21 +11,27 @@ import {
   TARGET_UPDATE_LIVE, titleOf, updateRequisition, updateTarget, uploadRequisitionJd, EMPLOYMENT_TYPES, OPENING_TYPES, type CancellationImpact, type Grade, type Person, type ReqContext, type ReqFields, type Requisition,
 } from '../api/requisitions';
 
-type Errs = Partial<Record<'positionId' | 'branchId' | 'seats' | 'dueDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'form' | 'openingType' | 'employmentType' | 'openingReason' | 'reasonNote' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod' | 'approvalManagerMissing', string>>;
+type Errs = Partial<Record<'positionId' | 'branchId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'form' | 'openingType' | 'employmentType' | 'openingReason' | 'reasonNote' | 'budgetStatus' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod' | 'qualifications' | 'approvalManagerMissing', string>>;
 /** reqError → drawer errors: inline field messages (#23) plus whatever the banner keeps. */
 type ReqForm = {
-  positionId: string; branchId: string; seats: string; dueDate: string; departmentId: string; gradeId: string; assignee: string; notes: string;
+  positionId: string; branchId: string; seats: string; dueDate: string; recruitmentTiming: 'After Approval' | 'Deferred'; plannedOpenDate: string; targetStartDate: string;
+  departmentId: string; gradeId: string; assignee: string; notes: string; qualifications: string;
   openingType: string; employmentType: string; reason: string; reasonNote: string; nationalityPreference: string[];
-  budgetMin: string; budgetMax: string; budgetCurrency: string; budgetPeriod: string;
+  budgetStatus: string; budgetMin: string; budgetMax: string; budgetCurrency: string; budgetPeriod: string;
 };
 const formFromJson = (raw: string): ReqForm => {
   const value: unknown = JSON.parse(raw);
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const text = (key: keyof ReqForm) => typeof record[key] === 'string' ? record[key] : '';
   return {
-    positionId: text('positionId'), branchId: text('branchId'), seats: text('seats'), dueDate: text('dueDate'), departmentId: text('departmentId'), gradeId: text('gradeId'), assignee: text('assignee'), notes: text('notes'),
+    positionId: text('positionId'), branchId: text('branchId'), seats: text('seats'), dueDate: text('dueDate'),
+    recruitmentTiming: record.recruitmentTiming === 'Deferred' ? 'Deferred' : 'After Approval',
+    plannedOpenDate: text('plannedOpenDate'), targetStartDate: text('targetStartDate'),
+    departmentId: text('departmentId'), gradeId: text('gradeId'), assignee: text('assignee'), notes: text('notes'),
+    qualifications: text('qualifications'),
     openingType: text('openingType') || 'New position', employmentType: text('employmentType'), reason: text('reason'), reasonNote: text('reasonNote'),
     nationalityPreference: Array.isArray(record.nationalityPreference) ? (record.nationalityPreference as unknown[]).filter((v): v is string => typeof v === 'string') : [],
+    budgetStatus: text('budgetStatus') || 'Budgeted',
     budgetMin: text('budgetMin'), budgetMax: text('budgetMax'), budgetCurrency: text('budgetCurrency') || 'EGP', budgetPeriod: text('budgetPeriod') || 'Monthly',
   };
 };
@@ -72,10 +78,16 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
   const editable = !req || isEditable(req.status);
   const [f, setF] = useState<ReqForm>({
     positionId: req?.positionId ?? '', branchId: req?.branchId ?? '', seats: String(req?.requestedHeadcount ?? 1),
-    dueDate: req ? dueOf(req) ?? '' : '', departmentId: req?.departmentId ?? '', gradeId: req?.gradeId ?? '', assignee: req?.assignedEmployeeId ?? req?.primaryRecruiter?.id ?? '', notes: req?.justification ?? '',
+    dueDate: req ? dueOf(req) ?? '' : '',
+    recruitmentTiming: req?.recruitmentTiming === 'Deferred' ? 'Deferred' : 'After Approval',
+    plannedOpenDate: req?.plannedOpenDate ? req.plannedOpenDate.slice(0, 10) : '',
+    targetStartDate: req?.targetStartDate ? req.targetStartDate.slice(0, 10) : '',
+    departmentId: req?.departmentId ?? '', gradeId: req?.gradeId ?? '', assignee: req?.assignedEmployeeId ?? req?.primaryRecruiter?.id ?? '', notes: req?.justification ?? '',
+    qualifications: req?.qualifications ?? '',
     // Tickets 01–03: opening kind (no replaced employee picker), hiring type, reason, optional nationality preference, salary range.
     openingType: req?.openingType ?? 'New position', employmentType: req?.employmentType ?? '',
     reason: req?.reason ?? '', reasonNote: '', nationalityPreference: req?.nationalityPreference ?? [],
+    budgetStatus: req?.budgetStatus ?? 'Budgeted',
     budgetMin: req?.budgetMin != null ? String(req.budgetMin) : '',
     budgetMax: req?.budgetMax != null ? String(req.budgetMax) : '',
     budgetCurrency: req?.budgetCurrency ?? 'EGP',
@@ -268,6 +280,10 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
     if (!Number.isInteger(seats) || seats < 1) e.seats = 'At least 1 seat.';
     if (mode !== 'draft' && !f.dueDate) e.dueDate = 'Required — a requisition needs a due date.';
     else if (f.dueDate && f.dueDate < cairoToday()) e.dueDate = 'Pick today or a later day.';
+    if (f.recruitmentTiming === 'Deferred') {
+      if (!f.plannedOpenDate) e.plannedOpenDate = 'Planned opening date is required for deferred hiring.';
+      else if (f.dueDate && f.dueDate < f.plannedOpenDate) e.dueDate = 'Target fill date must be on or after the planned opening date.';
+    }
     // Ticket 01: validate salary range whenever entered, and require min/max/currency on submission.
     const rawMin = f.budgetMin.trim();
     const rawMax = f.budgetMax.trim();
@@ -297,9 +313,13 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
       branchId: f.branchId,
       requestedHeadcount: seats,
       dueDate: f.dueDate || null,
+      recruitmentTiming: f.recruitmentTiming,
+      plannedOpenDate: f.recruitmentTiming === 'Deferred' ? (f.plannedOpenDate || null) : null,
+      targetStartDate: f.targetStartDate || null,
       gradeId: f.gradeId || null,
       assignedEmployeeId: f.assignee || null,
       justification: f.notes.trim() || null,
+      qualifications: f.qualifications.trim() || null,
       employmentType: f.employmentType || null,
       openingType: f.openingType,
       // Ticket 03: omit replacedEmployeeId for Replacement so existing historical values stay intact on edit.
@@ -307,6 +327,7 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
       nationalityPreference: f.nationalityPreference,
       reason: f.reason || null,
       reasonNote: f.reason === OTHER_REASON ? f.reasonNote.trim() || null : null,
+      budgetStatus: f.budgetStatus || null,
       ...(hasSalary ? {
         budgetMin: minVal !== null ? Math.round(minVal) : null,
         budgetMax: maxVal !== null ? Math.round(maxVal) : null,
@@ -423,7 +444,10 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
   // Ticket 16: nobody can approve/decide their own submitted requisition.
   const isOwnSubmission = Boolean(meId && req && (req.requesterId === meId || req.submittedById === meId));
   const canActOnPending = pending && canDecide && !isOwnSubmission;
-  const isDirty = editable && (JSON.stringify(f) !== initial || uploadedJdFile !== null);
+  const canCancel = !!req && status !== 'Cancelled' && status !== 'Rejected';
+  const isDirty = (editable && (JSON.stringify(f) !== initial || uploadedJdFile !== null))
+    || (canActOnPending && decisionNote.trim().length > 0)
+    || (canCancel && (Boolean(reason.trim()) || Boolean(cancelNote.trim())));
   const requestClose = () => {
     if (!isDirty) {
       onClose();
@@ -431,7 +455,6 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
     }
     setConfirmDiscardOpen(true);
   };
-  const canCancel = !!req && status !== 'Cancelled' && status !== 'Rejected';
   const loadedImpact = impact && impact !== 'unavailable' ? impact : null;
   const blockedClose = !!loadedImpact && !loadedImpact.canClose;
   const cancelDetail = loadedImpact
@@ -505,7 +528,7 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
             <div className="rf2-req__extract-head">
               <div className="rf2-req__extract-title-group">
                 <span className="rf2-req__extract-icon-badge" aria-hidden="true">
-                  <Sparkles size={14} />
+                  <FileSearch size={14} />
                 </span>
                 <h3 className="rf2-req__extract-title">Extract requirements from JD</h3>
               </div>
@@ -687,11 +710,22 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
             {(grades ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           </SelectV2>
         </div>
-        <div className="rf2-req__section-title">Headcount &amp; Target Timeline</div>
+        <div className="rf2-req__section-title">Headcount, Seats &amp; Timing</div>
         <div className="rf2-req__row">
           <InputV2 label="Seats" required type="number" min={1} value={f.seats} onChange={(e) => set('seats')(e.target.value)} error={errs.seats} disabled={ro} />
           <InputV2 label="Due date" required type="date" min={cairoToday()} value={f.dueDate} onChange={(e) => set('dueDate')(e.target.value)} error={errs.dueDate} disabled={ro}
             hint={!f.dueDate && !ro ? 'Required before submitting or activating. Incomplete drafts can still be saved.' : undefined} id="req-due" />
+        </div>
+        <div className="rf2-req__row">
+          <SelectV2 label="Recruitment timing" value={f.recruitmentTiming} onChange={(e) => setF((x) => ({ ...x, recruitmentTiming: e.target.value as 'After Approval' | 'Deferred', plannedOpenDate: e.target.value === 'Deferred' ? x.plannedOpenDate : '' }))} disabled={ro}>
+            <option value="After Approval">Open immediately after approval</option>
+            <option value="Deferred">Deferred planned opening date</option>
+          </SelectV2>
+          {f.recruitmentTiming === 'Deferred' ? (
+            <InputV2 label="Planned opening date" required type="date" min={cairoToday()} value={f.plannedOpenDate} onChange={(e) => set('plannedOpenDate')(e.target.value)} error={errs.plannedOpenDate} disabled={ro} />
+          ) : (
+            <InputV2 label="Target start date (optional)" type="date" value={f.targetStartDate} onChange={(e) => set('targetStartDate')(e.target.value)} error={errs.targetStartDate} disabled={ro} />
+          )}
         </div>
         <span id="req-due-why" className="rf2-sr-only">Activation is disabled until a due date is set.</span>
         {/* Tickets 01–03: opening type (no replaced employee picker), employment type, reason, optional nationality preference. */}
@@ -734,6 +768,13 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
         ) : null}
         <div className="rf2-req__section-title">Compensation (Salary Range)</div>
         <div className="rf2-req__row">
+          <SelectV2 label="Budget status" value={f.budgetStatus} onChange={(e) => set('budgetStatus')(e.target.value)} error={errs.budgetStatus} disabled={ro}
+            hint={f.budgetStatus === 'Unbudgeted' ? 'Unbudgeted roles route through executive offer approval.' : undefined}>
+            <option value="Budgeted">Budgeted</option>
+            <option value="Unbudgeted">Unbudgeted</option>
+          </SelectV2>
+        </div>
+        <div className="rf2-req__row">
           <InputV2 label="Minimum salary" type="number" min={1} value={f.budgetMin} onChange={(e) => set('budgetMin')(e.target.value)} error={errs.budgetMin} disabled={ro}
             hint={!ro ? 'Required on submission.' : undefined} />
           <InputV2 label="Maximum salary" type="number" min={1} value={f.budgetMax} onChange={(e) => set('budgetMax')(e.target.value)} error={errs.budgetMax} disabled={ro}
@@ -749,8 +790,9 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
         </div>
         <PersonSelect people={people} value={f.assignee} onChange={set('assignee')} error={errs.assignee} disabled={!(editable || approved)}
           hint={approved ? 'Activate job makes this person the owner.' : undefined} />
-        <div className="rf2-req__section-title">Role Scope &amp; Justification</div>
-        <TextareaV2 label="Notes" rows={3} value={f.notes} onChange={(e) => set('notes')(e.target.value)} disabled={ro} error={pending ? undefined : errs.notes} />
+        <div className="rf2-req__section-title">Requirements &amp; Justification</div>
+        <TextareaV2 label="Requirements / qualifications" rows={2} value={f.qualifications} onChange={(e) => set('qualifications')(e.target.value)} disabled={ro} error={errs.qualifications} placeholder="Key certifications, degree, and minimum clinical/technical experience." />
+        <TextareaV2 label="Notes / business justification" rows={3} value={f.notes} onChange={(e) => set('notes')(e.target.value)} disabled={ro} error={pending ? undefined : errs.notes} />
         <section className="rf2-req__status" aria-labelledby="req-status-h">
           <div className="rf2-row-between"><h3 id="req-status-h" className="rf2-field__label">Status</h3><StatusChip tone={STATUS_TONE[status]} label={STATUS_LABEL[status]} /></div>
           <p className="rf2-jtable__sub">{
@@ -861,8 +903,15 @@ export function TargetDrawer({ req, people, canActivate, targetUpdate = TARGET_U
   };
 
   const locked = !editable && !approved;
+  const targetDirty = editable && (
+    seats !== String(req.requestedHeadcount) ||
+    due !== (dueOf(req) ?? '') ||
+    assignee !== (req.assignedEmployeeId ?? req.primaryRecruiter?.id ?? '') ||
+    Boolean(why.trim()) ||
+    Boolean(milestoneNote.trim())
+  );
   return (
-    <DrawerV2 open onClose={onClose} kicker={`Target · ${req.requestCode}`} title={`${req.targetChip && dueOf(req) ? 'Edit' : 'Add'} target — ${title}`}
+    <DrawerV2 open onClose={onClose} dirty={targetDirty} discardBody="Discard your unsaved target edits?" kicker={`Target · ${req.requestCode}`} title={`${req.targetChip && dueOf(req) ? 'Edit' : 'Add'} target — ${title}`}
       primaryAction={locked ? <ButtonV2 onClick={onClose}>Close</ButtonV2>
         : approved ? (canActivate ? <ButtonV2 icon={<Play />} loading={busy} disabled={!due} onClick={() => void save()}>Save target and activate</ButtonV2> : <ButtonV2 onClick={onClose}>Close</ButtonV2>)
         : <ButtonV2 icon={<Target />} loading={busy} disabled={!due} onClick={() => void save()}>Save target</ButtonV2>}

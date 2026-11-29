@@ -9,7 +9,6 @@ import {
   IsObject,
   IsString,
   IsUUID,
-  IsUrl,
   Max,
   MaxLength,
   MinLength,
@@ -238,6 +237,40 @@ export class ReviseScorecardDto {
   @MinLength(3)
   @MaxLength(1000)
   reason!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  evaluationTemplate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  decisionSummary?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  nextStep?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  nextStepOwnerId?: string | null;
+
+  @IsOptional()
+  @IsISO8601()
+  followUpAt?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  criteriaRatings?: Array<{
+    criterionKey: string;
+    criterionName: string;
+    category?: 'SKILL' | 'COMPETENCY' | 'REQUIREMENT' | 'HR_BEHAVIORAL' | 'TECHNICAL';
+    rating?: number | null;
+    notObserved?: boolean;
+    comment?: string;
+  }>;
 }
 
 export class UpdateInterviewResponseDto {
@@ -309,7 +342,6 @@ export class GenerateSelfScheduleDto {
 
   @IsOptional()
   @IsString()
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true }, { message: 'Meeting link must be a valid HTTP or HTTPS URL.' })
   @MaxLength(500)
   locationUrl?: string;
 

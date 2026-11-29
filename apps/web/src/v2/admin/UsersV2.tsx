@@ -2,7 +2,7 @@ import { bannerError, fieldError, serverFormErrors } from '../forms/serverErrors
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, CircleCheck, Copy, Info, KeyRound, Network, RotateCw, Search, ShieldCheck, UserMinus, UserPlus, UserCheck, Users, TriangleAlert } from 'lucide-react';
-import { ButtonV2, DangerConfirmButton, DrawerV2, EmptyStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TextareaV2 } from '../../components/v2';
+import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, EmptyStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TextareaV2, useDiscardGuard } from '../../components/v2';
 import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter';
 import { evaluateStrongPassword, generateStrongPassword } from '../../auth/passwordPolicy';
 import { SEAT_LABEL, SEATS, type Seat } from '../seat';
@@ -448,8 +448,7 @@ function UserEditDrawer({
     setErr(null);
     setFieldErrs({});
   };
-  const allowClose = () => !dirty || window.confirm('Discard your unsaved user changes?');
-  const requestClose = () => { if (allowClose()) onClose(); };
+  const { requestClose, dialogProps } = useDiscardGuard(dirty, onClose, 'Discard your unsaved user changes?');
   const save = async () => {
     if (!roleReady) return;
     const nextErrors: Record<string, string> = {};
@@ -493,10 +492,10 @@ function UserEditDrawer({
 
   const loadStatus = rolesError ? 'error' : roles ? 'ready' : 'loading';
   return (
+    <>
     <DrawerV2
       open
-      onClose={onClose}
-      confirmClose={allowClose}
+      onClose={requestClose}
       kicker="Edit user"
       title={`Edit ${user.displayName}`}
       subtitle={user.email}
@@ -541,6 +540,8 @@ function UserEditDrawer({
       {moved ? <p className="rf2-inline-note" data-tone="success" role="status"><CircleCheck aria-hidden="true" /> {moved}</p> : null}
       <p className="rf2-inline-note"><Info aria-hidden="true" /> Deactivation preserves the user’s history. If they own open work, reassign it before saving the status change.</p>
     </DrawerV2>
+    <DiscardChangesDialog {...dialogProps} />
+    </>
   );
 }
 

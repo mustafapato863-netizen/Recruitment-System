@@ -49,27 +49,29 @@
 
 .rf-page-eyebrow {
   color: var(--color-ink-500) !important;
-  font-size: 9.5px !important;
+  font-size: 11px !important;
   font-weight: 700 !important;
-  letter-spacing: 0 !important;
+  letter-spacing: 0.06em !important;
   line-height: 1.25 !important;
+  text-transform: uppercase;
 }
 
 .rf-page-header h1 {
-  font-size: 18px !important;
-  line-height: 1.2 !important;
-  letter-spacing: -0.03em !important;
+  font-size: var(--rf-type-page-title) !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.025em !important;
+  font-weight: 700;
 }
 
 .rf-page-header p {
   color: var(--color-ink-500) !important;
-  font-size: 10.5px !important;
+  font-size: 13px !important;
   line-height: 1.5 !important;
   margin-top: 4px !important;
 }
 
-[data-slot='button'] {
-  border-radius: var(--radius-md) !important;
+[data-slot='button']:not([data-variant='link']) {
+  border-radius: var(--radius-full) !important;
 }
 
 [data-slot='button'][data-size='sm'],
@@ -123,30 +125,34 @@
 }
 
 .rf-kpi-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-  gap: 9px !important;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
+  gap: 18px !important;
 }
 
 .rf-metric-card {
-  min-height: 142px !important;
-  border-radius: var(--radius-lg) !important;
-  border-color: var(--color-border) !important;
-  background: var(--color-surface) !important;
-  box-shadow: var(--shadow-xs) !important;
-  padding: 8px !important;
+  min-height: 132px !important;
+  border-radius: var(--rf2-radius-kpi, 18px) !important;
+  border-color: var(--glass-line) !important;
+  background: var(--glass) !important;
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: var(--depth) !important;
+  padding: 18px !important;
+  transition: transform 0.28s var(--ease-soft), box-shadow 0.28s var(--ease-soft), background-color var(--motion-fast) var(--ease-soft) !important;
 }
 
 .rf-metric-card:hover {
-  transform: none !important;
-  border-color: var(--color-border-strong) !important;
-  box-shadow: var(--shadow-sm) !important;
+  transform: translateY(-2px) !important;
+  border-color: var(--glass-line) !important;
+  background: var(--glass-strong) !important;
+  box-shadow: var(--depth-hover) !important;
 }
 
 .rf-dashboard-page .rf-section-grid > section,
 .rf-dashboard-page .rf-section-grid .rf-section-grid > section {
-  border-radius: var(--radius-lg) !important;
-  border-color: var(--color-border) !important;
-  box-shadow: var(--shadow-xs) !important;
+  border-radius: var(--radius-xl) !important;
+  border-color: var(--glass-line) !important;
+  box-shadow: var(--depth) !important;
 }
 
 .rf-dashboard-page .rf-section-grid > section > div:first-child h2,
@@ -284,10 +290,12 @@
 }
 
 .rf-table-shell {
-  border-radius: var(--radius-lg) !important;
-  border-color: var(--color-border) !important;
-  background: var(--color-surface) !important;
-  box-shadow: var(--shadow-xs) !important;
+  border-radius: var(--radius-xl) !important;
+  border-color: var(--glass-line) !important;
+  background: var(--glass) !important;
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: var(--depth) !important;
 }
 
 .rf-panel,
@@ -299,9 +307,9 @@
 .ui-calendar-grid,
 .pipeline-column,
 .pipeline-card {
-  border-radius: var(--radius-lg) !important;
-  border-color: var(--color-border) !important;
-  box-shadow: var(--shadow-xs) !important;
+  border-radius: var(--radius-xl) !important;
+  border-color: var(--glass-line) !important;
+  box-shadow: var(--depth) !important;
 }
 
 .rf-panel,
@@ -311,7 +319,9 @@
 .rf-report-canvas,
 .ui-calendar-panel,
 .ui-calendar-grid {
-  background: var(--color-surface) !important;
+  background: var(--glass) !important;
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
 }
 
 .rf-panel::before {
@@ -319,15 +329,15 @@
 }
 
 .rf-detail-hero {
-  background: var(--color-surface) !important;
+  background: var(--glass) !important;
 }
 
 .rf-form-section {
-  background: var(--color-surface) !important;
+  background: var(--glass) !important;
 }
 
 .rf-report-canvas {
-  background: var(--color-surface) !important;
+  background: var(--glass) !important;
 }
 
 .rf-card-list > * {
@@ -598,7 +608,7 @@
 
   .rf-page-header h1,
   .rf-dashboard-page .rf-page-hero h1 {
-    font-size: 18px !important;
+    font-size: 26px !important;
   }
 }
 

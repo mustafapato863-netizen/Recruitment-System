@@ -1015,7 +1015,7 @@ export function VacantListPage() {
                                 }}
                                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold text-rf-action transition-colors hover:bg-rf-action-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-action/40"
                               >
-                                <Icon name="sparkles" size={15} />
+                                <Icon name="target" size={15} />
                                 Match sourcing
                               </button>
                               <div className="flex flex-wrap items-center justify-end gap-2">

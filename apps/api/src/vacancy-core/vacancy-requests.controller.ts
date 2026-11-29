@@ -89,7 +89,7 @@ export class VacancyRequestsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: UpdateVacancyRequestDto,
   ) {
-    return this.vacancyCoreService.updateRequest(id, user.organizationId, body);
+    return this.vacancyCoreService.updateRequest(id, user.organizationId, body, user);
   }
 
   @Post(':id/submit')
@@ -103,7 +103,7 @@ export class VacancyRequestsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: VacancyRequestActionDto,
   ) {
-    return this.vacancyCoreService.submitRequest(id, user.organizationId, user.userId, body);
+    return this.vacancyCoreService.submitRequest(id, user.organizationId, user.userId, body, user.roleCodes);
   }
 
   @Post(':id/approve')

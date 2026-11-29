@@ -12,7 +12,7 @@ import {
   Link2,
   Plus,
   RotateCcw,
-  Sparkles,
+  Tags,
   TriangleAlert,
   Upload,
   X,
@@ -655,7 +655,7 @@ export function CvIntakeEngineDrawer({
                 <span>{contactValid ? 'Contact ready for duplicate check' : 'Email or Phone required'}</span>
               </li>
               <li className="rf2-intake__check-item" data-ok={(profile.skills?.length ?? 0) > 0 ? 'true' : 'false'}>
-                <Sparkles aria-hidden="true" />
+                <Tags aria-hidden="true" />
                 <span>{`${profile.skills?.length ?? 0} skill${(profile.skills?.length ?? 0) === 1 ? '' : 's'} detected`}</span>
               </li>
             </ul>
@@ -730,7 +730,7 @@ export function CvIntakeEngineDrawer({
             <section className="rf2-intake__section" aria-label="Detected skills and credentials">
               <div className="rf2-intake__section-head">
                 <h3 className="rf2-intake__section-title">
-                  <Sparkles aria-hidden="true" />
+                  <Tags aria-hidden="true" />
                   <span>Detected Skills (drives open-job recommendations)</span>
                 </h3>
                 {profile.clinicalDomain ? (
@@ -819,7 +819,7 @@ export function CvIntakeEngineDrawer({
 
               <div className="rf2-intake__section-head">
                 <span className="rf2-intake__rec-reason">Summary &amp; clinical domain</span>
-                <ButtonV2 kind="secondary" size="sm" icon={<Sparkles />} onClick={refreshDomainAndSummary}>
+                <ButtonV2 kind="secondary" size="sm" icon={<RotateCcw />} onClick={refreshDomainAndSummary}>
                   Refresh domain &amp; summary
                 </ButtonV2>
               </div>

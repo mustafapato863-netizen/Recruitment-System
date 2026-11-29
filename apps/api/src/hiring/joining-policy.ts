@@ -4,12 +4,14 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
  * Job-profile joining rules shared by the application-stage path and the hiring-case path.
  * A stored snapshot wins over the current job profile, so later configuration does not rewrite an accepted case.
  */
-export const JOINING_CHECK_TYPES = ['ID', 'CONTRACT', 'SCFHS_LICENCE'] as const;
+export const BASE_JOINING_CHECK_TYPES = ['ID', 'CONTRACT', 'SCFHS_LICENCE'] as const;
+export const JOINING_CHECK_TYPES = ['ID', 'CONTRACT', 'SCFHS_LICENCE', 'REFERENCE'] as const;
 export type JoiningCheckType = (typeof JOINING_CHECK_TYPES)[number];
 export const JOINING_CHECK_LABELS: Record<JoiningCheckType, string> = {
   ID: 'ID',
   CONTRACT: 'contract',
   SCFHS_LICENCE: 'SCFHS licence',
+  REFERENCE: 'reference check',
 };
 
 export type RequirementProfile = 'technical' | 'clinical' | 'legacy';
@@ -23,6 +25,7 @@ export const RECORD_ACTUAL_JOINING = 'RECORD_ACTUAL_JOINING';
 
 export function joiningTypeForRequirement(req: { type: string; name: string }): JoiningCheckType | null {
   if (req.type === 'License' || req.name === 'SCFHS licence') return 'SCFHS_LICENCE';
+  if (req.type === 'Reference' || req.name === 'Reference check') return 'REFERENCE';
   if (req.name === 'Identity Document') return 'ID';
   if (req.name === 'Employment contract' || req.name === 'Background Check') return 'CONTRACT';
   return null;
@@ -31,6 +34,7 @@ export function joiningTypeForRequirement(req: { type: string; name: string }): 
 export function complianceNameForCheck(type: JoiningCheckType): string {
   if (type === 'ID') return 'Identity Document';
   if (type === 'CONTRACT') return 'Employment contract';
+  if (type === 'REFERENCE') return 'Reference check';
   return 'SCFHS licence';
 }
 
@@ -128,24 +132,34 @@ export function parseSnapshot(value: unknown): RequirementSnapshot | null {
 export function resolveSnapshot(stored: unknown, positionMetadata: unknown): RequirementSnapshot {
   const parsed = parseSnapshot(stored);
   if (parsed) return parsed;
-  const configured = requirementProfileFromMetadata(positionMetadata);
-  if (configured) return { profile: configured, checks: [...CHECKS[configured]] };
-  return { profile: 'legacy', checks: [...CHECKS.legacy] };
+  return snapshotForNewCase(positionMetadata);
 }
 
 export function snapshotForNewCase(positionMetadata: unknown): RequirementSnapshot {
   const configured = requirementProfileFromMetadata(positionMetadata);
   const profile = configured ?? 'legacy';
-  return { profile, checks: [...CHECKS[profile]] };
+  const meta = (positionMetadata && typeof positionMetadata === 'object' ? positionMetadata : {}) as {
+    referenceCheckRequired?: boolean;
+    requiredChecks?: unknown[];
+  };
+  const wantsReference = meta.referenceCheckRequired === true
+    || (Array.isArray(meta.requiredChecks) && meta.requiredChecks.includes('REFERENCE'));
+  const checks = [...CHECKS[profile]];
+  if (wantsReference && !checks.includes('REFERENCE')) checks.push('REFERENCE');
+  return { profile, checks };
 }
 
 export function compliancePlan(snapshot: RequirementSnapshot): Array<{ type: string; name: string; isRequired: boolean }> {
   if (snapshot.profile === 'legacy') {
-    return [
+    const items = [
       { type: 'Document', name: 'Identity Document', isRequired: true },
       { type: 'Check', name: 'Background Check', isRequired: true },
       { type: 'License', name: 'SCFHS licence', isRequired: true },
     ];
+    if (snapshot.checks.includes('REFERENCE')) {
+      items.push({ type: 'Check', name: 'Reference check', isRequired: true });
+    }
+    return items;
   }
   const items = [
     { type: 'Document', name: 'Identity Document', isRequired: true },
@@ -153,6 +167,9 @@ export function compliancePlan(snapshot: RequirementSnapshot): Array<{ type: str
   ];
   if (snapshot.checks.includes('SCFHS_LICENCE')) {
     items.push({ type: 'License', name: 'SCFHS licence', isRequired: true });
+  }
+  if (snapshot.checks.includes('REFERENCE')) {
+    items.push({ type: 'Check', name: 'Reference check', isRequired: true });
   }
   return items;
 }
@@ -256,7 +273,7 @@ export function decideJoining(facts: JoiningFacts): JoiningDecision {
   if (!facts.acceptedOfferVersionId) {
     return missing('GATE_OFFER_NOT_ACCEPTED', 'Joined needs an accepted offer.', ['accepted offer'], 409, 'offer-accepted');
   }
-  if (facts.hiringCaseStatus !== 'Awaiting Joining') {
+  if (!['Awaiting Joining', 'Postponed'].includes(facts.hiringCaseStatus ?? '')) {
     return missing('FINAL_APPROVAL_REQUIRED', 'Joined needs a current final hiring approval. Offer approval does not replace it.', ['final hiring approval'], 409, 'final-approval');
   }
 
@@ -296,6 +313,41 @@ export function decideJoining(facts: JoiningFacts): JoiningDecision {
     return missing('JOINING_DATE_REQUIRED', 'Actual joining needs the date the candidate joined.', ['actualJoiningDate'], 400);
   }
   return { ok: true, snapshot: facts.snapshot, fingerprint };
+}
+
+export function checkPreHireAssessmentBlock(assessmentInterviews?: Array<{
+  title: string;
+  status: string;
+  attendeeCount?: number;
+  submittedScorecardCount?: number;
+}>): JoiningBlock | null {
+  const active = (assessmentInterviews ?? []).filter(
+    (interview) => interview.status !== 'Cancelled' && interview.status !== 'No-show',
+  );
+  if (!active.length) {
+    return {
+      ok: false,
+      httpStatus: 409,
+      code: 'GATE_ASSESSMENT_INCOMPLETE',
+      message: 'Schedule and complete a pre-hire assessment before finalizing hiring approval.',
+      missing: ['pre-hire assessment'],
+      gate: 'assessment',
+    };
+  }
+  const pending = active.filter(
+    (i) => i.status !== 'Completed' || !i.attendeeCount || i.submittedScorecardCount !== i.attendeeCount,
+  );
+  if (pending.length) {
+    return {
+      ok: false,
+      httpStatus: 409,
+      code: 'GATE_ASSESSMENT_INCOMPLETE',
+      message: `Final approval needs the pre-hire assessment interview completed with all assigned scorecards submitted. Pending: ${pending.map((i) => i.title).join(', ')}.`,
+      missing: pending.map((i) => i.title),
+      gate: 'assessment',
+    };
+  }
+  return null;
 }
 
 export function throwJoiningDecision(decision: JoiningDecision): asserts decision is JoiningAllow {

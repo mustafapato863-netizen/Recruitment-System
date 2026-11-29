@@ -33,7 +33,7 @@
 [data-ui='v2'] .rf2-team__kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--rf2-space-2);
+  gap: 18px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -43,13 +43,19 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
-  padding: var(--rf2-space-2);
-  border: 0;
-  border-radius: var(--rf2-radius-card);
-  background: var(--rf2-card);
-  box-shadow: var(--rf2-card-shadow);
+  padding: 18px;
+  border: 1px solid var(--rf2-glass-line);
+  border-radius: var(--rf2-radius-kpi);
+  background: var(--rf2-glass);
+  box-shadow: var(--rf2-depth);
+}
+
+[data-ui='v2'] .rf2-team__kpis>li:has([data-tone='warning']) {
+  background: var(--rf2-warning-tint);
+  border-color: var(--rf2-warning-border);
+  outline-color: var(--rf2-warning-border);
 }
 
 [data-ui='v2'] .rf2-team__kpis>li:last-child {
@@ -87,7 +93,10 @@
 }
 
 [data-ui='v2'] .rf2-team__kpi-v {
-  font-weight: 600;
+  font-size: var(--rf2-text-kpi);
+  line-height: var(--rf2-leading-kpi, 1.1);
+  letter-spacing: -0.02em;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -96,7 +105,7 @@
 }
 
 [data-ui='v2'] .rf2-team__kpi-v[data-tone='warning'] {
-  color: var(--rf2-warning);
+  color: var(--rf2-warning-ink, var(--rf2-warning));
 }
 
 [data-ui='v2'] .rf2-team__all {
@@ -1372,7 +1381,7 @@ html[data-ui='v2'][data-team-work-surface] .rf2-team__waiting .rf2-chips .rf2-ch
 [data-ui='v2'] .rf2-team__summary-cards {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 18px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1388,7 +1397,7 @@ html[data-ui='v2'][data-team-work-surface] .rf2-team__waiting .rf2-chips .rf2-ch
 
 @media (max-width: 1120px) {
   [data-ui='v2'] .rf2-team__summary-cards--5 {
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   }
 }
 
@@ -1422,14 +1431,14 @@ html[data-ui='v2'][data-team-work-surface] .rf2-team__waiting .rf2-chips .rf2-ch
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
-  min-height: 72px;
-  padding: 16px;
-  border: 0;
-  border-radius: var(--rf2-radius-card);
-  background: var(--rf2-card);
-  box-shadow: var(--rf2-card-shadow);
+  min-height: 84px;
+  padding: 18px;
+  border: 1px solid var(--rf2-glass-line);
+  border-radius: var(--rf2-radius-kpi);
+  background: var(--rf2-glass);
+  box-shadow: var(--rf2-depth);
 }
 
 [data-ui='v2'] .rf2-team__sum-copy {
@@ -1473,9 +1482,10 @@ html[data-ui='v2'][data-team-work-surface] .rf2-team__waiting .rf2-chips .rf2-ch
 }
 
 [data-ui='v2'] .rf2-team__sum-value {
-  font-size: var(--rf2-text-page);
-  font-weight: var(--rf2-weight-page);
+  font-size: var(--rf2-text-kpi);
+  font-weight: 700;
   line-height: 1.1;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--rf2-ink);
 }

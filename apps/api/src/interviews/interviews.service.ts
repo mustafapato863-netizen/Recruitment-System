@@ -10,8 +10,10 @@ import {
 import type { Prisma } from '@recruitflow/database';
 import type {
   Interview,
+  InterviewDisplayStatus,
   InterviewStatus,
   InterviewType,
+  InterviewScorecardCriterionRating,
   InterviewScorecardItem,
   InterviewerConflict,
   AvailabilityResult,
@@ -98,11 +100,11 @@ export class InterviewsService {
         application: {
           include: {
             candidate: true,
-            vacancy: { include: { position: true } },
+            vacancy: { include: { position: true, branch: true } },
           },
         },
         attendees: { include: { user: true } },
-        scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true } },
+        scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true, ratings: true } },
       },
       orderBy: { scheduledStart: 'asc' },
     });
@@ -171,11 +173,11 @@ export class InterviewsService {
         application: {
           include: {
             candidate: true,
-            vacancy: { include: { position: true } },
+            vacancy: { include: { position: true, branch: true } },
           },
         },
         attendees: { include: { user: true } },
-        scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true } },
+        scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true, ratings: true } },
       },
     });
 
@@ -300,7 +302,7 @@ export class InterviewsService {
       throw new BadRequestException('Scheduled end time must be strictly after start time.');
     }
 
-    const attendeeUserIds = this.panelUserIds(dto, user?.userId);
+    const attendeeUserIds = this.panelUserIds(dto);
     const interviewerJobTitle = dto.interviewerJobTitle?.trim() || null;
     // B5 (v2 §7): the interviewer is a user. Free-text names are not accepted.
     if ((dto as { interviewerName?: unknown }).interviewerName) {
@@ -346,7 +348,7 @@ export class InterviewsService {
           applicationId: dto.applicationId,
           title: generatedTitle,
           interviewType: dto.interviewType,
-          stageContext: app.stage === 'Pre-Hire' ? 'Pre-Hire' : 'Interview',
+          stageContext: dto.stageContext ?? (app.stage === 'Pre-Hire' ? 'Pre-Hire' : 'Interview'),
           scheduledStart: start,
           scheduledEnd: end,
           timezone: dto.timezone?.trim() ?? 'UTC',
@@ -368,6 +370,23 @@ export class InterviewsService {
             response: 'Pending',
           })),
         });
+        if (tx.task?.createMany && user?.userId) {
+          await tx.task.createMany({
+            data: attendeeUserIds.map((userId) => ({
+              organizationId,
+              assigneeUserId: userId,
+              createdById: user.userId,
+              type: 'ScorecardReview',
+              title: `Submit scorecard: ${generatedTitle}`,
+              description: `Direct evaluation link: /interviews/${item.id}/scorecard`,
+              priority: 'Normal',
+              status: 'Open',
+              dueAt: end,
+              entityType: 'Interview',
+              entityId: item.id,
+            })),
+          });
+        }
       }
 
       // Log to application activity chatter (authorId = null indicates system actor)
@@ -389,11 +408,11 @@ export class InterviewsService {
           application: {
             include: {
               candidate: true,
-              vacancy: { include: { position: true } },
+              vacancy: { include: { position: true, branch: true } },
             },
           },
           attendees: { include: { user: true } },
-          scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true } },
+          scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true, ratings: true } },
         },
       });
     });
@@ -424,7 +443,9 @@ export class InterviewsService {
 
     const hasDateChange = dto.scheduledStart !== undefined || dto.scheduledEnd !== undefined;
     const hasScheduleChange = hasDateChange || dto.status === 'Rescheduled';
-    const requestedPanelIds = this.panelUserIds(dto, user?.userId);
+    const panelProvided = (dto as { attendeeUserIds?: unknown }).attendeeUserIds !== undefined
+      || (dto as { interviewerIds?: unknown }).interviewerIds !== undefined;
+    const requestedPanelIds = this.panelUserIds(dto);
     const closedInterview = existing.status === 'Completed' || existing.status === 'Cancelled' || existing.status === 'No-show';
     if (closedInterview && hasScheduleChange) {
       throw new BadRequestException('Completed, no-show, or cancelled interviews cannot be rescheduled. Create a new interview instead.');
@@ -432,16 +453,35 @@ export class InterviewsService {
     if (closedInterview && dto.status && dto.status !== existing.status) {
       throw new BadRequestException(`A ${existing.status.toLowerCase()} interview cannot change status.`);
     }
+    if (!closedInterview && panelProvided && requestedPanelIds.length === 0) {
+      throw new BadRequestException({ code: 'INTERVIEWER_REQUIRED', message: 'Add at least one interviewer (an internal user).' });
+    }
 
     const dataToUpdate: Prisma.InterviewUpdateInput = {};
     if (dto.title) dataToUpdate.title = dto.title.trim();
     if (dto.interviewType) dataToUpdate.interviewType = dto.interviewType;
+    if (dto.stageContext !== undefined) dataToUpdate.stageContext = dto.stageContext;
 
     const newStart = dto.scheduledStart ? new Date(dto.scheduledStart) : existing.scheduledStart;
     const newEnd = dto.scheduledEnd ? new Date(dto.scheduledEnd) : existing.scheduledEnd;
+    const activeAttendees = existing.attendees.filter((attendee) => attendee.response !== 'Removed');
     const addedAttendeeIds = closedInterview
       ? []
-      : requestedPanelIds.filter((attendeeId) => !existing.attendees.some((attendee) => attendee.userId === attendeeId));
+      : requestedPanelIds.filter((attendeeId) => !activeAttendees.some((attendee) => attendee.userId === attendeeId));
+    const removedAttendeeIds = !closedInterview && panelProvided
+      ? activeAttendees.map((attendee) => attendee.userId).filter((uid) => !requestedPanelIds.includes(uid))
+      : [];
+    if (removedAttendeeIds.length > 0 && this.prisma.interviewScorecard?.count) {
+      const submittedRemoved = await this.prisma.interviewScorecard.count({
+        where: { interviewId: id, interviewerId: { in: removedAttendeeIds }, status: 'Submitted' },
+      });
+      if (submittedRemoved > 0) {
+        throw new ConflictException({
+          code: 'SCORECARD_ALREADY_SUBMITTED',
+          message: 'An interviewer who has already submitted a scorecard cannot be removed from this interview panel.',
+        });
+      }
+    }
     const addedProfiles = addedAttendeeIds.length === 0
       ? []
       : await this.prisma.user.findMany({
@@ -497,7 +537,7 @@ export class InterviewsService {
         throw new BadRequestException('A future interview cannot be marked Completed before it takes place.');
       }
       const [attendeeCount, submittedCount] = await Promise.all([
-        this.prisma.interviewAttendee.count({ where: { interviewId: id } }),
+        this.prisma.interviewAttendee.count({ where: { interviewId: id, response: { not: 'Removed' } } }),
         this.submittedInterviewerCount(id),
       ]);
       if (attendeeCount === 0 || submittedCount < attendeeCount) {
@@ -515,11 +555,11 @@ export class InterviewsService {
         application: {
           include: {
             candidate: true,
-            vacancy: { include: { position: true } },
+            vacancy: { include: { position: true, branch: true } },
           },
         },
         attendees: { include: { user: true } },
-        scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true } },
+        scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true, ratings: true } },
       },
     });
 
@@ -535,17 +575,61 @@ export class InterviewsService {
       });
     }
 
+    if (removedAttendeeIds.length > 0 && this.prisma.interviewAttendee?.updateMany) {
+      await this.prisma.interviewAttendee.updateMany({
+        where: { interviewId: id, userId: { in: removedAttendeeIds } },
+        data: { response: 'Removed' },
+      });
+      if (this.prisma.task?.updateMany) {
+        await this.prisma.task.updateMany({
+          where: { organizationId, entityType: 'Interview', entityId: id, assigneeUserId: { in: removedAttendeeIds }, status: 'Open' },
+          data: { status: 'Dismissed' },
+        });
+      }
+      updated.attendees = updated.attendees.filter((a) => !removedAttendeeIds.includes(a.userId));
+    }
+
     if (addedAttendeeIds.length > 0) {
       const titles = new Map(addedProfiles.map((profile) => [profile.id, profile.jobTitle]));
-      await this.prisma.interviewAttendee.createMany({
-        data: addedAttendeeIds.map((userId) => ({
-          interviewId: id,
-          userId,
-          role: 'Interviewer',
-          jobTitle: titles.get(userId) || null,
-          response: 'Pending',
-        })),
-      });
+      const removedExistingIds = new Set(
+        existing.attendees.filter((a) => a.response === 'Removed').map((a) => a.userId),
+      );
+      const toReactivate = addedAttendeeIds.filter((uid) => removedExistingIds.has(uid));
+      const toCreate = addedAttendeeIds.filter((uid) => !removedExistingIds.has(uid));
+      if (toReactivate.length > 0 && this.prisma.interviewAttendee?.updateMany) {
+        await this.prisma.interviewAttendee.updateMany({
+          where: { interviewId: id, userId: { in: toReactivate } },
+          data: { response: 'Pending' },
+        });
+      }
+      if (toCreate.length > 0) {
+        await this.prisma.interviewAttendee.createMany({
+          data: toCreate.map((userId) => ({
+            interviewId: id,
+            userId,
+            role: 'Interviewer',
+            jobTitle: titles.get(userId) || null,
+            response: 'Pending',
+          })),
+        });
+      }
+      if (this.prisma.task?.createMany && user?.userId) {
+        await this.prisma.task.createMany({
+          data: addedAttendeeIds.map((userId) => ({
+            organizationId,
+            assigneeUserId: userId,
+            createdById: user.userId,
+            type: 'ScorecardReview',
+            title: `Submit scorecard: ${updated.title}`,
+            description: `Direct evaluation link: /interviews/${id}/scorecard`,
+            priority: 'Normal',
+            status: 'Open',
+            dueAt: updated.scheduledEnd,
+            entityType: 'Interview',
+            entityId: id,
+          })),
+        });
+      }
       updated.attendees = await this.prisma.interviewAttendee.findMany({
         where: { interviewId: id },
         include: { user: true },
@@ -838,42 +922,21 @@ export class InterviewsService {
       : await this.prisma.interviewScorecard.create({ data: { interviewId, interviewerId, revision: 1, ...fields }, include: { interviewer: true } });
 
     if (dto.criteriaRatings && dto.criteriaRatings.length > 0 && this.prisma.interviewScorecardRating) {
-      for (const r of dto.criteriaRatings) {
-        const notObserved = Boolean(r.notObserved);
-        const numericRating = notObserved ? null : (typeof r.rating === 'number' ? r.rating : null);
-        const notObservedPatch = r.notObserved !== undefined ? { notObserved } : {};
-        await this.prisma.interviewScorecardRating.upsert({
-          where: {
-            scorecardId_criterionKey: {
-              scorecardId: scorecard.id,
-              criterionKey: r.criterionKey,
-            },
-          },
-          update: {
-            criterionName: r.criterionName,
-            category: r.category || 'SKILL',
-            rating: numericRating,
-            ...notObservedPatch,
-            comment: r.comment || null,
-          },
-          create: {
-            scorecardId: scorecard.id,
-            criterionKey: r.criterionKey,
-            criterionName: r.criterionName,
-            category: r.category || 'SKILL',
-            rating: numericRating,
-            ...notObservedPatch,
-            comment: r.comment || null,
-          },
-        });
-      }
+      await this.upsertScorecardRatings(scorecard.id, dto.criteriaRatings);
     }
 
     // B6: scorecard is committed; derive skill evidence in the background (never blocks/throws).
     void this.matching?.deriveEvidenceInBackground(organizationId, { interviewId }, interviewerId, 'scorecard submit');
 
+    if (submit && this.prisma.task?.updateMany) {
+      await this.prisma.task.updateMany({
+        where: { organizationId, entityType: 'Interview', entityId: interviewId, assigneeUserId: interviewerId, status: { in: ['Open', 'In Progress'] } },
+        data: { status: 'Completed', completedAt: new Date(), completedById: user?.userId ?? interviewerId },
+      });
+    }
+
     const [attendeeCount, submittedCount] = await Promise.all([
-      this.prisma.interviewAttendee.count({ where: { interviewId } }),
+      this.prisma.interviewAttendee.count({ where: { interviewId, response: { not: 'Removed' } } }),
       this.submittedInterviewerCount(interviewId),
     ]);
     if (submit && attendeeCount > 0 && submittedCount >= attendeeCount) {
@@ -883,32 +946,8 @@ export class InterviewsService {
       });
     }
 
-    const savedRatings = this.prisma.interviewScorecardRating
-      ? await this.prisma.interviewScorecardRating.findMany({
-          where: { scorecardId: scorecard.id },
-          select: { criterionKey: true, criterionName: true, category: true, rating: true, comment: true },
-        })
-      : (dto.criteriaRatings?.map((r) => ({
-          criterionKey: r.criterionKey,
-          criterionName: r.criterionName,
-          category: r.category || 'SKILL',
-          rating: r.rating,
-          comment: r.comment || null,
-        })) ?? []);
-
-    return {
-      id: scorecard.id,
-      interviewId: scorecard.interviewId,
-      interviewerId: scorecard.interviewerId,
-      interviewerName: scorecard.interviewer?.displayName,
-      overallRating: scorecard.overallRating,
-      recommendation: scorecard.recommendation as InterviewScorecardItem['recommendation'],
-      strengths: scorecard.strengths,
-      concerns: scorecard.concerns,
-      notes: scorecard.notes,
-      ratings: savedRatings as NonNullable<InterviewScorecardItem['ratings']>,
-      ...scorecardState(scorecard),
-    };
+    const savedRatings = await this.loadScorecardRatings(scorecard.id, dto.criteriaRatings);
+    return this.scorecardToView(scorecard, savedRatings);
   }
 
   /**
@@ -949,23 +988,21 @@ export class InterviewsService {
         strengths: dto.strengths?.trim() ?? null,
         concerns: dto.concerns?.trim() ?? null,
         notes: dto.notes.trim(),
+        ...(dto.evaluationTemplate !== undefined ? { evaluationTemplate: dto.evaluationTemplate ?? null } : {}),
+        ...(dto.decisionSummary !== undefined ? { decisionSummary: dto.decisionSummary?.trim() ?? null } : {}),
+        ...(dto.nextStep !== undefined ? { nextStep: dto.nextStep?.trim() ?? null } : {}),
+        ...(dto.nextStepOwnerId !== undefined ? { nextStepOwnerId: dto.nextStepOwnerId ?? null } : {}),
+        ...(dto.followUpAt !== undefined ? { followUpAt: dto.followUpAt ? new Date(dto.followUpAt) : null } : {}),
         status: 'Submitted',
         submittedAt: new Date(),
       },
       include: { interviewer: true },
     });
-    return {
-      id: scorecard.id,
-      interviewId: scorecard.interviewId,
-      interviewerId: scorecard.interviewerId,
-      interviewerName: scorecard.interviewer?.displayName,
-      overallRating: scorecard.overallRating,
-      recommendation: scorecard.recommendation as InterviewScorecardItem['recommendation'],
-      strengths: scorecard.strengths,
-      concerns: scorecard.concerns,
-      notes: scorecard.notes,
-      ...scorecardState(scorecard),
-    };
+    if (dto.criteriaRatings && dto.criteriaRatings.length > 0 && this.prisma.interviewScorecardRating) {
+      await this.upsertScorecardRatings(scorecard.id, dto.criteriaRatings);
+    }
+    const savedRatings = await this.loadScorecardRatings(scorecard.id, dto.criteriaRatings);
+    return this.scorecardToView(scorecard, savedRatings);
   }
 
   /**
@@ -981,21 +1018,10 @@ export class InterviewsService {
     });
     const scorecards = await this.prisma.interviewScorecard.findMany({
       where: { interviewId, ...(ownsFile ? {} : { interviewerId: user.userId }) },
-      include: { interviewer: true },
+      include: { interviewer: true, ratings: true },
       orderBy: [{ interviewerId: 'asc' }, { revision: 'asc' }],
     });
-    return scorecards.map((scorecard) => ({
-      id: scorecard.id,
-      interviewId: scorecard.interviewId,
-      interviewerId: scorecard.interviewerId,
-      interviewerName: scorecard.interviewer?.displayName,
-      overallRating: scorecard.overallRating,
-      recommendation: scorecard.recommendation as InterviewScorecardItem['recommendation'],
-      strengths: scorecard.strengths,
-      concerns: scorecard.concerns,
-      notes: scorecard.notes,
-      ...scorecardState(scorecard),
-    }));
+    return scorecards.map((scorecard) => this.scorecardToView(scorecard));
   }
 
   /** B1 interviewer exception: the candidate's current CV for this interview. */
@@ -1079,18 +1105,142 @@ export class InterviewsService {
   }
 
   /**
-   * Interviewers come from attendeeUserIds and interviewerIds. Opting in
-   * (`participateAsInterviewer`) adds the scheduling user. Ids are deduped.
+   * Interviewers come from explicit attendeeUserIds and interviewerIds only (no opt-in bypass). Ids are deduped.
    */
-  private panelUserIds(dto: object, actorUserId?: string): string[] {
+  private panelUserIds(dto: object): string[] {
     const raw = dto as {
       attendeeUserIds?: string[] | null;
       interviewerIds?: string[] | null;
-      participateAsInterviewer?: boolean;
     };
     const ids = [...(raw.attendeeUserIds ?? []), ...(raw.interviewerIds ?? [])];
-    if (raw.participateAsInterviewer === true && actorUserId) ids.push(actorUserId);
     return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+  }
+
+  private async upsertScorecardRatings(
+    scorecardId: string,
+    criteriaRatings: NonNullable<SubmitScorecardDto['criteriaRatings']>,
+  ): Promise<void> {
+    for (const r of criteriaRatings) {
+      const notObserved = Boolean(r.notObserved);
+      const numericRating = notObserved ? null : (typeof r.rating === 'number' ? r.rating : null);
+      const notObservedPatch = r.notObserved !== undefined ? { notObserved } : {};
+      await this.prisma.interviewScorecardRating.upsert({
+        where: { scorecardId_criterionKey: { scorecardId, criterionKey: r.criterionKey } },
+        update: {
+          criterionName: r.criterionName,
+          category: r.category || 'SKILL',
+          rating: numericRating,
+          ...notObservedPatch,
+          comment: r.comment || null,
+        },
+        create: {
+          scorecardId,
+          criterionKey: r.criterionKey,
+          criterionName: r.criterionName,
+          category: r.category || 'SKILL',
+          rating: numericRating,
+          ...notObservedPatch,
+          comment: r.comment || null,
+        },
+      });
+    }
+  }
+
+  private async loadScorecardRatings(
+    scorecardId: string,
+    fallback?: SubmitScorecardDto['criteriaRatings'],
+  ): Promise<InterviewScorecardCriterionRating[]> {
+    if (this.prisma.interviewScorecardRating?.findMany) {
+      const rows = await this.prisma.interviewScorecardRating.findMany({
+        where: { scorecardId },
+        select: { criterionKey: true, criterionName: true, category: true, rating: true, notObserved: true, comment: true },
+      });
+      if (Array.isArray(rows)) {
+        return rows.map((r) => ({
+          criterionKey: r.criterionKey,
+          criterionName: r.criterionName,
+          category: (r.category || 'SKILL') as NonNullable<InterviewScorecardCriterionRating['category']>,
+          rating: r.rating ?? null,
+          ...(r.notObserved ? { notObserved: true } : {}),
+          comment: r.comment ?? null,
+        }));
+      }
+    }
+    return fallback?.map((r) => ({
+      criterionKey: r.criterionKey,
+      criterionName: r.criterionName,
+      category: (r.category || 'SKILL') as NonNullable<InterviewScorecardCriterionRating['category']>,
+      rating: r.notObserved ? null : (r.rating ?? null),
+      ...(r.notObserved ? { notObserved: true } : {}),
+      comment: r.comment || null,
+    })) ?? [];
+  }
+
+  private scorecardToView(
+    sc: {
+      id: string;
+      interviewId: string;
+      interviewerId: string;
+      interviewer?: { displayName?: string | null } | null;
+      overallRating: number;
+      recommendation: string;
+      strengths: string | null;
+      concerns: string | null;
+      notes: string | null;
+      evaluationTemplate?: string | null;
+      decisionSummary?: string | null;
+      nextStep?: string | null;
+      nextStepOwnerId?: string | null;
+      followUpAt?: Date | string | null;
+      ratings?: Array<{
+        criterionKey: string;
+        criterionName: string;
+        category: string;
+        rating: number | null;
+        notObserved?: boolean | null;
+        comment: string | null;
+      }>;
+      status: string;
+      revision: number;
+      previousRevisionId: string | null;
+      revisedById: string | null;
+      revisionReason: string | null;
+      submittedAt: Date | null;
+      createdAt: Date;
+    },
+    overrideRatings?: NonNullable<InterviewScorecardItem['ratings']>,
+  ): InterviewScorecardItem {
+    const rawRatings = overrideRatings ?? sc.ratings;
+    const followUpAt = sc.followUpAt instanceof Date ? sc.followUpAt.toISOString() : (sc.followUpAt ?? null);
+    return {
+      id: sc.id,
+      interviewId: sc.interviewId,
+      interviewerId: sc.interviewerId,
+      interviewerName: sc.interviewer?.displayName ?? undefined,
+      overallRating: sc.overallRating,
+      recommendation: sc.recommendation as InterviewScorecardItem['recommendation'],
+      strengths: sc.strengths,
+      concerns: sc.concerns,
+      notes: sc.notes,
+      ...(sc.evaluationTemplate !== undefined ? { evaluationTemplate: sc.evaluationTemplate } : {}),
+      ...(sc.decisionSummary !== undefined ? { decisionSummary: sc.decisionSummary } : {}),
+      ...(sc.nextStep !== undefined ? { nextStep: sc.nextStep } : {}),
+      ...(sc.nextStepOwnerId !== undefined ? { nextStepOwnerId: sc.nextStepOwnerId } : {}),
+      ...(sc.followUpAt !== undefined ? { followUpAt } : {}),
+      ...(rawRatings
+        ? {
+            ratings: rawRatings.map((r) => ({
+              criterionKey: r.criterionKey,
+              criterionName: r.criterionName,
+              category: (r.category || 'SKILL') as NonNullable<InterviewScorecardCriterionRating['category']>,
+              rating: r.rating ?? null,
+              ...(r.notObserved !== undefined && r.notObserved !== null ? { notObserved: Boolean(r.notObserved) } : {}),
+              comment: r.comment ?? null,
+            })),
+          }
+        : {}),
+      ...scorecardState(sc),
+    };
   }
 
   private async nextInterviewCode(): Promise<string> {
@@ -1109,14 +1259,28 @@ export class InterviewsService {
         application: {
           include: {
             candidate: true;
-            vacancy: { include: { position: true } };
+            vacancy: { include: { position: true; branch?: true } };
           };
         };
         attendees: { include: { user: true } };
-        scorecards: { include: { interviewer: true } };
+        scorecards: { include: { interviewer: true; ratings?: true } };
       };
     }>,
   ): Interview {
+    const posMeta = (record.application?.vacancy?.position?.metadata as { department?: string } | null) ?? null;
+    const activeAttendees = record.attendees.filter((att) => att.response !== 'Removed');
+    const submittedIds = new Set(record.scorecards.filter((sc) => sc.status === 'Submitted').map((sc) => sc.interviewerId));
+    const hasPendingScorecards = activeAttendees.length > 0 && activeAttendees.some((att) => !submittedIds.has(att.userId));
+    const ended = record.scheduledEnd.getTime() < Date.now();
+    const displayStatus: InterviewDisplayStatus = record.status === 'Cancelled'
+      ? 'Cancelled'
+      : record.status === 'No-show'
+        ? 'No-show'
+        : (record.status === 'Completed' || ended) && hasPendingScorecards
+          ? 'Completed — awaiting assessment'
+          : record.status === 'Completed'
+            ? 'Completed'
+            : 'Scheduled';
     return {
       id: record.id,
       organizationId: record.organizationId,
@@ -1127,18 +1291,26 @@ export class InterviewsService {
         ? `${record.application.candidate.firstName} ${record.application.candidate.lastName}`
         : undefined,
       positionTitle: record.application?.vacancy?.position?.title,
+      vacancyCode: record.application?.vacancy?.vacancyCode,
+      branchName: record.application?.vacancy?.branch?.name,
+      departmentName: posMeta?.department ?? undefined,
+      jdTechnicalCriteria: Array.isArray(record.application?.vacancy?.requiredSkills)
+        ? record.application.vacancy.requiredSkills
+        : undefined,
       title: record.title,
       interviewType: record.interviewType as InterviewType,
+      stageContext: record.stageContext ?? null,
       scheduledStart: record.scheduledStart.toISOString(),
       scheduledEnd: record.scheduledEnd.toISOString(),
       timezone: record.timezone,
       locationUrl: record.locationUrl,
-      interviewerName: record.attendees[0]?.user?.displayName ?? null,
+      interviewerName: activeAttendees[0]?.user?.displayName ?? null,
       legacyInterviewerName: record.legacyInterviewerName,
       roomName: record.roomName,
       interviewerJobTitle: record.interviewerJobTitle,
       status: record.status as InterviewStatus,
-      attendees: record.attendees.map((att) => ({
+      displayStatus,
+      attendees: activeAttendees.map((att) => ({
         id: att.id,
         interviewId: att.interviewId,
         userId: att.userId,
@@ -1147,18 +1319,7 @@ export class InterviewsService {
         jobTitle: att.jobTitle,
         response: att.response,
       })),
-      scorecards: record.scorecards.map((sc) => ({
-        id: sc.id,
-        interviewId: sc.interviewId,
-        interviewerId: sc.interviewerId,
-        interviewerName: sc.interviewer?.displayName,
-        overallRating: sc.overallRating,
-        recommendation: sc.recommendation as InterviewScorecardItem['recommendation'],
-        strengths: sc.strengths,
-        concerns: sc.concerns,
-        notes: sc.notes,
-        ...scorecardState(sc),
-      })),
+      scorecards: record.scorecards.map((sc) => this.scorecardToView(sc)),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   BriefcaseBusiness, Calendar, CalendarClock, Check, ChevronRight, CircleCheck,
   ClipboardCheck, ClipboardList, Clock, FileSignature, Info, ListChecks,
-  MapPin, RotateCw, Sparkles, TriangleAlert, Video,
+  MapPin, RotateCw, TriangleAlert, Video,
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { ApiError } from '../../api/client';
@@ -637,7 +637,7 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
     <div ref={rootRef} className="rf2-mywork">
       <div className="rf2-mywork__hero">
         <div className="rf2-mywork__hero-copy">
-          <p className="rf2-mywork__welcome"><Sparkles aria-hidden="true" />{welcomeLine(user?.displayName)}</p>
+          <p className="rf2-mywork__welcome"><ClipboardCheck aria-hidden="true" />{welcomeLine(user?.displayName)}</p>
           <p className="rf2-mywork__subtitle">Your targets, next actions, and interviews in one place.</p>
         </div>
         {data ? (

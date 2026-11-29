@@ -184,15 +184,14 @@ export class RecruiterTargetsService {
         this.prisma.screeningLog.count({
           where: { organizationId, screenerId: recruiterId, createdAt: dateFilter },
         }),
-        // Screenings: applications moved past screening by this recruiter
-        this.prisma.applicationStatusHistory.count({
-          where: {
-            changedById: recruiterId,
-            toStage: { notIn: ['Applied', 'Screening'] },
-            createdAt: dateFilter,
-            application: { organizationId },
-          },
-        }),
+        // Screenings: count only applications with a recorded ScreeningLog result (never stage moves without a screening).
+        this.prisma.screeningLog
+          .findMany({
+            where: { organizationId, screenerId: recruiterId, screenedAt: dateFilter },
+            distinct: ['applicationId'],
+            select: { applicationId: true },
+          })
+          .then((rows) => rows.length),
         // Interviews: completed interviews where this recruiter is primary
         this.prisma.interview.count({
           where: {

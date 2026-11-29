@@ -1,8 +1,8 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BarChart3, Bot, BriefcaseBusiness, CalendarCheck, CalendarClock, CheckCircle2, ClipboardList, Columns3, Database, FileText, History,
-  KeyRound, ListChecks, LogOut, Menu, Moon, Sun, PanelLeftClose, PanelLeftOpen, Plug, Shield, Target, User, UserCheck, UserRound, Users, X,
+  ArrowUp, BarChart3, BriefcaseBusiness, CalendarCheck, CalendarClock, CheckCircle2, ClipboardList, Columns3, Compass, Database, FileText, History,
+  KeyRound, ListChecks, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plug, Shield, Target, User, UserCheck, UserRound, Users, X,
   Archive } from 'lucide-react';
 import type { UserProfile } from '@recruitflow/contracts';
 import { getApi } from '../../../api/client';
@@ -13,7 +13,6 @@ import { canUseRequisitions, isInterviewerOnly, specialHome, isRecruiterOnly, SE
 import { NavItem } from '../NavItem';
 import { canUseMyInterviews } from '../../../auth/interviewer';
 import { ADMIN_GROUP_ROUTES, SEAT_NAV, activeNavKey, permittedNavItems, type NavIconName } from './navConfig';
-import { useTheme } from '../../../theme/ThemeContext';
 import { useMediaQuery } from '../../ui/useMediaQuery';
 import { GlobalSelectEnhancer } from '../../ui/GlobalSelectEnhancer';
 import { SghHeartIcon } from '../../../design-system/brand/sgh-logo';
@@ -68,7 +67,6 @@ function UserMenu({ user, seat, availableSeats, onSignOut, onWorkspaceChange }: 
   onSignOut: () => void;
   onWorkspaceChange: (seat: Seat) => void;
 }) {
-  const { theme, toggleTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -123,9 +121,6 @@ function UserMenu({ user, seat, availableSeats, onSignOut, onWorkspaceChange }: 
           </button>
           <button type="button" role="menuitem" className="rf2-user-menu__item" onClick={() => { close(false); onSignOut(); }}>
             <LogOut aria-hidden="true" /> Sign out
-          </button>
-          <button type="button" role="menuitem" className="rf2-user-menu__item" onClick={() => { toggleTheme(); close(); }}>
-            {theme === 'light' ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />} Switch to {theme === 'light' ? 'dark' : 'light'} mode
           </button>
           {availableSeats.length > 1 ? (
             <div className="rf2-user-menu__workspaces" role="group" aria-label="Workspace switcher">
@@ -245,7 +240,6 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
   const topNav = false;
   const compactNav = topNav && menuViewport;
   const collapsed = !topNav && (storedCollapsed || narrow);
-  const { theme, toggleTheme } = useTheme();
   const homeTo = sidebarItems[0]?.to ?? '/my-work';
   const pageTitle = (
     <nav className="rf2-shell__breadcrumb" aria-label="Breadcrumb">
@@ -295,10 +289,7 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
           title="RecruitFlow Guide Assistant"
           onClick={onOpenAssistant}
         >
-          <Bot aria-hidden="true" />
-        </button>
-        <button type="button" className="rf2-icon-button" aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'} title={theme === 'light' ? 'Dark mode' : 'Light mode'} onClick={toggleTheme}>
-          {theme === 'light' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+          <Compass aria-hidden="true" />
         </button>
         {canSeeNotifications ? <NotificationsBell unread={unread} /> : null}
         <UserMenu user={user} seat={seat} availableSeats={availableSeats} onSignOut={onSignOut} onWorkspaceChange={onWorkspaceChange} />
@@ -399,8 +390,38 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
         <main id="rf2-main" className="rf2-shell__content" tabIndex={-1}>
           {children ?? (leavesPage && redirectTo ? <Navigate to={redirectTo} replace /> : <Outlet />)}
         </main>
+        <BackToTopButton />
       </div>
     </div>
+  );
+}
+
+function BackToTopButton() {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setVisible(window.scrollY > 360);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  if (!visible) return null;
+
+  return (
+    <button
+      type="button"
+      className="rf2-back-to-top"
+      aria-label="Back to top"
+      title="Back to top"
+      onClick={() => {
+        const reduce = typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+      }}
+    >
+      <ArrowUp aria-hidden="true" />
+    </button>
   );
 }
 

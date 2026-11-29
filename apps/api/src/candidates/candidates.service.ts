@@ -348,6 +348,13 @@ export class CandidatesService {
       throw new ConflictException({ code: 'CANDIDATE_EXISTS', message: 'A candidate with the same email or phone already exists in your organization. Link that person instead.', details: { candidateId: existing.id, candidateCode: existing.candidateCode } });
     }
 
+    const source = dto.source?.trim() ?? null;
+    const isReferral = Boolean(source && /\breferral\b/i.test(source));
+    const referrerName = isReferral ? (dto.referrerName?.trim() || null) : null;
+    if (isReferral && (!referrerName || referrerName.length < 2)) {
+      throw new BadRequestException({ code: 'REFERRER_REQUIRED', field: 'referrerName', message: 'Referrer name is required when source is Referral.' });
+    }
+
     const candidateCode = await this.nextCandidateCode();
     let created: Prisma.CandidateGetPayload<{}>;
     try {
@@ -364,7 +371,8 @@ export class CandidatesService {
           currentTitle: dto.currentTitle?.trim() ?? null,
           currentCompany: dto.currentCompany?.trim() ?? null,
           summary: dto.summary?.trim() ?? null,
-          source: dto.source?.trim() ?? null,
+          source,
+          referrerName,
           status: 'Active',
           skills: dto.skills ?? [],
           experienceYears: dto.experienceYears ?? null,
@@ -432,7 +440,18 @@ export class CandidatesService {
     if (dto.currentTitle !== undefined) dataToUpdate.currentTitle = dto.currentTitle?.trim() ?? null;
     if (dto.currentCompany !== undefined) dataToUpdate.currentCompany = dto.currentCompany?.trim() ?? null;
     if (dto.summary !== undefined) dataToUpdate.summary = dto.summary?.trim() ?? null;
-    if (dto.source !== undefined) dataToUpdate.source = dto.source?.trim() ?? null;
+    if (dto.source !== undefined || dto.referrerName !== undefined) {
+      const nextSource = dto.source !== undefined ? (dto.source?.trim() ?? null) : candidate.source;
+      const isReferral = Boolean(nextSource && /\breferral\b/i.test(nextSource));
+      const nextReferrer = isReferral
+        ? (dto.referrerName !== undefined ? (dto.referrerName?.trim() || null) : candidate.referrerName)
+        : null;
+      if (isReferral && (!nextReferrer || nextReferrer.length < 2)) {
+        throw new BadRequestException({ code: 'REFERRER_REQUIRED', field: 'referrerName', message: 'Referrer name is required when source is Referral.' });
+      }
+      if (dto.source !== undefined) dataToUpdate.source = nextSource;
+      dataToUpdate.referrerName = nextReferrer;
+    }
     if (dto.status) dataToUpdate.status = dto.status;
     if (dto.skills !== undefined) dataToUpdate.skills = dto.skills;
     if (dto.experienceYears !== undefined) dataToUpdate.experienceYears = dto.experienceYears;
@@ -446,10 +465,25 @@ export class CandidatesService {
       dataToUpdate.metadata = dto.metadata !== null ? (dto.metadata as Prisma.InputJsonValue) : Prisma.DbNull;
     }
 
-    const updated = await this.prisma.candidate.update({
-      where: { id },
-      data: dataToUpdate,
-    });
+    let updated: Prisma.CandidateGetPayload<{}>;
+    try {
+      updated = await this.prisma.candidate.update({
+        where: { id },
+        data: dataToUpdate,
+      });
+    } catch (error) {
+      const errCode = (error as { code?: string } | null)?.code;
+      if (errCode === 'P2002') {
+        const raced = await this.findExistingByContact(organizationId, nextEmail, nextPhone, id);
+        if (!raced) throw error;
+        throw new ConflictException({
+          code: 'CANDIDATE_EXISTS',
+          message: 'A candidate with the same email or phone already exists in your organization. Link that person instead.',
+          details: { candidateId: raced.id, candidateCode: raced.candidateCode },
+        });
+      }
+      throw error;
+    }
     if (dto.skills !== undefined) await syncCandidateSkills(this.prisma, organizationId, id, dto.skills);
 
     return this.toCandidate(updated, { viewPii: true });
@@ -467,6 +501,45 @@ export class CandidatesService {
       await this.prisma.candidate.update({ where: { id }, data: { status: 'Archived' } });
     }
     return { id, deactivated: true, status: 'Archived' };
+  }
+
+  async recordOutreach(
+    organizationId: string,
+    candidateId: string,
+    dto: { vacancyId?: string | null; channel: string; note?: string | null },
+    actor: AuthUser,
+  ) {
+    const candidate = await this.prisma.candidate.findFirst({
+      where: { id: candidateId, organizationId },
+      select: { id: true },
+    });
+    if (!candidate) throw new NotFoundException(`Candidate ${candidateId} was not found.`);
+    if (dto.vacancyId) {
+      const vacancy = await this.prisma.vacancy.findFirst({
+        where: { id: dto.vacancyId, organizationId },
+        select: { id: true },
+      });
+      if (!vacancy) throw new NotFoundException(`Vacancy ${dto.vacancyId} was not found.`);
+    }
+    const created = await this.prisma.candidateOutreach.create({
+      data: {
+        organizationId,
+        candidateId,
+        vacancyId: dto.vacancyId ?? null,
+        channel: dto.channel.trim(),
+        note: dto.note?.trim() || null,
+        invitedById: actor.userId,
+      },
+    });
+    return {
+      id: created.id,
+      candidateId: created.candidateId,
+      vacancyId: created.vacancyId,
+      channel: created.channel,
+      note: created.note,
+      invitedById: created.invitedById,
+      invitedAt: created.invitedAt.toISOString(),
+    };
   }
 
   /** Anonymize is for the Administrator role only, whatever permissions a custom role holds. */
@@ -760,6 +833,7 @@ export class CandidatesService {
       currentCompany: record.currentCompany,
       summary: record.summary,
       source: record.source,
+      referrerName: record.referrerName ?? null,
       status: record.status as Candidate['status'],
       consentStatus: record.consentStatus,
       consentCapturedAt: record.consentCapturedAt?.toISOString() ?? null,
