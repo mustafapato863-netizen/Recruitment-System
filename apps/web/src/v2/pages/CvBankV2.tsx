@@ -638,7 +638,7 @@ export function CVBankPage() {
         phone,
         currentTitle,
         location,
-        ...(nationality !== savedNationality ? { nationality } : {}),
+        ...(!savedNationality || nationality !== savedNationality ? { nationality } : {}),
         skills,
       });
       show({

@@ -456,6 +456,26 @@ describe('CV Bank truthful records', () => {
     expect(screen.getByRole('button', { name: 'Retry extraction' })).toBeInTheDocument();
   });
 
+  it('preserves a saved legacy nationality until a recruiter selects a replacement', async () => {
+    const user = userEvent.setup();
+    mockBank([], [person({ id: 'cand-6', firstName: 'Sara', lastName: 'Nasser', nationality: 'Legacy value' })]);
+    renderCvBank();
+    await user.click(await screen.findByRole('button', { name: 'View CV' }));
+    const dialog = await screen.findByRole('dialog', { name: /CV review/ });
+    const nationality = within(dialog).getByRole('combobox', { name: 'Nationality' });
+    const save = within(dialog).getByRole('button', { name: 'Save reviewed details' });
+    expect(nationality).toHaveValue('Legacy value');
+    await user.click(save);
+    await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/candidates/cand-6', expect.any(Object)));
+    expect(vi.mocked(api.patchApi).mock.calls.at(-1)?.[1]).not.toHaveProperty('nationality');
+
+    await user.clear(nationality);
+    await user.type(nationality, 'Brazil');
+    await user.click(within(dialog).getByRole('option', { name: 'Brazil', exact: true }));
+    await user.click(save);
+    await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/candidates/cand-6', expect.objectContaining({ nationality: 'Brazil' })));
+  });
+
   it('shows the real page offset in the record footer', async () => {
     const user = userEvent.setup();
     const documents = Array.from({ length: 30 }, (_, index) => {
