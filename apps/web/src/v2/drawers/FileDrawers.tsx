@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { CalendarClock, CircleCheck, ClipboardCheck, Clock, Copy, ExternalLink, FileSignature, Info, MessageSquare, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { ButtonV2 } from '../../components/v2/Button';
-import { DrawerV2 } from '../../components/v2/Drawer';
+import { DrawerV2, type DrawerV2Props } from '../../components/v2/Drawer';
 import { InputV2, SelectV2, TextareaV2 } from '../../components/v2/Field';
 import { StatusChip } from '../../components/v2/StatusChip';
 import { UserPicker, interviewersAdapter, type UserOption } from '../../components/v2/UserPicker';
@@ -24,6 +24,10 @@ export type DrawerKey = 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting
 export const DRAWER_KEYS: DrawerKey[] = ['screen', 'schedule', 'scorecard', 'offer', 'waiting', 'send', 'answer', 'prehire', 'reject'];
 
 export interface DrawerProps { file: ApplicationFile; onClose: () => void; onDone: () => void; params?: URLSearchParams }
+
+function ApplicationStagePage(props: DrawerV2Props) {
+  return <DrawerV2 {...props} presentation="page" closeLabel="Back to application" />;
+}
 
 const TZ = 'Africa/Cairo';
 
@@ -275,7 +279,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   };
   const primaryLabel = willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to Interview' : 'Save screen';
   return (
-    <DrawerV2 open onClose={onClose} kicker="Screen" title={`Log screen — ${candidateName(app)}`} subtitle={`${app.positionTitle ?? ''} · ${cursorRef.current.stage}`}
+    <ApplicationStagePage open onClose={onClose} kicker="Screen" title={`Log screen — ${candidateName(app)}`} subtitle={`${app.positionTitle ?? ''} · ${cursorRef.current.stage}`}
       dirty={Boolean(notes.trim())} discardBody="Discard your unsaved screen note?"
       primaryAction={<ButtonV2 kind={willReject ? 'danger' : 'primary'} onClick={() => submit()} loading={s.busy} disabled={draftBusy || draftBlocked}>{primaryLabel}</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
@@ -295,7 +299,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
         ) : null}
         {draftFailed ? <ButtonV2 kind="secondary" onClick={() => { setDraftRead({ status: 'loading' }); setDraftAttempt((n) => n + 1); }}>Retry screening draft</ButtonV2> : null}
         {partialNotice ? <Note tone="warning">{partialNotice}</Note> : null}
-        <StageFormSection title="Screening outcome" icon={ClipboardCheck}>
+        <StageFormSection headingLevel={2} title="Screening outcome" icon={ClipboardCheck}>
           <SelectV2 label="Outcome" value={outcome} onChange={(e) => { touch('outcome'); setOutcome(e.target.value as typeof outcome); }} error={s.at('outcome')}>
             <option value="Passed">Pass</option><option value="On Hold">On hold</option><option value="Failed">Fail</option>
           </SelectV2>
@@ -318,7 +322,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
             </>
           ) : null}
         </StageFormSection>
-        <StageFormSection title="Evidence & availability" icon={MessageSquare} tone="success">
+        <StageFormSection headingLevel={2} title="Evidence & availability" icon={MessageSquare} tone="success">
           <TextareaV2 label="Screen note" required value={notes} onChange={(e) => { touch('notes'); setNotes(e.target.value); }} error={errs.notes ?? s.at('notes')}
             hint="What you checked and what you found, with evidence. Required to move to Interview." rows={6} />
           <InputV2 label="Notice period (days)" type="number" min={0} max={3650} inputMode="numeric" value={notice} onChange={(e) => { touch('notice'); setNotice(e.target.value); }} error={s.at('noticePeriodDays')} />
@@ -331,7 +335,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
         </Note>
         <FormError text={s.error} />
       </form>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 
@@ -423,7 +427,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
     } as Parameters<typeof updateInterview>[1]));
   };
   return (
-    <DrawerV2 open onClose={onClose} kicker={preHireContext ? 'Pre-hire assessment' : 'Interview'} title={`${openInterview ? 'Reschedule interview' : preHireContext ? 'Schedule assessment interview' : 'Schedule interview'} — ${candidateName(app)}`} subtitle={app.positionTitle}
+    <ApplicationStagePage open onClose={onClose} kicker={preHireContext ? 'Pre-hire assessment' : 'Interview'} title={`${openInterview ? 'Reschedule interview' : preHireContext ? 'Schedule assessment interview' : 'Schedule interview'} — ${candidateName(app)}`} subtitle={app.positionTitle}
       primaryAction={<ButtonV2 onClick={submit} loading={s.busy} disabled={!openInterview && ((needsMove && (gate.unknown.screening || !gate.screenNote)) || gate.unknown.interviews)}>{openInterview ? 'Reschedule' : 'Schedule interview'}</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
@@ -433,7 +437,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
             <Gate ok={gate.screenNote} unknown={gate.unknown.screening} label="Screen note saved" hint="log the screen first" />
           </ul>
         ) : null}
-        <StageFormSection title="Time & location" icon={CalendarClock}>
+        <StageFormSection headingLevel={2} title="Time & location" icon={CalendarClock}>
           {openInterview ? null : (
             <SelectV2 label="Interview type" value={type} onChange={(e) => setType(e.target.value)}>
               {['Screening', 'Technical', 'Behavioral', 'Managerial', 'Assessment'].map((t) => <option key={t}>{t}</option>)}
@@ -450,19 +454,19 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
             hint="Optional meeting link. When provided, it must be on an approved meeting host." />
         </StageFormSection>
         {openInterview ? (
-          <StageFormSection title="Schedule changes" icon={Clock} tone="warning">
+          <StageFormSection headingLevel={2} title="Schedule changes" icon={Clock} tone="warning">
               <TextareaV2 label="Why this time changed" required rows={2} value={reason} onChange={(e) => setReason(e.target.value)} error={errs.reason ?? s.at('rescheduleReason')} />
               <ButtonV2 kind="tertiary" onClick={markNoShow} loading={s.busy}>Mark no-show</ButtonV2>
               <ButtonV2 kind="tertiary" onClick={cancelInterview} loading={s.busy}>Cancel interview</ButtonV2>
           </StageFormSection>
         ) : (
-          <StageFormSection title="Interview panel" icon={Users} tone="success">
+          <StageFormSection headingLevel={2} title="Interview panel" icon={Users} tone="success">
               <UserPicker label="Interviewers" required={interviewerIds.length === 0} multiple adapter={adapter} value={people} onChange={setPeople} error={errs.people ?? s.at('attendeeUserIds')} />
           </StageFormSection>
         )}
         <FormError text={s.error} />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 
@@ -518,7 +522,7 @@ export function ScorecardDrawer({ file, onClose, onDone, params }: DrawerProps) 
   };
 
   return (
-    <DrawerV2 open onClose={onClose} kicker="Scorecard" title={`Scorecard — ${candidateName(app)}`} subtitle={iv ? `${iv.title} · ${new Date(iv.scheduledStart).toLocaleDateString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short' })}` : 'No interview yet'}
+    <ApplicationStagePage open onClose={onClose} kicker="Scorecard" title={`Scorecard — ${candidateName(app)}`} subtitle={iv ? `${iv.title} · ${new Date(iv.scheduledStart).toLocaleDateString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short' })}` : 'No interview yet'}
       primaryAction={scoreUnknown ? <ButtonV2 disabled>Scorecard unavailable</ButtonV2> : editable && iv ? <ButtonV2 onClick={() => send('Submitted')} loading={s.busy} disabled={!started && !revising}>{revising ? 'Submit revision' : 'Submit scorecard'}</ButtonV2>
         : !isPanelMember && iv && pendingPanel.length > 0 ? <ButtonV2 onClick={() => void remind()} loading={reminderBusy}>Remind pending interviewers</ButtonV2>
         : submitted && isPanelMember ? <ButtonV2 kind="secondary" onClick={() => setRevising(true)}>Revise with a reason</ButtonV2> : undefined}
@@ -559,7 +563,7 @@ export function ScorecardDrawer({ file, onClose, onDone, params }: DrawerProps) 
         {submitted && !revising ? <ScorecardSummary card={mine} own /> : null}
         {editable && iv ? (
           <>
-            <StageFormSection title="Rating & recommendation" icon={ClipboardCheck} tone="warning">
+            <StageFormSection headingLevel={2} title="Rating & recommendation" icon={ClipboardCheck} tone="warning">
               <fieldset className="rf2-rating" aria-describedby={errs.rating ?? s.at('overallRating') ? 'sc-rating-err' : undefined}>
                 <legend className="rf2-field__label">Overall rating<span className="rf2-field__req" aria-hidden="true">*</span></legend>
                 <div className="rf2-rating__options">
@@ -573,7 +577,7 @@ export function ScorecardDrawer({ file, onClose, onDone, params }: DrawerProps) 
                 {RECOMMENDATIONS.map((r) => <option key={r}>{r}</option>)}
               </SelectV2>
             </StageFormSection>
-            <StageFormSection title="Interview evidence" icon={MessageSquare}>
+            <StageFormSection headingLevel={2} title="Interview evidence" icon={MessageSquare}>
               <TextareaV2 label="Strengths" rows={2} value={form.strengths} onChange={(e) => setForm({ ...form, strengths: e.target.value })} error={s.at('strengths')} />
               <TextareaV2 label="Concerns" rows={2} value={form.concerns} onChange={(e) => setForm({ ...form, concerns: e.target.value })} error={s.at('concerns')} />
               <TextareaV2 label="Evidence" required rows={5} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} error={errs.notes ?? s.at('notes')} />
@@ -583,7 +587,7 @@ export function ScorecardDrawer({ file, onClose, onDone, params }: DrawerProps) 
         ) : null}
         <FormError text={s.error} />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 function panelInterviewerIds(interview: InterviewItem | undefined): string[] {
@@ -663,7 +667,7 @@ function ExistingOfferView({ file, offer, onClose, params }: { file: Application
   const chip = existingOfferChip(offer.status);
   const action = existingOfferAction(offer.status, params);
   return (
-    <DrawerV2 open onClose={onClose} kicker={`Offer · v${version?.versionNumber ?? 1}`} title={`Draft offer — ${candidateName(app)}`}
+    <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${version?.versionNumber ?? 1}`} title={`Draft offer — ${candidateName(app)}`}
       primaryAction={<Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={action.to}>{action.label}</Link>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2>}>
       <div className="rf2-drawer-form">
@@ -680,7 +684,7 @@ function ExistingOfferView({ file, offer, onClose, params }: { file: Application
         </dl>
         <PayNote />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 
@@ -748,7 +752,7 @@ function OfferDraftForm({ file, onClose, onDone }: DrawerProps) {
     });
   };
   return (
-    <DrawerV2 open onClose={onClose} kicker={`Offer · Draft v${nextVersion}`} title={`${prior ? (sentBack(prior) ? 'Revise and resubmit' : 'New offer version') : 'Draft offer'} — ${candidateName(app)}`}
+    <ApplicationStagePage open onClose={onClose} kicker={`Offer · Draft v${nextVersion}`} title={`${prior ? (sentBack(prior) ? 'Revise and resubmit' : 'New offer version') : 'Draft offer'} — ${candidateName(app)}`}
       primaryAction={<ButtonV2 onClick={submit} loading={s.busy} disabled={gate.unknown.offer || (needsMove && (gate.unknown.scorecards || !gate.scorecard))}>Submit for approval</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
@@ -756,18 +760,18 @@ function OfferDraftForm({ file, onClose, onDone }: DrawerProps) {
         {gate.unknown.offer ? <Note tone="warning">The offer could not be checked. A new draft stays unavailable so this failure is not treated as a missing offer.</Note> : null}
         {needsMove ? <ul className="rf2-gates" aria-label="Gate to Offer"><Gate ok={gate.scorecard} unknown={gate.unknown.scorecards} label="A scorecard is submitted" hint="submit or chase the scorecard first" /></ul> : null}
         {prior && sentBack(prior) ? <Note tone="warning">The manager sent v{pv?.versionNumber} back{back?.comment ? `: “${back.comment}”` : ''}. Change the terms and submit v{nextVersion}.</Note> : null}
-        <StageFormSection title="Offer terms" icon={FileSignature}>
+        <StageFormSection headingLevel={2} title="Offer terms" icon={FileSignature}>
           <InputV2 label="Job" readOnly value={[app.positionTitle, app.vacancyBranchName].filter(Boolean).join(' · ')} />
           <TermsFields terms={terms} set={setTerms} errs={errs} at={s.at} />
         </StageFormSection>
-        <StageFormSection title="Approval note" icon={MessageSquare} tone="success">
+        <StageFormSection headingLevel={2} title="Approval note" icon={MessageSquare} tone="success">
           <TextareaV2 label="Note to approver" rows={3} value={note} onChange={(e) => setNote(e.target.value)} hint="Saved as a note on the application file." />
         </StageFormSection>
         <Note>Saved as a Draft, then sent to the approving manager.</Note>
         <PayNote />
         <FormError text={s.error} />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 
@@ -784,7 +788,7 @@ export function WaitingDrawer({ file, onClose, onDone, params }: DrawerProps) {
     : sent ? { tone: 'info' as const, label: 'Sent — waiting on candidate' }
     : offer?.status === 'Approved' ? { tone: 'success' as const, label: 'Approved' } : { tone: 'warning' as const, label: 'Waiting on approver' };
   return (
-    <DrawerV2 open onClose={onClose} kicker={`Offer · v${v?.versionNumber ?? 1}`} title={`${back ? 'Sent back' : unsentDraft ? 'Draft offer' : 'Waiting on approval'} — ${candidateName(app)}`}
+    <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${v?.versionNumber ?? 1}`} title={`${back ? 'Sent back' : unsentDraft ? 'Draft offer' : 'Waiting on approval'} — ${candidateName(app)}`}
       primaryAction={back ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={drawerSearch(params, 'offer')}>Revise and resubmit</Link>
         : unsentDraft && offer ? <ButtonV2 onClick={() => s.run(() => submitOffer(offer.id))} loading={s.busy}>Submit for approval</ButtonV2>
         : sent ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={drawerSearch(params, 'answer')}>Record candidate answer</Link>
@@ -808,7 +812,7 @@ export function WaitingDrawer({ file, onClose, onDone, params }: DrawerProps) {
         <PayNote />
         <FormError text={s.error} />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 
@@ -878,7 +882,7 @@ export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
   if (result) {
     const isPreparedOnly = result.prepared === true || result.status === 'Approved';
     return (
-      <DrawerV2 open onClose={isPreparedOnly ? onClose : onDone} kicker={`Offer · ${offer?.offerCode ?? ''}`} title={`${isPreparedOnly ? 'WhatsApp offer prepared' : 'Offer sent'} — ${candidateName(app)}`}
+      <ApplicationStagePage open onClose={isPreparedOnly ? onClose : onDone} kicker={`Offer · ${offer?.offerCode ?? ''}`} title={`${isPreparedOnly ? 'WhatsApp offer prepared' : 'Offer sent'} — ${candidateName(app)}`}
         primaryAction={isPreparedOnly ? <ButtonV2 onClick={() => void send(false)} loading={busy}>Confirm sent on WhatsApp</ButtonV2> : <ButtonV2 onClick={onDone}>Done</ButtonV2>}
         secondaryAction={isPreparedOnly ? <ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2> : result.channel === 'email' ? <ButtonV2 kind="secondary" onClick={() => setResult(null)}>Send or retry again</ButtonV2> : undefined}>
         <div className="rf2-drawer-form">
@@ -910,11 +914,11 @@ export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
           )}
           <FormError text={error} />
         </div>
-      </DrawerV2>
+      </ApplicationStagePage>
     );
   }
   return (
-    <DrawerV2 open onClose={onClose} kicker={`Offer · ${offer?.offerCode ?? ''}`} title={`Send offer — ${candidateName(app)}`}
+    <ApplicationStagePage open onClose={onClose} kicker={`Offer · ${offer?.offerCode ?? ''}`} title={`Send offer — ${candidateName(app)}`}
       primaryAction={<ButtonV2 onClick={() => void send(true)} loading={busy} disabled={!approved || !templateId || Boolean(templatesError)}>{isResend ? 'Prepare WhatsApp resend' : 'Prepare WhatsApp offer'}</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form">
@@ -940,7 +944,7 @@ export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
         <PayNote />
         <FormError text={error} />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 
@@ -1001,13 +1005,13 @@ export function AnswerDrawer({ file, onClose, onDone }: DrawerProps) {
     { v: 'Withdrawn', label: 'Withdrawn', help: 'The candidate is out. The file closes as Rejected — "Withdrawn by candidate".' },
   ] as const;
   return (
-    <DrawerV2 open onClose={onClose} kicker={`Offer · v${v?.versionNumber ?? 1} · Sent`} title={`Record answer — ${candidateName(app)}`}
+    <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${v?.versionNumber ?? 1} · Sent`} title={`Record answer — ${candidateName(app)}`}
       primaryAction={<ButtonV2 onClick={submit} loading={s.busy} disabled={offer?.status !== 'Sent' && !statusSavedRef.current}>Record answer</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
         {partialNotice ? <Note tone="warning">{partialNotice}</Note> : null}
         {offer?.status !== 'Sent' && !statusSavedRef.current ? <Note tone="warning">Only a sent offer can be answered.</Note> : null}
-        <StageFormSection title="Candidate response" icon={MessageSquare} tone="success">
+        <StageFormSection headingLevel={2} title="Candidate response" icon={MessageSquare} tone="success">
           <fieldset className="rf2-choices" aria-describedby={errs.answer ? 'ans-err' : undefined}>
             <legend className="rf2-field__label">Candidate's answer<span className="rf2-field__req" aria-hidden="true">*</span></legend>
             {choices.map((c) => (
@@ -1023,7 +1027,7 @@ export function AnswerDrawer({ file, onClose, onDone }: DrawerProps) {
         <PayNote />
         <FormError text={s.error} />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 
@@ -1119,7 +1123,7 @@ export function PreHireDrawer({ file, onDone }: DrawerProps) {
                 }
               }); }} loading={s.busy} disabled={!allDone || cursorRef.current.stage !== 'Pre-Hire' || !hiringKnown || !offerKnown}>Submit for final approval</ButtonV2>;
   return (
-    <DrawerV2 open onClose={onDone} kicker="Pre-hire" title={`Pre-hire checklist — ${candidateName(app)}`}
+    <ApplicationStagePage open onClose={onDone} kicker="Pre-hire" title={`Pre-hire checklist — ${candidateName(app)}`}
       primaryAction={primary}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onDone}>Close</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
@@ -1130,9 +1134,9 @@ export function PreHireDrawer({ file, onDone }: DrawerProps) {
         {waitingApproval ? <Note>Submitted for final hiring approval. Waiting on the final hiring approver before the responsible recruiter can record actual joining.</Note> : null}
         {awaiting ? <Note>{canRecord ? 'Final hiring approval is complete. Record actual joining once the candidate starts.' : 'Final hiring approval is complete. Waiting on the responsible recruiter to record actual joining.'}</Note> : null}
         {awaiting && canRecord ? (
-          <StageFormSection title="Actual joining" icon={CalendarClock} tone="success"><InputV2 label="Actual joining date" type="date" required value={actualJoiningDate} onChange={(e) => setActualJoiningDate(e.target.value)} /></StageFormSection>
+          <StageFormSection headingLevel={2} title="Actual joining" icon={CalendarClock} tone="success"><InputV2 label="Actual joining date" type="date" required value={actualJoiningDate} onChange={(e) => setActualJoiningDate(e.target.value)} /></StageFormSection>
         ) : null}
-        <StageFormSection title="Pre-hire assessment interview" icon={CalendarClock}>
+        <StageFormSection headingLevel={2} title="Pre-hire assessment interview" icon={CalendarClock}>
           {(() => {
             const assessments = file.interviews.filter(
               (i) => i.stageContext === 'Pre-Hire' && i.status !== 'Cancelled' && i.status !== 'No-show',
@@ -1162,7 +1166,7 @@ export function PreHireDrawer({ file, onDone }: DrawerProps) {
             );
           })()}
         </StageFormSection>
-        <StageFormSection title="Joining checks" icon={ShieldCheck}>
+        <StageFormSection headingLevel={2} title="Joining checks" icon={ShieldCheck}>
           <ul className="rf2-checklist" aria-label="Joining checks">
             {checks.map((row) => {
               const ok = Boolean(row.verified);
@@ -1194,7 +1198,7 @@ export function PreHireDrawer({ file, onDone }: DrawerProps) {
         {notice ? <p className="rf2-drawer-form__note" role="status">{notice}</p> : null}
         <FormError text={checkErr ?? s.error} />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 
@@ -1238,12 +1242,12 @@ export function RejectDrawer({ file, onClose, onDone }: DrawerProps) {
   };
   const noteErr = errs.note ?? s.at('note') ?? (s.server.code === 'REASON_REQUIRED' ? s.server.message ?? undefined : undefined);
   return (
-    <DrawerV2 open onClose={onClose} kicker="Reject" title={`Reject — ${candidateName(app)}`} subtitle={`${app.positionTitle ?? ''} · ${app.stage}`}
+    <ApplicationStagePage open onClose={onClose} kicker="Reject" title={`Reject — ${candidateName(app)}`} subtitle={`${app.positionTitle ?? ''} · ${app.stage}`}
       primaryAction={<ButtonV2 kind="danger" onClick={submit} loading={s.busy}>Reject</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
         {partialNotice ? <Note tone="warning">{partialNotice}</Note> : null}
-        <StageFormSection title="Rejection details" icon={TriangleAlert} tone="danger">
+        <StageFormSection headingLevel={2} title="Rejection details" icon={TriangleAlert} tone="danger">
           <SelectV2 label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Choose a reason" error={errs.reason ?? s.at('reason')}>
             {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
           </SelectV2>
@@ -1253,7 +1257,7 @@ export function RejectDrawer({ file, onClose, onDone }: DrawerProps) {
         <Note>The file closes. Its history stays.</Note>
         <FormError text={s.server.code === 'REASON_REQUIRED' && noteErr ? null : s.error} />
       </div>
-    </DrawerV2>
+    </ApplicationStagePage>
   );
 }
 

@@ -42,7 +42,12 @@ def check_cards(page, web_url):
 
     more.click()
     calibration.click()
-    expect(page.get_by_role("dialog", name="Job Description & ATS Calibration")).to_be_visible()
+    expect(page.get_by_role("heading", name="Job Description & ATS Calibration", level=1)).to_be_visible()
+    assert "calibrate=" in page.url
+    expect(page.get_by_role("dialog", name="Job Description & ATS Calibration")).to_have_count(0)
+    page.get_by_role("button", name="Back to open jobs").click()
+    expect(cards.first).to_be_visible()
+    assert "calibrate=" not in page.url
 
 
 def main():

@@ -242,7 +242,7 @@ export function JobPipelineV2() {
               {job.blockerReason ? 'Edit blocker' : 'Record blocker'}
             </ButtonV2>
             <ButtonV2 kind="secondary" icon={<UserSearch />} onClick={() => setDrawer('suggest')}>Suggest from bank</ButtonV2>
-            <ButtonV2 icon={<Upload />} onClick={() => navigate(`/vacancies/${encodeURIComponent(job.id)}/upload-cv`)} disabled={!accepting} aria-describedby={accepting ? undefined : 'import-why'}>Import CVs</ButtonV2>
+            <ButtonV2 icon={<Upload />} onClick={() => navigate(withReturnTo(`/vacancies/${encodeURIComponent(job.id)}/upload-cv`, pageReturn))} disabled={!accepting} aria-describedby={accepting ? undefined : 'import-why'}>Import CVs</ButtonV2>
             {!accepting ? <span id="import-why" className="rf2-sr-only">{job.status === 'On Hold' ? 'A held job takes no new applications.' : `A ${STATUS_LABEL[job.status].toLowerCase()} job takes no new applications.`}</span> : null}
           </div>
         </div>

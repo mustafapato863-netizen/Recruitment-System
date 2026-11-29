@@ -85,7 +85,13 @@ export function OpenJobsV2() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
-  const [jdJob, setJdJob] = useState<{ id: string; title: string } | null>(null);
+  const calibrationId = searchParams.get('calibrate');
+  const setJdJob = (job: { id: string } | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (job) next.set('calibrate', job.id);
+    else next.delete('calibrate');
+    setSearchParams(next, { replace: !job });
+  };
   const dept = searchParams.get('dept') ?? '';
   const q = searchParams.get('q') ?? '';
   const statusParam = searchParams.get('status');
@@ -146,6 +152,33 @@ export function OpenJobsV2() {
       };
     }, { applicants: 0, interviews: 0, offers: 0 });
   }, [state]);
+
+  if (calibrationId && state.kind === 'ready') {
+    const jdJob = state.data.mine.find((job) => job.id === calibrationId);
+    return (
+      <div className="rf2-jobs rf2-open">
+        {jdJob ? (
+          <JdReviewDrawer
+            key={jdJob.id}
+            presentation="page"
+            onClose={() => setJdJob(null)}
+            vacancyId={jdJob.id}
+            title={jdJob.title}
+            onLocked={() => {
+              setJdJob(null);
+              setAttempt((n) => n + 1);
+            }}
+          />
+        ) : (
+          <ForbiddenStateV2
+            title="Job unavailable for calibration"
+            body="Open a job assigned to you to review its criteria."
+            action={<ButtonV2 kind="secondary" onClick={() => setJdJob(null)}>Back to open jobs</ButtonV2>}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="rf2-jobs rf2-open">
@@ -279,18 +312,7 @@ export function OpenJobsV2() {
           ) : null}
         </>
       ) : null}
-      {jdJob ? (
-        <JdReviewDrawer
-          isOpen={true}
-          onClose={() => setJdJob(null)}
-          vacancyId={jdJob.id}
-          title={jdJob.title}
-          onLocked={() => {
-            setJdJob(null);
-            setAttempt((n) => n + 1);
-          }}
-        />
-      ) : null}
+
     </div>
   );
 }
