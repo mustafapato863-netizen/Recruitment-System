@@ -25,6 +25,33 @@ describe('InterviewsService scheduling and scorecards', () => {
     attendeeUserIds: ['user-1'],
   };
 
+  const sghCriteria = [
+    'sgh_hr_empathy', 'sgh_hr_diversity', 'sgh_hr_integrity', 'sgh_hr_excellence',
+    'sgh_hr_ownership', 'sgh_hr_teamwork', 'sgh_hr_improvement', 'sgh_tech_knowledge',
+    'sgh_tech_duties', 'sgh_tech_systems', 'sgh_tech_judgment', 'sgh_tech_planning',
+  ].map((criterionKey) => ({ criterionKey, criterionName: criterionKey, rating: 4 }));
+
+  function sghConditionalSubmission() {
+    return {
+      overallRating: 4,
+      recommendation: 'Hire' as const,
+      notes: 'Evidence from the interview.',
+      status: 'Submitted' as const,
+      evaluationTemplate: 'SGH_V2',
+      hrEvidence: 'Examples of accountable, respectful collaboration.',
+      technicalNotes: 'Explained practical steps and trade-offs.',
+      hrRecommendation: 'Recommend' as const,
+      technicalRecommendation: 'Recommend' as const,
+      finalDecision: 'Select with conditions' as const,
+      decisionSummary: 'Strong evidence across the criteria.',
+      furtherValidation: ['None'],
+      nextStep: 'Complete reference check',
+      nextStepOwnerId: 'user-outside-panel',
+      followUpAt: new Date(Date.now() + 86_400_000).toISOString(),
+      criteriaRatings: sghCriteria,
+    };
+  }
+
   it('rejects a new interview when the job is on hold or closed', async () => {
     mockPrisma.application.findFirst.mockResolvedValue({
       id: 'app-1',
@@ -120,6 +147,35 @@ describe('InterviewsService scheduling and scorecards', () => {
       data: expect.objectContaining({ status: 'Draft', submittedAt: null }),
     }));
     expect(mockPrisma.interview.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('blocks incomplete SGH submissions at the service boundary', async () => {
+    mockPrisma.interview.findFirst.mockResolvedValue({ id: 'iv-1', status: 'Scheduled' });
+    mockPrisma.interviewAttendee.findUnique.mockResolvedValue({ interviewId: 'iv-1', userId: 'user-1' });
+    mockPrisma.interviewScorecard.findFirst.mockResolvedValue(null);
+
+    await expect(service.submitScorecard('org-1', 'iv-1', 'user-1', {
+      overallRating: 4,
+      recommendation: 'Hire',
+      notes: 'Evidence from the interview.',
+      status: 'Submitted',
+      evaluationTemplate: 'SGH_V2',
+    })).rejects.toThrow('Complete the HR and technical assessments');
+    expect(mockPrisma.interviewScorecard.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a conditional action owner outside the active interviewer panel', async () => {
+    mockPrisma.interview.findFirst.mockResolvedValue({
+      id: 'iv-1', status: 'Scheduled', scheduledStart: new Date(Date.now() - 86_400_000),
+    });
+    mockPrisma.interviewAttendee.findUnique
+      .mockResolvedValueOnce({ interviewId: 'iv-1', userId: 'user-1', response: 'Accepted' })
+      .mockResolvedValueOnce(null);
+    mockPrisma.interviewScorecard.findFirst.mockResolvedValue(null);
+
+    await expect(service.submitScorecard('org-1', 'iv-1', 'user-1', sghConditionalSubmission()))
+      .rejects.toThrow('The next action owner must be an active interviewer assigned to this panel.');
+    expect(mockPrisma.interviewScorecard.create).not.toHaveBeenCalled();
   });
 
   it('marks the interview Completed only after every assigned scorecard is submitted', async () => {

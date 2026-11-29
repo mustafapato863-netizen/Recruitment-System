@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: authState.
 
 import { MessagesCard } from '../FileHistory';
 import { ScreeningPageV2, computeSalaryFit } from '../ScreeningPageV2';
-import { ScorecardPageV2, averageObservedRating } from '../ScorecardPageV2';
+import { ScorecardPageV2, SGH_EVALUATION_CRITERIA, averageObservedRating } from '../ScorecardPageV2';
 
 describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
   beforeEach(() => {
@@ -141,6 +141,10 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
           id: 'iv-9',
           interviewCode: 'INT-9',
           applicationId: 'a1',
+          applicationCode: 'APP-1042',
+          candidateName: 'Ahmed Embaby',
+          positionTitle: 'Clinical Specialist',
+          candidateProfile: { education: 'BSc Nursing', relevantExperience: '5 years', availability: '30 days' },
           title: 'Pre-Hire Assessment: Ahmed Embaby',
           interviewType: 'Assessment',
           stageContext: 'Pre-Hire',
@@ -167,9 +171,9 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: /SGH Evaluation/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Ahmed Embaby' })).toBeInTheDocument();
     expect(screen.getByText('Pre-hire assessment')).toBeInTheDocument();
-    expect(screen.getByText('Karim Hassan')).toBeInTheDocument();
+    expect(screen.getAllByText('Karim Hassan').length).toBeGreaterThan(0);
 
     // Verify averageObservedRating excludes Not observed items
     const calc = averageObservedRating({
@@ -180,21 +184,33 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
     expect(calc).toEqual({ avg: 4.5, observedCount: 2, notObservedCount: 1 });
 
     // Mark first criterion Not observed and submit scorecard
-    const notObsBoxes = screen.getAllByLabelText(/Not observed/i);
+    const notObsBoxes = screen.getAllByLabelText(/^Not observed$/i);
     await user.click(notObsBoxes[0]);
-    expect(screen.getByTestId('observed-average')).toHaveTextContent('1 marked Not observed, excluded from average');
+    expect(screen.getByTestId('observed-average')).toHaveTextContent('1 marked Not observed');
 
-    const overallRadios = screen.getAllByRole('radio', { name: '4' });
-    await user.click(overallRadios[overallRadios.length - 1]);
-    await user.type(screen.getByLabelText(/Evidence notes/i), 'Passed technical and clinical case review.');
-    await user.click(screen.getByRole('button', { name: 'Submit scorecard' }));
+    for (const criterion of SGH_EVALUATION_CRITERIA.slice(1)) {
+      const group = screen.getByRole('radiogroup', { name: criterion.name });
+      await user.click(within(group).getByRole('radio', { name: /^4/ }));
+    }
+
+    await user.type(screen.getByLabelText(/HR evidence \/ examples/), 'Observed clear communication and patient-centred reasoning.');
+    await user.selectOptions(screen.getByLabelText(/^HR recommendation/), 'Recommend');
+    await user.selectOptions(screen.getByLabelText(/^Technical \/ hiring manager recommendation/), 'Recommend');
+    const technicalSection = screen.getByRole('heading', { name: 'Technical assessment notes' }).closest('section');
+    if (!technicalSection) throw new Error('Technical notes section is missing.');
+    await user.type(within(technicalSection).getByRole('textbox', { name: /^Technical assessment notes/ }), 'Passed the practical clinical case review.');
+    await user.click(screen.getByRole('radio', { name: '4' }));
+    await user.selectOptions(screen.getByLabelText(/^Final recommendation/), 'Select');
+    await user.type(screen.getByLabelText(/^Decision rationale/), 'Evidence supports selection against the role criteria.');
+    await user.click(screen.getByLabelText('None'));
+    await user.click(screen.getByRole('button', { name: 'Submit evaluation' }));
 
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv-9/scorecard', expect.objectContaining({
       overallRating: 4,
-      evaluationTemplate: 'SGH_V1',
+      evaluationTemplate: 'SGH_V2',
       status: 'Submitted',
       criteriaRatings: expect.arrayContaining([
-        expect.objectContaining({ criterionKey: 'sgh_communication', notObserved: true, rating: null }),
+        expect.objectContaining({ criterionKey: 'sgh_hr_empathy', notObserved: true, rating: null }),
       ]),
     })));
   });

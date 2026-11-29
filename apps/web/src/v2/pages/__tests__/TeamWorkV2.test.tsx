@@ -163,7 +163,7 @@ describe('M2 Team work', () => {
     expect(within(wait).getAllByRole('row')).toHaveLength(3);
     expect(within(wait).queryByRole('columnheader', { name: 'Site' })).toBeNull();
     expect(wait).toHaveTextContent(/Your scorecard — Ahmed Embaby, HRIS Developer.*Late/);
-    expect(within(wait).getByRole('link', { name: 'Submit scorecard: Ahmed Embaby' })).toHaveAttribute('href', '/applications/a1?drawer=scorecard&interview=i1&returnTo=%2Fteam-work%3Ftab%3Dwaiting');
+    expect(within(wait).getByRole('link', { name: 'Submit scorecard: Ahmed Embaby' })).toHaveAttribute('href', '/interviews/i1/scorecard?returnTo=%2Fteam-work%3Ftab%3Dwaiting');
     expect(wait).toHaveTextContent(/Offer approval — Lina Hassan, HRIS Developer.*Offer v1 submitted by Mariam Farag/);
     expect(within(wait).getByRole('button', { name: 'Review offer: Lina Hassan' })).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);

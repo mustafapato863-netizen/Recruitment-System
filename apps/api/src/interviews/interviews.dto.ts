@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsEnum,
   IsInt,
+  IsIn,
   IsISO8601,
   IsOptional,
   IsObject,
@@ -143,10 +144,11 @@ export class UpdateInterviewDto {
 }
 
 export class SubmitScorecardDto {
+  @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(5)
-  overallRating!: number;
+  overallRating?: number;
 
   @IsEnum(['Strong Hire', 'Hire', 'Neutral', 'No Hire', 'Strong No Hire'])
   recommendation!: 'Strong Hire' | 'Hire' | 'Neutral' | 'No Hire' | 'Strong No Hire';
@@ -161,10 +163,54 @@ export class SubmitScorecardDto {
   @MaxLength(5000)
   concerns?: string;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(5000)
-  notes!: string;
+  hrEvidence?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  hrComments?: string;
+
+  @IsOptional()
+  @IsEnum(['Recommend', 'Recommend with reservations', 'Hold', 'Do not recommend'])
+  hrRecommendation?: 'Recommend' | 'Recommend with reservations' | 'Hold' | 'Do not recommend' | null;
+
+  @IsOptional()
+  @IsEnum(['Recommend', 'Recommend with reservations', 'Hold', 'Do not recommend'])
+  technicalRecommendation?: 'Recommend' | 'Recommend with reservations' | 'Hold' | 'Do not recommend' | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  technicalNotes?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  developmentAreas?: string;
+
+  @IsOptional()
+  @IsEnum(['Select', 'Select with conditions', 'On hold', 'Reject'])
+  finalDecision?: 'Select' | 'Select with conditions' | 'On hold' | 'Reject' | null;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @IsIn(['None', 'Reference check', 'Work sample', 'License check', 'Other'], { each: true })
+  @MaxLength(80, { each: true })
+  furtherValidation?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  furtherValidationOther?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  notes?: string;
 
   /** B5: Draft saves without submitting; default Submitted. */
   @IsOptional()
@@ -227,6 +273,50 @@ export class ReviseScorecardDto {
   @IsString()
   @MaxLength(5000)
   concerns?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  hrEvidence?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  hrComments?: string;
+
+  @IsOptional()
+  @IsEnum(['Recommend', 'Recommend with reservations', 'Hold', 'Do not recommend'])
+  hrRecommendation?: 'Recommend' | 'Recommend with reservations' | 'Hold' | 'Do not recommend' | null;
+
+  @IsOptional()
+  @IsEnum(['Recommend', 'Recommend with reservations', 'Hold', 'Do not recommend'])
+  technicalRecommendation?: 'Recommend' | 'Recommend with reservations' | 'Hold' | 'Do not recommend' | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  technicalNotes?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  developmentAreas?: string;
+
+  @IsOptional()
+  @IsEnum(['Select', 'Select with conditions', 'On hold', 'Reject'])
+  finalDecision?: 'Select' | 'Select with conditions' | 'On hold' | 'Reject' | null;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @IsIn(['None', 'Reference check', 'Work sample', 'License check', 'Other'], { each: true })
+  @MaxLength(80, { each: true })
+  furtherValidation?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  furtherValidationOther?: string;
 
   @IsString()
   @MinLength(1)

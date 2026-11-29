@@ -27,8 +27,8 @@ export const SEAT_DESTINATIONS: Record<Seat, string[]> = {
  * so e.g. /vacancies/:id/analytics never reaches a v1 page. `$1` is the id.
  */
 const PARAM_EQUIVALENT: Array<{ from: RegExp; to: Partial<Record<Seat, string>> }> = [
-  // The v1 interview page → the v2 My interviews card + scorecard (Team work "Submit scorecard", My Work links).
-  { from: /^\/interviews\/(?!calendar\/?$)([^/]+)\/?$/, to: { employee: '/my-interviews?interview=$1&scorecard=1', manager: '/my-interviews?interview=$1&scorecard=1' } },
+  // The v1 interview page → the full v2 evaluation page.
+  { from: /^\/interviews\/(?!calendar\/?$)([^/]+)\/?$/, to: { employee: '/interviews/$1/scorecard', manager: '/interviews/$1/scorecard' } },
   { from: /^\/offers\/create\/?$/, to: { employee: '/my-work', manager: '/my-work' } },
   { from: /^\/vacancy-requests\/create\/?$/, to: { manager: '/vacancy-requests?req=new' } },
   { from: /^\/vacancy-requests\/([^/]+)\/?$/, to: { manager: '/vacancy-requests?req=$1' } },

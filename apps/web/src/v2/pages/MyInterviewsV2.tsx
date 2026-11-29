@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageFrame } from '../../components/ui/PageFrame';
 import { PageState } from '../../components/ui/PageState';
 import { Button } from '../../components/ui/Button';
@@ -80,6 +80,7 @@ const RSVP_LABEL: Record<
 export function MyInterviewsPage({
   load = listMyInterviews,
 }: { load?: typeof listMyInterviews } = {}) {
+  const navigate = useNavigate();
   const [state, setState] = useState<Load>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [scorecardFor, setScorecardFor] = useState<MyInterview | null>(null);
@@ -99,12 +100,16 @@ export function MyInterviewsPage({
     if (!hit) return;
     handledDeepLinkRef.current = deepLinkKey;
     if (openScorecard && hit.status !== 'Cancelled' && hit.status !== 'No-show') {
-      setScorecardFor(hit);
+      navigate(`/interviews/${encodeURIComponent(hit.id)}/scorecard?returnTo=${encodeURIComponent('/my-interviews')}`, { replace: true });
     } else {
       setScorecardFor(null);
       document.getElementById(`my-interview-${hit.id}`)?.scrollIntoView?.({ block: 'center' });
     }
-  }, [deepLinkKey, focusId, openScorecard, state]);
+  }, [deepLinkKey, focusId, navigate, openScorecard, state]);
+
+  const openFullScorecard = useCallback((item: MyInterview) => {
+    navigate(`/interviews/${encodeURIComponent(item.id)}/scorecard?returnTo=${encodeURIComponent('/my-interviews')}`);
+  }, [navigate]);
 
   useEffect(() => {
     let alive = true;
@@ -240,7 +245,7 @@ export function MyInterviewsPage({
                 item={item}
                 focused={item.id === focusId}
                 onPatch={patch}
-                onScorecard={() => setScorecardFor(item)}
+                onScorecard={() => openFullScorecard(item)}
               />
             ))}
           </ul>
@@ -265,7 +270,7 @@ export function MyInterviewsPage({
               item={item}
               focused={item.id === focusId}
               onPatch={patch}
-              onScorecard={() => setScorecardFor(item)}
+              onScorecard={() => openFullScorecard(item)}
             />
           ))}
         </ul>
@@ -282,7 +287,7 @@ export function MyInterviewsPage({
                 item={item}
                 focused={item.id === focusId}
                 onPatch={patch}
-                onScorecard={() => setScorecardFor(item)}
+                onScorecard={() => openFullScorecard(item)}
               />
             ))}
           </ul>

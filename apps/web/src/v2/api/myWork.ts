@@ -15,7 +15,7 @@
  *   failure); the page then shows a "Sample data" notice.
  */
 import { getApi, patchApi, ApiError } from '../../api/client';
-import { withReturnTo } from '../returnTarget';
+import { withInterviewReturnTo, withReturnTo } from '../returnTarget';
 
 /** = TargetChip in packages/contracts (#9). */
 export interface TargetChip {
@@ -328,9 +328,13 @@ export function fileActionHref(item: WorkItem, action: MyWorkAction, ctx: HrefCo
   // (which needs APPLICATION_VIEW / ownership and showed v1 "Access Restricted").
   if (item.entity.type === 'interview' && ctx.interviewer && (action.key === 'open-interview' || action.key === 'submit-scorecard')) {
     const attendee = !!ctx.meId && [item.interviewer, ...(item.interviewers ?? [])].some((p) => p?.id === ctx.meId);
-    if (attendee || ctx.canOpenFile === false) {
-      return `/my-interviews?interview=${encodeURIComponent(item.entity.id)}${action.key === 'submit-scorecard' ? '&scorecard=1' : ''}`;
+    if (action.key === 'submit-scorecard') {
+      const fallbackReturn = item.applicationId && ctx.canOpenFile !== false
+        ? `/applications/${encodeURIComponent(item.applicationId)}`
+        : '/my-interviews';
+      return withInterviewReturnTo(`/interviews/${encodeURIComponent(item.entity.id)}/scorecard`, ctx.returnTo ?? fallbackReturn);
     }
+    if (attendee || ctx.canOpenFile === false) return `/my-interviews?interview=${encodeURIComponent(item.entity.id)}`;
   }
   const appId = item.applicationId ?? (item.entity.type === 'application' ? item.entity.id : undefined);
   if (!appId) return carried(actionHref(item, action), ctx.returnTo);
@@ -339,6 +343,9 @@ export function fileActionHref(item: WorkItem, action: MyWorkAction, ctx: HrefCo
   if (action.key === 'open-interview') return carried(base, ctx.returnTo);
   const drawer = FILE_DRAWER[action.key];
   if (!drawer) return carried(base, ctx.returnTo);
+  if (drawer === 'scorecard' && item.entity.type === 'interview') {
+    return withInterviewReturnTo(`/interviews/${encodeURIComponent(item.entity.id)}/scorecard`, ctx.returnTo ?? base);
+  }
   return carried(drawer === 'scorecard' ? `${base}?drawer=scorecard${iv}` : `${base}?drawer=${drawer}`, ctx.returnTo);
 }
 
@@ -397,17 +404,18 @@ export function waitingOfferTitle(item: WorkItem): string {
   return item.title;
 }
 
-/** Schedule or scorecard drawer for a file the caller can open. Assigned rows stay on the interview page and never carry an application id. */
+/** Schedule actions stay with the file; scorecard actions open the full evaluation page with a safe return path. */
 export function upcomingInterviewHref(row: UpcomingInterview, ctx: HrefContext = {}): string | null {
   if (!row.action || row.action.disabled) return null;
   const interviewId = encodeURIComponent(row.id);
   const scorecard = row.action.key === 'submit-scorecard' || row.action.label === 'View scorecard';
   if (row.access === 'evaluation') {
-    return `/my-interviews?interview=${interviewId}${scorecard ? '&scorecard=1' : ''}`;
+    if (scorecard) return withInterviewReturnTo(`/interviews/${interviewId}/scorecard`, ctx.returnTo ?? '/my-interviews');
+    return `/my-interviews?interview=${interviewId}`;
   }
   if (row.access !== 'file' || !row.applicationId || ctx.canOpenFile !== true) return null;
   const applicationId = encodeURIComponent(row.applicationId);
-  if (scorecard) return carried(`/applications/${applicationId}?drawer=scorecard&interview=${interviewId}`, ctx.returnTo);
+  if (scorecard) return withInterviewReturnTo(`/interviews/${interviewId}/scorecard`, ctx.returnTo ?? `/applications/${applicationId}`);
   if (row.action.label === 'Manage interview') return carried(`/applications/${applicationId}?drawer=schedule&interview=${interviewId}`, ctx.returnTo);
   return null;
 }

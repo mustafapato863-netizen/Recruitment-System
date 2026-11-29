@@ -10,19 +10,24 @@ import {
 } from '../interviews.dto';
 
 describe('interview workflow DTOs', () => {
-  it('requires written interviewer notes for a scorecard', async () => {
-    const missing = await validate(plainToInstance(SubmitScorecardDto, {
-      overallRating: 4,
+  it('allows incomplete drafts and accepts complete scorecard submission fields', async () => {
+    const draft = await validate(plainToInstance(SubmitScorecardDto, {
+      overallRating: 0,
       recommendation: 'Hire',
+      status: 'Draft',
+      evaluationTemplate: 'SGH_V2',
+      hrRecommendation: null,
+      technicalRecommendation: null,
+      finalDecision: null,
     }));
-    expect(missing.some((error) => error.property === 'notes')).toBe(true);
+    expect(draft).toHaveLength(0);
 
-    const valid = await validate(plainToInstance(SubmitScorecardDto, {
+    const submitted = await validate(plainToInstance(SubmitScorecardDto, {
       overallRating: 4,
       recommendation: 'Hire',
       notes: 'Clear evidence of role competency and strong communication.',
     }));
-    expect(valid).toHaveLength(0);
+    expect(submitted).toHaveLength(0);
 
     const manualInterviewer = await validate(plainToInstance(CreateInterviewDto, {
       applicationId: '00000000-0000-4000-8000-000000000001',

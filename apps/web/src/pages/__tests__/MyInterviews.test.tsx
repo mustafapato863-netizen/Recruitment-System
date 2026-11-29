@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { canUseMyInterviews } from '../../auth/interviewer';
@@ -15,7 +15,18 @@ const row = (over: Record<string, unknown> = {}) => ({
   timezone: 'Africa/Cairo', candidateName: 'Ahmed Embaby', positionTitle: 'HRIS Developer', locationUrl: 'https://rooms.example.test/sg-4', roomName: 'Room SG-4',
   myResponse: 'Pending', scorecardStatus: 'missing', status: 'Scheduled', ...over,
 });
-const renderPage = () => render(<MemoryRouter><MyInterviewsPage /></MemoryRouter>);
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="route-location">{location.pathname}{location.search}</span>;
+}
+
+const renderPage = (initialEntry = '/my-interviews') => render(
+  <MemoryRouter initialEntries={[initialEntry]}>
+    <MyInterviewsPage />
+    <LocationProbe />
+  </MemoryRouter>,
+);
+const scorecardRoute = (id: string) => `/interviews/${encodeURIComponent(id)}/scorecard?returnTo=%2Fmy-interviews`;
 
 beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); URL.createObjectURL = vi.fn(() => 'blob:x'); URL.revokeObjectURL = vi.fn(); });
 afterEach(() => vi.restoreAllMocks());
@@ -109,35 +120,23 @@ describe('My interviews page', () => {
     expect(api.downloadFileApi).toHaveBeenCalledWith('/interviews/iv1/ics', 'interview.ics');
   });
 
-  it('scorecard: validates, then POSTs SubmitScorecardDto', async () => {
+  it('opens the full-page scorecard instead of a drawer', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) => (p.endsWith('/scorecard') ? [] : { data: [row()] }));
-    api.postApi.mockResolvedValue({ id: 's1', interviewId: 'iv1', interviewerId: 'me', overallRating: 4, recommendation: 'Hire', notes: 'Built payroll exports', status: 'Submitted', submittedAt: '2026-10-13T09:00:00Z' });
+    api.getApi.mockResolvedValue({ data: [row()] });
     renderPage();
     await u.click(await screen.findByRole('button', { name: 'Fill scorecard' }));
-    const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByText('Overall rating');
-    await u.click(screen.getByRole('button', { name: 'Submit scorecard' }));
-    expect(await within(dialog).findByText('Choose a rating from 1 to 5.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(api.postApi).not.toHaveBeenCalled();
-    await u.click(within(dialog).getByRole('radio', { name: '4' }));
-    await u.type(within(dialog).getByRole('textbox', { name: /Written evidence/ }), 'Built payroll exports');
-    await u.click(screen.getByRole('button', { name: 'Submit scorecard' }));
-    expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard', { overallRating: 4, recommendation: 'Hire', notes: 'Built payroll exports' });
-    expect(await within(dialog).findByTestId('my-scorecard')).toHaveTextContent('4 of 5');
-    await waitFor(() => expect(screen.getByText('Scorecard submitted')).toBeInTheDocument());
   });
 
-  it('scorecard: shows my submitted scorecard read-only (GET /interviews/:id/scorecard)', async () => {
+  it('opens a submitted scorecard on the full page', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) => (p.endsWith('/scorecard')
-      ? [{ id: 's1', interviewId: 'iv1', interviewerId: 'me', overallRating: 5, recommendation: 'Strong Hire', notes: 'Great', status: 'Submitted', submittedAt: '2026-10-13T09:00:00Z' }]
-      : { data: [row({ scorecardStatus: 'submitted' })] }));
+    api.getApi.mockResolvedValue({ data: [row({ scorecardStatus: 'submitted' })] });
     renderPage();
     await u.click(await screen.findByRole('button', { name: 'View my scorecard' }));
-    expect(await screen.findByTestId('my-scorecard')).toHaveTextContent('Strong Hire');
-    expect(api.getApi).toHaveBeenCalledWith('/interviews/iv1/scorecard');
-    expect(screen.queryByRole('button', { name: 'Submit scorecard' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -151,72 +150,43 @@ describe('draft scorecard + room name', () => {
     expect(await screen.findByTestId('room-name')).toHaveTextContent('Room SG-4');
     expect(screen.getByRole('link', { name: 'Room link' })).toBeInTheDocument();
   });
-  it('draft: badge "Draft saved", the form reopens prefilled and can be submitted', async () => {
+  it('draft: Continue scorecard opens the full-page evaluation', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) => (p.endsWith('/scorecard')
-      ? [{ id: 's1', interviewId: 'iv1', interviewerId: 'me', overallRating: 3, recommendation: 'Neutral', notes: 'Half done', status: 'Draft', submittedAt: '2026-10-13T09:00:00Z' }]
-      : { data: [row({ scorecardStatus: 'draft' })] }));
-    api.postApi.mockResolvedValue({ id: 's1', interviewId: 'iv1', interviewerId: 'me', overallRating: 3, recommendation: 'Neutral', notes: 'Half done, finished', status: 'Submitted', submittedAt: '2026-10-13T10:00:00Z' });
+    api.getApi.mockResolvedValue({ data: [row({ scorecardStatus: 'draft' })] });
     renderPage();
     expect(await screen.findByText('Draft saved')).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Continue scorecard' }));
-    expect(await screen.findByTestId('draft-note')).toBeInTheDocument();
-    const dialog = await screen.findByRole('dialog', { name: /Scorecard/ });
-    const evidence = within(dialog).getByLabelText(/Written evidence/);
-    expect(evidence).toHaveValue('Half done');
-    // Exercise the controlled change directly; pointer synthesis against a portal was flaky under full parallel CI.
-    fireEvent.change(evidence, { target: { value: 'Half done, finished' } });
-    expect(evidence).toHaveValue('Half done, finished');
-    await u.click(within(dialog).getByRole('button', { name: 'Submit scorecard' }));
-    expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard', { overallRating: 3, recommendation: 'Neutral', notes: 'Half done, finished' });
-    await waitFor(() => expect(screen.getByText('Scorecard submitted')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
 describe('r3: #4 cards carry isLocked, no status (R3-1 / R3-2)', () => {
-  const card = (over: Record<string, unknown>) => ({ id: 's1', interviewId: 'iv1', interviewerId: 'me', overallRating: 3, recommendation: 'Neutral', notes: 'Half done', submittedAt: '2026-10-13T09:00:00Z', ...over });
-
-  it('R3-1: a locked card with no status opens read-only (submitted), even if the list says draft', async () => {
+  it('R3-1: a locked scorecard opens in the full-page evaluation', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) => (p.endsWith('/scorecard') ? [card({ isLocked: true })] : { data: [row({ scorecardStatus: 'draft' })] }));
+    api.getApi.mockResolvedValue({ data: [row({ scorecardStatus: 'draft' })] });
     renderPage();
     await u.click(await screen.findByRole('button', { name: 'Continue scorecard' }));
-    expect(await screen.findByTestId('my-scorecard')).toBeInTheDocument();
-    expect(screen.queryByTestId('draft-note')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Submit scorecard' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('R3-1: an unlocked card with no status stays an editable draft', async () => {
+  it('R3-1: an unlocked draft opens in the full-page evaluation', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) => (p.endsWith('/scorecard') ? [card({ isLocked: false })] : { data: [row({ scorecardStatus: 'draft' })] }));
+    api.getApi.mockResolvedValue({ data: [row({ scorecardStatus: 'draft' })] });
     renderPage();
     await u.click(await screen.findByRole('button', { name: 'Continue scorecard' }));
-    expect(await screen.findByTestId('draft-note')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Written evidence/)).toHaveValue('Half done');
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('R3-2: after submitting a draft the dialog switches to Submitted and hides Submit, without a reload', async () => {
-    // Deterministic (TEST-1): every async step is awaited on the state it produces; no timers, no sleeps.
+  it('R3-2: submitting a draft is handled on the full-page evaluation route', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) => {
-      if (p.endsWith('/scorecard')) return [card({ isLocked: false })];
-      if (p === '/me/interviews?scope=upcoming') return { data: [row({ scorecardStatus: 'draft' })] };
-      return { data: [] };
-    });
-    // #4 echoes the saved card without `status` (and here without isLocked either).
-    api.postApi.mockResolvedValue(card({ notes: 'Half done, finished', submittedAt: '2026-10-13T10:00:00Z' }));
+    api.getApi.mockResolvedValue({ data: [row({ scorecardStatus: 'draft' })] });
     renderPage();
     await u.click(await screen.findByRole('button', { name: 'Continue scorecard' }));
-    // The draft has loaded once its text is in the form; only then is the form final.
-    const evidence = await screen.findByDisplayValue('Half done');
-    const submit = await screen.findByRole('button', { name: 'Submit scorecard' });
-    await u.type(evidence, ', finished');
-    await u.click(submit);
-    expect(await screen.findByTestId('my-scorecard')).toHaveTextContent('Half done, finished');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Submit scorecard' })).not.toBeInTheDocument());
-    expect(screen.queryByTestId('draft-note')).not.toBeInTheDocument();
-    expect(screen.getByText('Scorecard submitted')).toBeInTheDocument();
-    expect(api.getApi.mock.calls.filter(([p]) => p === '/me/interviews?scope=upcoming')).toHaveLength(1);
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -238,11 +208,11 @@ describe('PR33-2 submitted scorecards stay findable', () => {
       if (p.endsWith('/scorecard')) return [{ id: 's1', interviewId: 'p9', interviewerId: 'me', overallRating: 4, recommendation: 'Hire', notes: 'Solid', submittedAt: '2026-10-10T10:00:00Z', status: 'submitted' }];
       return [];
     });
-    render(<MemoryRouter initialEntries={['/my-interviews?interview=p9&scorecard=1']}><MyInterviewsPage /></MemoryRouter>);
+    renderPage('/my-interviews?interview=p9&scorecard=1');
     const done = await screen.findByRole('list', { name: 'Ended interviews with my submitted scorecard' });
     expect(within(done).getByRole('button', { name: 'View my scorecard' })).toBeInTheDocument();
-    expect(await screen.findByTestId('my-scorecard')).toHaveTextContent('Solid');
-    expect(screen.queryByRole('button', { name: 'Submit scorecard' })).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('p9')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -258,13 +228,14 @@ describe('B2V-1 ended interviews that still need my scorecard', () => {
       ] };
       return [];
     });
-    render(<MemoryRouter initialEntries={['/my-interviews?interview=p1&scorecard=1']}><MyInterviewsPage /></MemoryRouter>);
+    renderPage('/my-interviews?interview=p1&scorecard=1');
     const due = await screen.findByRole('list', { name: 'Ended interviews needing my scorecard' });
     expect(within(due).getAllByTestId('my-interview').map((c) => c.textContent)).toEqual([expect.stringContaining('Nourhan Sami'), expect.stringContaining('Draft Person')]);
     expect(screen.queryByText(/Cancelled Person/)).toBeNull();
     expect(within(screen.getByRole('list', { name: 'Ended interviews with my submitted scorecard' })).getByText(/Done Person/)).toBeInTheDocument();
     expect(screen.getByText(/Future Person/)).toBeInTheDocument();
-    expect(await screen.findByRole('dialog', { name: /Scorecard — Nourhan Sami/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('p1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
   it('a failing past list still shows upcoming', async () => {
     api.getApi.mockImplementation(async (p: string) => {
@@ -279,14 +250,14 @@ describe('B2V-1 ended interviews that still need my scorecard', () => {
 describe('B2F-3 deep link from My Work', () => {
   it('?interview=<id>&scorecard=1 opens that interview’s scorecard; ?interview alone marks the card', async () => {
     api.getApi.mockImplementation(async (p: string) => (p.startsWith('/me/interviews') ? { data: [row(), row({ id: 'iv2', candidateName: 'Nourhan Sami' })] } : []));
-    const { unmount } = render(<MemoryRouter initialEntries={['/my-interviews?interview=iv2&scorecard=1']}><MyInterviewsPage /></MemoryRouter>);
-    expect(await screen.findByRole('dialog', { name: /Scorecard — Nourhan Sami/ })).toBeInTheDocument();
+    const { unmount } = renderPage('/my-interviews?interview=iv2&scorecard=1');
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv2')));
     unmount();
-    render(<MemoryRouter initialEntries={['/my-interviews?interview=iv2']}><MyInterviewsPage /></MemoryRouter>);
+    renderPage('/my-interviews?interview=iv2');
     const cards = await screen.findAllByTestId('my-interview');
     expect(cards[1]).toHaveAttribute('aria-current', 'true');
     expect(cards[0]).not.toHaveAttribute('aria-current');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -322,45 +293,19 @@ describe('Interview screens functional review fixes (P1 & P2)', () => {
     expect(await screen.findByText(/Recovered Candidate/)).toBeInTheDocument();
   });
 
-  it('P1 & P2: future interview offers Prepare scorecard with Save draft enabled and Submit scorecard disabled with explanation', async () => {
+  it('P1 & P2: Prepare scorecard opens the full-page evaluation for a future interview', async () => {
     const u = userEvent.setup();
     api.getApi.mockImplementation(async (p: string) =>
-      p.endsWith('/scorecard')
-        ? []
-        : p === '/me/interviews?scope=upcoming'
+      p === '/me/interviews?scope=upcoming'
           ? { data: [row({ id: 'fut-1', scheduledStart: '2099-10-31T08:00:00Z', scheduledEnd: '2099-10-31T09:00:00Z' })] }
           : { data: [] },
     );
-    api.postApi.mockResolvedValue({
-      id: 'd1',
-      interviewId: 'fut-1',
-      interviewerId: 'me',
-      overallRating: 4,
-      recommendation: 'Hire',
-      notes: 'Prepared clinical questions and initial CV notes',
-      status: 'Draft',
-      submittedAt: '2026-10-31T10:00:00Z',
-    });
     renderPage();
     const prepBtn = await screen.findByRole('button', { name: 'Prepare scorecard' });
     await u.click(prepBtn);
-    const dialog = await screen.findByRole('dialog');
-    const submitBtn = within(dialog).getByRole('button', { name: 'Submit scorecard' });
-    expect(submitBtn).toBeDisabled();
-    expect(within(dialog).getByText(/Final submission unlocks once the interview starts/i)).toBeInTheDocument();
-
-    const saveDraftBtn = within(dialog).getByRole('button', { name: 'Save draft' });
-    expect(saveDraftBtn).toBeEnabled();
-    await u.click(within(dialog).getByRole('radio', { name: '4' }));
-    await u.type(within(dialog).getByRole('textbox', { name: /Written evidence/ }), 'Prepared clinical questions and initial CV notes');
-    await u.click(saveDraftBtn);
-    expect(api.postApi).toHaveBeenCalledWith('/interviews/fut-1/scorecard', {
-      overallRating: 4,
-      recommendation: 'Hire',
-      notes: 'Prepared clinical questions and initial CV notes',
-      status: 'Draft',
-    });
-    expect(await screen.findByText('Draft saved')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('fut-1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.postApi).not.toHaveBeenCalled();
   });
 
   it('P2: supports Request reschedule with required reason', async () => {
@@ -384,131 +329,57 @@ describe('Interview screens functional review fixes (P1 & P2)', () => {
     expect(await screen.findByText('Reschedule requested')).toBeInTheDocument();
   });
 
-  it('P2: supports Revise scorecard on a submitted scorecard with a required reason', async () => {
+  it('P2: submitted scorecards open the full-page evaluation for revision', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) =>
-      p.endsWith('/scorecard')
-        ? [{ id: 's1', interviewId: 'iv1', interviewerId: 'me', overallRating: 4, recommendation: 'Hire', notes: 'Initial notes', status: 'Submitted', submittedAt: '2026-10-13T09:00:00Z' }]
-        : p === '/me/interviews?scope=upcoming'
-          ? { data: [row({ scorecardStatus: 'submitted' })] }
-          : { data: [] },
-    );
-    api.postApi.mockResolvedValue({
-      id: 's2',
-      interviewId: 'iv1',
-      interviewerId: 'me',
-      overallRating: 5,
-      recommendation: 'Strong Hire',
-      notes: 'Updated notes after panel debrief',
-      status: 'Submitted',
-      submittedAt: '2026-10-13T10:00:00Z',
-    });
+    api.getApi.mockResolvedValue({ data: [row({ scorecardStatus: 'submitted' })] });
     renderPage();
     await u.click(await screen.findByRole('button', { name: 'View my scorecard' }));
-    const revBtn = await screen.findByRole('button', { name: 'Revise scorecard' });
-    await u.click(revBtn);
-
-    await u.click(screen.getByRole('button', { name: 'Submit revision' }));
-    expect(await screen.findByText(/Enter a reason for revising this scorecard/i)).toBeInTheDocument();
-
-    await u.click(screen.getByRole('radio', { name: '5' }));
-    await u.type(screen.getByLabelText(/Reason for revision/i), 'Panel debrief clarified practical coding test');
-    await u.click(screen.getByRole('button', { name: 'Submit revision' }));
-    expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard/revisions', {
-      overallRating: 5,
-      recommendation: 'Hire',
-      notes: 'Initial notes',
-      reason: 'Panel debrief clarified practical coding test',
-    });
-    expect(await screen.findByTestId('my-scorecard')).toHaveTextContent('5 of 5');
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv1')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('P2: immediately moves an ended interview from Scorecard due to Submitted scorecards upon submission', async () => {
+  it('P2: ended interviews use the full-page route to complete the scorecard', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) => {
-      if (p === '/me/interviews?scope=upcoming') return { data: [] };
-      if (p === '/me/interviews?scope=past') return { data: [row({ id: 'p-move', candidateName: 'Kareem Fathy', scorecardStatus: 'missing' })] };
-      return [];
-    });
-    api.postApi.mockResolvedValue({
-      id: 's-move',
-      interviewId: 'p-move',
-      interviewerId: 'me',
-      overallRating: 4,
-      recommendation: 'Hire',
-      notes: 'Strong troubleshooting',
-      status: 'Submitted',
-      submittedAt: '2026-10-13T09:00:00Z',
-    });
+    api.getApi.mockImplementation(async (p: string) => p === '/me/interviews?scope=past'
+      ? { data: [row({ id: 'p-move', candidateName: 'Kareem Fathy', scorecardStatus: 'missing' })] }
+      : { data: [] });
     renderPage();
     const dueList = await screen.findByRole('list', { name: 'Ended interviews needing my scorecard' });
     expect(within(dueList).getByText(/Kareem Fathy/)).toBeInTheDocument();
-
     await u.click(within(dueList).getByRole('button', { name: 'Fill scorecard' }));
-    const dialog = await screen.findByRole('dialog');
-    await u.click(within(dialog).getByRole('radio', { name: '4' }));
-    await u.type(within(dialog).getByRole('textbox', { name: /Written evidence/ }), 'Strong troubleshooting');
-    await u.click(within(dialog).getByRole('button', { name: 'Submit scorecard' }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole('list', { name: 'Ended interviews needing my scorecard' })).toBeNull();
-    });
-    const doneList = await screen.findByRole('list', { name: 'Ended interviews with my submitted scorecard' });
-    expect(within(doneList).getByText(/Kareem Fathy/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('p-move')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('P2: handles subsequent deep-link navigation to a different interview on the same mounted page', async () => {
+  it('P2: subsequent deep links navigate to the requested full-page scorecard', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) =>
-      p.endsWith('/scorecard')
-        ? []
-        : p === '/me/interviews?scope=upcoming'
+    api.getApi.mockImplementation(async (p: string) => p === '/me/interviews?scope=upcoming'
           ? {
               data: [
                 row({ id: 'iv1', candidateName: 'Ahmed Embaby' }),
                 row({ id: 'iv2', candidateName: 'Nourhan Sami' }),
               ],
             }
-          : { data: [] },
-    );
+          : { data: [] });
     render(
       <MemoryRouter initialEntries={['/my-interviews?interview=iv1&scorecard=1']}>
         <Link to="/my-interviews?interview=iv2&scorecard=1">Open second deep link</Link>
         <MyInterviewsPage />
+        <LocationProbe />
       </MemoryRouter>,
     );
-    const firstDialog = await screen.findByRole('dialog');
-    expect(within(firstDialog).getByRole('heading', { name: /Scorecard — Ahmed Embaby/ })).toBeInTheDocument();
-
-    await u.click(within(firstDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv1')));
     await u.click(screen.getByRole('link', { name: 'Open second deep link' }));
-
-    const secondDialog = await screen.findByRole('dialog');
-    expect(within(secondDialog).getByRole('heading', { name: /Scorecard — Nourhan Sami/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv2')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('P2: prompts before discarding unsaved scorecard edits', async () => {
+  it('P2: leaves scorecard editing to the full-page evaluation route', async () => {
     const u = userEvent.setup();
-    api.getApi.mockImplementation(async (p: string) =>
-      p.endsWith('/scorecard')
-        ? []
-        : p === '/me/interviews?scope=upcoming'
-          ? { data: [row({ id: 'iv-dirty' })] }
-          : { data: [] },
-    );
+    api.getApi.mockResolvedValue({ data: [row({ id: 'iv-dirty' })] });
     renderPage();
     await u.click(await screen.findByRole('button', { name: 'Fill scorecard' }));
-    const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByRole('button', { name: 'Submit scorecard' });
-    await u.type(within(dialog).getByRole('textbox', { name: /Written evidence/ }), 'Half-written evaluation');
-    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-
-    expect(await within(dialog).findByText(/You have unsaved scorecard edits/i)).toBeInTheDocument();
-    await u.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-
-    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await u.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('route-location')).toHaveTextContent(scorecardRoute('iv-dirty')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

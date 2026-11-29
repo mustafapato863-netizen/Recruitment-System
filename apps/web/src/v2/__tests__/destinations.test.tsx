@@ -47,13 +47,13 @@ describe('v2 default: every v1 URL redirects to its v2 equivalent', () => {
   it.each([
     // Employee
     ['employee', '/', '/my-work'], ['employee', '/dashboard', '/my-work'], ['employee', '/tasks', '/my-work'],
-    ['employee', '/interviews/i1', '/my-interviews?interview=i1&scorecard=1'],
+    ['employee', '/interviews/i1', '/interviews/i1/scorecard'],
     ['employee', '/applications/a1/transition', '/applications/a1'],
     ['employee', '/cv-intake/j1', '/candidates'],
     ['employee', '/offers/create', '/my-work'],
     ['employee', '/reports', null],
     // Manager
-    ['manager', '/interviews/i 1', '/my-interviews?interview=i%201&scorecard=1'],
+    ['manager', '/interviews/i 1', '/interviews/i%201/scorecard'],
     ['manager', '/vacancy-requests/create', '/vacancy-requests?req=new'], ['manager', '/vacancy-requests/r1', '/vacancy-requests?req=r1'],
     ['manager', '/applications/a1/transition', '/applications/a1'], ['manager', '/offers/approvals/inbox', '/my-work'],
     ['manager', '/team-result', '/reports'], ['manager', '/vacancies/v1', null],
@@ -73,7 +73,7 @@ describe('v2 default: every v1 URL redirects to its v2 equivalent', () => {
   });
   it('interviewer-only: /interviews/:id keeps the id; other v1 URLs → /my-interviews', () => {
     const o = { interviews: true, interviewerOnly: true };
-    expect(v2Redirect('employee', '/interviews/i1', o)).toBe('/my-interviews?interview=i1&scorecard=1');
+    expect(v2Redirect('employee', '/interviews/i1', o)).toBe('/interviews/i1/scorecard');
     expect(v2Redirect('employee', '/offers/o1', o)).toBe('/my-interviews');
   });
 });
@@ -171,7 +171,7 @@ describe('classic staff URLs land on a v2 surface', () => {
   it('the other redirects stay: requisition approval inbox, offer approvals, /interviews/:id', () => {
     for (const p of ['/approval-inbox', '/inbox']) expect(v2Redirect('manager', p)).toBe('/my-work');
     expect(v2Redirect('admin', '/approval-inbox')).toBe('/users');
-    expect(v2Redirect('employee', '/interviews/i1')).toBe('/my-interviews?interview=i1&scorecard=1');
+    expect(v2Redirect('employee', '/interviews/i1')).toBe('/interviews/i1/scorecard');
     expect(v2Redirect('manager', '/offers/approvals/inbox')).toBe('/my-work');
     expect(v2Redirect('employee', '/candidates/compare')).toBeNull();
   });

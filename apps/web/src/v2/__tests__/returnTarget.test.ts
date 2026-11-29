@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { routeActor } from '../destinations';
-import { allowedReturn, fileReturnTo, returnFromLocation, withReturnTo } from '../returnTarget';
+import { allowedReturn, fileReturnTo, interviewReturnTo, returnFromLocation, withInterviewReturnTo, withReturnTo } from '../returnTarget';
 
 const recruiter = routeActor('employee', {
   roles: [{ code: 'RECRUITER' }],
@@ -144,5 +144,26 @@ describe('withReturnTo', () => {
     expect(withReturnTo('/applications/a1', '/search')).toBe('/applications/a1');
     expect(withReturnTo('/applications/a1', '/candidates/compare?job=v1')).toBe('/applications/a1');
     expect(withReturnTo('/applications/a1', 0 as unknown as string)).toBe('/applications/a1');
+  });
+});
+
+describe('interview scorecard return targets', () => {
+  it('carries supported work and interview pages plus application records to the full scorecard page', () => {
+    expect(interviewReturnTo('/team-work?tab=waiting&junk=1')).toBe('/team-work?tab=waiting');
+    expect(interviewReturnTo('/my-interviews')).toBe('/my-interviews');
+    expect(interviewReturnTo('/team-interviews')).toBe('/team-interviews');
+    expect(interviewReturnTo('/applications/a_1-2')).toBe('/applications/a_1-2');
+    expect(interviewReturnTo('/applications/a1?tab=documents')).toBe('/applications/a1?tab=documents');
+    expect(withInterviewReturnTo('/interviews/i1/scorecard', '/team-work?tab=waiting')).toBe('/interviews/i1/scorecard?returnTo=%2Fteam-work%3Ftab%3Dwaiting');
+    expect(withInterviewReturnTo('/interviews/i1/scorecard', '/applications/a1')).toBe('/interviews/i1/scorecard?returnTo=%2Fapplications%2Fa1');
+  });
+
+  it('rejects external, malformed, nested, and unrelated return routes', () => {
+    for (const value of ['https://evil.example', '//evil.example', '/\\evil.example', '/applications/a1?drawer=offer', '/admin', '/interviews/i1/scorecard']) {
+      expect(interviewReturnTo(value)).toBeNull();
+    }
+    expect(withInterviewReturnTo('/interviews/i1/scorecard', 'https://evil.example')).toBe('/interviews/i1/scorecard');
+    expect(withInterviewReturnTo('/applications/a1', '/my-work')).toBe('/applications/a1');
+    expect(withInterviewReturnTo('/interviews/i1/scorecard?returnTo=%2Fmy-work', '/team-work')).toBe('/interviews/i1/scorecard?returnTo=%2Fmy-work');
   });
 });

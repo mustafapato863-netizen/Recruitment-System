@@ -114,7 +114,7 @@ describe('E2: My Work actions open the v2 file', () => {
     const { fileActionHref } = await import('../myWork');
     const fx = myWorkFixture();
     const sc = fx.overdue[0];
-    expect(fileActionHref(sc, sc.actions[0])).toBe('/applications/a1?drawer=scorecard&interview=i1');
+    expect(fileActionHref(sc, sc.actions[0])).toBe('/interviews/i1/scorecard?returnTo=%2Fapplications%2Fa1');
     const offer = fx.waitingOnOthers[0];
     expect(fileActionHref(offer, { key: 'screen', label: 'Log screen', disabled: false })).toBe('/applications/a3?drawer=screen');
     expect(fileActionHref(offer, { key: 'schedule', label: 'Schedule interview', disabled: false })).toBe('/applications/a3?drawer=schedule');
@@ -127,7 +127,7 @@ describe('E2: My Work actions open the v2 file', () => {
     const job = fx.dueToday[0];
     expect(fileActionHref(job, job.actions[0])).toBe('/vacancies/j1');
     const back = '/my-work?day=tomorrow&tab=joining';
-    expect(fileActionHref(sc, sc.actions[0], { returnTo: back })).toBe(`/applications/a1?drawer=scorecard&interview=i1&returnTo=${encodeURIComponent(back)}`);
+    expect(fileActionHref(sc, sc.actions[0], { returnTo: back })).toBe(`/interviews/i1/scorecard?returnTo=${encodeURIComponent(back)}`);
     expect(fileActionHref(offer, offer.actions[0], { returnTo: 'https://evil.example/my-work' })).toBe('/applications/a3?drawer=offer');
     expect(fileActionHref(job, job.actions[0], { returnTo: back })).toBe('/vacancies/j1');
   });
@@ -180,8 +180,8 @@ describe('E2: My Work actions open the v2 file', () => {
     const [fileRow, held, assigned] = fx.upcomingInterviews!;
     expect(upcomingInterviewHref(fileRow!, file)).toBe('/applications/a2?drawer=schedule&interview=iv2');
     expect(upcomingInterviewHref(held!, file)).toBe('/applications/a6?drawer=schedule&interview=iv-held');
-    expect(upcomingInterviewHref({ ...fileRow!, id: 'iv-score', action: { key: 'open-interview', label: 'View scorecard', disabled: false } }, file)).toBe('/applications/a2?drawer=scorecard&interview=iv-score');
-    expect(upcomingInterviewHref({ ...fileRow!, action: { key: 'submit-scorecard', label: 'Submit scorecard', disabled: false } }, file)).toBe('/applications/a2?drawer=scorecard&interview=iv2');
+    expect(upcomingInterviewHref({ ...fileRow!, id: 'iv-score', action: { key: 'open-interview', label: 'View scorecard', disabled: false } }, file)).toBe('/interviews/iv-score/scorecard?returnTo=%2Fapplications%2Fa2');
+    expect(upcomingInterviewHref({ ...fileRow!, action: { key: 'submit-scorecard', label: 'Submit scorecard', disabled: false } }, file)).toBe('/interviews/iv2/scorecard?returnTo=%2Fapplications%2Fa2');
     expect(upcomingInterviewHref(fileRow!)).toBeNull();
     expect(upcomingInterviewHref(fileRow!, { canOpenFile: false })).toBeNull();
     expect(upcomingInterviewHref(assigned!)).toBe('/my-interviews?interview=iv-assigned');
@@ -189,7 +189,7 @@ describe('E2: My Work actions open the v2 file', () => {
     expect(upcomingInterviewHref(assigned!)).not.toContain('scorecard');
     expect(upcomingInterviewHref(assigned!)).not.toContain('/applications/');
     const assignedScore = upcomingInterviewHref({ ...assigned!, action: { key: 'submit-scorecard', label: 'Submit scorecard', disabled: false } }, { canOpenFile: false });
-    expect(assignedScore).toBe('/my-interviews?interview=iv-assigned&scorecard=1');
+    expect(assignedScore).toBe('/interviews/iv-assigned/scorecard?returnTo=%2Fmy-interviews');
     expect(assignedScore).not.toContain('/applications/');
     const [approval, licence] = fx.joiningSoon!;
     expect(joiningCaseHref(approval!, true)).toEqual({ href: '/applications/a3?drawer=prehire', label: 'Open checklist' });
