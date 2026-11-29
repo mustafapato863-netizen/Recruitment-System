@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 
@@ -24,6 +24,23 @@ const renderAt = (path = '/team-interviews') => {
 beforeEach(() => { vi.clearAllMocks(); calendarDownload.downloadIcs.mockResolvedValue('interview.ics'); });
 
 describe('Manager interviews', () => {
+  it('redirects a legacy My Interviews scorecard link to the evaluation and keeps the list filters', async () => {
+    function EvaluationRoute() {
+      const { search } = useLocation();
+      return <h1>{new URLSearchParams(search).get('returnTo')}</h1>;
+    }
+    api.getApi.mockResolvedValue({ data: [] });
+    render(
+      <MemoryRouter initialEntries={['/my-interviews?interview=i1&scorecard=1&bucket=feedback&view=calendar']}>
+        <Routes>
+          <Route path="/my-interviews" element={<TeamInterviewsV2 />} />
+          <Route path="/interviews/i1/scorecard" element={<EvaluationRoute />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: '/my-interviews?bucket=feedback&view=calendar' })).toBeInTheDocument();
+  });
+
   it('a failed read is an error, not an empty interview list', async () => {
     api.getApi.mockRejectedValue(new ApiError(500, 'Interviews down'));
     renderAt();
@@ -48,6 +65,7 @@ describe('Manager interviews', () => {
     expect(calendarDownload.downloadIcs).toHaveBeenCalledWith('i1');
     await u.click(screen.getByRole('button', { name: 'Calendar' }));
     expect(screen.getByText(/Lina Hassan/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open my evaluation' })).toHaveAttribute('href', '/interviews/i1/scorecard?returnTo=%2Fteam-interviews%3Fview%3Dcalendar');
     expect(screen.getByText(/Time zone not recorded/)).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Team interviews' }));
     expect(await screen.findByRole('link', { name: 'Open file' })).toHaveAttribute('href', '/applications/a9');

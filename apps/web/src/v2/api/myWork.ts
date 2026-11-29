@@ -411,7 +411,7 @@ export function upcomingInterviewHref(row: UpcomingInterview, ctx: HrefContext =
   const scorecard = row.action.key === 'submit-scorecard' || row.action.label === 'View scorecard';
   if (row.access === 'evaluation') {
     if (scorecard) return withInterviewReturnTo(`/interviews/${interviewId}/scorecard`, ctx.returnTo ?? '/my-interviews');
-    return `/my-interviews?interview=${interviewId}${scorecard ? '&scorecard=1' : ''}`;
+    return `/my-interviews?interview=${interviewId}`;
   }
   if (row.access !== 'file' || !row.applicationId || ctx.canOpenFile !== true) return null;
   const applicationId = encodeURIComponent(row.applicationId);

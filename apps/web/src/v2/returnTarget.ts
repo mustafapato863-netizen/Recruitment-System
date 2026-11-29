@@ -409,7 +409,20 @@ export function interviewReturnTo(raw: string | null | undefined): string | null
   if (!value || value.length > 2000 || hasControl(value) || value.includes('\\') || value.includes('#') || value.includes('://')) return null;
   const shaped = fileReturnTo(value);
   if (shaped) return shaped.href;
-  if (value === '/my-interviews' || value === '/team-interviews') return value;
+  const interviews = /^(\/(?:my|team)-interviews)(?:\?([^?]*))?$/.exec(value);
+  if (interviews) {
+    const params = new URLSearchParams(interviews[2]);
+    const filters = new URLSearchParams();
+    for (const [key, choices] of [
+      ['scope', ['mine', 'team']],
+      ['bucket', ['upcoming', 'feedback', 'completed']],
+      ['view', ['list', 'calendar']],
+    ] as const) {
+      const selected = params.get(key);
+      if (selected && choices.some((choice) => choice === selected)) filters.set(key, selected);
+    }
+    return filters.size ? `${interviews[1]}?${filters}` : interviews[1]!;
+  }
   const match = /^\/applications\/([A-Za-z0-9_-]+)(?:\?tab=(overview|activity|documents))?$/.exec(value);
   if (!match) return null;
   const id = encodeURIComponent(match[1]!);

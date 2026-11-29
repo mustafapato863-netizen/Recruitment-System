@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Download, Info, RotateCw, Users } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { getApi } from '../../api/client';
 import { downloadErrorMessage, downloadIcs, listMyInterviews, type MyInterview } from '../../api/myInterviews';
 import { useCachedResource } from '../api/useCachedResource';
+import { withInterviewReturnTo } from '../returnTarget';
 import { getInitials } from '../userIdentity';
 import './jobs.css';
 import './team.css';
@@ -157,6 +158,10 @@ function fromTeam(raw: Record<string, unknown>, mineIds: Set<string>): Row | nul
 }
 
 function InterviewLinks({ row }: { row: Row }) {
+  const { pathname, search } = useLocation();
+  const evaluationHref = withInterviewReturnTo(
+    `/interviews/${encodeURIComponent(row.id)}/scorecard`, pathname + search,
+  );
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -175,8 +180,8 @@ function InterviewLinks({ row }: { row: Row }) {
 
   return (
     <>
-      {row.mine ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={`/interviews/${encodeURIComponent(row.id)}/scorecard?returnTo=${encodeURIComponent('/team-interviews')}`}>Open my evaluation</Link> : null}
-      {!row.mine ? <Link className="rf2-btn rf2-btn--tertiary rf2-btn--sm" to={`/interviews/${encodeURIComponent(row.id)}/scorecard?returnTo=${encodeURIComponent('/team-interviews')}`}>Review SGH evaluation</Link> : null}
+      {row.mine ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={evaluationHref}>Open my evaluation</Link> : null}
+      {!row.mine ? <Link className="rf2-btn rf2-btn--tertiary rf2-btn--sm" to={evaluationHref}>Review SGH evaluation</Link> : null}
       {row.applicationId ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={`/applications/${encodeURIComponent(row.applicationId)}`}>Open file</Link> : null}
       <ButtonV2 kind="secondary" size="sm" icon={<Download aria-hidden="true" />} disabled={downloading} onClick={() => void exportCalendar()}>
         {downloading ? 'Downloading…' : 'Download calendar'}
@@ -193,6 +198,7 @@ const list = (value: unknown): Record<string, unknown>[] => {
 
 /** Manager Interviews: list by default, calendar as a view of the same records. Time is shown in Africa/Cairo. */
 export function TeamInterviewsV2() {
+  const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
   const scope: Scope = params.get('scope') === 'team' ? 'team' : 'mine';
   const bucket: Bucket = params.get('bucket') === 'feedback' || params.get('bucket') === 'completed' ? params.get('bucket') as Bucket : 'upcoming';
@@ -294,6 +300,11 @@ export function TeamInterviewsV2() {
     ['feedback', 'Needs feedback', feedbackCount],
     ['completed', 'Completed', completedCount],
   ];
+
+  const legacyInterviewId = params.get('interview');
+  if (pathname === '/my-interviews' && params.get('scorecard') === '1' && legacyInterviewId && /^[A-Za-z0-9_-]+$/.test(legacyInterviewId)) {
+    return <Navigate replace to={withInterviewReturnTo(`/interviews/${legacyInterviewId}/scorecard`, pathname + search)} />;
+  }
 
   return (
     <div className="rf2-jobs rf2-team rf2-intv-mgr">
