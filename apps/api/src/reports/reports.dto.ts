@@ -47,3 +47,9 @@ export class ReportOverviewQueryDto {
   @IsUUID()
   vacancyId?: string;
 }
+
+export class MonthlyManagerReportQueryDto extends ReportOverviewQueryDto {
+  @IsOptional()
+  @Matches(/^[A-Z]{3}$/)
+  country?: string;
+}

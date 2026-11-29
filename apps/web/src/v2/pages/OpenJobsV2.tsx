@@ -23,6 +23,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { OverflowMenu } from '../../components/ui/OverflowMenu';
 import { useAuth } from '../../auth/AuthContext';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, type StatusTone } from '../../components/v2';
 import { fetchOpenJobs, type JobStatus, type MyJobRow, type OpenJobs, type OtherJobRow } from '../api/jobs';
@@ -84,7 +85,13 @@ export function OpenJobsV2() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
-  const [jdJob, setJdJob] = useState<{ id: string; title: string } | null>(null);
+  const calibrationId = searchParams.get('calibrate');
+  const setJdJob = (job: { id: string } | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (job) next.set('calibrate', job.id);
+    else next.delete('calibrate');
+    setSearchParams(next, { replace: !job });
+  };
   const dept = searchParams.get('dept') ?? '';
   const q = searchParams.get('q') ?? '';
   const statusParam = searchParams.get('status');
@@ -145,6 +152,33 @@ export function OpenJobsV2() {
       };
     }, { applicants: 0, interviews: 0, offers: 0 });
   }, [state]);
+
+  if (calibrationId && state.kind === 'ready') {
+    const jdJob = state.data.mine.find((job) => job.id === calibrationId);
+    return (
+      <div className="rf2-jobs rf2-open">
+        {jdJob ? (
+          <JdReviewDrawer
+            key={jdJob.id}
+            presentation="page"
+            onClose={() => setJdJob(null)}
+            vacancyId={jdJob.id}
+            title={jdJob.title}
+            onLocked={() => {
+              setJdJob(null);
+              setAttempt((n) => n + 1);
+            }}
+          />
+        ) : (
+          <ForbiddenStateV2
+            title="Job unavailable for calibration"
+            body="Open a job assigned to you to review its criteria."
+            action={<ButtonV2 kind="secondary" onClick={() => setJdJob(null)}>Back to open jobs</ButtonV2>}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="rf2-jobs rf2-open">
@@ -278,18 +312,7 @@ export function OpenJobsV2() {
           ) : null}
         </>
       ) : null}
-      {jdJob ? (
-        <JdReviewDrawer
-          isOpen={true}
-          onClose={() => setJdJob(null)}
-          vacancyId={jdJob.id}
-          title={jdJob.title}
-          onLocked={() => {
-            setJdJob(null);
-            setAttempt((n) => n + 1);
-          }}
-        />
-      ) : null}
+
     </div>
   );
 }
@@ -360,30 +383,37 @@ function JobCards({ rows, returnTo, onCalibrateJd }: { rows: MyJobRow[]; returnT
                   <span className="rf2-num" data-tone={j.seats.filled > 0 ? 'success' : undefined}>{j.seats.filled} / {j.seats.target}</span>
                   {filled > 0 ? <span className="rf2-jcard__bar" aria-hidden="true"><span style={{ width: `${filled}%` }} /></span> : null}
                 </p>
-                <div className="rf2-jcard__act">
-                  {j.status === 'Open' || j.status === 'Partially Filled' ? (
-                    <Link
-                      className="rf2-btn rf2-btn--secondary rf2-btn--md"
-                      to={withReturnTo(`/vacancies/${encodeURIComponent(j.id)}/upload-cv`, returnTo)}
-                      aria-label={`Upload CVs: ${j.title}`}
-                    >
-                      Upload CVs
-                    </Link>
-                  ) : null}
-                  {onCalibrateJd ? (
-                    <ButtonV2
-                      kind="secondary"
-                      size="md"
-                      icon={<FileText />}
-                      onClick={() => onCalibrateJd({ id: j.id, title: j.title })}
-                      aria-label={`Calibrate JD and ATS criteria: ${j.title}`}
-                    >
-                      JD & ATS
-                    </ButtonV2>
-                  ) : null}
+                <div className="rf2-jcard__act rf2-jcard__act--stack">
                   <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={pipelineHref(j.id, returnTo)} aria-label={`Open pipeline: ${j.title}`}>
                     Open pipeline <ArrowRight aria-hidden="true" />
                   </Link>
+                  {(j.status === 'Open' || j.status === 'Partially Filled' || onCalibrateJd) ? (
+                    <div className="rf2-jcard__secondary">
+                      {j.status === 'Open' || j.status === 'Partially Filled' ? (
+                        <Link
+                          className="rf2-btn rf2-btn--secondary rf2-btn--md"
+                          to={withReturnTo(`/vacancies/${encodeURIComponent(j.id)}/upload-cv`, returnTo)}
+                          aria-label={`Upload CVs: ${j.title}`}
+                        >
+                          Upload CVs
+                        </Link>
+                      ) : null}
+                      {onCalibrateJd ? (
+                        <OverflowMenu label="More" className="rf2-jcard__more">
+                          <ButtonV2
+                            kind="tertiary"
+                            size="sm"
+                            role="menuitem"
+                            icon={<FileText />}
+                            onClick={() => onCalibrateJd({ id: j.id, title: j.title })}
+                            aria-label={`JD & ATS: ${j.title}`}
+                          >
+                            JD &amp; ATS
+                          </ButtonV2>
+                        </OverflowMenu>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </article>

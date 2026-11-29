@@ -48,6 +48,13 @@ afterEach(() => {
   sessionStorage.removeItem('rf2:file-note-draft:a1');
 });
 
+async function findStageWorkspace(name?: string | RegExp) {
+  const heading = await screen.findByRole('heading', { level: 1, name });
+  const workspace = heading.closest<HTMLElement>('[role="region"]');
+  if (!workspace) throw new Error('Candidate stage workspace is missing.');
+  return workspace;
+}
+
 describe('pay safety', () => {
   it('loadApplicationFile strips every pay field the API sends', async () => {
     serve('prehire');
@@ -62,7 +69,7 @@ describe('pay safety', () => {
   it.each(['offer-pending', 'offer-sent', 'prehire'] as const)('%s: no pay anywhere on the page or in drawers', async (sc) => {
     serve(sc);
     const { container } = renderFile('/applications/a1?drawer=waiting');
-    await screen.findByRole('dialog');
+    await findStageWorkspace();
     expect(document.body.textContent).not.toMatch(PAY);
     expect(container.textContent).not.toMatch(PAY);
   });
@@ -70,7 +77,7 @@ describe('pay safety', () => {
     const u = userEvent.setup();
     serve('scored');
     renderFile('/applications/a1?drawer=offer');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Start date/), '2026-11-01');
     await u.click(within(d).getByRole('button', { name: 'Submit for approval' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/offers', expect.objectContaining({ applicationId: 'a1', components: [], proposedJoiningDate: '2026-11-01T00:00:00.000Z' })));
@@ -109,10 +116,10 @@ describe('licence file', () => {
     const u = userEvent.setup();
     serve('prehire');
     render(<MemoryRouter initialEntries={['/applications/a1']}><Routes><Route path="/applications/:id" element={<><ApplicationFileV2 mode="licence" /><Loc /></>} /></Routes></MemoryRouter>);
-    const dialog = await screen.findByRole('dialog', { name: /Pre-hire checklist/i });
+    const dialog = await screen.findByRole('region', { name: /Pre-hire checklist/i });
     expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a1?drawer=prehire');
-    await u.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]);
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await u.click(within(dialog).getByRole('button', { name: 'Back to application' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument());
     expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a1');
   });
 });
@@ -135,9 +142,9 @@ describe('E13 application file', () => {
       expect(within(moreMenu).getByRole('button', { name: (value) => value === name })).toBeInTheDocument();
     }
     await u.click(within(moreMenu).getByRole('button', { name: 'Reject' }));
-    expect(await screen.findByRole('dialog', { name: /Reject —/ })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: /Reject —/ })).toBeInTheDocument();
     await u.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument());
     const stage = screen.getByText('Scorecard required').parentElement;
     expect(stage).toHaveTextContent('Interview');
     expect(stage).toHaveTextContent('Scorecard required');
@@ -172,7 +179,7 @@ describe('E13 application file', () => {
     expect(document.querySelectorAll('.rf2-btn--primary')).toHaveLength(1);
   });
 
-  it('closes More actions when the surrounding page is clicked and keeps it open for a listed action', async () => {
+  it('dismisses More actions outside the panel or on Escape and preserves Note', async () => {
     const u = userEvent.setup();
     serve('interview');
     renderFile();
@@ -185,7 +192,11 @@ describe('E13 application file', () => {
 
     await openMore(u);
     await u.click(screen.getByText('Locked actions wait for the current step. They do not move the file.'));
+    expect(screen.getByRole('group', { name: 'More actions' })).toBeVisible();
+    screen.getByRole('button', { name: 'Note' }).focus();
+    await u.keyboard('{Escape}');
     expect(screen.queryByRole('group', { name: 'More actions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus();
 
     await openMore(u);
     await u.click(screen.getByRole('button', { name: 'Note' }));
@@ -229,18 +240,18 @@ describe('E13 application file', () => {
     renderFile();
     await u.click(await screen.findByRole('button', { name: 'Log screen' }));
     expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a1?drawer=screen');
-    expect(screen.getByRole('dialog', { name: /Log screen/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Log screen/ })).toBeInTheDocument();
     await u.keyboard('{Escape}');
     await openMore(u);
     await u.click(screen.getByRole('button', { name: (value) => value === 'Schedule' }));
     expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a1?drawer=schedule');
-    expect(screen.getByRole('dialog', { name: /Schedule interview/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Schedule interview/ })).toBeInTheDocument();
     expect(screen.getByTestId('loc').textContent).not.toMatch(/\/(hires|licenses|joinings|interviews|offers)(\/|$|\?)/);
     await u.keyboard('{Escape}');
     const stages = screen.getByRole('list', { name: 'Stages' });
     await u.click(within(stages).getByRole('button', { name: 'Offer' }));
     expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a1?drawer=screen');
-    expect(screen.getByRole('dialog', { name: /Log screen/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Log screen/ })).toBeInTheDocument();
     expect(api.patchApi).not.toHaveBeenCalled();
     expect(screen.getByTestId('loc').textContent).not.toMatch(/\/(hires|licenses|joinings|interviews|offers)(\/|$|\?)/);
   });
@@ -273,7 +284,7 @@ describe('E13 application file', () => {
     renderFile();
     await u.click(await screen.findByRole('button', { name: 'Log screen' }));
     expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a1?drawer=screen');
-    expect(screen.getByRole('dialog', { name: /Log screen — Ahmed Embaby/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Log screen — Ahmed Embaby/ })).toBeInTheDocument();
     await u.keyboard('{Escape}');
     expect(screen.getByTestId('loc')).toHaveTextContent(/^\/applications\/a1$/);
   });
@@ -281,11 +292,12 @@ describe('E13 application file', () => {
   it.each([
     ['screen', /Log screen/], ['schedule', /Schedule interview/], ['scorecard', /Scorecard/], ['offer', /Draft offer/], ['waiting', /Waiting on approval/],
     ['send', /Send offer/], ['answer', /Record answer/], ['prehire', /Pre-hire checklist/], ['reject', /Reject/],
-  ])('deep link ?drawer=%s opens the drawer, with no axe violations', async (key, title) => {
+  ])('deep link ?drawer=%s opens a full page with no axe violations', async (key, title) => {
     serve('offer-sent');
     renderFile(`/applications/a1?drawer=${key}`);
-    const d = await screen.findByRole('dialog', { name: title });
-    expect(d).toHaveAttribute('aria-modal', 'true');
+    const d = await findStageWorkspace(title);
+    expect(d).not.toHaveAttribute('aria-modal');
+    expect(within(d).getByRole('heading', { level: 1, name: title })).toHaveFocus();
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -484,7 +496,7 @@ describe('E14 Screen', () => {
     const u = userEvent.setup();
     serve('applied');
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('button', { name: 'Save and move to Interview' }));
     expect(within(d).getByText(/Write the screen note/)).toBeInTheDocument();
     expect(api.postApi).not.toHaveBeenCalled();
@@ -506,7 +518,7 @@ describe('E14 Screen', () => {
     serve('screened');
     api.patchApi.mockRejectedValue(new ApiError(409, 'Server text', { statusCode: 409, code: 'GATE_SCREEN_NOTE_MISSING', gate: 'screen-note', missing: ['screen note'], message: 'Server text' }, { code: 'GATE_SCREEN_NOTE_MISSING' }));
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Screen note/), 'x');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Move to interview');
@@ -517,7 +529,7 @@ describe('E14 Screen', () => {
   it('opens with method, evidence source, and next step', async () => {
     serve('applied');
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog', { name: /Log screen/ });
+    const d = await screen.findByRole('region', { name: /Log screen/ });
     expect(within(d).getByLabelText(/^Method/)).toHaveValue('Phone');
     expect(within(d).getByRole('option', { name: 'Video' })).toBeInTheDocument();
     expect(within(d).getByRole('option', { name: 'In person' })).toBeInTheDocument();
@@ -533,7 +545,7 @@ describe('E14 Screen', () => {
     const u = userEvent.setup();
     serve('applied');
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Screen note/), 'Reached the candidate.');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Keep in screening');
@@ -555,7 +567,7 @@ describe('E14 Screen', () => {
     const u = userEvent.setup();
     serve('applied');
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.selectOptions(within(d).getByLabelText(/^Outcome/), 'Failed');
     await u.type(within(d).getByLabelText(/Screen note/), 'Does not meet minimum requirements.');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
@@ -592,7 +604,7 @@ describe('E14 Screen', () => {
       return { version: 9 };
     });
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Screen note/), 'Strong HRIS background.');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Move to interview');
@@ -617,13 +629,13 @@ describe('E14 Screen', () => {
     const u = userEvent.setup();
     serve('applied');
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Screen note/), 'Pass. Laravel + HRIS.');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Do not proceed');
     await u.click(within(d).getByRole('button', { name: 'Save and reject' }));
     expect(within(d).getByText('Write the evidence source.')).toBeInTheDocument();
     expect(api.postApi).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: /Log screen/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Log screen/ })).toBeInTheDocument();
   });
 
   it('shows saved method, evidence source, and next step on the activity row and omits a null field', async () => {
@@ -664,7 +676,7 @@ describe('E14 Screen', () => {
       return saved;
     });
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Screen note/), 'Keep this call private.');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Keep in screening');
@@ -684,9 +696,9 @@ describe('E14 Screen', () => {
     expect(Object.keys(draftBody).some((key) => /salary|amount|currency|package|grade|document|token|secret/i.test(key))).toBe(false);
     expect(await within(d).findByText('Draft saved. It stays private to you on this application.')).toBeInTheDocument();
     await u.click(within(d).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument());
     await u.click(screen.getByRole('button', { name: 'Log screen' }));
-    const again = await screen.findByRole('dialog', { name: /Log screen/ });
+    const again = await screen.findByRole('region', { name: /Log screen/ });
     await waitFor(() => expect(within(again).getByLabelText(/Screen note/)).toHaveValue('Keep this call private.'));
     expect(within(again).getByLabelText(/Evidence source/)).toHaveValue('Screening call');
   });
@@ -695,7 +707,7 @@ describe('E14 Screen', () => {
     const u = userEvent.setup();
     serve('applied');
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Screen note/), 'Reached the candidate.');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Keep in screening');
@@ -720,7 +732,7 @@ describe('E15 Schedule', () => {
     const u = userEvent.setup();
     serve('interview');
     renderFile('/applications/a1?drawer=schedule');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(d.textContent).not.toMatch(/Google Meet|self-schedule/i);
     expect(within(d).getByRole('region', { name: 'Time & location' })).toContainElement(within(d).getByLabelText(/^Date/));
     expect(within(d).getByRole('region', { name: 'Interview panel' })).toContainElement(within(d).getByRole('combobox', { name: /Interviewers/ }));
@@ -746,7 +758,7 @@ describe('E15 Schedule', () => {
     const msg = 'The meeting link must be on an approved meeting host (teams.microsoft.com, zoom.us).';
     api.postApi.mockRejectedValue(new ApiError(400, msg, { code: 'ROOM_URL_HOST_NOT_ALLOWED', message: msg }, { code: 'ROOM_URL_HOST_NOT_ALLOWED' }));
     renderFile('/applications/a1?drawer=schedule');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/^Date/), '2026-10-13');
     await u.type(within(d).getByLabelText(/Room URL/), 'https://example.com/r');
     await u.click(within(d).getByRole('combobox', { name: /Interviewers/ }));
@@ -757,7 +769,7 @@ describe('E15 Schedule', () => {
   it('from Screening without a screen note the primary is disabled by the gate', async () => {
     serve('applied');
     renderFile('/applications/a1?drawer=schedule');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(within(d).getByRole('button', { name: 'Schedule interview' })).toBeDisabled();
     expect(within(d).getByRole('list', { name: 'Gate to Interview' })).toHaveTextContent('Screen note saved');
   });
@@ -766,7 +778,7 @@ describe('E15 Schedule', () => {
     const interviews = fileResponses('interview')['/interviews'] as Array<Record<string, unknown>>;
     serve('interview', { '/interviews': [{ ...interviews[0], status: 'Scheduled' }] });
     renderFile('/applications/a1?drawer=schedule&interview=iv1');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(within(d).getByRole('button', { name: 'Mark no-show' })).toBeInTheDocument();
     expect(within(d).queryByText(/Google Meet|self-schedule/i)).not.toBeInTheDocument();
     await u.click(within(d).getByRole('button', { name: 'Cancel interview' }));
@@ -794,7 +806,7 @@ describe('E16 Scorecard', () => {
     const u = userEvent.setup();
     serve('interview');
     renderFile('/applications/a1?drawer=scorecard&interview=iv1');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('button', { name: 'Submit scorecard' }));
     expect(within(d).getByText('Choose a rating from 1 to 5.')).toBeInTheDocument();
     await u.click(within(d).getByRole('radio', { name: '4' }));
@@ -806,7 +818,7 @@ describe('E16 Scorecard', () => {
     const u = userEvent.setup();
     serve('interview');
     renderFile('/applications/a1?drawer=scorecard');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Evidence/), 'WIP');
     await u.click(within(d).getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard', expect.objectContaining({ status: 'Draft', notes: 'WIP' })));
@@ -816,7 +828,7 @@ describe('E16 Scorecard', () => {
     const r = fileResponses('scored');
     serve('scored', { '/interviews/iv1/scorecard': [{ ...(r['/interviews/iv1/scorecard'] as object[])[0], interviewerId: 'u-mariam', interviewerName: 'Mariam Farag' }] });
     renderFile('/applications/a1?drawer=scorecard');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(within(d).getByRole('region', { name: 'Scorecard by you' })).toHaveTextContent('Submitted');
     await u.click(within(d).getByRole('button', { name: 'Revise with a reason' }));
     await u.click(within(d).getByRole('button', { name: 'Submit revision' }));
@@ -831,20 +843,20 @@ describe('E17–E20 offer', () => {
   it('E17 is gated on a submitted scorecard and moves Interview → Offer before creating the offer', async () => {
     serve('interview');
     renderFile('/applications/a1?drawer=offer');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(within(d).getByRole('button', { name: 'Submit for approval' })).toBeDisabled();
     expect(within(d).getByTestId('pay-note')).toHaveTextContent('Pay is not shown to you');
   });
   it('E18 shows the approver and nothing to do', async () => {
     serve('offer-pending');
     renderFile('/applications/a1?drawer=waiting');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(within(d).getByRole('list', { name: 'Approvals' })).toHaveTextContent('Karim Hassan · Pending');
   });
   it('?drawer=offer shows the waiting offer that already exists, not a new Draft v1', async () => {
     serve('offer-pending');
     renderFile('/applications/a1?drawer=offer');
-    const d = await screen.findByRole('dialog', { name: /Draft offer/ });
+    const d = await screen.findByRole('region', { name: /Draft offer/ });
     expect(d).toHaveTextContent('v1');
     expect(d).toHaveTextContent('Pending approval');
     expect(d).toHaveTextContent('2026-11-01');
@@ -860,7 +872,7 @@ describe('E17–E20 offer', () => {
   it('?drawer=offer for a sent offer records the candidate answer instead of drafting again', async () => {
     serve('offer-sent');
     renderFile('/applications/a1?drawer=offer');
-    const d = await screen.findByRole('dialog', { name: /Draft offer/ });
+    const d = await screen.findByRole('region', { name: /Draft offer/ });
     expect(d).toHaveTextContent('Sent — waiting on candidate');
     expect(within(d).getByRole('link', { name: 'Record candidate answer' })).toHaveAttribute('href', expect.stringContaining('drawer=answer'));
     expect(within(d).queryByText(/A scorecard is submitted/)).not.toBeInTheDocument();
@@ -884,7 +896,7 @@ describe('E17–E20 offer', () => {
     expect(await screen.findByRole('heading', { name: 'Ahmed Embaby', level: 2 })).toBeInTheDocument();
     expect(screen.getByText('Sent back', { selector: '.rf2-file__status' }).parentElement).toHaveTextContent('Offer');
     await u.click(screen.getByRole('button', { name: 'Revise and resubmit' }));
-    const d = await screen.findByRole('dialog', { name: /Revise and resubmit/ });
+    const d = await screen.findByRole('region', { name: /Revise and resubmit/ });
     expect(d).toHaveTextContent('The manager sent v1 back: “Start date clashes with Ramadan rota; move to 15 Nov.”');
     expect(within(d).getByLabelText(/Start date/)).toHaveValue('2026-11-01');
     await u.clear(within(d).getByLabelText(/Start date/));
@@ -897,7 +909,7 @@ describe('E17–E20 offer', () => {
   it('E18 sent-back view explains Draft + Offer and links to revise', async () => {
     serve('offer-sentback');
     renderFile('/applications/a1?drawer=waiting');
-    const d = await screen.findByRole('dialog', { name: /Sent back/ });
+    const d = await screen.findByRole('region', { name: /Sent back/ });
     expect(d).toHaveTextContent('Sent back by the manager');
     expect(d).toHaveTextContent('The offer is back in Draft and the file stays in Offer.');
     expect(within(d).getByRole('list', { name: 'Approvals' })).toHaveTextContent('Karim Hassan · Rejected · “Start date clashes');
@@ -909,7 +921,7 @@ describe('E17–E20 offer', () => {
     api.postApi.mockRejectedValueOnce(new ApiError(409, 'Only a Draft (or Changes Requested) version can be submitted; this one is Pending Approval.', { code: 'OFFER_NOT_DRAFT', message: 'Only a Draft (or Changes Requested) version can be submitted; this one is Pending Approval.' }, { code: 'OFFER_NOT_DRAFT' }));
     renderFile();
     await u.click(await screen.findByRole('button', { name: 'Submit for approval' }));
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('button', { name: 'Submit for approval' }));
     expect(api.postApi).toHaveBeenCalledWith('/offers/o1/submit', {});
     expect(await within(d).findByTestId('drawer-error')).toHaveTextContent('this one is Pending Approval');
@@ -917,7 +929,7 @@ describe('E17–E20 offer', () => {
   it('E19 send offer offers a WhatsApp template and no email channel', async () => {
     serve('offer-approved');
     renderFile('/applications/a1?drawer=send');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(within(d).queryByRole('radio', { name: /Email/ })).toBeNull();
     expect(within(d).queryByRole('button', { name: 'Send offer' })).toBeNull();
     expect(within(d).queryByText(/SMTP/)).toBeNull();
@@ -934,19 +946,19 @@ describe('E17–E20 offer', () => {
       .mockResolvedValueOnce({ id: 'o1', status: 'Approved', channel: 'whatsapp', templateId: 't-wa-offer', message: 'Hi Ahmed, your offer OFF-2026-0012 is ready.', waLink, prepared: true })
       .mockResolvedValueOnce({ id: 'o1', status: 'Sent', channel: 'whatsapp', templateId: 't-wa-offer', message: 'Hi Ahmed, your offer OFF-2026-0012 is ready.', waLink });
     renderFile('/applications/a1?drawer=send');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await waitFor(() => expect(within(d).getByLabelText(/Template/)).toHaveValue('t-wa-offer'));
     expect(within(d).queryByRole('button', { name: 'Send offer' })).toBeNull();
     await u.click(within(d).getByRole('button', { name: 'Prepare WhatsApp offer' }));
     expect(api.postApi).toHaveBeenCalledWith('/offers/o1/send', { channel: 'whatsapp', templateId: 't-wa-offer', prepareOnly: true });
-    const prepared = await screen.findByRole('dialog', { name: /WhatsApp offer prepared/ });
+    const prepared = await screen.findByRole('region', { name: /WhatsApp offer prepared/ });
     expect(within(prepared).getByLabelText('Message to send')).toHaveValue('Hi Ahmed, your offer OFF-2026-0012 is ready.');
     expect(within(prepared).getByRole('link', { name: /Open WhatsApp/ })).toHaveAttribute('href', waLink);
     expect(within(prepared).getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
     expect(prepared).toHaveTextContent('Prepared — not yet sent');
     await u.click(within(prepared).getByRole('button', { name: 'Confirm sent on WhatsApp' }));
     expect(api.postApi).toHaveBeenCalledWith('/offers/o1/send', { channel: 'whatsapp', templateId: 't-wa-offer' });
-    const r = await screen.findByRole('dialog', { name: /Offer sent/ });
+    const r = await screen.findByRole('region', { name: /Offer sent/ });
     expect(r).toHaveTextContent('recorded the offer as Sent by WhatsApp');
   });
   it('E19 template errors come through by code', async () => {
@@ -954,7 +966,7 @@ describe('E17–E20 offer', () => {
     serve('offer-approved');
     api.postApi.mockRejectedValueOnce(new ApiError(400, 'The template does not exist or is not active.', { code: 'OFFER_TEMPLATE_INVALID', message: 'The template does not exist or is not active.' }, { code: 'OFFER_TEMPLATE_INVALID' }));
     renderFile('/applications/a1?drawer=send');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await waitFor(() => expect(within(d).getByLabelText(/Template/)).toHaveValue('t-wa-offer'));
     await u.click(within(d).getByRole('button', { name: 'Prepare WhatsApp offer' }));
     expect(await within(d).findByTestId('drawer-error')).toHaveTextContent('The template does not exist or is not active.');
@@ -962,13 +974,13 @@ describe('E17–E20 offer', () => {
   it('E19 is disabled before approval', async () => {
     serve('offer-pending');
     renderFile('/applications/a1?drawer=send');
-    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Prepare WhatsApp offer' })).toBeDisabled();
+    expect(within(await findStageWorkspace()).getByRole('button', { name: 'Prepare WhatsApp offer' })).toBeDisabled();
   });
   it('E20 Accepted → PATCH status Accepted', async () => {
     const u = userEvent.setup();
     serve('offer-sent');
     renderFile('/applications/a1?drawer=answer');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('radio', { name: /^Accepted/ }));
     await u.click(within(d).getByRole('button', { name: 'Record answer' }));
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/offers/o1/status', { status: 'Accepted' }));
@@ -977,7 +989,7 @@ describe('E17–E20 offer', () => {
     const u = userEvent.setup();
     serve('offer-sent');
     renderFile('/applications/a1?drawer=answer');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('radio', { name: /^Declined/ }));
     expect(within(d).getByText(/closes as Rejected — "Declined offer"/)).toBeInTheDocument();
     await u.click(within(d).getByRole('button', { name: 'Record answer' }));
@@ -993,7 +1005,7 @@ describe('E17–E20 offer', () => {
     const u = userEvent.setup();
     serve('offer-sent');
     renderFile('/applications/a1?drawer=answer');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('radio', { name: /expired/ }));
     await u.click(within(d).getByRole('button', { name: 'Record answer' }));
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/offers/o1/status', { status: 'Expired' }));
@@ -1006,7 +1018,7 @@ describe('E17–E20 offer', () => {
     serve('offer-sent', { '/offers': [offer], '/offers/o1': offer });
     renderFile();
     await u.click(await screen.findByRole('button', { name: 'New offer version' }));
-    const d = await screen.findByRole('dialog', { name: /New offer version/ });
+    const d = await screen.findByRole('region', { name: /New offer version/ });
     await u.clear(within(d).getByLabelText(/Start date/));
     await u.type(within(d).getByLabelText(/Start date/), '2026-11-15');
     await u.click(within(d).getByRole('button', { name: 'Submit for approval' }));
@@ -1018,7 +1030,7 @@ describe('E17–E20 offer', () => {
     const u = userEvent.setup();
     serve('offer-sent');
     renderFile('/applications/a1?drawer=answer');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('radio', { name: /Withdrawn/ }));
     await u.type(within(d).getByLabelText(/Why they withdrew/), 'Took another job');
     await u.click(within(d).getByRole('button', { name: 'Record answer' }));
@@ -1056,7 +1068,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const after = (fileResponses('prehire')['/applications/a1/joining-checks'] as Array<Record<string, unknown>>).map((c) => (c.type === 'CONTRACT' ? { ...c, verified: true, verifiedBy: { id: 'u-mariam', name: 'Mariam Farag' }, verifiedAt: '2026-10-10T08:00:00.000Z' } : c));
     api.putApi.mockResolvedValue(after);
     renderFile('/applications/a1?drawer=prehire');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(within(d).getByRole('list', { name: 'Joining checks' })).toHaveTextContent('ID · verified by Mariam Farag, 9 Oct');
     expect(within(d).getByRole('button', { name: 'Submit for final approval' })).toBeDisabled();
     expect(within(d).queryByRole('button', { name: 'Move to Joined' })).toBeNull();
@@ -1070,7 +1082,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const checks = (fileResponses('prehire-done')['/applications/a1/joining-checks'] as Array<Record<string, unknown>>).filter((c) => c.type !== 'SCFHS_LICENCE');
     serve('prehire-done', { '/applications/a1/joining-checks': checks });
     renderFile('/applications/a1?drawer=prehire');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     const list = within(d).getByRole('list', { name: 'Joining checks' });
     expect(list).toHaveTextContent('ID');
     expect(list).toHaveTextContent('Contract');
@@ -1081,7 +1093,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const u = userEvent.setup();
     serve('prehire-done');
     renderFile('/applications/a1?drawer=prehire');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('button', { name: 'Submit for final approval' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/hiring/h1/submit', {}));
     expect(api.patchApi).not.toHaveBeenCalledWith('/applications/a1/stage', expect.anything());
@@ -1094,7 +1106,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     serve('prehire-done', { '/hiring': hiring });
     api.postApi.mockRejectedValueOnce(new ApiError(409, 'x', { statusCode: 409, code: 'GATE_JOINING_CHECKS_INCOMPLETE', gate: 'joining-checks', missing: ['SCFHS_LICENCE'], message: 'x' }, { code: 'GATE_JOINING_CHECKS_INCOMPLETE' }));
     renderFile('/applications/a1?drawer=prehire');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('button', { name: 'Record actual joining' }));
     expect(api.postApi).toHaveBeenCalledWith('/hiring/h1/joining', expect.objectContaining({ status: 'Joined' }));
     expect(api.patchApi).not.toHaveBeenCalledWith('/applications/a1/stage', expect.anything());
@@ -1107,7 +1119,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     serve('prehire-done', { '/hiring': hiring });
     api.postApi.mockResolvedValueOnce({ success: true, alreadyJoined: true });
     renderFile('/applications/a1?drawer=prehire');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('button', { name: 'Record actual joining' }));
     expect(await within(d).findByRole('status')).toHaveTextContent('The completed-hire count did not change.');
   });
@@ -1118,7 +1130,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     serve('prehire-done', { '/hiring': hiring });
     api.postApi.mockResolvedValueOnce({ success: true, alreadyJoined: false });
     renderFile('/applications/a1?drawer=prehire');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     const dateInput = within(d).getByLabelText(/Actual joining date/);
     await u.clear(dateInput);
     await u.type(dateInput, '2026-10-12');
@@ -1130,7 +1142,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     serve('prehire');
     api.putApi.mockResolvedValue(fileResponses('prehire')['/applications/a1/joining-checks']);
     renderFile('/applications/a1?drawer=prehire');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     expect(within(d).getByRole('button', { name: 'Mark SCFHS licence verified' })).toBeDisabled();
     await u.type(within(d).getByLabelText(/SCFHS licence expiry/), '2027-06-01');
     await u.click(within(d).getByRole('button', { name: 'Mark SCFHS licence verified' }));
@@ -1140,7 +1152,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const u = userEvent.setup();
     serve('offer-accepted');
     renderFile('/applications/a1?drawer=prehire');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('button', { name: 'Move to Pre-hire' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/hiring', { offerId: 'o1' }));
     expect(api.patchApi).toHaveBeenCalledWith('/applications/a1/stage', { stage: 'Pre-Hire', expectedStage: 'Offer', expectedVersion: 7 });
@@ -1149,7 +1161,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const pending = (fileResponses('prehire-done')['/hiring'] as Array<Record<string, unknown>>).map((h) => ({ ...h, status: 'Pending Final Approval' }));
     serve('prehire-done', { '/hiring': pending });
     const pendingView = renderFile('/applications/a1?drawer=prehire');
-    const waiting = await screen.findByRole('dialog');
+    const waiting = await findStageWorkspace();
     expect(waiting).toHaveTextContent('Submitted for final hiring approval. Waiting on the final hiring approver before the responsible recruiter can record actual joining.');
     expect(within(waiting).getByRole('button', { name: 'Waiting for final approval' })).toBeDisabled();
     pendingView.unmount();
@@ -1158,13 +1170,13 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const awaiting = (fileResponses('prehire-done')['/hiring'] as Array<Record<string, unknown>>).map((h) => ({ ...h, status: 'Awaiting Joining' }));
     serve('prehire-done', { '/hiring': awaiting });
     const recordView = renderFile('/applications/a1?drawer=prehire');
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Final hiring approval is complete. Record actual joining once the candidate starts.');
+    expect(await findStageWorkspace()).toHaveTextContent('Final hiring approval is complete. Record actual joining once the candidate starts.');
     recordView.unmount();
 
     authState.user.permissions = [];
     serve('prehire-done', { '/hiring': awaiting });
     renderFile('/applications/a1?drawer=prehire');
-    const queued = await screen.findByRole('dialog');
+    const queued = await findStageWorkspace();
     expect(queued).toHaveTextContent('Final hiring approval is complete. Waiting on the responsible recruiter to record actual joining.');
     expect(within(queued).getByRole('button', { name: 'Waiting for the responsible recruiter' })).toBeDisabled();
   });
@@ -1172,7 +1184,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const u = userEvent.setup();
     serve('screened');
     renderFile('/applications/a1?drawer=reject');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await u.click(within(d).getByRole('button', { name: 'Reject' }));
     expect(within(d).getByText(/Pick a reason/)).toBeInTheDocument();
     await within(d).findByRole('option', { name: 'Not enough experience' });
@@ -1187,7 +1199,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const msg = '"Too far" is not in the rejection reasons list.';
     api.patchApi.mockRejectedValue(new ApiError(409, msg, { statusCode: 409, code: 'GATE_REJECT_REASON_REQUIRED', gate: 'reject-reason', missing: ['reason'], message: msg }, { code: 'GATE_REJECT_REASON_REQUIRED' }));
     renderFile('/applications/a1?drawer=reject');
-    const d = await screen.findByRole('dialog');
+    const d = await findStageWorkspace();
     await within(d).findByRole('option', { name: 'Not enough experience' });
     await u.selectOptions(within(d).getByLabelText(/Reason/), 'Not enough experience');
     await u.click(within(d).getByRole('button', { name: 'Reject' }));
@@ -1288,16 +1300,16 @@ describe('application workspace navigation', () => {
     second.unmount();
   });
 
-  it('returns focus to the trigger when a drawer is cancelled', async () => {
+  it('returns focus to the candidate heading when a stage is cancelled', async () => {
     const u = userEvent.setup();
     serve('applied');
     renderFile();
     const trigger = await screen.findByRole('button', { name: 'Log screen' });
     await u.click(trigger);
-    expect(await screen.findByRole('dialog', { name: /Log screen/ })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: /Log screen/ })).toBeInTheDocument();
     await u.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(trigger).toHaveFocus();
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Ahmed Embaby', level: 2 })).toHaveFocus();
   });
 });
 
@@ -1477,10 +1489,13 @@ describe('Truthful activity and evidence', () => {
       }],
     });
     api.postApi.mockResolvedValue({ sent: true });
-    renderFile('/applications/a1?drawer=scorecard');
+    const file = renderFile();
     const primary = await screen.findByRole('button', { name: 'Schedule interview' });
     expect(primary).toHaveClass('rf2-btn--primary');
-    const d = await screen.findByRole('dialog', { name: /Scorecard/ });
+    file.unmount();
+
+    renderFile('/applications/a1?drawer=scorecard');
+    const d = await findStageWorkspace(/Scorecard/);
     expect(within(d).getByText(/Only assigned interviewers on this panel can submit or revise a scorecard/)).toBeInTheDocument();
     expect(within(d).queryByRole('button', { name: 'Submit scorecard' })).toBeNull();
     await u.click(within(d).getByRole('button', { name: 'Remind pending interviewers' }));
@@ -1528,7 +1543,7 @@ describe('Truthful activity and evidence', () => {
     const finishBtn = await screen.findByRole('button', { name: 'Finish withdrawal' });
     expect(finishBtn).toHaveClass('rf2-btn--primary');
     await u.click(finishBtn);
-    const d = await screen.findByRole('dialog', { name: /Record answer/ });
+    const d = await screen.findByRole('region', { name: /Record answer/ });
     expect(within(d).getByText(/Offer status is already recorded as Withdrawn\. Submit to finish closing this file as Rejected\./)).toBeInTheDocument();
     await u.click(within(d).getByRole('button', { name: 'Record answer' }));
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/applications/a1/stage', { stage: 'Rejected', expectedStage: 'Offer', expectedVersion: 7, reason: 'Withdrawn by candidate' }));

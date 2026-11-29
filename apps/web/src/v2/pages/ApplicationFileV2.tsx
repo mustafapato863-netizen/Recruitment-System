@@ -504,6 +504,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const [toast, setToast] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const [noteSignal, setNoteSignal] = useState(0);
   const [params, setParams] = useSearchParams();
   const [contactOpen, setContactOpen] = useState(() => params.get('contact') === '1');
@@ -525,7 +526,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
     const onPointerDown = (event: PointerEvent) => {
       const root = moreMenuRef.current;
       const target = event.target;
-      if (target instanceof Element && root?.contains(target) && target.closest('button, a')) return;
+      if (target instanceof Node && root?.contains(target)) return;
       setMoreOpen(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -610,17 +611,18 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const headerName = currentState.kind === 'ready' ? candidateName(currentState.file.workspace.application) : null;
   useSetBreadcrumbTitle(headerName);
 
-  const lastDrawerTriggerRef = useRef<HTMLElement | null>(null);
+  const fileHeadingRef = useRef<HTMLHeadingElement>(null);
   const drawerWasOpenRef = useRef(false);
   const openDrawer = useCallback((key: DrawerKey, extra?: Record<string, string>) => {
-    if (document.activeElement instanceof HTMLElement) lastDrawerTriggerRef.current = document.activeElement;
     setParams((p) => {
       const n = new URLSearchParams(p); n.set('drawer', key);
+      n.delete('interview');
+      n.delete('context');
       for (const [k, v] of Object.entries(extra ?? {})) n.set(k, v);
       return n;
     });
   }, [setParams]);
-  const closeDrawer = useCallback(() => setParams((p) => { const n = new URLSearchParams(p); n.delete('drawer'); n.delete('interview'); n.delete('decide'); return n; }), [setParams]);
+  const closeDrawer = useCallback(() => setParams((p) => { const n = new URLSearchParams(p); n.delete('drawer'); n.delete('interview'); n.delete('context'); n.delete('decide'); return n; }), [setParams]);
   const done = useCallback(() => { closeDrawer(); setAttempt((n) => n + 1); }, [closeDrawer]);
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -632,9 +634,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   useEffect(() => {
     const open = drawer != null && DRAWER_KEYS.includes(drawer);
     if (drawerWasOpenRef.current && !open) {
-      const trigger = lastDrawerTriggerRef.current;
-      lastDrawerTriggerRef.current = null;
-      if (trigger?.isConnected) trigger.focus();
+      fileHeadingRef.current?.focus();
     }
     drawerWasOpenRef.current = open;
   }, [drawer]);
@@ -658,6 +658,13 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   // #21 (B2-4): Joined/Rejected/Withdrawn files are closed (409 FILE_CLOSED): no move, no reject, and no drawer that moves the file.
   const closed = isClosedStage(app.stage);
   const Drawer = drawer && DRAWER_KEYS.includes(drawer) && (licence ? drawer === 'prehire' : !manager && !(closed && MOVING_DRAWERS.includes(drawer))) ? DRAWERS[drawer] : null;
+  if (Drawer) {
+    return (
+      <div className="rf2-file">
+        <Drawer file={file} onClose={closeDrawer} onDone={done} params={params} />
+      </div>
+    );
+  }
   // Manager: the offer decision opens here, over the file (Figma 09). ?decide=<offerId> deep-links from Team work.
   const pendingOffer = file.offer && file.offer.status === 'Pending Approval' ? file.offer : null;
   const decideId = mode === 'manager' ? params.get('decide') : null;
@@ -747,7 +754,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
         <div className="rf2-file__identity-row">
           <span className="rf2-file__avatar" aria-hidden="true">{initials}</span>
           <div className="rf2-file__intro">
-            <h2 id="file-name" className="rf2-file__name">{name}</h2>
+            <h2 ref={fileHeadingRef} id="file-name" tabIndex={-1} className="rf2-file__name">{name}</h2>
             <p className="rf2-file__meta rf2-file__sub">{[app.positionTitle, app.vacancyBranchName ?? app.vacancyLocation, app.primaryRecruiterName ? `Owner: ${app.primaryRecruiterName}` : null].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="rf2-file__identity-meta">
@@ -795,7 +802,12 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
           ) : null}
           <p className="rf2-file__muted">{copy.who}</p>
         </div>
-        <div className="rf2-smart rf2-file__actions" role="group" aria-label="Smart actions">
+        <div className="rf2-smart rf2-file__actions" ref={moreMenuRef} role="group" aria-label="Smart actions" onKeyDown={(event) => {
+          if (event.key === 'Escape' && moreOpen) {
+            setMoreOpen(false);
+            moreButtonRef.current?.focus();
+          }
+        }}>
             {licence ? (
               <>
                 <ButtonV2 size="md" icon={<CircleCheck />} onClick={() => openDrawer('prehire')}>Pre-hire</ButtonV2>
@@ -812,8 +824,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
               <>
                 {actionBlocked && !closed ? <ButtonV2 size="md" disabled>Action unavailable</ButtonV2> : primary && !closed ? <ButtonV2 size="md" icon={primary.icon} onClick={() => openDrawer(primary.key)}>{primary.label}</ButtonV2> : null}
                 {actionBlocked && canRetrySection(file.sections?.[actionBlocked]) ? <ButtonV2 kind="secondary" size="md" icon={<RotateCw />} onClick={() => retrySection(actionBlocked)}>Retry {retryName(actionBlocked)}</ButtonV2> : null}
-                <div className="rf2-file__menu" ref={moreMenuRef}>
-                  <ButtonV2 kind="secondary" size="md" aria-expanded={moreOpen} aria-controls="file-more-actions" onClick={() => setMoreOpen((open) => !open)}>More actions</ButtonV2>
+                <ButtonV2 ref={moreButtonRef} kind="secondary" size="md" aria-expanded={moreOpen} aria-controls={moreOpen ? 'file-more-actions' : undefined} onClick={() => setMoreOpen((open) => !open)}>More actions</ButtonV2>
                   {moreOpen ? (
                     <div id="file-more-actions" className="rf2-file__menu-panel" role="group" aria-label="More actions">
                       <p className="rf2-file__muted" id="file-later-hint">Locked actions wait for the current step. They do not move the file.</p>
@@ -835,7 +846,6 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                       ) : null}
                     </div>
                   ) : null}
-                </div>
               </>
             )}
           </div>
@@ -937,7 +947,6 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
         ) : null}
       </div>
 
-      {Drawer ? <Drawer file={file} onClose={closeDrawer} onDone={done} params={params} /> : null}
       {decideId ? (
         <OfferDecisionDrawer offerId={decideId} ownerName={app.primaryRecruiterName ?? null} showPay={showPay} onClose={closeDrawer}
           onDone={(m) => { setToast(m); done(); }} />

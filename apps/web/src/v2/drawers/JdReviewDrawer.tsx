@@ -18,6 +18,7 @@ import { fetchVacancyJd, uploadVacancyJd, updateVacancyCriteria, saveVacancyJdTe
 import { parseJobDescriptionText } from '../../utils/jdParser';
 
 export interface JdReviewDrawerProps {
+  presentation?: 'drawer' | 'page';
   vacancyId?: string;
   vacancyRequestId?: string;
   vacancyTitle?: string;
@@ -30,6 +31,7 @@ export interface JdReviewDrawerProps {
 }
 
 export function JdReviewDrawer({
+  presentation = 'drawer',
   vacancyId,
   vacancyRequestId,
   vacancyTitle,
@@ -249,10 +251,13 @@ export function JdReviewDrawer({
   };
 
   if (!isDrawerOpen) return null;
+  const Heading = presentation === 'page' ? 'h2' : 'h3';
 
   return (
     <DrawerV2
       open={isDrawerOpen}
+      presentation={presentation}
+      closeLabel={presentation === 'page' ? 'Back to open jobs' : undefined}
       onClose={onClose}
       title="Job Description & ATS Calibration"
       subtitle={displayTitle}
@@ -303,7 +308,7 @@ export function JdReviewDrawer({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
                 <FileText className="text-[var(--rf2-action)]" size={18} />
-                <h3 className="text-sm font-bold text-[var(--rf2-ink)] m-0">JD Document &amp; Requirements</h3>
+                <Heading className="text-sm font-bold text-[var(--rf2-ink)] m-0">JD Document &amp; Requirements</Heading>
               </div>
               <div className="flex items-center rounded-lg bg-[var(--rf2-well)] p-0.5 text-xs font-semibold" role="tablist" aria-label="JD input mode">
                 <button
@@ -444,7 +449,7 @@ export function JdReviewDrawer({
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="text-[var(--rf2-action)]" size={18} />
-                <h3 className="text-sm font-bold text-[var(--rf2-ink)] m-0">Must-Have Skills (Required)</h3>
+                <Heading className="text-sm font-bold text-[var(--rf2-ink)] m-0">Must-Have Skills (Required)</Heading>
               </div>
               <span className="text-[11px] font-semibold text-[var(--rf2-muted)]">
                 {criteria?.mustHaveSkills.length || 0} configured
@@ -504,7 +509,7 @@ export function JdReviewDrawer({
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <Tags className="text-[var(--rf2-action)]" size={18} />
-                <h3 className="text-sm font-bold text-[var(--rf2-ink)] m-0">Nice-to-Have Skills (Preferred)</h3>
+                <Heading className="text-sm font-bold text-[var(--rf2-ink)] m-0">Nice-to-Have Skills (Preferred)</Heading>
               </div>
               <span className="text-[11px] font-semibold text-[var(--rf2-muted)]">
                 {criteria?.niceToHaveSkills.length || 0} configured
@@ -559,7 +564,7 @@ export function JdReviewDrawer({
           <div className="rounded-2xl border border-[var(--rf2-divider)] bg-[var(--rf2-card)] p-4 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
               <Scale className="text-[var(--rf2-action)]" size={18} />
-              <h3 className="text-sm font-bold text-[var(--rf2-ink)] m-0">Experience & Weights</h3>
+              <Heading className="text-sm font-bold text-[var(--rf2-ink)] m-0">Experience & Weights</Heading>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">

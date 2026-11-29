@@ -8,5 +8,6 @@ import { AccessControlModule } from '../access-control/access-control.module';
   imports: [DatabaseModule, AccessControlModule],
   controllers: [ReportsController],
   providers: [ReportsService],
+  exports: [ReportsService],
 })
 export class ReportsModule {}

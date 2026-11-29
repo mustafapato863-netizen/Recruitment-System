@@ -274,9 +274,9 @@ export function AssistantDrawer({
               </h2>
               <div className="rf2-assistant-meta">
                 <span className="rf2-assistant-badge">{SEAT_DISPLAY[seat]}</span>
-                <span className={`rf2-assistant-badge${mode === 'llm' ? ' rf2-assistant-badge--live' : ''}`}>
+                <span className={`rf2-assistant-badge${mode !== 'grounded-fallback' ? ' rf2-assistant-badge--live' : ''}`}>
                   <BookOpen size={12} aria-hidden="true" />
-                  {mode === 'llm' ? 'AI Guide' : 'Verified Guide Search'}
+                  {mode === 'live-report' ? 'Live report' : mode === 'llm' ? 'AI Guide' : 'Verified Guide Search'}
                 </span>
               </div>
             </div>
@@ -304,9 +304,7 @@ export function AssistantDrawer({
 
         <div className="rf2-assistant-body">
           <div className="rf2-assistant-intro">
-            <strong>Grounded in the RecruitFlow v0.2.0 System Guide.</strong> Ask how to complete a{' '}
-            <strong>Next action</strong>, resolve server gate errors (<code>GATE_*</code>,{' '}
-            <code>OFFER_PAY_*</code>), or jump to the right workspace screen.
+            Ask about hiring metrics, your next action, or an error. Report answers use live records you can access.
           </div>
 
           {turns.length === 0 ? (
@@ -411,7 +409,7 @@ export function AssistantDrawer({
 
             {sending ? (
               <div className="rf2-assistant-msg rf2-assistant-msg--bot">
-                <SkeletonV2 lines={3} label="Searching RecruitFlow guide..." />
+                <SkeletonV2 lines={3} label="Looking up your answer…" />
               </div>
             ) : null}
 

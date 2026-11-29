@@ -31,7 +31,8 @@ import type {
   ReportTopJobItem,
 } from '@recruitflow/contracts';
 import type { AuthUser } from '@recruitflow/contracts';
-import type { ReportOverviewQueryDto } from './reports.dto';
+import type { MonthlyManagerReportQueryDto, ReportOverviewQueryDto } from './reports.dto';
+import { buildTalentAcquisitionMetrics } from './talent-acquisition-metrics';
 import { monthRange, parseCairoDateBound } from '../results/results.calc';
 
 const DAY_MS = 86_400_000;
@@ -1915,6 +1916,7 @@ export class ReportsService {
       ...(query.branchId ? { branchId: query.branchId } : {}),
       ...(query.departmentId ? { departmentId: query.departmentId } : {}),
       ...(query.positionId ? { positionId: query.positionId } : {}),
+      ...(query.vacancyId ? { vacancy: { id: query.vacancyId } } : {}),
       ...(ownerFilter ? {
         OR: [
           { requesterId: ownerFilter },
@@ -2341,9 +2343,10 @@ export class ReportsService {
     return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
   }
 
-  async getMonthlyManagerReport(organizationId: string, query: ReportOverviewQueryDto, user?: AuthUser) {
+  async getMonthlyManagerReport(organizationId: string, query: MonthlyManagerReportQueryDto, user?: AuthUser) {
     const range = this.resolveRange(query);
     const now = new Date();
+    const country = query.country === 'ARE' ? { in: ['ARE', 'UAE'] } : query.country;
     const visibility = user && this.accessControl
       ? await this.accessControl.getApplicationVisibilityWhere(user)
       : { organizationId };
@@ -2393,26 +2396,26 @@ export class ReportsService {
         { vacancy: { updatedAt: { gte: range.from } } },
       ],
       ...(query.branchId ? { branchId: query.branchId } : {}),
+      ...(country ? { branch: { country } } : {}),
       ...(query.departmentId ? { departmentId: query.departmentId } : {}),
       ...(query.positionId ? { positionId: query.positionId } : {}),
-      ...(ownerFilter ? {
-        AND: [{
+      ...(query.vacancyId ? { vacancy: { id: query.vacancyId } } : {}),
+      AND: [
+        ...(ownerFilter ? [{
           OR: [
             { requesterId: ownerFilter },
             { assignedEmployeeId: ownerFilter },
             { vacancy: { primaryRecruiterId: ownerFilter } },
           ],
-        }],
-      } : {}),
-      ...(allowedOwnerIds ? {
-        AND: [{
+        }] : []),
+        ...(allowedOwnerIds ? [{
           OR: [
             { requesterId: { in: allowedOwnerIds } },
             { assignedEmployeeId: { in: allowedOwnerIds } },
             { vacancy: { primaryRecruiterId: { in: allowedOwnerIds } } },
           ],
-        }],
-      } : {}),
+        }] : []),
+      ],
     };
 
     const rawRequests = typeof this.prisma.vacancyRequest?.findMany === 'function'
@@ -2548,6 +2551,7 @@ export class ReportsService {
     }
 
     const vacancyTrackerSummary = {
+      stillNeededSeats: vacancyRows.filter((r) => r.isOpen).reduce((s, r) => s + r.remainingSeats - r.onHoldSeats, 0),
       totalRequestsCount: vacancyRows.length,
       openRequestsCount: vacancyRows.filter((r) => r.isOpen).length,
       plannedSeats: vacancyRows.reduce((s, r) => s + r.plannedSeats, 0),
@@ -2563,6 +2567,7 @@ export class ReportsService {
       ...(ownerFilter ? { recruiterId: ownerFilter } : {}),
     };
     const appRelationFilters: Prisma.ApplicationWhereInput[] = [this.applicationRelationFilter(effectiveQuery, visibility)];
+    if (country) appRelationFilters.push({ vacancy: { branch: { country } } });
     if (query.departmentId) {
       appRelationFilters.push({ vacancy: { vacancyRequest: { departmentId: query.departmentId } } });
     }
@@ -2576,11 +2581,11 @@ export class ReportsService {
             vacancy: {
               include: {
                 position: { select: { title: true } },
-                branch: { select: { id: true, name: true, timezone: true } },
+                branch: { select: { id: true, name: true, timezone: true, country: true, city: true } },
                 vacancyRequest: { select: { department: { select: { name: true } } } },
               },
             },
-            statusHistory: { select: { toStage: true, createdAt: true } },
+            statusHistory: { select: { fromStage: true, toStage: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
             screeningLogs: {
               orderBy: { screenedAt: 'desc' },
               select: { outcome: true, screenedAt: true, screenerId: true },
@@ -2611,13 +2616,15 @@ export class ReportsService {
           where: {
             organizationId,
             invitedAt: { gte: range.from, lt: range.to },
-            ...(ownerFilter ? { invitedById: ownerFilter } : {}),
-            ...(allowedOwnerIds ? { invitedById: { in: allowedOwnerIds } } : {}),
+            ...(allowedOwnerIds
+              ? { invitedById: { in: ownerFilter ? allowedOwnerIds.filter((id) => id === ownerFilter) : allowedOwnerIds } }
+              : ownerFilter ? { invitedById: ownerFilter } : {}),
             ...(query.vacancyId ? { vacancyId: query.vacancyId } : {}),
-            ...(query.branchId || query.departmentId || query.positionId
+            ...(query.branchId || query.departmentId || query.positionId || country
               ? {
                   vacancy: {
                     ...(query.branchId ? { branchId: query.branchId } : {}),
+                    ...(country ? { branch: { country } } : {}),
                     ...(query.positionId ? { positionId: query.positionId } : {}),
                     ...(query.departmentId ? { vacancyRequest: { departmentId: query.departmentId } } : {}),
                   },
@@ -2744,7 +2751,7 @@ export class ReportsService {
       const declinedOffer = (app.offers ?? []).find((o) => o.status === 'Declined' && inRange(o.updatedAt));
       const offerDeclined = Boolean(declinedOffer);
       const declineReason = offerDeclined ? (app.rejectionReason?.trim() || 'Declined offer') : null;
-      const actualJoined = Boolean(app.hiringCase?.status === 'Joined' && inRange(app.hiringCase.actualJoiningDate));
+      const actualJoined = Boolean(app.hiringCase?.status === 'Joined' && app.hiringCase.actualJoiningDate && app.hiringCase.actualJoiningDate < now && inRange(app.hiringCase.actualJoiningDate));
 
       if (
         !cvsReviewed
@@ -3012,6 +3019,7 @@ export class ReportsService {
         byBranch: [...branchRollupMap.values()].sort((a, b) => a.branchName.localeCompare(b.branchName)),
         rows: vacancyRows,
       },
+      talentAcquisition: buildTalentAcquisitionMetrics(applications, outreachRows, range, now),
       candidateActivity: {
         totals: candidateActivityTotals,
         byRecruiter: [...byRecruiterMap.values()].sort((a, b) => a.recruiterName.localeCompare(b.recruiterName)),
@@ -3042,7 +3050,7 @@ export class ReportsService {
     };
   }
 
-  async exportMonthlyManagerExcel(organizationId: string, query: ReportOverviewQueryDto, user?: AuthUser): Promise<Buffer> {
+  async exportMonthlyManagerExcel(organizationId: string, query: MonthlyManagerReportQueryDto, user?: AuthUser): Promise<Buffer> {
     try {
       const report = await this.getMonthlyManagerReport(organizationId, query, user);
       const workbook = XLSX.utils.book_new();
@@ -3052,6 +3060,7 @@ export class ReportsService {
         ['From', report.range.from],
         ['To', report.range.to],
         ['Default Timezone', report.range.organizationTimezone],
+        ['Country', query.country === 'ARE' ? 'UAE' : (query.country ?? 'All visible countries')],
         ['Hired Definition Note', report.definitions.hiredVsAccepted],
         ['Outreach Definition Note', report.definitions.sourcedInvited],
         ['Cohort vs Activity Note', report.definitions.cohortVsActivity],
@@ -3062,6 +3071,7 @@ export class ReportsService {
         ['Filled Seats', report.vacancyTracker.summary.filledSeats],
         ['Remaining Seats', report.vacancyTracker.summary.remainingSeats],
         ['On-Hold Seats', report.vacancyTracker.summary.onHoldSeats],
+        ['Still Needed Seats', report.vacancyTracker.summary.stillNeededSeats],
         ['Offers in Progress', report.vacancyTracker.summary.offersInProgress],
         [],
         ['Candidate Activity (Period Events)', 'Count'],
@@ -3199,6 +3209,29 @@ export class ReportsService {
           s.cohortConversionPct === null ? '' : `${s.cohortConversionPct}%`,
         ]),
       ]), 'Cohort Funnel');
+
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        ['Recruiter', 'Cohort basis', 'Stage', 'Count', 'Conversion from previous stage (%)'],
+        ...report.talentAcquisition.recruiterFunnels.flatMap((row) =>
+          row.stages.map((stage) => [row.recruiter, row.basis, stage.label, stage.count, stage.fromPreviousPct])),
+      ]), 'Recruiter Funnel');
+      const snapshot = report.talentAcquisition.pipeline;
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        ['Cutoff (exclusive)', snapshot.asOf],
+        ['Unresolved stage', snapshot.unknownStage],
+        ['Entity', 'Recruiter (current owner)', 'Active applications'],
+        ...snapshot.byEntity.map((row) => [row.entity, row.recruiter, row.active]),
+      ]), 'Applications in Process');
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        ['Entity', 'Country', 'Department', 'Role', 'Actual starts'],
+        ...report.talentAcquisition.joinsByPosition.map((row) => [row.entity, row.country, row.department, row.position, row.joins]),
+      ]), 'Actual Starts by Role');
+
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        ['Recruiter (current owner)', 'Entity', 'Actual starts'],
+        ...report.talentAcquisition.joinsByRecruiterAndEntity.map((row) => [row.recruiter, row.entity, row.joins]),
+      ]), 'Starts by Recruiter and Entity');
+
 
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
         ['Horizon', 'Branch', 'Branch Timezone', 'Application Code', 'Candidate', 'Position', 'Recruiter', 'Status', 'Expected Joining Date'],

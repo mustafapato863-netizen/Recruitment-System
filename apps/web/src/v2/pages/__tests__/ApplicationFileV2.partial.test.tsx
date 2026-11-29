@@ -212,8 +212,11 @@ describe('partial application file', () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('heading', { name: 'Omar Licence' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Pre-hire checklist — Omar Licence' })).toBeInTheDocument();
     expect(seen).toEqual(['/hiring?applicationId=a1']);
+    await user.click(screen.getByRole('button', { name: 'Back to application' }));
+    expect(await screen.findByRole('heading', { name: 'Omar Licence' })).toBeInTheDocument();
+    expect(seen).toEqual(['/hiring?applicationId=a1', '/hiring?applicationId=a1']);
     expect(screen.getByText(/Not requested for this role:/)).toBeInTheDocument();
     expect(screen.queryByText(/salary|currentSalary|expectedSalary/i)).not.toBeInTheDocument();
     expect(screen.queryByText('No screening note or fit evidence is recorded on this file yet.')).not.toBeInTheDocument();
@@ -323,7 +326,7 @@ describe('partial application file', () => {
     serve('applied', { '/screening/application/a1/draft': draftPending });
     renderFile('/applications/a1?drawer=screen');
 
-    const dialog = await screen.findByRole('dialog', { name: /Log screen/ });
+    const dialog = await screen.findByRole('region', { name: /Log screen/ });
     expect(within(dialog).getByText('Loading screening draft. Saving stays off until this read finishes.')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Retry screening draft' })).not.toBeInTheDocument();
 
@@ -641,7 +644,7 @@ describe('partial application file', () => {
       '/screening/application/a1/draft': null,
     });
     renderFile('/applications/a1?drawer=screen');
-    const dialog = await screen.findByRole('dialog', { name: /Log screen/ });
+    const dialog = await screen.findByRole('region', { name: /Log screen/ });
     expect(within(dialog).getByText('Screening could not be checked. Saving is turned off so a failed read is not replaced.')).toBeInTheDocument();
     const savePrimary = within(dialog).getByRole('button', { name: 'Save and move to Interview' });
     const saveDraftBtn = within(dialog).getByRole('button', { name: 'Save draft' });

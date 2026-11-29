@@ -261,7 +261,7 @@ describe('Slice 4B — Consolidated Monthly Manager Report & Excel Reconciliatio
     const buf = await svc.exportMonthlyManagerExcel('org-1', { month: '2026-10' }, adminUser);
     const wb = XLSX.read(buf, { type: 'buffer' });
     expect(wb.SheetNames).toEqual(
-      expect.arrayContaining(['Summary', 'Vacancy Tracker', 'Vacancy By Branch', 'By Recruiter', 'Candidate Activity', 'Cohort Funnel', 'Joining Forecast', 'Follow-Up']),
+      expect.arrayContaining(['Summary', 'Vacancy Tracker', 'Vacancy By Branch', 'By Recruiter', 'Candidate Activity', 'Cohort Funnel', 'Recruiter Funnel', 'Applications in Process', 'Actual Starts by Role', 'Joining Forecast', 'Follow-Up']),
     );
     const vtRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets['Vacancy Tracker']!);
     const totalRow = vtRows.find((r) => r['Request Code'] === 'TOTAL');
@@ -289,5 +289,33 @@ describe('Slice 4B — Consolidated Monthly Manager Report & Excel Reconciliatio
     expect(JSON.stringify(vrArg.where)).toContain('rec-1');
     const outreachArg = prisma.candidateOutreach.findMany.mock.calls[0]?.[0];
     expect(outreachArg.where.invitedById).toEqual({ in: ['rec-1'] });
+  });
+
+  it('intersects job and recruiter filters with manager reporting scope in the report and Excel export', async () => {
+    const prisma = {
+      user: { findMany: vi.fn().mockResolvedValue([{ id: 'rec-1', managerId: 'mgr-1' }, { id: 'rec-2', managerId: 'mgr-1' }]) },
+      vacancyRequest: { findMany: vi.fn().mockResolvedValue([]) },
+      application: { findMany: vi.fn().mockResolvedValue([]) },
+      candidateOutreach: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const manager = { ...recruiterUser, userId: 'mgr-1', roleCodes: ['TALENT_MANAGER'] };
+    const filter = { month: '2026-10', ownerId: 'rec-1', vacancyId: 'vac-1', departmentId: 'dep-1', country: 'ARE' };
+    const service = new ReportsService(prisma as never);
+    await service.getMonthlyManagerReport('org-1', filter, manager);
+    await service.exportMonthlyManagerExcel('org-1', filter, manager);
+
+    const requestFilter = prisma.vacancyRequest.findMany.mock.calls[0][0].where;
+    expect(requestFilter).toMatchObject({ organizationId: 'org-1', vacancy: { id: 'vac-1' }, departmentId: 'dep-1', branch: { country: { in: ['ARE', 'UAE'] } } });
+    expect(requestFilter.AND).toEqual([
+      expect.objectContaining({ OR: expect.arrayContaining([{ vacancy: { primaryRecruiterId: 'rec-1' } }]) }),
+      expect.objectContaining({ OR: expect.arrayContaining([{ vacancy: { primaryRecruiterId: { in: ['mgr-1', 'rec-1', 'rec-2'] } } }]) }),
+    ]);
+    const outreachFilter = prisma.candidateOutreach.findMany.mock.calls[0][0].where;
+    expect(outreachFilter).toMatchObject({ vacancyId: 'vac-1', invitedById: { in: ['rec-1'] }, vacancy: { branch: { country: { in: ['ARE', 'UAE'] } } } });
+    expect(prisma.candidateOutreach.findMany.mock.calls[1][0].where).toEqual(outreachFilter);
+    expect(prisma.vacancyRequest.findMany.mock.calls[1][0].where).toEqual(requestFilter);
+
+    await service.getMonthlyManagerReport('org-1', { ...filter, ownerId: 'outside-team' }, manager);
+    expect(prisma.candidateOutreach.findMany.mock.calls[2][0].where.invitedById).toEqual({ in: [] });
   });
 });

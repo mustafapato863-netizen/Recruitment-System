@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft, ChevronRight, CloudUpload, Info, LayoutGrid, List, RotateCcw,
-  RotateCw, Scale, Search, ListChecks,
+  RotateCw, Scale, Search,
 } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, type StatusTone } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
@@ -311,12 +311,15 @@ export function CandidatesV2() {
           <p className="rf2-cand__subtitle">
             {isManagerSeat
               ? 'View candidates linked to your team’s requisitions, jobs, and active hiring pipelines.'
-              : 'View and manage all candidates across your jobs. Import CVs, review applications, and move candidates through the hiring process.'}
+              : 'Review applications and manage candidates across your jobs.'}
           </p>
         </div>
+        <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={cvBankHref}>
+          <CloudUpload aria-hidden="true" /> Upload CVs
+        </Link>
       </div>
 
-      {/* Top Segmented Tabs + Count & Compare Bar */}
+      {/* Candidate views and selection */}
       <div className="rf2-cand__top-bar">
         <div className="rf2-seg" role="tablist" aria-label="Candidates view">
           <button type="button" role="tab" aria-selected={tab === 'active'} className="rf2-seg__opt" onClick={() => setTab('active')}>Active applications</button>
@@ -324,44 +327,11 @@ export function CandidatesV2() {
         </div>
         <div className="rf2-cand__head-tools">
           <p className="rf2-jobs__count" aria-live="polite">{cur.kind === 'ready' ? listCount(shown, tab === 'active' ? pickedRows.length : 0, truncated) : ''}</p>
-          {tab === 'active' ? (
+          {tab === 'active' && pickedRows.length > 0 ? (
             compareHref
               ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={compareHref}><Scale aria-hidden="true" /> Compare {pickedRows.length} on skills</Link>
-              : <><ButtonV2 icon={<Scale />} disabled aria-describedby="cmp-why">Compare on skills</ButtonV2><span id="cmp-why" className="rf2-sr-only">{why}</span></>
+              : <p className="rf2-jobs__sub" role="status">{why}</p>
           ) : null}
-        </div>
-      </div>
-
-      {/* CV Intake & What Happens Next Split Banner Card */}
-      <div className="rf2-cand__intake-banner">
-        <div className="rf2-cand__intake-left">
-          <div className="rf2-cand__intake-head">
-            <span className="rf2-cand__intake-icon" aria-hidden="true"><CloudUpload /></span>
-            <div>
-              <span className="rf2-cand__intake-title">Import CVs</span>
-              <p className="rf2-cand__intake-desc">Add candidates by uploading CV files (PDF, DOC, DOCX).</p>
-            </div>
-          </div>
-          <div className="rf2-cand__intake-actions">
-            <Link className="rf2-cand__intake-btn rf2-cand__intake-btn--primary" to={cvBankHref}>
-              <CloudUpload aria-hidden="true" />
-              <span>Upload CVs</span>
-            </Link>
-          </div>
-          <p className="rf2-cand__intake-foot">Supports PDF, DOC, DOCX (Max 10 MB per file). Add multiple files to import in bulk.</p>
-        </div>
-
-        <div className="rf2-cand__intake-right">
-          <div className="rf2-cand__next-head">
-            <span className="rf2-cand__next-icon" aria-hidden="true"><ListChecks /></span>
-            <span className="rf2-cand__intake-title">What happens next?</span>
-          </div>
-          <ol className="rf2-cand__steps">
-            <li><span className="rf2-cand__step-num">1</span><span>We extract candidate details from the CVs automatically</span></li>
-            <li><span className="rf2-cand__step-num">2</span><span>Duplicates are detected and flagged</span></li>
-            <li><span className="rf2-cand__step-num">3</span><span>You can review and edit the extracted information</span></li>
-            <li><span className="rf2-cand__step-num">4</span><span>Candidates are added to your selected job or to the bank</span></li>
-          </ol>
         </div>
       </div>
 

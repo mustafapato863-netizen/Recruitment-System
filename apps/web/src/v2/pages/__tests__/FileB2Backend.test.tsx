@@ -32,14 +32,14 @@ describe('#21 B2-4 FILE_CLOSED', () => {
     renderFile('/applications/a1?drawer=reject');
     expect(await screen.findByTestId('file-closed')).toHaveTextContent('Joined: this file is closed and does not move.');
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: /^Reject/ })).toBeNull();
   });
   it('409 FILE_CLOSED from the server is shown in the drawer', async () => {
     const u = userEvent.setup();
     serve('screened');
     api.patchApi.mockRejectedValue(new ApiError(409, 'This file is Joined (closed); it cannot move to Rejected.', { statusCode: 409, code: 'FILE_CLOSED', message: 'This file is Joined (closed); it cannot move to Rejected.' }, { code: 'FILE_CLOSED' }));
     renderFile('/applications/a1?drawer=reject');
-    const d = await screen.findByRole('dialog');
+    const d = await screen.findByRole('region', { name: /^(Reject|Log screen) —/ });
     await within(d).findByRole('option', { name: 'Not enough experience' });
     await u.selectOptions(within(d).getByLabelText(/Reason/), 'Not enough experience');
     await u.click(within(d).getByRole('button', { name: 'Reject' }));
@@ -52,7 +52,7 @@ describe('#21 "Other" rejection reason needs a note', () => {
     const u = userEvent.setup();
     serve('screened');
     renderFile('/applications/a1?drawer=reject');
-    const d = await screen.findByRole('dialog');
+    const d = await screen.findByRole('region', { name: /^(Reject|Log screen) —/ });
     await within(d).findByRole('option', { name: 'Other' });
     await u.selectOptions(within(d).getByLabelText(/Reason/), 'Other');
     await u.click(within(d).getByRole('button', { name: 'Reject' }));
@@ -68,7 +68,7 @@ describe('#21 "Other" rejection reason needs a note', () => {
     serve('screened');
     api.patchApi.mockRejectedValue(bad({ code: 'REASON_REQUIRED', field: 'note', message: 'Rejection reason "Other" needs a short note.' }));
     renderFile('/applications/a1?drawer=reject');
-    const d = await screen.findByRole('dialog');
+    const d = await screen.findByRole('region', { name: /^(Reject|Log screen) —/ });
     await within(d).findByRole('option', { name: 'Other' });
     await u.selectOptions(within(d).getByLabelText(/Reason/), 'Other');
     await u.type(within(d).getByLabelText(/^Note/), 'abc');
@@ -84,7 +84,7 @@ describe('#23 400 fields inline', () => {
     serve('applied');
     api.postApi.mockRejectedValue(bad({ code: 'VALIDATION_ERROR', message: 'Please correct the highlighted fields.', field: 'notes', fields: { notes: ['notes must be shorter than or equal to 4000 characters'], noticePeriodDays: ['noticePeriodDays must not be greater than 3650'] } }));
     renderFile('/applications/a1?drawer=screen');
-    const d = await screen.findByRole('dialog');
+    const d = await screen.findByRole('region', { name: /^(Reject|Log screen) —/ });
     await u.type(within(d).getByLabelText(/Screen note/), 'Long note');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Keep in screening');

@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 
 describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
-  it('shows 4-step pipeline, extracts & edits certifications, handles mixed batch, and saves certifications', async () => {
+  it('tracks a mixed batch, reviews and edits certifications, and saves the valid CV', async () => {
     const u = userEvent.setup();
     api.postFormDataApi.mockImplementation(async (path: string) => {
       if (path === '/resume/parse') {
@@ -86,10 +86,6 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     );
 
     expect(await screen.findByRole('heading', { name: /Upload CVs — ICU Nurse/i })).toBeInTheDocument();
-    expect(screen.getByText('1. Extract & review')).toBeInTheDocument();
-    expect(screen.getByText('2. Check duplicates')).toBeInTheDocument();
-    expect(screen.getByText('3. Review role fit')).toBeInTheDocument();
-    expect(screen.getByText('4. Decision & save')).toBeInTheDocument();
 
     const fileInput = document.getElementById('cv-files') as HTMLInputElement;
     const validFile = new File(['cv bytes'], 'laila.pdf', { type: 'application/pdf' });
@@ -98,6 +94,10 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
 
     expect(await screen.findByText('BLS — AHA (2025)')).toBeInTheDocument();
     expect(screen.getByText(/Not a PDF or Word file/i)).toBeInTheDocument();
+    const progress = screen.getByRole('status', { name: 'CV batch progress' });
+    expect(progress).toHaveTextContent('2 CVs');
+    expect(progress).toHaveTextContent('0 ready to save');
+    expect(screen.getByText('Complete intake details')).toBeInTheDocument();
 
     // Edit and add a certification before commit
     await u.click(screen.getByRole('button', { name: /Edit detected data/i }));
@@ -106,6 +106,8 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     expect(screen.getAllByText('ACLS — 2026').length).toBeGreaterThan(0);
 
     await u.selectOptions(screen.getByLabelText(/^Candidate source/i), 'LinkedIn');
+    expect(progress).toHaveTextContent('1 ready to save');
+    expect(screen.getByText('Ready to save')).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: /Confirm & save \(1\)/i }));
     await waitFor(() => {
       expect(api.postApi).toHaveBeenCalledWith(
@@ -117,7 +119,40 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
       );
     });
     const screeningLinks = await screen.findAllByRole('link', { name: /Open screening form/i });
+    expect(progress).toHaveTextContent('1 saved');
     expect(screeningLinks.length).toBeGreaterThan(0);
     expect(screeningLinks[0]).toHaveAttribute('href', expect.stringContaining('/applications/app-new/screening'));
+  });
+
+  it('blocks saving while identity is checked and marks a reusable bank match ready', async () => {
+    const user = userEvent.setup();
+    let resolveIdentity!: (value: object) => void;
+    api.postFormDataApi.mockResolvedValue({ firstName: 'Laila', email: 'laila@example.com' });
+    api.postApi.mockImplementation(async (path: string) => {
+      if (path === '/candidates/duplicate-check') return new Promise((resolve) => { resolveIdentity = resolve; });
+      return {};
+    });
+    render(
+      <MemoryRouter initialEntries={['/vacancies/v-icu/upload-cv']}>
+        <Routes><Route path="/vacancies/:id/upload-cv" element={<UploadCvPageV2 />} /></Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: /Upload CVs — ICU Nurse/i });
+    fireEvent.change(document.getElementById('cv-files')!, {
+      target: { files: [new File(['cv bytes'], 'laila.pdf', { type: 'application/pdf' })] },
+    });
+
+    expect(await screen.findByText('Checking identity', { exact: true })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/^Candidate source/i), 'LinkedIn');
+    expect(screen.getByRole('button', { name: 'Confirm & save (0)' })).toBeDisabled();
+
+    resolveIdentity({
+      normalized: { email: 'laila@example.com', phone: null },
+      isDuplicate: true,
+      matches: [{ candidateId: 'cand-1', candidateCode: 'C-1', name: 'Laila', status: 'Active', matchedBy: ['email'] }],
+    });
+    expect(await screen.findByText('Bank match')).toBeInTheDocument();
+    expect(screen.getByText('Ready to save')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm & save (1)' })).toBeEnabled();
   });
 });
