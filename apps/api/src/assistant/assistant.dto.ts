@@ -30,7 +30,7 @@ export class AssistantAskDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(200)
+  @MaxLength(1024)
   currentRoute?: string;
 
   @IsOptional()
@@ -54,7 +54,7 @@ export class AssistantAskDto {
 export class AssistantSuggestionsQueryDto {
   @IsOptional()
   @IsString()
-  @MaxLength(200)
+  @MaxLength(1024)
   currentRoute?: string;
 
   @IsOptional()

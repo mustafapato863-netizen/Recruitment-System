@@ -2616,3 +2616,5 @@ export interface ResultsResponse {
 
 export * from './ats-engine.ts';
 export * from './assistant.ts';
+
+export * from './talent-acquisition.ts';

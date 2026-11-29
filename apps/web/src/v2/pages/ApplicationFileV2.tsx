@@ -504,6 +504,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const [toast, setToast] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const [noteSignal, setNoteSignal] = useState(0);
   const [params, setParams] = useSearchParams();
   const [contactOpen, setContactOpen] = useState(() => params.get('contact') === '1');
@@ -525,7 +526,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
     const onPointerDown = (event: PointerEvent) => {
       const root = moreMenuRef.current;
       const target = event.target;
-      if (target instanceof Element && root?.contains(target) && target.closest('button, a')) return;
+      if (target instanceof Node && root?.contains(target)) return;
       setMoreOpen(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -801,7 +802,12 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
           ) : null}
           <p className="rf2-file__muted">{copy.who}</p>
         </div>
-        <div className="rf2-smart rf2-file__actions" role="group" aria-label="Smart actions">
+        <div className="rf2-smart rf2-file__actions" ref={moreMenuRef} role="group" aria-label="Smart actions" onKeyDown={(event) => {
+          if (event.key === 'Escape' && moreOpen) {
+            setMoreOpen(false);
+            moreButtonRef.current?.focus();
+          }
+        }}>
             {licence ? (
               <>
                 <ButtonV2 size="md" icon={<CircleCheck />} onClick={() => openDrawer('prehire')}>Pre-hire</ButtonV2>
@@ -818,8 +824,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
               <>
                 {actionBlocked && !closed ? <ButtonV2 size="md" disabled>Action unavailable</ButtonV2> : primary && !closed ? <ButtonV2 size="md" icon={primary.icon} onClick={() => openDrawer(primary.key)}>{primary.label}</ButtonV2> : null}
                 {actionBlocked && canRetrySection(file.sections?.[actionBlocked]) ? <ButtonV2 kind="secondary" size="md" icon={<RotateCw />} onClick={() => retrySection(actionBlocked)}>Retry {retryName(actionBlocked)}</ButtonV2> : null}
-                <div className="rf2-file__menu" ref={moreMenuRef}>
-                  <ButtonV2 kind="secondary" size="md" aria-expanded={moreOpen} aria-controls="file-more-actions" onClick={() => setMoreOpen((open) => !open)}>More actions</ButtonV2>
+                <ButtonV2 ref={moreButtonRef} kind="secondary" size="md" aria-expanded={moreOpen} aria-controls={moreOpen ? 'file-more-actions' : undefined} onClick={() => setMoreOpen((open) => !open)}>More actions</ButtonV2>
                   {moreOpen ? (
                     <div id="file-more-actions" className="rf2-file__menu-panel" role="group" aria-label="More actions">
                       <p className="rf2-file__muted" id="file-later-hint">Locked actions wait for the current step. They do not move the file.</p>
@@ -841,7 +846,6 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                       ) : null}
                     </div>
                   ) : null}
-                </div>
               </>
             )}
           </div>

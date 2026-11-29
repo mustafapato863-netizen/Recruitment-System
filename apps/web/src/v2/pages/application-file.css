@@ -209,28 +209,21 @@
 [data-ui='v2'] .rf2-file__evidence > div + div,
 [data-ui='v2'] .rf2-file__evidence #evidence-more > div { margin-top: var(--rf2-space-1-5); }
 [data-ui='v2'] .rf2-file__stage-note { margin: 0; color: var(--rf2-ink-2); font-size: var(--rf2-text-label); line-height: 1.5; overflow-wrap: anywhere; }
-[data-ui='v2'] .rf2-file__menu { position: relative; display: inline-flex; flex-direction: column; align-items: stretch; gap: 0; width: auto; max-width: 100%; min-width: 0; }
-[data-ui='v2'] .rf2-file__menu > .rf2-btn { width: auto; }
 [data-ui='v2'] .rf2-file__menu-panel {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 6px);
-  inset-inline-end: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  width: min(15.5rem, calc(100vw - 32px));
-  margin: 0;
-  padding: 8px;
-  border: 0;
-  outline: none;
-  border-radius: 12px;
-  background: var(--rf2-neutral-tint);
-  box-shadow: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  flex: 1 0 100%;
+  min-width: 0;
+  gap: var(--rf2-space-1);
+  padding: var(--rf2-space-1-5);
+  border: 1px solid var(--rf2-divider);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-card);
 }
-[data-ui='v2'] .rf2-file__menu-panel .rf2-btn { width: auto; justify-content: flex-start; }
-[data-ui='v2'] .rf2-file__menu-panel .rf2-btn--danger { margin-top: 4px; }
+[data-ui='v2'] .rf2-file__menu-panel > p { grid-column: 1 / -1; }
+[data-ui='v2'] .rf2-file__menu-panel .rf2-btn {
+  min-height: 44px; min-width: 0; justify-content: flex-start; white-space: normal; text-align: start;
+}
 [data-ui='v2'] .rf2-file__next .rf2-btn:hover,
 [data-ui='v2'] .rf2-file__next .rf2-btn:active,
 [data-ui='v2'] .rf2-file__next .rf2-btn:focus,
@@ -525,4 +518,14 @@ html[data-ui='v2'][data-file-surface] .rf2-file__next .rf2-btn--danger:focus-vis
   background: var(--rf2-danger-hover);
   color: var(--rf2-on-action);
   box-shadow: var(--shadow-md);
+}
+
+[data-ui='v2'] .rf2-file .rf2-card.rf2-file__next:has(.rf2-file__menu-panel) {
+  flex-direction: column;
+  align-items: stretch;
+}
+[data-ui='v2'] .rf2-file__next:has(.rf2-file__menu-panel) > .rf2-file__actions {
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
 }

@@ -179,7 +179,7 @@ describe('E13 application file', () => {
     expect(document.querySelectorAll('.rf2-btn--primary')).toHaveLength(1);
   });
 
-  it('closes More actions when the surrounding page is clicked and keeps it open for a listed action', async () => {
+  it('dismisses More actions outside the panel or on Escape and preserves Note', async () => {
     const u = userEvent.setup();
     serve('interview');
     renderFile();
@@ -192,7 +192,11 @@ describe('E13 application file', () => {
 
     await openMore(u);
     await u.click(screen.getByText('Locked actions wait for the current step. They do not move the file.'));
+    expect(screen.getByRole('group', { name: 'More actions' })).toBeVisible();
+    screen.getByRole('button', { name: 'Note' }).focus();
+    await u.keyboard('{Escape}');
     expect(screen.queryByRole('group', { name: 'More actions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus();
 
     await openMore(u);
     await u.click(screen.getByRole('button', { name: 'Note' }));

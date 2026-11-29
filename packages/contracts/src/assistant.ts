@@ -1,4 +1,4 @@
-export type AssistantAnswerMode = 'llm' | 'grounded-fallback';
+export type AssistantAnswerMode = 'llm' | 'grounded-fallback' | 'live-report';
 
 export type AssistantSeat = 'employee' | 'manager' | 'admin';
 

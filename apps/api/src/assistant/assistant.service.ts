@@ -9,6 +9,7 @@ import type {
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { PrismaService } from '../database/prisma.service';
 import { UserPermissionsService } from '../common/user-permissions.service';
+import { RecruitmentReportingAssistant } from './recruitment-reporting-assistant.service';
 import { AssistantLlmProvider } from './assistant-llm.provider';
 import { KnowledgeIndexService, normalizeRoutePattern, type IndexedKnowledgeChunk } from './knowledge-index.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
@@ -100,6 +101,7 @@ export class AssistantService {
     private readonly llmProvider: AssistantLlmProvider,
     private readonly prisma?: PrismaService,
     private readonly userPermissions?: UserPermissionsService,
+    private readonly reporting?: RecruitmentReportingAssistant,
   ) {}
 
   async getSuggestions(
@@ -126,6 +128,10 @@ export class AssistantService {
     const caller = await this.resolveCallerContext(user, dto.seat);
     const normalizedRoute = normalizeRoutePattern(dto.currentRoute);
     const question = dto.question.trim();
+    if (!dto.errorCode && this.reporting) {
+      const report = await this.reporting.answer(user, caller.effectiveSeat, caller.permissions.has('APPLICATION_VIEW'), question, dto.currentRoute);
+      if (report) return report;
+    }
 
     const chunks = this.knowledgeIndex.retrieve({
       question,
@@ -408,6 +414,14 @@ export class AssistantService {
 
   private pageSuggestionsForRoute(route: string | undefined, seat: AssistantSeat): string[] {
     if (!route) return [];
+    if (route.startsWith('/reports')) {
+      return [
+        'How many seats are filled or still needed this month?',
+        'Show the recruiter funnel for last month',
+        'How many people are expected to join next month?',
+        'What are the current hiring blockers?',
+      ];
+    }
     if (route.startsWith('/applications')) {
       return [
         'What is the Next action required to advance this file past its current stage gate?',

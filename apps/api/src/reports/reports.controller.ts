@@ -8,7 +8,7 @@ import type { AuthUser } from '@recruitflow/contracts';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 // Nest requires the DTO class at runtime for ValidationPipe decorator metadata.
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-import { ReportOverviewQueryDto } from './reports.dto';
+import { MonthlyManagerReportQueryDto, ReportOverviewQueryDto } from './reports.dto';
 
 @Controller('reports')
 @UseGuards(JwtAuthGuard)
@@ -122,7 +122,7 @@ export class ReportsController {
   @RequirePermissions('APPLICATION_VIEW')
   async getMonthlyManagerReport(
     @CurrentUser() user: AuthUser,
-    @Query() query: ReportOverviewQueryDto,
+    @Query() query: MonthlyManagerReportQueryDto,
   ) {
     return this.reportsService.getMonthlyManagerReport(user.organizationId, query, user);
   }
@@ -131,7 +131,7 @@ export class ReportsController {
   @RequirePermissions('APPLICATION_VIEW')
   async exportMonthlyManagerExcel(
     @CurrentUser() user: AuthUser,
-    @Query() query: ReportOverviewQueryDto,
+    @Query() query: MonthlyManagerReportQueryDto,
   ) {
     const workbook = await this.reportsService.exportMonthlyManagerExcel(user.organizationId, query, user);
     return new StreamableFile(workbook, {

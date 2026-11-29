@@ -1,3 +1,5 @@
+import { TalentAcquisitionBreakdowns } from './TalentAcquisitionBreakdowns';
+import type { TalentAcquisitionMetrics } from '@recruitflow/contracts';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download, RotateCw } from 'lucide-react';
@@ -87,6 +89,7 @@ export interface CandidateActivityResponse {
 }
 
 export interface MonthlyManagerReportResponse {
+  talentAcquisition?: TalentAcquisitionMetrics;
   range: { from: string; to: string; month: string | null; organizationTimezone: string };
   definitions: {
     hiredVsAccepted: string;
@@ -100,6 +103,7 @@ export interface MonthlyManagerReportResponse {
       plannedSeats: number;
       filledSeats: number;
       remainingSeats: number;
+      stillNeededSeats?: number;
       onHoldSeats: number;
       offersInProgress: number;
     };
@@ -241,6 +245,7 @@ export interface MonthlyManagerReportResponse {
 }
 
 export interface OperationalReportsFilter {
+  country?: string | null;
   month?: string | null;
   from?: string | null;
   to?: string | null;
@@ -252,6 +257,7 @@ export interface OperationalReportsFilter {
 
 function buildQuery(filters: OperationalReportsFilter): string {
   const qs = new URLSearchParams();
+  if (filters.country) qs.set('country', filters.country);
   if (filters.month) qs.set('month', filters.month);
   if (filters.from) qs.set('from', filters.from);
   if (filters.to) qs.set('to', filters.to);
@@ -268,12 +274,14 @@ export function OperationalReportsPanel({
   defaultOpen = true,
   initialTab = 'vacancy',
   activeTab,
+  summaryOnly = false,
   onReportStateChange,
 }: {
   filters: OperationalReportsFilter;
   defaultOpen?: boolean;
   initialTab?: 'monthly' | 'vacancy' | 'activity';
   activeTab?: 'monthly' | 'vacancy' | 'activity';
+  summaryOnly?: boolean;
   onReportStateChange?: (open: boolean, tab: 'monthly' | 'vacancy' | 'activity') => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -288,7 +296,7 @@ export function OperationalReportsPanel({
   const [exportError, setExportError] = useState<string | null>(null);
 
   const tab = activeTab ?? localTab;
-  const queryStr = buildQuery(filters);
+  const queryStr = buildQuery(tab === 'monthly' ? filters : { ...filters, country: null });
 
   const selectTab = (nextTab: 'monthly' | 'vacancy' | 'activity', nextOpen = true) => {
     if (activeTab === undefined) setTab(nextTab);
@@ -373,7 +381,7 @@ export function OperationalReportsPanel({
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           {open ? (
             <>
-              <div className="rf2-tabs" role="tablist" aria-label="Operational report views">
+              {!summaryOnly ? <div className="rf2-tabs" role="tablist" aria-label="Operational report views">
                 <button
                   type="button"
                   role="tab"
@@ -401,7 +409,7 @@ export function OperationalReportsPanel({
                 >
                   Candidate Activity
                 </button>
-              </div>
+              </div> : null}
               <ButtonV2 kind="secondary" size="sm" icon={<Download />} loading={exportBusy} onClick={() => void handleExport()}>
                 Export Excel (.xlsx)
               </ButtonV2>
@@ -444,6 +452,10 @@ export function OperationalReportsPanel({
 
       {!loading && !error && tab === 'monthly' && monthlyData ? (
         <div data-testid="monthly-manager-report" style={{ display: 'grid', gap: '1.5rem' }}>
+          <p className="rf2-jtable__sub">
+            Period {monthlyData.range.month || [filters.from, filters.to].filter(Boolean).join(' to ')}
+            {filters.country ? ` · ${filters.country === 'ARE' ? 'UAE' : filters.country}` : ''}
+          </p>
           <div className="rf2-jobhead__note" role="note" style={{ display: 'grid', gap: '0.25rem' }}>
             <p><strong>Definitions:</strong> {monthlyData.definitions.hiredVsAccepted}</p>
             <p>{monthlyData.definitions.sourcedInvited}</p>
@@ -456,6 +468,7 @@ export function OperationalReportsPanel({
               <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-planned">{monthlyData.vacancyTracker.summary.plannedSeats}</span><span className="rf2-team__sum-label">Planned seats</span></span></li>
               <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-filled">{monthlyData.vacancyTracker.summary.filledSeats}</span><span className="rf2-team__sum-label">Filled seats</span></span></li>
               <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-remaining">{monthlyData.vacancyTracker.summary.remainingSeats}</span><span className="rf2-team__sum-label">Remaining seats</span></span></li>
+              {monthlyData.vacancyTracker.summary.stillNeededSeats !== undefined ? <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value">{monthlyData.vacancyTracker.summary.stillNeededSeats}</span><span className="rf2-team__sum-label">Still needed</span></span></li> : null}
               <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-onhold">{monthlyData.vacancyTracker.summary.onHoldSeats}</span><span className="rf2-team__sum-label">On-hold seats</span></span></li>
               <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-offers">{monthlyData.vacancyTracker.summary.offersInProgress}</span><span className="rf2-team__sum-label">Offers in progress</span></span></li>
             </ul>
@@ -602,6 +615,8 @@ export function OperationalReportsPanel({
               </table>
             </div>
           </section>
+
+          {monthlyData.talentAcquisition ? <TalentAcquisitionBreakdowns metrics={monthlyData.talentAcquisition} /> : null}
 
           <section aria-labelledby="mm-jf-heading">
             <h3 id="mm-jf-heading" className="rf2-card__title" style={{ marginBottom: '0.5rem' }}>Joining Forecast vs Actual Joins</h3>
