@@ -1300,16 +1300,6 @@ html[data-ui='v2'][data-team-work-surface] :is(.rf2-team, .rf2-drawer) :is(input
   box-shadow: none;
 }
 
-html[data-ui='v2'][data-team-work-surface] :is(.rf2-select__option, .rf2-select__option[data-active='true'], .rf2-select__option[aria-selected='true']) {
-  border: 0;
-  outline: none;
-}
-
-html[data-ui='v2'][data-team-work-surface] .rf2-select__menu {
-  border: 0;
-  outline: none;
-}
-
 html[data-ui='v2'][data-team-work-surface] :is(.rf2-team, .rf2-drawer) :is(.rf2-btn, .rf2-drawer__close) {
   min-height: 40px;
   border: 1px solid transparent;

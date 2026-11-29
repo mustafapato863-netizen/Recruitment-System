@@ -218,7 +218,7 @@
   padding: var(--rf2-space-1-5);
   border: 1px solid var(--rf2-divider);
   border-radius: var(--rf2-radius-control);
-  background: var(--rf2-card);
+  background: var(--color-menu-surface);
 }
 [data-ui='v2'] .rf2-file__menu-panel > p { grid-column: 1 / -1; }
 [data-ui='v2'] .rf2-file__menu-panel .rf2-btn {
@@ -399,21 +399,6 @@ html[data-ui='v2'][data-file-surface] :is(.rf2-file, .rf2-drawer) :is(input, sel
   box-shadow: none;
   background: transparent;
 }
-html[data-ui='v2'][data-file-surface] .rf2-select__menu {
-  border: 0;
-  box-shadow: none;
-}
-html[data-ui='v2'][data-file-surface] .rf2-select__option[data-active='true'] {
-  box-shadow: none;
-  background: var(--rf2-neutral-tint);
-  font-weight: 600;
-}
-html[data-ui='v2'][data-file-surface] .rf2-select__option[aria-selected='true'] {
-  background: var(--rf2-info-tint);
-  color: var(--rf2-action);
-  font-weight: 700;
-  box-shadow: none;
-}
 html[data-ui='v2'][data-file-surface] .rf2-drawer {
   border: 0;
   box-shadow: none;
@@ -436,8 +421,6 @@ html[data-ui='v2'][data-file-surface] :is(.rf2-file, .rf2-drawer) .rf2-card[data
   border: 0;
   box-shadow: none;
 }
-html[data-ui='v2'][data-file-surface] .rf2-drawer .rf2-picker__list,
-html[data-ui='v2'][data-file-surface] .rf2-file .rf2-picker__list,
 html[data-ui='v2'][data-file-surface] :is(.rf2-file, .rf2-drawer) .rf2-tabs {
   border: 0;
   box-shadow: none;

@@ -71,7 +71,7 @@ export function OverflowMenu({ label, children, className }: OverflowMenuProps) 
         id={menuId}
         role="menu"
         hidden={!open}
-        className="absolute end-0 z-20 mt-1 flex min-w-40 flex-col gap-1 rounded-[10px] border border-rf-border bg-rf-surface p-1.5 shadow-[var(--shadow-float)]"
+        className="absolute end-0 z-20 mt-1 flex min-w-40 flex-col gap-1 rounded-[10px] border border-rf-border bg-[var(--color-menu-surface)] p-1.5 shadow-[var(--shadow-float)]"
         onClick={(event) => {
           const target = event.target instanceof Element ? event.target : null;
           if (target?.closest(ITEM_SELECTOR)) setOpen(false);

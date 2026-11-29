@@ -27,6 +27,7 @@
   --gradient-canvas: var(--rf-app-canvas);
   --color-surface: rgba(255, 255, 255, 0.70);
   --color-surface-elevated: rgba(255, 255, 255, 0.82);
+  --color-menu-surface: #ffffff;
   --color-surface-subtle: rgba(255, 255, 255, 0.56);
   --color-surface-muted: rgba(20, 50, 90, 0.045);
   --color-surface-hover: rgba(0, 132, 206, 0.06);
@@ -282,6 +283,7 @@ body.dark,
   --gradient-canvas: var(--rf-app-canvas);
   --color-surface: rgba(15, 26, 46, 0.74);
   --color-surface-elevated: rgba(20, 34, 60, 0.86);
+  --color-menu-surface: #14223c;
   --color-surface-subtle: rgba(18, 30, 54, 0.62);
   --color-surface-muted: rgba(255, 255, 255, 0.06);
   --color-surface-hover: rgba(56, 189, 248, 0.10);
