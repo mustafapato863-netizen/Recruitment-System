@@ -240,7 +240,7 @@ function buildCandidateCreatePayload(
   cv: ExtractedCv,
   firstName: string,
   lastName: string,
-  opts?: { source?: string; referrerName?: string; evidenceNotes?: RecruiterAddedEvidence[] },
+  opts?: { source?: string; referrerName?: string; nationality?: string | null; evidenceNotes?: RecruiterAddedEvidence[] },
 ) {
   const atsMeta: Record<string, unknown> = {
     ...(cv.clinicalDomain ? { clinicalDomain: cv.clinicalDomain } : {}),
@@ -258,11 +258,13 @@ function buildCandidateCreatePayload(
   };
   const cleanSource = opts?.source?.trim() || 'CV import';
   const cleanReferrer = isReferralSource(cleanSource) ? opts?.referrerName?.trim() : undefined;
+  const cleanNationality = opts?.nationality?.trim() || undefined;
   return {
     firstName,
     lastName,
     ...(cv.email ? { email: cv.email } : {}),
     ...(cv.phone ? { phone: cv.phone } : {}),
+    ...(cleanNationality ? { nationality: cleanNationality } : {}),
     ...(cv.title ? { currentTitle: cv.title.slice(0, 120) } : {}),
     ...(cv.currentCompany ? { currentCompany: cv.currentCompany.slice(0, 120) } : {}),
     ...(cv.location ? { location: cv.location.slice(0, 120) } : {}),
@@ -616,12 +618,16 @@ export interface ValidatedCvIntakeInput {
   decision: ImportDecision;
   vacancyId?: string | null;
   source?: string;
+  referrerName?: string;
+  nationality?: string | null;
+  workflowDecision?: IntakeWorkflowDecision;
   duplicateCheck?: DuplicateCheckResult | null;
 }
 
 export interface ValidatedCvIntakeResult extends BankCvImportResult {
   candidateCode: string | null;
   alreadyOnJob: boolean;
+  workflowAction?: IntakeWorkflowDecision['action'];
 }
 
 /**
@@ -631,6 +637,7 @@ export interface ValidatedCvIntakeResult extends BankCvImportResult {
 export async function saveValidatedCvIntake(input: ValidatedCvIntakeInput): Promise<ValidatedCvIntakeResult> {
   const { file, cv, decision } = input;
   const source = (input.source?.trim() || 'CV Intake Upload').slice(0, 80);
+  const cleanReferrer = isReferralSource(source) ? input.referrerName?.trim() : undefined;
   const fileName = file?.name || 'manual-intake.pdf';
 
   let candidateId = decision.kind === 'link' ? decision.candidateId : '';
@@ -647,7 +654,11 @@ export async function saveValidatedCvIntake(input: ValidatedCvIntakeInput): Prom
   if (!candidateId) {
     const { firstName, lastName } = splitName(cv, fileName);
     const payload = {
-      ...buildCandidateCreatePayload(cv, firstName, lastName),
+      ...buildCandidateCreatePayload(cv, firstName, lastName, {
+        source,
+        referrerName: cleanReferrer,
+        nationality: input.nationality,
+      }),
       source,
     };
     try {
@@ -682,12 +693,14 @@ export async function saveValidatedCvIntake(input: ValidatedCvIntakeInput): Prom
   let applicationId: string | null = null;
   let alreadyOnJob = false;
   const vacancyId = input.vacancyId && input.vacancyId !== 'pool' ? input.vacancyId.trim() : '';
-  if (vacancyId) {
+  const workflowAction = input.workflowDecision?.action;
+  if (vacancyId && workflowAction !== 'bank_only') {
     try {
       const app = await postApi<{ id?: string }>('/applications', {
         vacancyId,
         candidateId,
         source,
+        ...(cleanReferrer ? { referrerName: cleanReferrer } : {}),
       });
       applicationId = app?.id ?? null;
     } catch (e) {
@@ -712,6 +725,26 @@ export async function saveValidatedCvIntake(input: ValidatedCvIntakeInput): Prom
     linkResult = await serverLinkFill(candidateId, documentId, cv);
   }
 
+  if (applicationId && !alreadyOnJob && input.workflowDecision) {
+    if (input.workflowDecision.action === 'request_information') {
+      await postApi(`/applications/${encodeURIComponent(applicationId)}/request-information`, {
+        note: input.workflowDecision.infoNote,
+        ...(input.workflowDecision.followUpDate ? { followUpDate: input.workflowDecision.followUpDate } : {}),
+      });
+    } else if (input.workflowDecision.action === 'stop_with_reason') {
+      await patchApi(`/applications/${encodeURIComponent(applicationId)}/stage`, {
+        stage: 'Rejected',
+        expectedStage: 'Applied',
+        expectedVersion: 1,
+        reason: input.workflowDecision.rejectionReason,
+        ...(input.workflowDecision.rejectionNote?.trim() ? { note: input.workflowDecision.rejectionNote.trim() } : {}),
+      });
+    }
+  }
+
+  invalidateViewCache('team-work');
+  invalidateViewCache('my-work');
+
   return {
     candidateId,
     candidateCode,
@@ -723,5 +756,6 @@ export async function saveValidatedCvIntake(input: ValidatedCvIntakeInput): Prom
     cv,
     duplicateCheck: dupResult,
     linkResult,
+    ...(workflowAction ? { workflowAction } : {}),
   };
 }

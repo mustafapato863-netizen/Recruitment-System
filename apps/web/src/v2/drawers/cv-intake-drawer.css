@@ -1153,3 +1153,346 @@
   border-radius: var(--rf2-radius-control);
   background: var(--rf2-card);
 }
+
+/* Full-Page Guided Intake Studio (Apple Glass V2) */
+[data-ui='v2'] .rf2-intake__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-intake--page .rf2-intake__section,
+[data-ui='v2'] .rf2-intake--page .rf2-intake__drop,
+[data-ui='v2'] .rf2-intake--page .rf2-intake__engine-note,
+[data-ui='v2'] .rf2-intake--page .rf2-intake__profile-bar {
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-glass-line);
+  outline: 1px solid var(--rf2-hair);
+  outline-offset: -1px;
+  backdrop-filter: blur(22px) saturate(1.55);
+  -webkit-backdrop-filter: blur(22px) saturate(1.55);
+  box-shadow: var(--rf2-depth);
+}
+
+[data-ui='v2'] .rf2-intake__upload-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: var(--rf2-space-2);
+  align-items: start;
+}
+
+[data-ui='v2'] .rf2-intake__upload-aside,
+[data-ui='v2'] .rf2-intake__intel-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-intake__batch-list,
+[data-ui='v2'] .rf2-intake__guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui='v2'] .rf2-intake__batch-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-divider);
+  background: var(--rf2-neutral-tint);
+}
+
+[data-ui='v2'] .rf2-intake__batch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__batch-name {
+  font-size: var(--rf2-text-caption);
+  font-weight: 700;
+  color: var(--rf2-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-ui='v2'] .rf2-intake__guide-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-divider);
+  background: var(--rf2-neutral-tint);
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-intake__profile-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1-5);
+  padding: 16px 18px;
+  border-radius: var(--rf2-radius-card);
+}
+
+[data-ui='v2'] .rf2-intake__profile-id {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-intake__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--rf2-btn-primary-bg);
+  color: var(--rf2-on-action);
+  font-size: 16px;
+  font-weight: 800;
+  flex: none;
+  box-shadow: var(--rf2-btn-primary-shadow);
+}
+
+[data-ui='v2'] .rf2-intake__profile-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-intake__profile-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__profile-name {
+  margin: 0;
+  font-size: var(--rf2-text-section);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-intake__profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__editor-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  gap: var(--rf2-space-2);
+  align-items: start;
+}
+
+[data-ui='v2'] .rf2-intake__resolve-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: var(--rf2-space-2);
+  align-items: start;
+}
+
+[data-ui='v2'] .rf2-intake__eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--rf2-muted);
+}
+
+[data-ui='v2'] .rf2-intake__domain-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid color-mix(in srgb, var(--rf2-action) 28%, var(--rf2-border));
+  background: var(--rf2-info-tint);
+}
+
+[data-ui='v2'] .rf2-intake__domain-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rf2-text-body);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-intake__domain-name svg {
+  color: var(--rf2-action);
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-intake__fidelity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-intake__fidelity-val {
+  font-size: var(--rf2-text-caption);
+  font-weight: 700;
+  color: var(--rf2-success);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui='v2'] .rf2-intake__bar {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-neutral-tint);
+  border: 1px solid var(--rf2-divider);
+  overflow: hidden;
+}
+
+[data-ui='v2'] .rf2-intake__bar-fill {
+  height: 100%;
+  border-radius: var(--rf2-radius-pill);
+  background: linear-gradient(90deg, var(--rf2-action), var(--rf2-success));
+  transition: width 260ms var(--rf2-ease);
+}
+
+[data-ui='v2'] .rf2-intake__intel-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rf2-divider);
+}
+
+[data-ui='v2'] .rf2-intake__top-match {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid color-mix(in srgb, var(--rf2-action) 30%, var(--rf2-border));
+  background: var(--rf2-info-tint);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 120ms ease;
+}
+
+[data-ui='v2'] .rf2-intake__top-match:hover {
+  border-color: var(--rf2-action);
+  transform: translateY(-1px);
+}
+
+[data-ui='v2'] .rf2-intake__parsed-snap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-success-border);
+  background: var(--rf2-success-tint);
+}
+
+[data-ui='v2'] .rf2-intake__scorecard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid color-mix(in srgb, var(--rf2-success) 32%, var(--rf2-border));
+  background: var(--rf2-neutral-tint);
+}
+
+[data-ui='v2'] .rf2-intake__criteria-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__crit-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-divider);
+  background: var(--rf2-card);
+  text-align: center;
+}
+
+[data-ui='v2'] .rf2-intake__crit-tile strong {
+  font-size: var(--rf2-text-label);
+  color: var(--rf2-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui='v2'] .rf2-intake__code-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__code-pill {
+  padding: 5px 12px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-card);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--rf2-text-label);
+  font-weight: 700;
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-intake__page-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: var(--rf2-space-1-5);
+  border-top: 1px solid var(--rf2-divider);
+}
+
+[data-ui='v2'] .rf2-intake__mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: var(--rf2-space-2);
+}
+
+@media (max-width: 1023px) {
+  [data-ui='v2'] .rf2-intake__upload-layout,
+  [data-ui='v2'] .rf2-intake__editor-layout,
+  [data-ui='v2'] .rf2-intake__resolve-layout {
+    grid-template-columns: 1fr;
+  }
+
+  [data-ui='v2'] .rf2-intake__criteria-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

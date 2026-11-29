@@ -155,4 +155,80 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     expect(screen.getByText('Ready to save')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirm & save (1)' })).toBeEnabled();
   });
+
+  it('opens Guided Intake Studio by default on /candidates/upload-cv with 4-stage flow, clinical intelligence, spoken languages, and copyable code', async () => {
+    const u = userEvent.setup();
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/vacancies')) return { data: [jobPayload] };
+      if (path.startsWith('/candidates/import/jobs')) return { data: [], total: 0 };
+      if (path.startsWith('/master-data/catalog/candidate-sources')) return ['LinkedIn', 'Employee Referral'];
+      if (path.startsWith('/master-data/catalog/nationalities')) return ['Saudi', 'Egyptian'];
+      if (path.startsWith('/master-data/catalog/rejection-reasons')) return ['Insufficient clinical experience'];
+      return {};
+    });
+    api.postFormDataApi.mockImplementation(async (path: string) => {
+      if (path === '/resume/parse') {
+        return {
+          firstName: 'Tariq',
+          lastName: 'Mansoor',
+          email: 'tariq@example.com',
+          phone: '+966501112233',
+          title: 'Senior ICU Nurse',
+          experienceYears: 6,
+          location: 'Riyadh',
+          clinicalDomain: 'Critical Care',
+          skills: ['ICU Care', 'Ventilator Management'],
+          certifications: ['SCFHS'],
+          languages: ['Arabic', 'English'],
+          rawText: 'Tariq Mansoor ICU Care Ventilator Management SCFHS',
+          parsingQuality: 'high',
+          parserSource: 'affinda',
+        };
+      }
+      if (path === '/documents/upload') return { id: 'doc-tariq' };
+      return {};
+    });
+    api.postApi.mockImplementation(async (path: string, body: unknown) => {
+      if (path === '/candidates/duplicate-check') return { normalized: { email: 'tariq@example.com', phone: '+966501112233' }, isDuplicate: false, matches: [] };
+      if (path === '/candidates') return { id: 'cand-tariq', candidateCode: 'CAN-2026-88', ...(body as object) };
+      if (path === '/applications') return { id: 'app-tariq' };
+      return {};
+    });
+
+    document.documentElement.setAttribute('data-ui', 'v2');
+    render(
+      <MemoryRouter initialEntries={['/candidates/upload-cv']}>
+        <Routes>
+          <Route path="/candidates/upload-cv" element={<UploadCvPageV2 />} />
+          <Route path="/candidates" element={<p>Back on candidates</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: /CV Intake & Profile Extraction/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Guided Intake Studio/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Recent Intake Batches')).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText('Choose CV file for intake engine') as HTMLInputElement;
+    await u.upload(fileInput, new File(['pdf'], 'tariq.pdf', { type: 'application/pdf' }));
+
+    expect(await screen.findByRole('heading', { name: 'Tariq Mansoor' })).toBeInTheDocument();
+    expect(screen.getByText('AI Clinical Domain')).toBeInTheDocument();
+    expect(screen.getByText('Parsing Fidelity')).toBeInTheDocument();
+    expect(screen.getByLabelText('Spoken languages list')).toHaveTextContent('Arabic');
+
+    await u.click(screen.getByRole('button', { name: /Refresh domain & summary/i }));
+    expect(await screen.findByText(/AI clinical domain & summary refreshed/i)).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: /Validate & View Job Fit/i }));
+    expect(await screen.findByText('Verified unique')).toBeInTheDocument();
+    expect(screen.getByText(/4-Criteria Fit Breakdown/i)).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: /Confirm & Apply to ICU Nurse/i }));
+    expect(await screen.findByText('CAN-2026-88')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open screening form/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/applications/app-tariq/screening'),
+    );
+  });
 });

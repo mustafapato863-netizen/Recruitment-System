@@ -4,7 +4,7 @@ import { fetchVacancyList } from '../../utils/vacancyAccess';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, BriefcaseBusiness, Building2, Calendar, Check, ChevronDown,
-  ChevronLeft, ChevronRight, ExternalLink, FileText, MapPin, MoreVertical,
+  ChevronLeft, ChevronRight, CloudUpload, ExternalLink, FileText, FolderOpen, Layers, MapPin, MoreVertical,
   Pencil, PlusCircle, RotateCcw, Search, Tags, Users,
 } from 'lucide-react';
 import { getApi, postApi } from '../../api/client';
@@ -15,8 +15,11 @@ import { useToast } from '../../components/ui/ToastContext';
 import { CandidateFitScorecard } from '../../components/candidate/CandidateFitScorecard';
 import { EditPositionRequirementsModal } from '../../components/vacancy/EditPositionRequirementsModal';
 import { calculateCandidateFitScore, type CriteriaBreakdown } from '@recruitflow/validation';
-import type { Candidate, Vacancy } from '@recruitflow/contracts';
+import type { Candidate, TalentPoolItem, Vacancy } from '@recruitflow/contracts';
 import { formatSkillLabel } from '../drawers/skillFormat';
+import {
+  fetchPoolMemberIdsSafe, fetchPoolsSafe, SaveToPoolModal, TalentPoolsWorkspacePanel,
+} from './TalentPoolsWorkspacePanel';
 import '../../pages/PageEnhancementsV2.css';
 import './match-skills.css';
 
@@ -362,6 +365,18 @@ export function TalentPoolPage() {
   } | null>(null);
 
   // Filters & Pagination for Match Skills
+  const [workspaceTab, setWorkspaceTab] = useState<'match' | 'pools'>(() =>
+    searchParams.get('tab') === 'pools' ? 'pools' : 'match',
+  );
+  const [pools, setPools] = useState<TalentPoolItem[]>([]);
+  const [loadingPools, setLoadingPools] = useState(false);
+  const [poolsError, setPoolsError] = useState<string | null>(null);
+  const [poolsTick, setPoolsTick] = useState(0);
+  const [selectedPoolId, setSelectedPoolId] = useState<string>(() => searchParams.get('pool') ?? '');
+  const [poolFilterId, setPoolFilterId] = useState<string>('');
+  const [poolMemberIds, setPoolMemberIds] = useState<Set<string> | null>(null);
+  const [poolModalTarget, setPoolModalTarget] = useState<{ ids: string[]; label: string } | null>(null);
+
   const [benchSearch, setBenchSearch] = useState(() => searchParams.get('q') ?? '');
   const [locationFilter, setLocationFilter] = useState('');
   const [expFilter, setExpFilter] = useState('');
@@ -370,6 +385,34 @@ export function TalentPoolPage() {
   const [tierFilter, setTierFilter] = useState<MatchTier>(() => parseTier(searchParams.get('tier')));
   const [currentPage, setCurrentPage] = useState<number>(() => parsePage(searchParams.get('page')));
   const [expandedCandidateId, setExpandedCandidateId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setLoadingPools(true);
+    void fetchPoolsSafe().then(({ pools: list, error: err }) => {
+      if (!live) return;
+      setPools(list);
+      setPoolsError(err);
+      setLoadingPools(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [poolsTick]);
+
+  useEffect(() => {
+    if (!poolFilterId) {
+      setPoolMemberIds(null);
+      return;
+    }
+    let live = true;
+    void fetchPoolMemberIdsSafe(poolFilterId).then((ids) => {
+      if (live) setPoolMemberIds(ids);
+    });
+    return () => {
+      live = false;
+    };
+  }, [poolFilterId, poolsTick]);
 
   // Edit Position Requirements Modal
   const [isEditRequirementsOpen, setIsEditRequirementsOpen] = useState(false);
@@ -469,6 +512,8 @@ export function TalentPoolPage() {
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
+    if (workspaceTab === 'pools') next.set('tab', 'pools');
+    else next.delete('tab');
     if (selectedVacancyId) next.set('vacancyId', selectedVacancyId);
     if (benchSearch) next.set('q', benchSearch);
     else next.delete('q');
@@ -489,7 +534,7 @@ export function TalentPoolPage() {
       if (oldest !== undefined) internalSearchWritesRef.current.delete(oldest);
     }
     setSearchParams(next, { replace: true });
-  }, [selectedVacancyId, benchSearch, tierFilter, sortBy, currentPage, searchParams, setSearchParams, vacancyQuery]);
+  }, [workspaceTab, selectedVacancyId, benchSearch, tierFilter, sortBy, currentPage, searchParams, setSearchParams, vacancyQuery]);
 
   useEffect(() => {
     const raw = searchParams.toString();
@@ -499,10 +544,12 @@ export function TalentPoolPage() {
       return;
     }
     if (document.activeElement?.id === 'rf2-ms-candidate-search') return;
+    const nextTab = searchParams.get('tab') === 'pools' ? 'pools' : 'match';
     const nextQuery = searchParams.get('q') ?? '';
     const nextTier = parseTier(searchParams.get('tier'));
     const nextSort = parseSort(searchParams.get('sort'));
     const nextPage = parsePage(searchParams.get('page'));
+    setWorkspaceTab((current) => (current === nextTab ? current : nextTab));
     setBenchSearch((current) => (current === nextQuery ? current : nextQuery));
     setTierFilter((current) => (current === nextTier ? current : nextTier));
     setSortBy((current) => (current === nextSort ? current : nextSort));
@@ -715,8 +762,9 @@ export function TalentPoolPage() {
           (tierFilter === 'potential' && item.displayScore >= 60 && item.displayScore < 75) ||
           (tierFilter === 'low' && item.displayScore < 60)
         ));
+      const matchesPool = !poolFilterId || !poolMemberIds || poolMemberIds.has(c.id);
 
-      return matchesSearch && matchesLoc && matchesExp && matchesAvail && matchesTier;
+      return matchesSearch && matchesLoc && matchesExp && matchesAvail && matchesTier && matchesPool;
     });
 
     if (sortBy === 'exp') {
@@ -728,7 +776,7 @@ export function TalentPoolPage() {
       );
     }
     return list;
-  }, [scoredCandidates, benchSearch, locationFilter, expFilter, availFilter, tierFilter, sortBy]);
+  }, [scoredCandidates, benchSearch, locationFilter, expFilter, availFilter, tierFilter, sortBy, poolFilterId, poolMemberIds]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCandidates.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -819,6 +867,7 @@ export function TalentPoolPage() {
     setLocationFilter('');
     setExpFilter('');
     setAvailFilter('');
+    setPoolFilterId('');
     setTierFilter('all');
     setSortBy('best');
     setCurrentPage(1);
@@ -947,10 +996,61 @@ export function TalentPoolPage() {
     <div className="rf2-ms">
       <header className="rf2-ms__header">
         <div>
-          <h1 className="rf2-ms__title">Match Skills</h1>
-          <p className="rf2-ms__subtitle">Find the best-fit candidates for your open jobs using AI-powered skill matching.</p>
+          <h1 className="rf2-ms__title">Talent Pool &amp; Skill Match</h1>
+          <p className="rf2-ms__subtitle">Rank bench candidates against open jobs with evidence-backed skill matching, and organize named Talent Pools.</p>
+        </div>
+        <div className="rf2-ms__header-actions">
+          <Link className="rf2-ms__btn-secondary no-underline" to="/candidates/upload-cv">
+            <CloudUpload aria-hidden="true" />
+            <span>CV Intake Studio</span>
+          </Link>
+          <Link className="rf2-ms__btn-secondary no-underline" to="/cv-bank">
+            <FolderOpen aria-hidden="true" />
+            <span>CV Bank</span>
+          </Link>
         </div>
       </header>
+
+      <div className="rf2-ms__workspace-tabs" role="tablist" aria-label="Sourcing workspace">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={workspaceTab === 'match'}
+          className="rf2-ms__workspace-tab"
+          onClick={() => setWorkspaceTab('match')}
+        >
+          <BriefcaseBusiness aria-hidden="true" />
+          <span>Skill Match Bench</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={workspaceTab === 'pools'}
+          className="rf2-ms__workspace-tab"
+          onClick={() => setWorkspaceTab('pools')}
+        >
+          <Layers aria-hidden="true" />
+          <span>Talent Pools</span>
+          {pools.length > 0 ? <span className="rf2-ms__count-pill">{pools.length}</span> : null}
+        </button>
+      </div>
+
+      {workspaceTab === 'pools' ? (
+        <TalentPoolsWorkspacePanel
+          pools={pools}
+          loadingPools={loadingPools}
+          poolsError={poolsError}
+          openJobsCount={vacancies.filter((v) => !v.redacted && ACCEPTING_APPLICATION_STATUSES.has(v.status ?? '')).length}
+          selectedPoolId={selectedPoolId}
+          onSelectPool={setSelectedPoolId}
+          onRefreshPools={() => setPoolsTick((n) => n + 1)}
+          onMatchPoolToJob={(poolId) => {
+            setPoolFilterId(poolId);
+            setWorkspaceTab('match');
+          }}
+        />
+      ) : (
+        <>
 
       {error ? (
         <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60 text-sm" role="alert">
@@ -1222,6 +1322,25 @@ export function TalentPoolPage() {
               <option value="notice">Notice period</option>
             </select>
           </div>
+          {pools.length > 0 ? (
+            <div className="rf2-ms__filter-box" data-active={poolFilterId ? 'true' : undefined}>
+              <span className="rf2-ms__filter-label" aria-hidden="true">
+                {pools.find((p) => p.id === poolFilterId)?.name || 'All talent pools'}
+              </span>
+              <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
+              <select
+                aria-label="Filter by talent pool"
+                value={poolFilterId}
+                onChange={(e) => setPoolFilterId(e.target.value)}
+                className="rf2-ms__native-select"
+              >
+                <option value="">All talent pools</option>
+                {pools.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} ({p.candidateCount})</option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           <button type="button" className="rf2-ms__reset-btn" onClick={resetFilters}>
             <RotateCcw aria-hidden="true" />
             <span>Reset</span>
@@ -1321,6 +1440,15 @@ export function TalentPoolPage() {
             {compareCountOk ? null : (
               <span id="compare-selection-hint">Select 2 to 4 candidates to compare</span>
             )}
+            <button
+              type="button"
+              className="rf2-ms__btn-secondary min-h-11"
+              style={{ minHeight: 44 }}
+              onClick={() => setPoolModalTarget({ ids: selectedIds, label: `${selectedIds.length} selected candidate${selectedIds.length === 1 ? '' : 's'}` })}
+            >
+              <Layers aria-hidden="true" />
+              <span>Save selected to pool</span>
+            </button>
             <button type="button" className="rf2-ms__reset-btn min-h-11" style={{ minHeight: 44 }} onClick={() => setSelectedIds([])}>
               Clear selection
             </button>
@@ -1465,6 +1593,14 @@ export function TalentPoolPage() {
                           <span>Add to pipeline</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="rf2-ms__btn-secondary"
+                        onClick={() => setPoolModalTarget({ ids: [candidate.id], label: fullName })}
+                      >
+                        <Layers aria-hidden="true" />
+                        <span>Save to pool</span>
+                      </button>
                     </div>
                     <button
                       type="button"
@@ -1634,6 +1770,24 @@ export function TalentPoolPage() {
           onSaved={handlePositionRequirementsSaved}
         />
       ) : null}
+        </>
+      )}
+
+      <SaveToPoolModal
+        open={Boolean(poolModalTarget)}
+        candidateIds={poolModalTarget?.ids ?? []}
+        candidateLabel={poolModalTarget?.label ?? ''}
+        pools={pools}
+        onClose={() => setPoolModalTarget(null)}
+        onSaved={(poolName, count) => {
+          setPoolsTick((n) => n + 1);
+          show({
+            tone: 'success',
+            title: 'Saved to talent pool',
+            message: `${count} candidate${count === 1 ? '' : 's'} added to ${poolName}.`,
+          });
+        }}
+      />
     </div>
   );
 }

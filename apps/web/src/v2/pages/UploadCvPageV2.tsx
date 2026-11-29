@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, BriefcaseBusiness, Building2, RotateCw } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, BriefcaseBusiness, Building2, Layers, RotateCw, Sparkles } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { ACCEPTING_JOB_STATUSES, isRedactedJob, jobTitle, loadJobBoard, type JobDetail } from '../api/jobs';
+import { CvIntakeEngineCore } from '../drawers/CvIntakeEngineDrawer';
 import { CvUploadCore } from '../drawers/ImportCvsDrawer';
 import { STATUS_LABEL, STATUS_TONE } from './OpenJobsV2';
 import './jobs.css';
@@ -14,17 +15,31 @@ type State =
   | { kind: 'missing' }
   | { kind: 'error'; message: string };
 
+type IntakeMode = 'guided' | 'batch';
+
 /**
- * Full-page CV Intake & First Decision workspace:
- * - /vacancies/:id/upload-cv (preselected vacancy + requirements visible)
- * - /candidates/upload-cv (vacancy-optional intake; choose a job after review or save to bank)
+ * Full-page CV Intake & Profile Extraction workspace:
+ * - /candidates/upload-cv -> defaults to Guided 4-stage Intake Studio (with 1-click Batch Queue switch)
+ * - /vacancies/:id/upload-cv -> defaults to Batch Queue for multi-CV job intake (with 1-click Guided Studio switch)
  */
 export function UploadCvPageV2() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const hasVacancyParam = Boolean(id);
   const [state, setState] = useState<State>(hasVacancyParam ? { kind: 'loading' } : { kind: 'ready', job: null });
   const [attempt, setAttempt] = useState(0);
+
+  const requestedMode = searchParams.get('mode');
+  const defaultMode: IntakeMode = hasVacancyParam ? 'batch' : 'guided';
+  const intakeMode: IntakeMode = requestedMode === 'guided' || requestedMode === 'batch' ? requestedMode : defaultMode;
+
+  const setIntakeMode = (next: IntakeMode) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === defaultMode) nextParams.delete('mode');
+    else nextParams.set('mode', next);
+    setSearchParams(nextParams, { replace: true });
+  };
 
   useEffect(() => {
     if (!id) {
@@ -110,7 +125,7 @@ export function UploadCvPageV2() {
           <>
             <Link to="/candidates">Candidates</Link>
             {' › '}
-            <span aria-current="page">Upload CVs</span>
+            <span aria-current="page">CV Intake &amp; Profile Extraction</span>
           </>
         )}
       </nav>
@@ -121,7 +136,7 @@ export function UploadCvPageV2() {
             <span className="rf2-jobhead__mark" aria-hidden="true"><BriefcaseBusiness /></span>
             <div className="rf2-jobhead__copy">
               <h1 className="rf2-jobhead__title">
-                {job ? `Upload CVs — ${title}` : 'Upload CVs — Candidate Intake'}{' '}
+                {job ? `Upload CVs — ${title}` : 'CV Intake & Profile Extraction'}{' '}
                 {job ? <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} /> : null}
               </h1>
               {job ? (
@@ -132,7 +147,7 @@ export function UploadCvPageV2() {
                 </p>
               ) : (
                 <p className="rf2-jobhead__meta">
-                  <span>Review extracted CVs, check bank duplicates, select a vacancy if ready, and record first decisions.</span>
+                  <span>Automated entity parsing, duplicate identity resolution, AI open-job matching, and candidate ingestion.</span>
                 </p>
               )}
             </div>
@@ -151,12 +166,45 @@ export function UploadCvPageV2() {
         />
       ) : (
         <section className="rf2-panel" aria-label="CV upload workspace">
-          <CvUploadCore
-            job={job}
-            mode="page"
-            onClose={() => navigate(backHref)}
-            onDone={() => navigate(backHref)}
-          />
+          <div className="rf2-intake__mode-bar">
+            <div className="rf2-seg" role="tablist" aria-label="CV intake mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={intakeMode === 'guided'}
+                className="rf2-seg__opt"
+                onClick={() => setIntakeMode('guided')}
+              >
+                <Sparkles size={14} aria-hidden="true" /> Guided Intake Studio
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={intakeMode === 'batch'}
+                className="rf2-seg__opt"
+                onClick={() => setIntakeMode('batch')}
+              >
+                <Layers size={14} aria-hidden="true" /> Batch Upload Queue
+              </button>
+            </div>
+          </div>
+
+          {intakeMode === 'guided' ? (
+            <CvIntakeEngineCore
+              active
+              mode="page"
+              initialVacancyId={job?.id ?? searchParams.get('job')}
+              initialCandidateId={searchParams.get('candidateId')}
+              onClose={() => navigate(backHref)}
+            />
+          ) : (
+            <CvUploadCore
+              job={job}
+              mode="page"
+              onClose={() => navigate(backHref)}
+              onDone={() => navigate(backHref)}
+            />
+          )}
         </section>
       )}
     </div>
