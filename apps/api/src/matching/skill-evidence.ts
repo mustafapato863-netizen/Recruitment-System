@@ -49,7 +49,7 @@ function isNegatedAt(text: string, matchIndex: number): boolean {
 export function findSkillSnippet(text: string | null | undefined, skillName: string, radius = 80): string | null {
   if (!text || !skillName.trim()) return null;
   const pattern = skillName.trim().split(/\s+/).map(escape).join('\\s+');
-  const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${pattern})(?=$|[^\\p{L}\\p{N}])`, 'giu');
+  const re = new RegExp(`(^|[^\\p{L}\\p{N}_+#])(${pattern})(?=$|[^\\p{L}\\p{N}_+#])`, 'giu');
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
     const prefix = match[1] ?? '';
@@ -70,4 +70,82 @@ export function findSkillSnippet(text: string | null | undefined, skillName: str
     return snippet.slice(0, 200);
   }
   return null;
+}
+
+// Evidence needs an exact term or an explicit spelling/abbreviation. Related
+// technologies in the broader discovery taxonomy are not interchangeable here.
+const EVIDENCE_ALIASES = [
+  ['ICU', 'intensive care unit', 'intensive care'],
+  ['PICU', 'pediatric intensive care unit'],
+  ['NICU', 'neonatal intensive care unit'],
+  ['ACLS', 'advanced cardiac life support', 'advanced cardiovascular life support'],
+  ['BLS', 'basic life support'],
+  ['EHR', 'electronic health record', 'electronic health records'],
+  ['EMR', 'electronic medical record', 'electronic medical records'],
+  ['HRIS', 'human resources information system'],
+  ['SQL', 'structured query language'],
+  ['SQL Server', 'Microsoft SQL Server', 'MS SQL Server', 'MSSQL'],
+  ['PostgreSQL', 'Postgres'],
+  ['JavaScript', 'ECMAScript'],
+  ['React', 'React.js', 'ReactJS'],
+  ['Node.js', 'NodeJS', 'Node JS'],
+  ['C#', 'CSharp', 'C Sharp'],
+  ['.NET', 'dotnet'],
+  ['ASP.NET Core', 'ASP NET Core'],
+  ['Kubernetes', 'K8s'],
+  ['AWS', 'Amazon Web Services'],
+  ['Power BI', 'PowerBI', 'Microsoft Power BI'],
+];
+
+const normalizedSkill = (value: string) => value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+const aliasesByKey = new Map(EVIDENCE_ALIASES.flatMap((group) => group.map((alias) => [normalizedSkill(alias), group] as const)));
+
+export function evidenceSkillKey(skill: string): string {
+  const normalized = normalizedSkill(skill);
+  const aliases = aliasesByKey.get(normalized);
+  return aliases ? normalizedSkill(aliases[0]!) : normalized;
+}
+
+export function uniqueEvidenceSkills(skills: readonly string[]): string[] {
+  const unique = new Map<string, string>();
+  for (const skill of skills) {
+    const key = evidenceSkillKey(skill);
+    if (key && !unique.has(key)) unique.set(key, skill.trim());
+  }
+  return [...unique.values()];
+}
+
+export function findSkillEvidenceSnippet(text: string | null | undefined, skill: string): string | null {
+  for (const term of [skill, ...(aliasesByKey.get(normalizedSkill(skill)) ?? [])]) {
+    const snippet = findSkillSnippet(text, term);
+    if (snippet) return snippet;
+  }
+  return null;
+}
+
+/** Use only CVs still eligible for review. Applies to direct reads and background evidence derivation. */
+export function eligibleCvText(now = new Date()) {
+  return {
+    documentType: { equals: 'CV', mode: 'insensitive' as const },
+    deletedAt: null,
+    anonymizedAt: null,
+    extractionText: { not: null },
+    scanStatus: 'Clean',
+    consentStatus: { notIn: ['Withdrawn', 'Expired'] },
+    OR: [{ retentionExpiresAt: null }, { retentionExpiresAt: { gt: now } }],
+  };
+}
+
+/** Extract only the profile's recorded qualifications for review. */
+export function recordedEducation(metadata: unknown): string[] {
+  if (!metadata || typeof metadata !== 'object' || !('educationHistory' in metadata) || !Array.isArray(metadata.educationHistory)) return [];
+  const entries: string[] = [];
+  for (const item of metadata.educationHistory as unknown[]) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as Record<string, unknown>;
+    const degree = typeof entry.degree === 'string' ? entry.degree.trim().slice(0, 120) : '';
+    const major = typeof entry.major === 'string' ? entry.major.trim().slice(0, 120) : '';
+    if (degree || major) entries.push([degree, major].filter(Boolean).join(' · '));
+  }
+  return [...new Set(entries)].slice(0, 10);
 }

@@ -17,7 +17,7 @@ function Loc() {
   return <output data-testid="loc" hidden>{l.pathname + l.search}</output>;
 }
 
-function renderCompare(path = '/candidates/compare') {
+function renderCompare(path = '/candidates/compare?job=job-live-1&ids=cand-a,cand-b') {
   document.documentElement.setAttribute('data-ui', 'v2');
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -125,13 +125,45 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
   it('renders live backend candidates, never shows hardcoded sample names, and marks missing fields as Not recorded', async () => {
     renderCompare();
 
-    expect(await screen.findByRole('button', { name: 'Select Heba Salem for shortlist' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Select Tariq Mansour for shortlist' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Select Heba Salem for the pipeline' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select Tariq Mansour for the pipeline' })).toBeInTheDocument();
     expect(screen.queryByText(/Nabil Ahmed|Sara Ahmed|Mariam Fathy|Omar Ali/)).toBeNull();
     expect(screen.getByText('100% (1/1 evidenced)')).toBeInTheDocument();
     expect(screen.getByText('0% (0/1 evidenced)')).toBeInTheDocument();
     expect(screen.getByText('BLS, ACLS')).toBeInTheDocument();
     expect(screen.getAllByText(/Not recorded/i).length).toBeGreaterThan(0);
+  });
+
+  it('uses the scoped comparison profile and membership when the candidates are outside the first bank page', async () => {
+    const defaults = api.getApi.getMockImplementation()!;
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/candidates?')) return { data: [] };
+      if (path.startsWith(`/vacancies/${JOB_ID}/compare`)) return {
+        ...liveCompareResponse,
+        candidates: [
+          { ...liveCompareResponse.candidates[0], languages: ['English'], certifications: ['ACLS'], currentCompany: 'Test Hospital', profileSkills: ['Patient triage'], experienceYears: 0, application: { id: 'app-a', stage: 'Interview' } },
+          { ...liveCompareResponse.candidates[1], application: null },
+        ],
+      };
+      return defaults(path);
+    });
+    renderCompare();
+    const matrix = await screen.findByRole('region', { name: 'Candidate comparison matrix' });
+    expect(within(matrix).getByText('Test Hospital')).toBeInTheDocument();
+    expect(within(matrix).getByText('Patient triage')).toBeInTheDocument();
+    expect(within(matrix).getByText('0 years')).toBeInTheDocument();
+    expect(within(matrix).getByText('English')).toBeInTheDocument();
+    expect(within(matrix).getByRole('link', { name: 'Open file' })).toHaveAttribute('href', expect.stringContaining('/applications/app-a'));
+    expect(api.getApi.mock.calls.some(([path]) => String(path).startsWith('/applications?'))).toBe(false);
+  });
+
+  it('starts comparison with an explicit candidate choice and supports remote bank search', async () => {
+    renderCompare('/candidates/compare');
+    expect(await screen.findByRole('heading', { name: 'Select 2 to 4 candidates to compare' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add candidate' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search the candidate bank' }), { target: { value: 'Tariq' } });
+    expect(await screen.findByRole('option', { name: /Tariq Mansour/ })).toHaveAttribute('aria-selected', 'false');
+    expect(api.getApi).toHaveBeenCalledWith('/candidates?pageSize=100&page=1&status=Active&search=Tariq');
   });
 
   it('includes unmapped requirements in the evidenced percentage', async () => {
@@ -166,9 +198,11 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     expect(screen.queryByText(/Nabil Ahmed|Sara Ahmed|Registered Nurse/)).toBeNull();
   });
 
-  it('shortlist and move to pipeline call addToJob with real (vacancyId, candidateId) and confirm on success', async () => {
+  it('requires an explicit selection and saves the application at Applied', async () => {
     renderCompare();
-    const shortlistBtn = await screen.findByRole('button', { name: 'Shortlist selected candidate' });
+    const shortlistBtn = await screen.findByRole('button', { name: 'Add selected to Applied' });
+    expect(shortlistBtn).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Heba Salem for the pipeline' }));
     fireEvent.click(shortlistBtn);
 
     expect(api.postApi).toHaveBeenCalledWith('/applications', {
@@ -176,16 +210,16 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
       candidateId: CAND_A,
       source: 'Suggested from bank',
     });
-    expect(await screen.findByRole('status')).toHaveTextContent('Heba Salem shortlisted for ICU Nurse (VAC-2026-010).');
+    expect(await screen.findByRole('status')).toHaveTextContent('Heba Salem added to Applied for ICU Nurse (VAC-2026-010).');
 
-    const tariqCard = screen.getByRole('button', { name: 'Select Tariq Mansour for shortlist' });
+    const tariqCard = screen.getByRole('button', { name: 'Select Tariq Mansour for the pipeline' });
     fireEvent.click(tariqCard);
     expect(within(screen.getByText('Selected:').closest('p')!).getByText('Tariq Mansour')).toBeInTheDocument();
   });
 
   it('has a single Add candidate picker pill in the selection strip with no redundant blue Add candidates button', async () => {
     renderCompare();
-    await screen.findByRole('button', { name: 'Select Heba Salem for shortlist' });
+    await screen.findByRole('button', { name: 'Select Heba Salem for the pipeline' });
 
     expect(screen.queryByRole('button', { name: /add candidates/i })).toBeNull();
     const addButtons = screen.getAllByRole('button', { name: /add candidate/i });

@@ -106,7 +106,7 @@ describe('Talent Pool & Skill Match V2 unified workspace', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'Talent Pool & Skill Match' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Match Skills' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Lina Hassan' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Omar Zaki' })).toBeInTheDocument();
 

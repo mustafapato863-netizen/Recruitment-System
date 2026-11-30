@@ -99,7 +99,10 @@ describe('TalentPoolPage employee actions', () => {
     auth.user.roles = [{ id: 'role-1', code: 'RECRUITER', name: 'Recruiter' }];
     api.fetchVacancyList.mockResolvedValue({ full: [job], redacted: [] });
     api.getApi.mockImplementation((url: string) => {
-      if (String(url).includes('/suggestions')) return Promise.resolve(null);
+      if (String(url).includes('/suggestions')) return Promise.resolve({
+        vacancyId: job.id, requiredSkills: job.requiredSkills.map((name) => ({ name })),
+        unmappedRequiredSkills: [], suggestions: [],
+      });
       return Promise.resolve({ data: people });
     });
     api.postApi.mockResolvedValue({ id: 'app-new' });

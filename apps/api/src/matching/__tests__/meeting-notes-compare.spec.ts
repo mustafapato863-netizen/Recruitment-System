@@ -69,6 +69,26 @@ describe('meeting notes item 2 — nationality on Compare', () => {
     expect(JSON.stringify(res)).not.toMatch(/score|percent/i);
   });
 
+  it('compares an unlisted library skill from the CV and preserves profile-only evidence separately', async () => {
+    const { prisma, svc } = serviceFor();
+    prisma.vacancy.findFirst.mockResolvedValue({ id: 'vac', status: 'Open', primaryRecruiterId: 'owner', requiredSkills: ['C#', 'C Sharp'], assignments: [] });
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    prisma.candidate.findMany.mockReset().mockResolvedValue([
+      { ...candidate('c2', 'John', null), skills: ['C#'], documents: [{ id: 'alt', extractionText: 'Used C++ and .NET.', createdAt }] },
+      { ...candidate('c1', 'Sara', null), languages: ['English'], applications: [{ id: 'app-1', stage: 'Interview' }], documents: [{ id: 'cv-1', extractionText: 'Built a desktop app in C Sharp.', createdAt }] },
+    ]);
+    const result = await svc.compare(owner, 'vac', ['c1', 'c2']);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]?.cells).toMatchObject([
+      { candidateId: 'c1', status: 'evidence', evidence: [{ sourceType: 'CV_TEXT', sourceRef: 'cv-1' }] },
+      { candidateId: 'c2', status: 'no-evidence', evidence: [] },
+    ]);
+    expect(result.candidates[0]).toMatchObject({ id: 'c1', languages: ['English'], application: { id: 'app-1', stage: 'Interview' } });
+    expect(prisma.candidate.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ organizationId: 'org', anonymizedAt: null }),
+    }));
+  });
+
   it('carries nationality on suggestions without changing the ordering', async () => {
     const { svc } = serviceFor();
     const res = await svc.suggestions(owner, 'vac');

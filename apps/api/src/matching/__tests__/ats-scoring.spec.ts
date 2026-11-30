@@ -167,7 +167,7 @@ describe('AtsScoringService', () => {
           data: expect.objectContaining({
             atsScore: result.atsScore,
             atsKnockoutPass: true,
-            atsVersion: 'v2-ats-1.1',
+            atsVersion: 'v2-ats-1.2',
           }),
         }),
       );
@@ -361,7 +361,22 @@ describe('AtsScoringService', () => {
       expect(lowRec?.missingKeywords).toEqual(['Python', 'Machine Learning', 'TensorFlow']);
     });
 
-    it('matches extracted candidate skills and clinical synonyms immediately after CV upload without waiting for background evidence', async () => {
+    it('does not award points for profile claims or treat C++ and .NET as evidence of C#', async () => {
+      mockPrisma.candidate.findFirst.mockResolvedValue({
+        id: 'candidate', skills: ['C#'], experienceYears: null, applications: [], skillLinks: [],
+        documents: [{ extractionText: 'Built applications using C++ and .NET.' }],
+      });
+      mockPrisma.vacancy.findMany.mockResolvedValue([
+        { id: 'job', vacancyCode: 'ENG-1', requiredSkills: ['C#', 'C Sharp', 'C'], minExperienceYears: null },
+        { id: 'no-requirements', vacancyCode: 'ENG-2', requiredSkills: [] },
+      ]);
+      const result = await service.getJobRecommendationsForCandidate('org-1', 'candidate');
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ matchedSkillsCount: 0, totalRequiredSkillsCount: 2, atsScore: 0, mustHaveMatched: false });
+      expect(result[0]?.missingKeywords).toEqual(['C#', 'C']);
+    });
+
+    it('matches clinical aliases in CV text immediately after upload without waiting for background evidence', async () => {
       mockPrisma.candidate.findFirst.mockResolvedValue({
         id: 'cand-fresh',
         experienceYears: 6,
@@ -372,7 +387,7 @@ describe('AtsScoringService', () => {
         location: 'Dubai',
         skillLinks: [], // Async deriveEvidenceInBackground has not completed yet
         applications: [],
-        documents: [],
+        documents: [{ extractionText: 'Worked in the intensive care unit. Advanced cardiac life support (ACLS).' }],
       });
       mockPrisma.vacancy.findMany.mockResolvedValue([
         {

@@ -1,7 +1,6 @@
 import {
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type {
@@ -13,39 +12,65 @@ import type {
   CandidateJobRecommendation,
   JdCriteriaDefinition,
 } from '@recruitflow/contracts';
-import {
-  calculateCandidateFitScore,
-  SYNONYM_GROUPS,
-} from '@recruitflow/validation';
 import { PrismaService } from '../database/prisma.service';
-import { UserPermissionsService } from '../common/user-permissions.service';
-import { findSkillSnippet } from './skill-evidence';
+import { AccessControlService } from '../access-control/access-control.service';
+import { eligibleCvText, evidenceSkillKey, findSkillEvidenceSnippet, recordedEducation, uniqueEvidenceSkills } from './skill-evidence';
 import { isSkillLinkActive } from './skill-links';
 
-const ATS_VERSION = 'v2-ats-1.1';
+const ATS_VERSION = 'v2-ats-1.2';
+const DEFAULT_WEIGHTS = { skills: 50, experience: 30, education: 10, languages: 10 };
 
-function expandSkillAliases(skill: string): string[] {
-  const clean = skill.trim();
-  if (!clean) return [];
-  const lower = clean.toLowerCase();
-  const terms = new Set<string>([clean]);
-  for (const group of SYNONYM_GROUPS) {
-    if (group.some((item) => item.toLowerCase() === lower)) {
-      for (const alias of group) {
-        if (alias.trim()) terms.add(alias.trim());
-      }
-    }
-  }
-  return [...terms];
+function jobSkills(legacySkills: string[], criteria?: JdCriteriaDefinition | null) {
+  const required = uniqueEvidenceSkills(criteria?.mustHaveSkills?.length
+    ? criteria.mustHaveSkills.map((skill) => skill.name) : legacySkills);
+  const requiredKeys = new Set(required.map(evidenceSkillKey));
+  const preferred = uniqueEvidenceSkills(criteria?.niceToHaveSkills?.map((skill) => skill.name) ?? [])
+    .filter((skill) => !requiredKeys.has(evidenceSkillKey(skill)));
+  return { required, preferred };
 }
 
+function buildSkillMatcher(candidate: {
+  skills?: string[];
+  skillLinks: Array<{ skill: { name: string }; evidence: Array<{ sourceType: string; snippet?: string | null }> }>;
+  documents: Array<{ extractionText: string | null }>;
+}) {
+  const linkedEvidence = new Map<string, { sourceType: string; snippet?: string | null }>();
+  for (const link of candidate.skillLinks) {
+    if (!link.evidence.length || !isSkillLinkActive(candidate.skills, link.skill.name, link.evidence)) continue;
+    const key = evidenceSkillKey(link.skill.name);
+    const evidence = link.evidence.find((entry) => entry.snippet?.trim()) ?? link.evidence[0]!;
+    if (!linkedEvidence.has(key) || evidence.snippet?.trim()) linkedEvidence.set(key, evidence);
+  }
+  return (skill: string): { sourceType: string; snippet: string | null; fromLink: boolean } | null => {
+    const stored = linkedEvidence.get(evidenceSkillKey(skill));
+    if (stored) return { sourceType: stored.sourceType, snippet: stored.snippet ?? null, fromLink: true };
+    for (const document of candidate.documents) {
+      const snippet = findSkillEvidenceSnippet(document.extractionText, skill);
+      if (snippet) return { sourceType: 'CV_TEXT', snippet, fromLink: false };
+    }
+    return null;
+  };
+}
+
+function scoreCriteria(requiredCount: number, requiredMatched: number, preferredCount: number, preferredMatched: number,
+  minimumExperience: number, experience: number | null, weights = DEFAULT_WEIGHTS) {
+  const requiredCoverage = requiredCount ? requiredMatched / requiredCount : 0;
+  const preferredCoverage = preferredCount ? preferredMatched / preferredCount : 0;
+  const skillsScore = 100 * (requiredCount && preferredCount
+    ? requiredCoverage * 0.8 + preferredCoverage * 0.2 : requiredCoverage + preferredCoverage);
+  const skillsWeight = requiredCount + preferredCount ? Math.max(0, weights.skills) : 0;
+  // A missing candidate field cannot remove the job's experience requirement from the denominator.
+  const experienceWeight = minimumExperience > 0 ? Math.max(0, weights.experience) : 0;
+  const experienceScore = minimumExperience > 0 && experience !== null
+    ? Math.max(0, Math.min(experience / minimumExperience, 1)) * 100 : 0;
+  const total = skillsWeight + experienceWeight;
+  return { skillsScore, overall: total ? (skillsScore * skillsWeight + experienceScore * experienceWeight) / total : 0 };
+}
 @Injectable()
 export class AtsScoringService {
-  private readonly logger = new Logger(AtsScoringService.name);
-
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(UserPermissionsService) private readonly permissions: UserPermissionsService,
+    @Inject(AccessControlService) private readonly access: AccessControlService,
   ) {}
 
   /**
@@ -91,8 +116,10 @@ export class AtsScoringService {
               },
             },
             documents: {
-              where: { deletedAt: null, extractionText: { not: null } },
-              select: { id: true, extractionText: true, fileName: true },
+              where: { organizationId, ...eligibleCvText() },
+              select: { extractionText: true },
+              orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+              take: 3,
             },
           },
         },
@@ -135,12 +162,9 @@ export class AtsScoringService {
       };
 
     const candidateExpYears = candidate.experienceYears ?? null;
-    const candidateLinkSkills = new Map(
-      candidate.skillLinks.map((l) => [l.skill.name.toLowerCase(), l]),
-    );
-
-    // Collect all candidate text sources for snippet verification
-    const combinedCvText = candidate.documents.map((d) => d.extractionText || '').join('\n\n');
+    const matchSkill = buildSkillMatcher(candidate);
+    const { required, preferred } = jobSkills(vacancy.requiredSkills, criteria);
+    const profileSkills = new Set((candidate.skills ?? []).map(evidenceSkillKey));
 
     // 1. Evaluate Knockout Rules
     const knockoutFailures: string[] = [];
@@ -159,87 +183,38 @@ export class AtsScoringService {
     }
     if (criteria.educationLevels?.length) manualReviewRequired.add('Education credentials require verification.');
     if (criteria.languages?.length) manualReviewRequired.add('Language proficiency requires verification.');
+    if (criteria.requiredCertifications?.length) manualReviewRequired.add('Required certifications need recruiter verification.');
     if ((criteria.minExperienceYears ?? vacancy.minExperienceYears ?? 0) > 0 && candidateExpYears === null) {
       manualReviewRequired.add('Candidate experience is not recorded; human review is required.');
     }
     const knockoutsPassed = knockoutFailures.length === 0;
 
-    // 2. Evaluate Must-Have Skills
-    const skillBreakdown: AtsSkillMatchItem[] = [];
-    const missingKeywords: string[] = [];
-    let mustHaveMatchedCount = 0;
-    const mustHaveTotalCount = criteria.mustHaveSkills.length;
-
-    for (const skill of criteria.mustHaveSkills) {
-      const sLower = skill.name.toLowerCase();
-      const link = candidateLinkSkills.get(sLower);
-      const isEvidenced = Boolean(link?.evidence.length && isSkillLinkActive(candidate.skills ?? undefined, link.skill.name, link.evidence));
-      // V1 parity: a self-reported profile skill is not verified match evidence.
-      const snippet = (isEvidenced ? link?.evidence[0]?.snippet : null) || findSkillSnippet(combinedCvText, skill.name);
-      const matched = isEvidenced || Boolean(snippet);
-
-      if (matched) {
-        mustHaveMatchedCount += 1;
-      } else {
-        missingKeywords.push(skill.name);
-      }
-
-      skillBreakdown.push({
-        skillName: skill.name,
-        isMustHave: true,
-        matched,
-        evidenceSnippet: snippet || null,
-        sourceType: (isEvidenced ? link?.evidence[0]?.sourceType : null) || (snippet ? 'CV_TEXT' : null),
-      });
-    }
-
-    // 3. Evaluate Nice-to-Have Skills
-    let niceToHaveMatchedCount = 0;
-    const niceToHaveTotalCount = criteria.niceToHaveSkills.length;
-
-    for (const skill of criteria.niceToHaveSkills) {
-      const sLower = skill.name.toLowerCase();
-      const link = candidateLinkSkills.get(sLower);
-      const isEvidenced = Boolean(link?.evidence.length && isSkillLinkActive(candidate.skills ?? undefined, link.skill.name, link.evidence));
-      const snippet = (isEvidenced ? link?.evidence[0]?.snippet : null) || findSkillSnippet(combinedCvText, skill.name);
-      const matched = isEvidenced || Boolean(snippet);
-
-      if (matched) {
-        niceToHaveMatchedCount += 1;
-      } else {
-        missingKeywords.push(skill.name);
-      }
-
-      skillBreakdown.push({
-        skillName: skill.name,
-        isMustHave: false,
-        matched,
-        evidenceSnippet: snippet || null,
-        sourceType: (isEvidenced ? link?.evidence[0]?.sourceType : null) || (snippet ? 'CV_TEXT' : null),
-      });
-    }
-
-    // 4. Calculate Sub-Scores
-    const mustHaveRatio = mustHaveTotalCount > 0 ? mustHaveMatchedCount / mustHaveTotalCount : 0;
-    const niceToHaveRatio = niceToHaveTotalCount > 0 ? niceToHaveMatchedCount / niceToHaveTotalCount : 0;
-    const skillsScore = mustHaveTotalCount > 0 && niceToHaveTotalCount > 0
-      ? (mustHaveRatio * 0.8 + niceToHaveRatio * 0.2) * 100
-      : (mustHaveTotalCount > 0 ? mustHaveRatio : niceToHaveRatio) * 100;
-
+    const skillBreakdown: AtsSkillMatchItem[] = [
+      ...required.map((name) => ({ name, isMustHave: true })),
+      ...preferred.map((name) => ({ name, isMustHave: false })),
+    ].map(({ name, isMustHave }) => {
+      const evidence = matchSkill(name);
+      const profileOnly = !evidence && profileSkills.has(evidenceSkillKey(name));
+      if (isMustHave && profileOnly) manualReviewRequired.add(`${name} is listed on the profile and needs supporting evidence.`);
+      return {
+        skillName: name,
+        isMustHave,
+        matched: Boolean(evidence),
+        evidenceSnippet: evidence?.snippet ?? null,
+        sourceType: evidence?.sourceType ?? null,
+        ...(profileOnly ? { profileOnly: true } : {}),
+      };
+    });
+    const missingKeywords = skillBreakdown.filter((skill) => !skill.matched).map((skill) => skill.skillName);
+    const mustHaveTotalCount = required.length;
+    const niceToHaveTotalCount = preferred.length;
+    const mustHaveMatchedCount = skillBreakdown.filter((skill) => skill.isMustHave && skill.matched).length;
+    const niceToHaveMatchedCount = skillBreakdown.filter((skill) => !skill.isMustHave && skill.matched).length;
     const reqExp = criteria.minExperienceYears ?? vacancy.minExperienceYears ?? 0;
     const expKnown = candidateExpYears !== null && Number.isFinite(candidateExpYears);
-    const expScore = reqExp > 0 && expKnown ? Math.min((candidateExpYears / reqExp) * 100, 100) : 0;
-
-    const weights = criteria.weights || { skills: 50, experience: 30, education: 10, languages: 10 };
-    const skillsWeight = mustHaveTotalCount + niceToHaveTotalCount > 0 ? Math.max(0, weights.skills) : 0;
-    const experienceWeight = reqExp > 0 && expKnown ? Math.max(0, weights.experience) : 0;
-    const totalWeight = skillsWeight + experienceWeight;
-
-    // Only verifiable evidence contributes to scores. Degree/language data is
-    // currently absent and must not earn invented 85/90 placeholder points.
-    let computedOverall = totalWeight > 0
-      ? ((skillsScore * skillsWeight) + (expScore * experienceWeight)) / totalWeight
-      : 0;
+    const scores = scoreCriteria(required.length, mustHaveMatchedCount, preferred.length, niceToHaveMatchedCount,
+      reqExp, expKnown ? candidateExpYears : null, criteria.weights);
+    let computedOverall = scores.overall;
 
     // If knockouts failed, cap score at 49 to highlight blocker, but never auto-reject
     if (!knockoutsPassed) {
@@ -273,7 +248,7 @@ export class AtsScoringService {
       mustHaveTotalCount,
       niceToHaveMatchedCount,
       niceToHaveTotalCount,
-      semanticSkillMatchPct: Math.round(skillsScore),
+      semanticSkillMatchPct: Math.round(scores.skillsScore),
       skillBreakdown,
       missingKeywords,
       nationalityPreference,
@@ -283,12 +258,12 @@ export class AtsScoringService {
         passed: reqExp > 0 && expKnown ? candidateExpYears >= reqExp : null,
       },
       educationMatch: {
-        actual: [],
+        actual: recordedEducation(candidate.metadata),
         required: criteria.educationLevels || [],
         passed: null,
       },
       languagesMatch: {
-        actual: [],
+        actual: candidate.languages ?? [],
         required: (criteria.languages || []).map((l) => l.language),
         passed: null,
       },
@@ -323,6 +298,7 @@ export class AtsScoringService {
   async getJobRecommendationsForCandidate(
     organizationId: string,
     candidateId: string,
+    user?: AuthUser,
   ): Promise<CandidateJobRecommendation[]> {
     const candidate = await this.prisma.candidate.findFirst({
       where: { id: candidateId, organizationId },
@@ -330,9 +306,10 @@ export class AtsScoringService {
         applications: { select: { id: true, vacancyId: true, stage: true } },
         skillLinks: { include: { skill: { select: { name: true } }, evidence: { select: { sourceType: true, snippet: true }, take: 2 } } },
         documents: {
-          where: { deletedAt: null, extractionText: { not: null } },
+          where: { organizationId, ...eligibleCvText() },
           select: { extractionText: true },
-          take: 2,
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          take: 3,
         },
       },
     });
@@ -343,10 +320,10 @@ export class AtsScoringService {
       candidate.applications.map((a) => [a.vacancyId, a.id]),
     );
 
+    const vacancyScope = user ? await this.access.getVacancyVisibilityWhere(user) : {};
     const openVacancies = await this.prisma.vacancy.findMany({
       where: {
-        organizationId,
-        status: { in: ['Open', 'Partially Filled'] },
+        AND: [vacancyScope, { organizationId, status: { in: ['Open', 'Partially Filled'] } }],
       },
       include: {
         position: { select: { title: true } },
@@ -356,125 +333,36 @@ export class AtsScoringService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const candidateExp = candidate.experienceYears ?? 0;
-    const evidencedSkillMap = new Map<string, string | null>();
-    for (const link of candidate.skillLinks) {
-      if (link.evidence.length > 0 && isSkillLinkActive(candidate.skills ?? undefined, link.skill.name, link.evidence)) {
-        evidencedSkillMap.set(link.skill.name.toLowerCase(), link.evidence[0]?.snippet ?? null);
-      }
-    }
-    const candidateSkillsLower = new Set(
-      (candidate.skills ?? [])
-        .map((s) => (typeof s === 'string' ? s.trim().toLowerCase() : ''))
-        .filter(Boolean),
-    );
-    const combinedCvText = candidate.documents.map((d) => d.extractionText || '').join('\n');
-    const candidateTextPool = [
-      combinedCvText,
-      candidate.currentTitle || '',
-      candidate.summary || '',
-    ].filter(Boolean).join('\n');
-
-    const matchSkillForCandidate = (skill: string): { matched: boolean; source: 'verified-skill' | 'cv-text'; snippet: string | null } => {
-      const aliases = expandSkillAliases(skill);
-      for (const alias of aliases) {
-        const lower = alias.toLowerCase();
-        if (evidencedSkillMap.has(lower)) {
-          return { matched: true, source: 'verified-skill', snippet: evidencedSkillMap.get(lower) ?? null };
-        }
-      }
-      for (const alias of aliases) {
-        const cvSnippet = findSkillSnippet(candidateTextPool, alias);
-        if (cvSnippet) {
-          return { matched: true, source: 'cv-text', snippet: cvSnippet };
-        }
-      }
-      for (const alias of aliases) {
-        if (candidateSkillsLower.has(alias.toLowerCase())) {
-          return { matched: true, source: 'cv-text', snippet: `Matched candidate skill: ${alias}` };
-        }
-      }
-      return { matched: false, source: 'cv-text', snippet: null };
-    };
+    const candidateExp = candidate.experienceYears ?? null;
+    const matchSkill = buildSkillMatcher(candidate);
 
     const recommendations: CandidateJobRecommendation[] = [];
 
     for (const vac of openVacancies) {
       const criteria = (vac.jdCriteria as unknown as JdCriteriaDefinition) || null;
-      const mustHaves = criteria?.mustHaveSkills?.length
-        ? criteria.mustHaveSkills.map((s) => s.name)
-        : (vac.requiredSkills || []);
-      const niceToHaves = criteria?.niceToHaveSkills?.map((s) => s.name) ?? [];
-
-      let matchedCount = 0;
+      const { required, preferred } = jobSkills(vac.requiredSkills ?? [], criteria);
+      if (!required.length && !preferred.length) continue;
       const matchedKeywords: string[] = [];
       const missingKeywords: string[] = [];
       const keywordEvidence: CandidateJobKeywordEvidence[] = [];
-      const seenKeywords = new Set<string>();
-
-      for (const reqSkill of mustHaves) {
-        const key = reqSkill.toLowerCase();
-        const hit = matchSkillForCandidate(reqSkill);
-        if (hit.matched) {
-          matchedCount += 1;
-          if (!seenKeywords.has(key)) {
-            seenKeywords.add(key);
-            matchedKeywords.push(reqSkill);
-            keywordEvidence.push({
-              keyword: reqSkill,
-              source: hit.source,
-              snippet: hit.snippet,
-            });
-          }
-        } else if (!seenKeywords.has(key)) {
-          seenKeywords.add(key);
-          missingKeywords.push(reqSkill);
+      let matchedCount = 0;
+      let preferredMatched = 0;
+      for (const skill of [...required, ...preferred]) {
+        const evidence = matchSkill(skill);
+        const isRequired = required.includes(skill);
+        if (!evidence) {
+          if (isRequired) missingKeywords.push(skill);
+          continue;
         }
+        if (isRequired) matchedCount += 1;
+        else preferredMatched += 1;
+        matchedKeywords.push(skill);
+        keywordEvidence.push({ keyword: skill, source: evidence.fromLink ? 'verified-skill' : 'cv-text', snippet: evidence.snippet });
       }
-
-      for (const bonusSkill of niceToHaves) {
-        const key = bonusSkill.toLowerCase();
-        if (seenKeywords.has(key)) continue;
-        const hit = matchSkillForCandidate(bonusSkill);
-        if (hit.matched) {
-          seenKeywords.add(key);
-          matchedKeywords.push(bonusSkill);
-          keywordEvidence.push({
-            keyword: bonusSkill,
-            source: hit.source,
-            snippet: hit.snippet,
-          });
-        }
-      }
-
-      const totalSkills = mustHaves.length;
-      const reqExp = vac.minExperienceYears || criteria?.minExperienceYears || 1;
-      const expRatio = Math.min(candidateExp / reqExp, 1.0);
-      let computedScore: number;
-      if (totalSkills > 0) {
-        const skillRatio = matchedCount / totalSkills;
-        computedScore = Math.round((skillRatio * 60 + expRatio * 40) * 10) / 10;
-      } else {
-        const engineFit = calculateCandidateFitScore(
-          {
-            skills: candidate.skills ?? [],
-            experienceYears: candidateExp,
-            location: candidate.location ?? null,
-            certifications: candidate.certifications ?? [],
-            currentTitle: candidate.currentTitle ?? null,
-            summary: candidate.summary ?? null,
-            rawText: combinedCvText || null,
-          },
-          {
-            requiredSkills: [],
-            minExperienceYears: vac.minExperienceYears ?? 0,
-            location: vac.branch?.name ?? '',
-            qualifications: [vac.position?.title, vac.qualifications].filter(Boolean).join(' '),
-            department: vac.department ?? '',
-          },
-        );
-        computedScore = Math.round(engineFit.score * 10) / 10;
-      }
+      const totalSkills = required.length;
+      const reqExp = criteria?.minExperienceYears ?? vac.minExperienceYears ?? 0;
+      const scores = scoreCriteria(totalSkills, matchedCount, preferred.length, preferredMatched, reqExp, candidateExp, criteria?.weights);
+      const computedScore = matchedCount + preferredMatched > 0 ? Math.round(scores.overall * 10) / 10 : 0;
       const existingAppId = appliedVacancyMap.get(vac.id);
 
       const fitReasons: string[] = [];
@@ -484,13 +372,11 @@ export class AtsScoringService {
         );
       } else if (totalSkills > 0) {
         fitReasons.push(`No verified keyword matches yet across ${totalSkills} required skills`);
-      } else if (vac.position?.title || vac.department) {
-        fitReasons.push(`Evaluated against role title & department (${[vac.position?.title, vac.department].filter(Boolean).join(' · ')})`);
       }
       if (reqExp > 0) {
         fitReasons.push(
-          candidateExp >= reqExp
-            ? `Experience fits: ${candidateExp} yrs (${reqExp}+ yrs required)`
+          candidateExp === null
+            ? `Experience not recorded (${reqExp}+ yrs required)`
             : `Experience: ${candidateExp} yrs vs ${reqExp}+ yrs required`,
         );
       }
@@ -514,7 +400,7 @@ export class AtsScoringService {
         department: vac.department || null,
         branchName: vac.branch?.name || null,
         atsScore: computedScore,
-        mustHaveMatched: matchedCount >= Math.min(totalSkills, 2),
+        mustHaveMatched: totalSkills > 0 && matchedCount === totalSkills,
         matchedSkillsCount: matchedCount,
         totalRequiredSkillsCount: totalSkills,
         alreadyApplied: Boolean(existingAppId),
@@ -532,7 +418,7 @@ export class AtsScoringService {
       if (a.alreadyApplied !== b.alreadyApplied) {
         return a.alreadyApplied ? 1 : -1;
       }
-      return b.atsScore - a.atsScore;
+      return b.atsScore - a.atsScore || a.vacancyCode.localeCompare(b.vacancyCode);
     });
 
     return recommendations.slice(0, 20);

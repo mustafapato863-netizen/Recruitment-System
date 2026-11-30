@@ -207,7 +207,8 @@ type ShellFrameProps = AppShellV2Props & {
 function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalCount, assistantOpen, onOpenAssistant, onWorkspaceChange }: ShellFrameProps) {
   const location = useLocation();
   // B2-17/18: "/" goes to the seat's home; v1 pages the seat can't use redirect to their v2 equivalent.
-  const redirectTo = v2Redirect(seat, `${location.pathname}${location.search}`, { requisitions: canUseRequisitions(user), interviews: canUseMyInterviews(user), interviewerOnly: isInterviewerOnly(user, canUseMyInterviews(user)), home: specialHome(user), permissions: user.permissions ?? [], isAdministrator: (user.roles ?? []).some((r) => r.code === 'ADMINISTRATOR') });
+  const dedicatedHome = specialHome(user);
+  const redirectTo = v2Redirect(seat, `${location.pathname}${location.search}`, { requisitions: canUseRequisitions(user), interviews: canUseMyInterviews(user), interviewerOnly: isInterviewerOnly(user, canUseMyInterviews(user)), home: dedicatedHome, permissions: user.permissions ?? [], isAdministrator: (user.roles ?? []).some((r) => r.code === 'ADMINISTRATOR') });
   // A same-path target (adding ?drawer=) must not replace the outlet. Navigate would run again on the next pathname check and the page would never mount.
   const redirectPath = redirectTo?.split('?')[0];
   const leavesPage = Boolean(redirectTo) && redirectPath !== location.pathname;
@@ -215,7 +216,9 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
   const isAdministrator = (user.roles ?? []).some((r) => r.code === 'ADMINISTRATOR');
   const interviewerOnly = isInterviewerOnly(user, canUseMyInterviews(user));
   const allItems = permittedNavItems(seat, user.permissions, isAdministrator, isRecruiterOnly(user.roles), canUseMyInterviews(user));
-  const sidebarItems = interviewerOnly ? allItems.filter((item) => item.key === 'my-work' || item.key === 'my-interviews') : allItems;
+  const sidebarItems = allItems.filter((item) =>
+    (!interviewerOnly || item.key === 'my-work' || item.key === 'my-interviews')
+    && (!dedicatedHome || item.key !== 'match-skills'));
   const allNavigation = sidebarItems;
   const activeKey = activeNavKey(allNavigation, location.pathname, location.hash);
   const activeItem = allNavigation.find((item) => item.key === activeKey);

@@ -149,6 +149,12 @@ describe('nav per seat', () => {
     expect(screen.queryByRole('button', { name: 'Other work' })).not.toBeInTheDocument();
   });
 
+  it('shows and opens Match Skills with candidate access even without application access', async () => {
+    renderShell('employee', user(['CANDIDATE_VIEW', 'VACANCY_VIEW'], ['RECRUITER']), '/sourcing-match');
+    expect(await screen.findByText('page content')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Match Skills' })).toHaveAttribute('aria-current', 'page');
+  });
+
   it('names a file with the candidate in the header', async () => {
     function NamedFile() {
       useSetBreadcrumbTitle('Ahmed Embaby');
