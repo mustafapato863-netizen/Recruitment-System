@@ -1346,19 +1346,6 @@
   flex: none;
 }
 
-[data-ui='v2'] .rf2-intake__fidelity {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-[data-ui='v2'] .rf2-intake__fidelity-val {
-  font-size: var(--rf2-text-caption);
-  font-weight: 700;
-  color: var(--rf2-success);
-  font-variant-numeric: tabular-nums;
-}
-
 [data-ui='v2'] .rf2-intake__bar {
   width: 100%;
   height: 8px;

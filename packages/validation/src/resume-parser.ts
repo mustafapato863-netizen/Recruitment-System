@@ -54,7 +54,7 @@ export const KNOWN_TITLES = [
   'HRIS Developer', 'HRIS Performance Specialist', 'HR Systems Specialist',
   'Data Analyst', 'Senior Data Analyst', 'Lead Data Analyst', 'Business Intelligence Analyst',
   'BI Developer', 'Data Engineer', 'Senior Data Engineer', 'Data Scientist', 'Machine Learning Engineer',
-  'Software Engineer', 'Senior Software Engineer', 'Full Stack Developer', 'Full Stack Engineer',
+  'Software Engineer', 'Senior Software Engineer', 'Software Developer', 'Full Stack Developer', 'Full Stack Engineer',
   'Frontend Developer', 'Backend Developer', 'DevOps Engineer', 'Cloud Architect', 'Solutions Architect',
   'Product Manager', 'Project Manager', 'Technical Project Manager', 'Scrum Master',
   'QA Engineer', 'Quality Assurance Analyst', 'Automation Tester',
@@ -260,6 +260,7 @@ const SKILL_ALIASES: Readonly<Record<string, string>> = {
   'microsoft sql server': 'SQL Server', 'ms sql server': 'SQL Server', mssql: 'SQL Server',
   'c#': 'C#', 'c sharp': 'C#', 'c++': 'C++', '.net': '.NET', dotnet: '.NET', 'dot net': '.NET',
   'asp.net': 'ASP.NET', 'asp net': 'ASP.NET', 'asp.net core': 'ASP.NET Core', 'asp net core': 'ASP.NET Core',
+  'asp.net core mvc': 'ASP.NET Core MVC', 'asp net core mvc': 'ASP.NET Core MVC',
   'entity framework core': 'Entity Framework Core', 'ef core': 'Entity Framework Core',
   'react.js': 'React', reactjs: 'React', 'nodejs': 'Node.js', 'node.js': 'Node.js', 'next.js': 'Next.js',
   'power bi': 'Power BI', powerbi: 'Power BI', graphql: 'GraphQL', postgresql: 'PostgreSQL', postgres: 'PostgreSQL',
@@ -267,19 +268,26 @@ const SKILL_ALIASES: Readonly<Record<string, string>> = {
   'rest api': 'REST API', 'rest apis': 'REST API', rest: 'REST API', 'hl7 v2': 'HL7 v2', 'fhir r4': 'FHIR R4',
   golang: 'Go', 'ci/cd': 'CI/CD', aws: 'AWS', gcp: 'GCP', k8s: 'Kubernetes',
   'amazon web services': 'AWS', 'google cloud platform': 'GCP', 'electronic health records': 'EHR',
-  'intensive care unit': 'ICU',
+  'intensive care unit': 'ICU', 'input validation': 'Input Validation',
+  't-sql': 'T-SQL', tsql: 'T-SQL', sdlc: 'SDLC', uat: 'UAT', owasp: 'OWASP',
 };
-const SKILL_ACRONYMS = new Set('API ICU PICU NICU PACS RIS HIS LIS EMR EHR ECG EKG MRI CT DICOM HL7 FHIR BLS ACLS PALS ATLS CPR CPHQ CBAHI SCFHS SOAP ETL DAX OOP HIPAA ICD-10'.split(' '));
+const SKILL_ACRONYMS = new Set('API ICU PICU NICU PACS RIS HIS LIS EMR EHR ECG EKG MRI CT DICOM HL7 FHIR BLS ACLS PALS ATLS CPR CPHQ CBAHI SCFHS SOAP ETL DAX OOP HIPAA ICD-10 SDLC UAT OWASP'.split(' '));
+const GENERIC_SKILL_LABELS = /^(?:none|n\/a|not applicable|other|tools|frameworks|databases|technologies|methodologies|familiarity|exposure|basic|fundamentals|input|validation)$/iu;
+const SKILL_PROFICIENCY = /^(?:basic|introductory|beginner|familiarity with|exposure to|working knowledge of)\s+|\s*(?:\(\s*(?:basic|familiarity|exposure)\s*\)|\s(?:familiarity|exposure))$/giu;
 
 /** Stable display labels and duplicate keys shared by provider intake and recruiter edits. */
 export function normalizeResumeSkills(values: readonly unknown[], limit = Infinity): string[] {
   const unique = new Map<string, string>();
-  for (const value of values) {
-    if (typeof value !== 'string') continue;
-    const label = value.normalize('NFKC').replace(/^[\s•▪●*–—-]+/u, '').replace(SKILL_GROUP, '').replace(/\s+/g, ' ').trim();
+  const labels = values.filter((value): value is string => typeof value === 'string')
+    .flatMap((value) => /^agile\s*[/&]\s*scrum$/iu.test(value.trim()) ? ['Agile', 'Scrum'] : [value]);
+  for (const value of labels) {
+    const clean = value.normalize('NFKC').replace(/^[\s•▪●*–—-]+/u, '').replace(SKILL_GROUP, '').replace(/\s+/g, ' ').trim();
+    const stripped = clean.replace(SKILL_PROFICIENCY, '').trim();
+    const label = SKILL_ACRONYMS.has(stripped.toUpperCase()) || Object.hasOwn(SKILL_ALIASES, stripped.toLowerCase())
+      ? stripped : clean;
     if (label.length < 1 || label.length > 80 || /[:：@]/u.test(label) || !/\p{L}/u.test(label)
       || SKILL_SECTION.test(label) || RESUME_SECTION.test(label)
-      || /^(?:none|n\/a|not applicable|other|tools|frameworks|databases|technologies|methodologies)$/iu.test(label)) continue;
+      || GENERIC_SKILL_LABELS.test(label)) continue;
     const key = label.toLowerCase();
     const canonical = (Object.hasOwn(SKILL_ALIASES, key) ? SKILL_ALIASES[key] : undefined) ?? label.split(' ').map((word) => {
       if (SKILL_ACRONYMS.has(word.toUpperCase())) return word.toUpperCase();
@@ -330,10 +338,11 @@ export function extractResumeSkills(text: string, providerSkills: readonly unkno
       found.push({ skill, start });
     }
   }
-  return normalizeResumeSkills(
-    [...declared, ...providerSkills, ...found.sort((a, b) => a.start - b.start).map((entry) => entry.skill)],
-    includeNarrative ? 40 : Infinity,
-  );
+  const listed = normalizeResumeSkills([...declared, ...providerSkills]);
+  if (!includeNarrative) return listed;
+  const narrativeSkills = found.sort((a, b) => a.start - b.start).map((entry) => entry.skill)
+    .filter((skill) => skill !== 'asp.net core' || !listed.includes('ASP.NET Core MVC'));
+  return normalizeResumeSkills([...listed, ...narrativeSkills], 40);
 }
 
 export const KNOWN_CERTIFICATIONS_LIST = [
@@ -364,6 +373,41 @@ export const KNOWN_COUNTRIES = [
   'Oman', 'Jordan', 'Lebanon', 'United Kingdom', 'UK', 'United States', 'USA', 'Canada',
   'Germany', 'France', 'Australia', 'Turkey', 'India', 'Pakistan',
 ];
+
+const EMPLOYMENT_SECTION = /^(?:work experience|professional experience|experience|work history|employment history)\s*[:：]?$/iu;
+const EMPLOYMENT_DATES = /\b(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+)?(?:19|20)\d{2}\s*(?:[-–—]|\bto\b)\s*(?:present|current|now|(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+)?(?:19|20)\d{2})\b/iu;
+
+function isRoleLabel(value: string): boolean {
+  if (KNOWN_TITLES.some((title) => title.toLowerCase() === value.toLowerCase())) return true;
+  const words = value.split(/\s+/);
+  return words.length >= 2 && words.length <= 8 && !/[@,;:]/u.test(value)
+    && ROLE_WORDS.has(normalizeRoleWord(words.at(-1) ?? ''));
+}
+
+function employerFromLines(lines: readonly string[], fullName: string): string | undefined {
+  const placeNames = [...KNOWN_CITIES, ...KNOWN_COUNTRIES].map((name) => name.toLowerCase());
+  const plausible = (value: string): boolean => {
+    const lower = value.toLowerCase();
+    return value.length >= 2 && value.length <= 60 && /\p{L}/u.test(value)
+      && !/[@:：]|https?:\/\/|\b(?:official internal title|phone|email)\b/iu.test(value)
+      && !lower.includes(fullName.toLowerCase()) && !isRoleLabel(value)
+      && !placeNames.some((place) => lower === place || lower.startsWith(place + ','));
+  };
+  for (const line of lines) {
+    const fields = line.split('|').map((part) => part.replace(EMPLOYMENT_DATES, '').trim()).filter(Boolean);
+    for (const field of fields) {
+      const labelled = field.match(/^(?:(?:current\s+)?(?:company|organization|employer|workplace)|at)\s*[:：-]\s*(.+)$/iu)?.[1]?.trim();
+      if (labelled && plausible(labelled)) return labelled;
+      const [, role = '', employer = ''] = field.match(/^(.+?)\s+at\s+(.+)$/iu) ?? [];
+      if (isRoleLabel(role) && plausible(employer)) return employer;
+    }
+    if (line.includes('|') && EMPLOYMENT_DATES.test(line)) {
+      const employer = fields.find(plausible);
+      if (employer) return employer;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Parse structured candidate information from document raw text
@@ -423,6 +467,17 @@ export function extractCandidateFromText(text: string, fallbackFileName: string)
   let title: string | undefined;
   // Check from top lines (first 15 lines)
   for (const line of lines.slice(0, 15)) {
+    if (SKILL_SECTION.test(line) || /@|https?:\/\//iu.test(line)) continue;
+    const [field = ''] = line.split('|', 1);
+    const firstField = field.trim();
+    const labelledRole = firstField.match(/^(?:current\s+)?(?:title|position|role|headline)\s*[:：-]\s*(.+)$/iu)?.[1]?.trim();
+    const [roleField = ''] = firstField.split(/\s+at\s+/iu, 1);
+    const role = labelledRole || roleField
+      .replace(new RegExp(`^${escapeRegExp(fullName)}[\\s,–—-]+`, 'iu'), '').trim();
+    if (labelledRole || isRoleLabel(role)) {
+      title = role;
+      break;
+    }
     const lower = line.toLowerCase();
     const matchedKnown = KNOWN_TITLES.find((t) => {
       const tLow = t.toLowerCase();
@@ -440,11 +495,6 @@ export function extractCandidateFromText(text: string, fallbackFileName: string)
       title = matchedKnown;
       break;
     }
-    const titlePrefixMatch = line.match(/(?:title|position|role|headline|current role)\s*[:|-]\s*([a-zA-Z\s/&-]+)/i);
-    if (titlePrefixMatch?.[1] && titlePrefixMatch[1].trim().length > 2) {
-      title = titlePrefixMatch[1].trim();
-      break;
-    }
   }
 
   // If still no title, inspect filename for title cues
@@ -456,121 +506,12 @@ export function extractCandidateFromText(text: string, fallbackFileName: string)
     }
   }
 
-  // 5. Extract Current / Recent Company
-  let currentCompany: string | undefined;
-
-  // First check the EXPERIENCE / WORK EXPERIENCE section
-  let inExperience = false;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (!line) continue;
-    const upper = line.toUpperCase();
-    if (
-      upper === 'EXPERIENCE' ||
-      upper === 'WORK EXPERIENCE' ||
-      upper === 'PROFESSIONAL EXPERIENCE' ||
-      upper === 'WORK HISTORY'
-    ) {
-      inExperience = true;
-      continue;
-    }
-    if (
-      inExperience &&
-      (upper === 'EDUCATION' ||
-        upper === 'SKILLS' ||
-        upper === 'PROJECTS' ||
-        upper === 'CERTIFICATIONS' ||
-        upper === 'LANGUAGES')
-    ) {
-      break;
-    }
-
-    if (inExperience) {
-      const explicitMatch = line.match(/(?:at|company|organization|employer|workplace)\s*[:|-]\s*([a-zA-Z0-9\s&,.-]+)/i);
-      if (explicitMatch?.[1] && explicitMatch[1].trim().length >= 3 && explicitMatch[1].trim().length <= 60) {
-        currentCompany = explicitMatch[1].trim();
-        break;
-      }
-      if (line.includes('|')) {
-        const parts = line.split('|').map((p) => p.trim()).filter(Boolean);
-        for (const part of parts) {
-          const cleanedPart = part
-            .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\s*[-–—to]+\s*(?:Present|Current|Now|\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})/i, '')
-            .replace(/\b(?:20\d\d|19\d\d)\s*[-–—to]+\s*(?:Present|Current|Now|20\d\d|19\d\d)/i, '')
-            .trim();
-
-          const lowerCleaned = cleanedPart.toLowerCase();
-          const lowerName = fullName.toLowerCase();
-          const firstNameLower = firstName.toLowerCase();
-          const isTitle = KNOWN_TITLES.some((t) => t.toLowerCase() === lowerCleaned);
-          const isCityExact = KNOWN_CITIES.some((c) => lowerCleaned === c.toLowerCase() || lowerCleaned.startsWith(`${c.toLowerCase()},`));
-          const isCountryExact = KNOWN_COUNTRIES.some((c) => lowerCleaned === c.toLowerCase());
-
-          if (
-            cleanedPart.length >= 3 &&
-            cleanedPart.length <= 60 &&
-            !isTitle &&
-            !isCityExact &&
-            !isCountryExact &&
-            !lowerCleaned.includes(lowerName) &&
-            !lowerCleaned.includes(firstNameLower) &&
-            !lowerCleaned.includes('official internal title') &&
-            !lowerCleaned.includes('phone') &&
-            !lowerCleaned.includes('@')
-          ) {
-            currentCompany = cleanedPart;
-            break;
-          }
-        }
-        if (currentCompany) break;
-      }
-    }
-  }
-
-  // Fallback: search anywhere outside experience section if still not found
-  if (!currentCompany) {
-    for (const line of lines) {
-      if (!line) continue;
-      const companyMatch = line.match(/(?:at|company|organization|employer|workplace)\s*[:|-]\s*([a-zA-Z0-9\s&,.-]+)/i);
-      if (companyMatch?.[1] && companyMatch[1].trim().length >= 3 && companyMatch[1].trim().length <= 60) {
-        currentCompany = companyMatch[1].trim();
-        break;
-      }
-      if (line.includes('|')) {
-        const parts = line.split('|').map((p) => p.trim()).filter(Boolean);
-        for (const part of parts) {
-          const cleanedPart = part
-            .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\s*[-–—to]+\s*(?:Present|Current|Now|\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})/i, '')
-            .replace(/\b(?:20\d\d|19\d\d)\s*[-–—to]+\s*(?:Present|Current|Now|20\d\d|19\d\d)/i, '')
-            .trim();
-
-          const lowerCleaned = cleanedPart.toLowerCase();
-          const lowerName = fullName.toLowerCase();
-          const firstNameLower = firstName.toLowerCase();
-          const isTitle = KNOWN_TITLES.some((t) => t.toLowerCase() === lowerCleaned);
-          const isCityExact = KNOWN_CITIES.some((c) => lowerCleaned === c.toLowerCase() || lowerCleaned.startsWith(`${c.toLowerCase()},`));
-          const isCountryExact = KNOWN_COUNTRIES.some((c) => lowerCleaned === c.toLowerCase());
-
-          if (
-            cleanedPart.length >= 3 &&
-            cleanedPart.length <= 60 &&
-            !isTitle &&
-            !isCityExact &&
-            !isCountryExact &&
-            !lowerCleaned.includes(lowerName) &&
-            !lowerCleaned.includes(firstNameLower) &&
-            !lowerCleaned.includes('official internal title') &&
-            !lowerCleaned.includes('phone') &&
-            !lowerCleaned.includes('@')
-          ) {
-            currentCompany = cleanedPart;
-            break;
-          }
-        }
-        if (currentCompany) break;
-      }
-    }
-  }
+  // Use employment entries first. Outside that section, avoid treating header fragments as employers.
+  const experienceStart = lines.findIndex((line) => EMPLOYMENT_SECTION.test(line));
+  const experienceEnd = experienceStart < 0 ? -1 : lines.findIndex((line, index) => index > experienceStart && (RESUME_SECTION.test(line) || SKILL_SECTION.test(line)));
+  const experienceLines = experienceStart < 0 ? [] : lines.slice(experienceStart + 1, experienceEnd < 0 ? undefined : experienceEnd);
+  const headerLines = lines.slice(0, experienceStart < 0 ? 15 : Math.min(experienceStart, 15));
+  const currentCompany = employerFromLines(experienceLines, fullName) ?? employerFromLines(headerLines, fullName);
 
   // 6. Extract Experience Years
   let experienceYears: number | undefined;

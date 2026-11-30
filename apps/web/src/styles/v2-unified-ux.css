@@ -179,8 +179,8 @@
  * signed-in view without styling plain mouse clicks.
  */
 [data-ui='v2'] .rf2-shell :is(
-  a[href], button:not(:disabled), input:not(:disabled),
-  select:not(:disabled), textarea:not(:disabled), summary,
+  a[href], button:not(:disabled),
+  :is(input, select, textarea):not(:disabled):not(.rf2-field__box > .rf2-field__control), summary,
   [role='button']:not([aria-disabled='true']),
   [role='tab']:not([aria-disabled='true']), [tabindex='0']
 ):focus-visible {

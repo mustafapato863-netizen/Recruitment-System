@@ -872,6 +872,14 @@
 }
 
 /* Bottom Recommendation Summary Card */
+[data-ui='v2'] .rf2-cstudio__requirements-note {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 8px 14px;
+}
+
+[data-ui='v2'] .rf2-cstudio__requirements-note > span { flex: 1 1 230px; }
+
 [data-ui='v2'] .rf2-cstudio__rec-card {
   display: flex;
   flex-direction: column;

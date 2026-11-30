@@ -213,8 +213,8 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     await u.upload(fileInput, new File(['pdf'], 'tariq.pdf', { type: 'application/pdf' }));
 
     expect(await screen.findByRole('heading', { name: 'Tariq Mansoor' })).toBeInTheDocument();
-    expect(screen.getByText('AI Clinical Domain')).toBeInTheDocument();
-    expect(screen.getByText('Parsing Fidelity')).toBeInTheDocument();
+    expect(screen.getByText('Suggested domain')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Spoken languages list')).toHaveTextContent('Arabic');
     expect(screen.getAllByRole('button', { name: 'Remove skill ICU Care' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Remove skill Development/ })).not.toBeInTheDocument();
@@ -240,5 +240,24 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
       'href',
       expect.stringContaining('/applications/app-tariq/screening'),
     );
+  });
+
+  it('keeps CV Bank selected when an open job has no required skills', async () => {
+    api.getApi.mockImplementation(async (path: string) => path.startsWith('/vacancies')
+      ? { data: [{ ...jobPayload, requiredSkills: [] }] } : {});
+    api.postFormDataApi.mockResolvedValue({
+      firstName: 'Sample', lastName: 'Candidate', title: 'ICU Nurse', email: 'nurse@example.com',
+      skills: ['ICU Care'], experienceYears: 6, aiSummaryConfidence: 98, parserSource: 'legacy',
+    });
+    api.postApi.mockResolvedValue({ isDuplicate: false, matches: [] });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/candidates/upload-cv']}>
+      <Routes><Route path="/candidates/upload-cv" element={<UploadCvPageV2 />} /></Routes>
+    </MemoryRouter>);
+    await user.upload(await screen.findByLabelText('Choose CV file for intake engine'), new File(['pdf'], 'cv.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText('Requirements needed')).toBeInTheDocument();
+    expect(screen.queryByText(/\d+% Fit|98%/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Validate & View Job Fit/i }));
+    expect(await screen.findByRole('radio', { name: /Save to CV Bank only/i })).toBeChecked();
   });
 });

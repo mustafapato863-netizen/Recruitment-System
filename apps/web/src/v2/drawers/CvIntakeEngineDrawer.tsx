@@ -70,6 +70,8 @@ interface ScoredOpenJob {
   vacancy: Vacancy;
   title: string;
   fit: CriteriaBreakdown;
+  hasRequiredSkills: boolean;
+  canRecommend: boolean;
 }
 
 export interface CvIntakeEngineCoreProps {
@@ -95,15 +97,14 @@ function vacancyTitle(v: Vacancy): string {
 
 function scoreOpenVacancies(profile: ExtractedCv | null, vacancies: Vacancy[]): ScoredOpenJob[] {
   if (!profile || vacancies.length === 0) return [];
-  const candTitleLower = `${profile.title ?? ''} ${profile.clinicalDomain ?? ''}`.toLowerCase();
   const scored: ScoredOpenJob[] = vacancies.map((v) => {
     const title = vacancyTitle(v);
     const criteria = ((v as Vacancy & { jdCriteria?: unknown }).jdCriteria as JdCriteriaDefinition | null) ?? null;
-    const requiredSkills = criteria?.mustHaveSkills?.length
+    const requiredSkills = (criteria?.mustHaveSkills?.length
       ? criteria.mustHaveSkills.map((s) => s.name)
-      : (v.requiredSkills ?? []);
+      : (v.requiredSkills ?? [])).map((skill) => skill.trim()).filter(Boolean);
     const niceToHaveSkills = criteria?.niceToHaveSkills?.map((s) => s.name) ?? [];
-    const rawFit = calculateCandidateFitScore(
+    const fit = calculateCandidateFitScore(
       {
         skills: profile.skills ?? [],
         experienceYears: profile.experienceYears ?? null,
@@ -129,33 +130,24 @@ function scoreOpenVacancies(profile: ExtractedCv | null, vacancies: Vacancy[]): 
         department: v.department || '',
       },
     );
-    const titleWords = title.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
-    const titleOverlap = titleWords.some((w) => candTitleLower.includes(w));
     const hasConfiguredSkills = requiredSkills.length > 0;
-    const matchedCount = rawFit.breakdown.skills.matched.length;
-    let adjustedScore = rawFit.score;
-    if (!hasConfiguredSkills && !titleOverlap) {
-      adjustedScore = Math.min(adjustedScore, 48);
-    } else if (titleOverlap && (matchedCount > 0 || !hasConfiguredSkills)) {
-      adjustedScore = Math.min(100, adjustedScore + 12);
-    }
-    const rounded = Math.round(adjustedScore);
-    const summaryText = !hasConfiguredSkills && !titleOverlap
-      ? 'No required skills configured on this role yet; evaluated on experience and location.'
-      : rawFit.summaryText.replace(/\(\d+%\)/, `(${rounded}%)`);
-    const fit: CriteriaBreakdown = {
-      ...rawFit,
-      score: rounded,
-      matchLevel: rounded >= 70 ? 'high' : rounded >= 45 ? 'moderate' : 'low',
-      summaryText,
-    };
-    return { vacancy: v, title, fit };
+    const hasRequiredEvidence = requiredSkills.some((skill) => fit.breakdown.skills.matched.includes(skill));
+    return { vacancy: v, title, fit, hasRequiredSkills: hasConfiguredSkills, canRecommend: hasRequiredEvidence && fit.score >= 50 };
   });
   scored.sort((a, b) => {
+    if (a.canRecommend !== b.canRecommend) return Number(b.canRecommend) - Number(a.canRecommend);
+    if (a.hasRequiredSkills !== b.hasRequiredSkills) return Number(b.hasRequiredSkills) - Number(a.hasRequiredSkills);
+    if (!a.hasRequiredSkills) return a.title.localeCompare(b.title);
     if (b.fit.score !== a.fit.score) return b.fit.score - a.fit.score;
     return b.fit.breakdown.skills.matched.length - a.fit.breakdown.skills.matched.length;
   });
   return scored;
+}
+
+function JobFitBadge({ job }: { job: ScoredOpenJob }) {
+  return job.hasRequiredSkills
+    ? <span className="rf2-intake__score" data-level={job.fit.matchLevel}>{Math.round(job.fit.score)}% Fit</span>
+    : <StatusChip tone="neutral" label="Requirements needed" />;
 }
 
 function hasValidEmail(email?: string): boolean {
@@ -311,7 +303,7 @@ export function CvIntakeEngineCore({
       return;
     }
     const top = scoredJobs[0];
-    if (top && top.fit.score >= 50) {
+    if (top?.canRecommend) {
       setSelectedVacancyId(top.vacancy.id);
     } else {
       setSelectedVacancyId('pool');
@@ -666,7 +658,7 @@ export function CvIntakeEngineCore({
   })();
 
   const fullCandidateName = profile ? `${profile.firstName ?? ''} ${profile.lastName ?? ''}`.trim() || 'Extracted Profile' : 'Extracted Profile';
-  const confidencePct = Math.max(0, Math.min(100, Math.round(liveDomainDetection?.confidence ?? 0)));
+  const parserLabel = profile?.parserSource === 'affinda' ? 'ATS extraction' : profile?.parserSource === 'legacy' ? 'Local extraction' : null;
 
   const body = (
     <div className={`rf2-intake${isPage ? ' rf2-intake--page' : ''}`}>
@@ -817,17 +809,11 @@ export function CvIntakeEngineCore({
                 <div className="rf2-intake__profile-copy">
                   <div className="rf2-intake__profile-badges">
                     <h2 className="rf2-intake__profile-name">{fullCandidateName}</h2>
-                    {profile.title ? <StatusChip tone="info" label={profile.title} /> : null}
-                    <StatusChip tone="success" label={`Parsed from ${file?.name || 'Manual intake'}`} />
-                    {profile.parserSource ? (
-                      <StatusChip
-                        tone={profile.parserSource === 'affinda' ? 'info' : 'warning'}
-                        label={`${profile.parserSource === 'affinda' ? 'ATS Engine' : 'Local Extractor'}${profile.parsingQuality ? ` · ${profile.parsingQuality.toUpperCase()}` : ''}`}
-                      />
-                    ) : null}
+                    {parserLabel ? <StatusChip tone="neutral" label={parserLabel} /> : null}
+                    {profile.parsingQuality === 'low' ? <StatusChip tone="warning" label="Limited extraction" /> : null}
                   </div>
                   <p className="rf2-intake__rec-meta">
-                    Stage 2 of 4: Validate and adjust extracted fields before duplicate resolution and vacancy matching.
+                    {file?.name ? `${file.name} · ` : ''}Review the extracted details against the CV.
                   </p>
                 </div>
               </div>
@@ -861,12 +847,8 @@ export function CvIntakeEngineCore({
               <div className="rf2-intake__file-info">
                 <FileText aria-hidden="true" />
                 <span>{file?.name || 'Manual candidate intake'}</span>
-                {profile.parsingQuality ? (
-                  <StatusChip
-                    tone={profile.parsingQuality === 'high' ? 'success' : profile.parsingQuality === 'medium' ? 'info' : 'warning'}
-                    label={`${profile.parsingQuality} quality${profile.parserSource ? ` · ${profile.parserSource === 'affinda' ? 'ATS engine' : 'Local extractor'}` : ''}`}
-                  />
-                ) : null}
+                {parserLabel ? <StatusChip tone="neutral" label={parserLabel} /> : null}
+                {profile.parsingQuality === 'low' ? <StatusChip tone="warning" label="Limited extraction" /> : null}
               </div>
               {initialProfile ? (
                 <ButtonV2
@@ -888,7 +870,7 @@ export function CvIntakeEngineCore({
           <ul className="rf2-intake__checklist" aria-label="Validation checks">
             <li className="rf2-intake__check-item" data-ok={nameValid ? 'true' : 'false'}>
               {nameValid ? <CircleCheck aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
-              <span>{nameValid ? 'Name validated' : 'First & Last Name required'}</span>
+              <span>{nameValid ? 'Name provided' : 'First and last name required'}</span>
             </li>
             <li className="rf2-intake__check-item" data-ok={contactValid ? 'true' : 'false'}>
               {contactValid ? <CircleCheck aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
@@ -903,32 +885,16 @@ export function CvIntakeEngineCore({
           <div className={isPage ? 'rf2-intake__editor-layout' : 'rf2-intake__stack'}>
             {/* Left Intelligence Column (Full in page mode) */}
             {isPage ? (
-              <aside className="rf2-intake__intel-col" aria-label="AI Clinical Extraction Intelligence">
+              <aside className="rf2-intake__intel-col" aria-label="CV highlights">
                 <section className="rf2-intake__section rf2-intake__intel-card">
                   <div className="rf2-intake__domain-box">
                     <div className="rf2-intake__section-head">
-                      <span className="rf2-intake__eyebrow">AI Clinical Domain</span>
-                      <StatusChip tone="info" label="SGH Model" />
+                      <span className="rf2-intake__eyebrow">Suggested domain</span>
                     </div>
                     <strong className="rf2-intake__domain-name">
                       <Sparkles size={14} aria-hidden="true" />
                       <span>{liveDomainDetection?.domain || profile.clinicalDomain || 'Unclassified'}</span>
                     </strong>
-                  </div>
-
-                  {/* Parsing Fidelity Gauge */}
-                  <div className="rf2-intake__fidelity">
-                    <div className="rf2-intake__section-head">
-                      <span className="rf2-intake__eyebrow">Parsing Fidelity</span>
-                      <strong className="rf2-intake__fidelity-val">
-                        {profile.aiSummaryConfidence === undefined
-                          ? `${confidencePct}% Detected`
-                          : `${confidencePct}% ${confidencePct >= 80 ? 'High Match' : 'Review evidence'}`}
-                      </strong>
-                    </div>
-                    <div className="rf2-intake__bar" role="progressbar" aria-valuenow={confidencePct} aria-valuemin={0} aria-valuemax={100}>
-                      <div className="rf2-intake__bar-fill" style={{ width: `${confidencePct}%` }} />
-                    </div>
                   </div>
 
                   {liveDomainDetection?.subspecialties && liveDomainDetection.subspecialties.length > 0 ? (
@@ -953,13 +919,11 @@ export function CvIntakeEngineCore({
                     </div>
                   ) : null}
 
-                  {scoredJobs.length > 0 && scoredJobs[0].fit.score >= 35 ? (
+                  {scoredJobs[0]?.canRecommend ? (
                     <div className="rf2-intake__intel-block">
                       <div className="rf2-intake__section-head">
-                        <span className="rf2-intake__eyebrow">Top AI Position Match</span>
-                        <span className="rf2-intake__score" data-level={scoredJobs[0].fit.matchLevel}>
-                          {Math.round(scoredJobs[0].fit.score)}% Fit
-                        </span>
+                        <span className="rf2-intake__eyebrow">Top job match</span>
+                        <JobFitBadge job={scoredJobs[0]} />
                       </div>
                       <button
                         type="button"
@@ -1082,9 +1046,6 @@ export function CvIntakeEngineCore({
                     <span className="rf2-intake__icon" data-tone="success"><Tags aria-hidden="true" /></span>
                     <span>Detected skills</span>
                   </h3>
-                  {profile.clinicalDomain ? (
-                    <StatusChip tone="info" label={profile.clinicalDomain} />
-                  ) : null}
                 </div>
 
                 <div className="rf2-skills-box__well" aria-label="Candidate skills list">
@@ -1251,10 +1212,8 @@ export function CvIntakeEngineCore({
                             </p>
                           </div>
                           <div className="rf2-intake__rec-badges">
-                            {idx === 0 && item.fit.score >= 50 ? <StatusChip tone="success" label="Best fit" /> : null}
-                            <span className="rf2-intake__score" data-level={item.fit.matchLevel}>
-                              {Math.round(item.fit.score)}% Fit
-                            </span>
+                            {idx === 0 && item.canRecommend ? <StatusChip tone="success" label="Best fit" /> : null}
+                            <JobFitBadge job={item} />
                           </div>
                         </div>
                         {item.fit.breakdown.skills.matched.length > 0 ? (
@@ -1422,10 +1381,8 @@ export function CvIntakeEngineCore({
                         </div>
                       </label>
                       <div className="rf2-intake__rec-badges">
-                        {idx === 0 && item.fit.score >= 50 ? <StatusChip tone="success" label="Recommended" /> : null}
-                        <span className="rf2-intake__score" data-level={item.fit.matchLevel}>
-                          {Math.round(item.fit.score)}% Fit
-                        </span>
+                        {idx === 0 && item.canRecommend ? <StatusChip tone="success" label="Recommended" /> : null}
+                        <JobFitBadge job={item} />
                       </div>
                     </div>
 
@@ -1441,7 +1398,7 @@ export function CvIntakeEngineCore({
                     ) : null}
 
                     <p className="rf2-intake__rec-reason">
-                      {exp.required > 0
+                      {!item.hasRequiredSkills ? 'Add required skills to calculate fit.' : exp.required > 0
                         ? `${exp.met ? 'Experience fits' : 'Experience gap'}: ${exp.actual} yrs vs ${exp.required}+ yrs required · ${item.fit.summaryText}`
                         : item.fit.summaryText}
                     </p>
@@ -1479,7 +1436,7 @@ export function CvIntakeEngineCore({
             </ul>
 
             {/* 4-Criteria Live Scorecard Breakdown for Selected Job */}
-            {selectedJob ? (
+            {selectedJob?.hasRequiredSkills ? (
               <div className="rf2-intake__scorecard">
                 <div className="rf2-intake__section-head">
                   <span className="rf2-intake__section-title">
@@ -1668,7 +1625,7 @@ export function CvIntakeEngineCore({
             </div>
             <div>
               <dt>Assigned open job</dt>
-              <dd>{selectedJob ? `${selectedJob.title} (${Math.round(selectedJob.fit.score)}% Fit)` : 'CV Bank only'}</dd>
+              <dd>{selectedJob ? selectedJob.title : 'CV Bank only'}</dd>
             </div>
             <div>
               <dt>Workflow status</dt>

@@ -73,7 +73,7 @@ type LiveJobOption = {
   status: string;
   site: string;
   department: string;
-  seats: number;
+  seats: number | null;
   postedLabel: string;
   requiredSkills: string[];
 };
@@ -372,7 +372,7 @@ function CompareCandidatesStudio() {
           status: v.status || 'Open',
           site: v.site || 'Not recorded',
           department: v.department || 'Not recorded',
-          seats: v.seats?.target ?? 0,
+          seats: v.seats?.target ?? null,
           postedLabel: v.dueDate ? `Due ${formatDay(v.dueDate)}` : 'Active job',
           requiredSkills: [],
         }));
@@ -384,7 +384,7 @@ function CompareCandidatesStudio() {
             status: explicitJob.status || 'Open',
             site: explicitJob.branch?.name || 'Not recorded',
             department: explicitJob.department || 'Not recorded',
-            seats: explicitJob.approvedHeadcount ?? 0,
+            seats: explicitJob.approvedHeadcount ?? null,
             postedLabel: (explicitJob as { openedAt?: string | null }).openedAt
               ? `Opened ${formatDay((explicitJob as { openedAt?: string | null }).openedAt ?? null)}`
               : 'Active job',
@@ -522,14 +522,20 @@ function CompareCandidatesStudio() {
     });
   };
 
+  const needsRequirements = compareState.kind === 'ready' && compareState.data.rows.length === 0
+    && !compareState.data.unmappedRequiredSkills?.length;
+  const jobAccepting = selectedJob?.status === 'Open' || selectedJob?.status === 'Partially Filled';
+  const canAddToPipeline = compareState.kind === 'ready' && jobAccepting && !needsRequirements;
+
   const handleAddToJob = async (cand: { id: string; name: string }, verb: 'shortlisted' | 'moved to pipeline') => {
-    if (!selectedJob) return;
+    if (!selectedJob || !canAddToPipeline) return;
+    const membershipKey = `${selectedJob.id}:${cand.id}`;
     try {
       await addToJob(selectedJob.id, cand.id);
     } catch (err) {
       if (isApplicationExistsError(err)) {
         setShortlistError(null);
-        setMovedIds((prev) => ({ ...prev, [cand.id]: true }));
+        setMovedIds((prev) => ({ ...prev, [membershipKey]: true }));
         setShortlistedBanner(`${cand.name} is already in the pipeline for ${selectedJob.title}.`);
         return;
       }
@@ -540,7 +546,7 @@ function CompareCandidatesStudio() {
       return;
     }
     setShortlistError(null);
-    setMovedIds((prev) => ({ ...prev, [cand.id]: true }));
+    setMovedIds((prev) => ({ ...prev, [membershipKey]: true }));
     setShortlistedBanner(`${cand.name} ${verb} for ${selectedJob.title} (${selectedJob.code}).`);
   };
 
@@ -652,7 +658,7 @@ function CompareCandidatesStudio() {
                 <div className="rf2-cstudio__job-meta">
                   <span className="rf2-cstudio__job-meta-item"><MapPin aria-hidden="true" /><span>{selectedJob.site}</span></span>
                   <span className="rf2-cstudio__job-meta-item"><Building2 aria-hidden="true" /><span>{selectedJob.department}</span></span>
-                  <span className="rf2-cstudio__job-meta-item"><Users aria-hidden="true" /><span>{selectedJob.seats} {selectedJob.seats === 1 ? 'seat' : 'seats'}</span></span>
+                  <span className="rf2-cstudio__job-meta-item"><Users aria-hidden="true" /><span>{selectedJob.seats === null ? 'Seats not specified' : `${selectedJob.seats} ${selectedJob.seats === 1 ? 'seat' : 'seats'}`}</span></span>
                   <span className="rf2-cstudio__job-meta-item"><Calendar aria-hidden="true" /><span>{selectedJob.postedLabel}</span></span>
                 </div>
               ) : null}
@@ -789,10 +795,12 @@ function CompareCandidatesStudio() {
           ) : compareState.kind === 'ready' ? (
             <>
               <section className="rf2-panel" aria-label="Candidate comparison matrix">
-                {compareState.data.rows.length === 0 && !compareState.data.unmappedRequiredSkills?.length ? (
-                  <p className="rf2-inline-note" role="status">
-                    <Info aria-hidden="true" /> Add required skills to this job to calculate skill matches.
-                  </p>
+                {needsRequirements ? (
+                  <div className="rf2-inline-note rf2-cstudio__requirements-note" role="status">
+                    <Info aria-hidden="true" />
+                    <span>Add required skills to compare matches and add candidates to the pipeline.</span>
+                    {selectedJob ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={`/sourcing-match?vacancyId=${encodeURIComponent(selectedJob.id)}`}>Open job requirements</Link> : null}
+                  </div>
                 ) : null}
                 {(compareState.data.nationalityPreference ?? []).length > 0 ? (
                   <p className="rf2-jtable__sub">
@@ -806,7 +814,7 @@ function CompareCandidatesStudio() {
                       <tr>
                         <th scope="col">Criteria</th>
                         {comparedCandidates.map((cand, index) => {
-                          const inPipeline = Boolean(cand.app || movedIds[cand.id]);
+                          const inPipeline = Boolean(cand.app || movedIds[`${selectedJobId}:${cand.id}`]);
                           return (
                             <th scope="col" key={cand.id}>
                               <div className="rf2-cstudio__candidate-heading">
@@ -827,7 +835,7 @@ function CompareCandidatesStudio() {
                                 </button>
                               </div>
                               <p className="rf2-jtable__sub">
-                                {cand.app ? <StatusChip tone="info" label={cand.app.stage} /> : 'In bank · not on this job'}
+                                {inPipeline ? <StatusChip tone="info" label={cand.app?.stage || 'In pipeline'} /> : 'In CV Bank'}
                               </p>
                               <div className="rf2-cmp__acts">
                                 {cand.app ? (
@@ -841,7 +849,7 @@ function CompareCandidatesStudio() {
                                 <ButtonV2
                                   kind={inPipeline ? 'secondary' : 'primary'}
                                   size="sm"
-                                  disabled={inPipeline}
+                                  disabled={inPipeline || !canAddToPipeline}
                                   onClick={() => void handleAddToJob(cand, 'moved to pipeline')}
                                 >
                                   {inPipeline ? 'In pipeline' : 'Move to pipeline'}
@@ -955,9 +963,9 @@ function CompareCandidatesStudio() {
                             <tr key={row.key} data-info={row.key}>
                               <th scope="row">
                                 <p className="rf2-jtable__name">{row.label}</p>
-                                <p className="rf2-jtable__sub">
-                                  {row.key === 'fit-note' ? 'From this job’s screening' : row.key === 'nationality' ? 'Soft signal only' : row.key === 'preferred-skills' ? 'Preferred skills' : 'Screening, else profile'}
-                                </p>
+                                {row.key === 'fit-note' || row.key === 'notice-period' ? (
+                                  <p className="rf2-jtable__sub">{row.key === 'fit-note' ? 'From this job’s screening' : 'From screening or profile'}</p>
+                                ) : null}
                               </th>
                               {comparedCandidates.map((cand) => (
                                 <td key={cand.id}>{infoText(row.key, cand.infoByKey[row.key])}</td>
@@ -982,7 +990,7 @@ function CompareCandidatesStudio() {
                   </div>
                   <ButtonV2
                     icon={<UserCheck />}
-                    disabled={!shortlistCandidate || Boolean(shortlistCandidate.app || movedIds[shortlistCandidate.id])}
+                    disabled={!canAddToPipeline || !shortlistCandidate || Boolean(shortlistCandidate.app || movedIds[`${selectedJobId}:${shortlistCandidate.id}`])}
                     onClick={() => shortlistCandidate && void handleAddToJob(shortlistCandidate, 'shortlisted')}
                   >
                     Shortlist selected candidate
@@ -1004,11 +1012,9 @@ function CompareCandidatesStudio() {
                           <strong>{cand.name}</strong>
                           {isSelected ? <StatusChip tone="info" label="Selected" /> : null}
                         </div>
-                        <p className="rf2-jtable__sub">
-                          {cand.matchPct === null
-                            ? 'Requirements needed — no required skills configured yet.'
-                            : `${cand.matchedSkills.length} of ${cand.totalSkills} required skills evidenced (${cand.matchPct}%).`}
-                        </p>
+                        {cand.matchPct !== null ? <p className="rf2-jtable__sub">
+                          {`${cand.matchedSkills.length} of ${cand.totalSkills} required skills evidenced (${cand.matchPct}%).`}
+                        </p> : null}
                       </button>
                     );
                   })}
