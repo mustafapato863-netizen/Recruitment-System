@@ -57,6 +57,16 @@
 }
 @media (pointer: coarse) { [data-ui='v2'] .rf2-icon-button { width: 44px; height: 44px; } }
 [data-ui='v2'] .rf2-icon-button:hover { transform: translateY(-1px); background: var(--rf2-info-tint); color: var(--rf2-action); box-shadow: var(--rf2-btn-shadow-hover); }
+[data-ui='v2'] .rf2-icon-button--ai-guide {
+  border-color: color-mix(in srgb, var(--rf2-action) 35%, var(--rf2-divider));
+  background: var(--rf2-info-tint);
+  color: var(--rf2-info);
+}
+[data-ui='v2'] .rf2-icon-button--ai-guide svg { width: 20px; height: 20px; }
+[data-ui='v2'] .rf2-icon-button--ai-guide:is(:hover, [aria-expanded='true']) {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
 [data-ui='v2'] .rf2-icon-button[aria-label^='Help'] { background: var(--rf2-success-tint); color: var(--rf2-success); }
 [data-ui='v2'] .rf2-bell .rf2-icon-button { background: var(--rf2-glass-strong); }
 [data-ui='v2'] .rf2-icon-button__badge { position: absolute; top: -4px; inset-inline-end: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--rf2-radius-pill); background: var(--rf2-danger-badge-bg); color: var(--rf2-on-action); font-size: 11px; line-height: 18px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }

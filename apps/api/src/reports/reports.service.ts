@@ -1727,27 +1727,74 @@ export class ReportsService {
   }
 
   async getHiringByDepartment(organizationId: string, user?: AuthUser, query: ReportOverviewQueryDto = {}): Promise<DepartmentHiring[]> {
-    const visibility = user && this.accessControl
-      ? await this.accessControl.getApplicationVisibilityWhere(user)
-      : { organizationId };
+    const range = this.resolveRange(query);
+    const [applicationVisibility, vacancyVisibility] = user && this.accessControl
+      ? await Promise.all([
+          this.accessControl.getApplicationVisibilityWhere(user),
+          this.accessControl.getVacancyVisibilityWhere(user),
+        ])
+      : [{ organizationId }, { organizationId }];
+    const period = { gte: range.from, lt: range.to };
+    const activityWhere: Prisma.ApplicationWhereInput = {
+      AND: [applicationVisibility, { organizationId }],
+      OR: [
+        { createdAt: period },
+        { hiringCase: { status: 'Joined', actualJoiningDate: period } },
+      ],
+    };
     const vacancies = await this.prisma.vacancy.findMany({
-      // Meeting notes 2026-11-25 (item 5): branch filter across the department hiring report.
-      where: { organizationId, ...(query.branchId ? { branchId: query.branchId } : {}), applications: { some: visibility } },
+      where: {
+        ...this.reportVacancyWhere(organizationId, query, vacancyVisibility),
+        OR: [{ status: { in: ['Open', 'Partially Filled'] } }, { applications: { some: activityWhere } }],
+      },
       select: {
+        id: true,
+        vacancyCode: true,
+        department: true,
+        status: true,
         approvedHeadcount: true,
+        joinedHeadcount: true,
+        branch: { select: { name: true } },
         position: { select: { title: true } },
-        applications: { select: { hiringCase: { select: { status: true } } } },
+        vacancyRequest: { select: { departmentId: true, department: { select: { name: true } } } },
+        applications: {
+          where: activityWhere,
+          select: { createdAt: true, hiringCase: { select: { status: true, actualJoiningDate: true } } },
+        },
       },
     });
-    const grouped = new Map<string, { target: number; joined: number }>();
+    const grouped = new Map<string, DepartmentHiring>();
+    const knownDepartments = new Map(vacancies.flatMap(({ vacancyRequest }) => {
+      const name = vacancyRequest.department?.name.trim();
+      return name && vacancyRequest.departmentId ? [[name.toLowerCase(), { id: vacancyRequest.departmentId, name }] as const] : [];
+    }));
+    const inRange = (date: Date) => date >= range.from && date < range.to;
     for (const vacancy of vacancies) {
-      const department = vacancy.position.title;
-      const current = grouped.get(department) ?? { target: 0, joined: 0 };
-      current.target += vacancy.approvedHeadcount;
-      current.joined += vacancy.applications.filter((application) => application.hiringCase?.status === 'Joined').length;
-      grouped.set(department, current);
+      const legacyName = vacancy.department?.trim() || '';
+      const canonical = knownDepartments.get(legacyName.toLowerCase());
+      const department = vacancy.vacancyRequest.department?.name.trim() || canonical?.name || legacyName || 'Unassigned department';
+      const departmentId = vacancy.vacancyRequest.departmentId ?? canonical?.id ?? null;
+      const key = departmentId ?? (legacyName ? `department:${legacyName.toLowerCase()}` : 'unassigned');
+      const isOpen = vacancy.status === 'Open' || vacancy.status === 'Partially Filled';
+      const applications = vacancy.applications.filter((item) => inRange(item.createdAt)).length;
+      const joined = vacancy.applications.filter(({ hiringCase }) => hiringCase?.status === 'Joined'
+        && hiringCase.actualJoiningDate && inRange(hiringCase.actualJoiningDate)).length;
+      if (!isOpen && applications === 0 && joined === 0) continue;
+      const remainingSeats = isOpen ? Math.max(0, vacancy.approvedHeadcount - vacancy.joinedHeadcount) : 0;
+      const row = grouped.get(key) ?? { key, department, departmentId, target: 0, joined: 0, openJobs: 0, remainingSeats: 0, applications: 0, jobs: [] };
+      row.target += vacancy.approvedHeadcount;
+      row.joined += joined;
+      row.applications += applications;
+      row.openJobs += Number(isOpen);
+      row.remainingSeats += remainingSeats;
+      row.jobs.push({ id: vacancy.id, code: vacancy.vacancyCode, title: vacancy.position.title, site: vacancy.branch.name,
+        status: vacancy.status, remainingSeats, applications, joined });
+      grouped.set(key, row);
     }
-    return [...grouped.entries()].map(([department, values]) => ({ department, ...values }));
+    for (const row of grouped.values()) {
+      row.jobs.sort((a, b) => b.remainingSeats - a.remainingSeats || a.title.localeCompare(b.title) || a.code.localeCompare(b.code));
+    }
+    return [...grouped.values()].sort((a, b) => b.remainingSeats - a.remainingSeats || b.applications - a.applications || a.department.localeCompare(b.department));
   }
 
   async getRecruiterWorkload(organizationId: string, user?: AuthUser, query: ReportOverviewQueryDto = {}): Promise<RecruiterWorkload[]> {
@@ -1781,9 +1828,21 @@ export class ReportsService {
    */
   async getByEntity(organizationId: string, query: ReportOverviewQueryDto, user?: AuthUser): Promise<EntityReport[]> {
     const range = this.resolveRange(query);
-    const visibility = user && this.accessControl
-      ? await this.accessControl.getApplicationVisibilityWhere(user)
-      : { organizationId };
+    const [roleVisibility, vacancyVisibility] = user && this.accessControl
+      ? await Promise.all([
+          this.accessControl.getApplicationVisibilityWhere(user),
+          this.accessControl.getVacancyVisibilityWhere(user),
+        ])
+      : [{ organizationId }, { organizationId }];
+    const visibility: Prisma.ApplicationWhereInput = {
+      AND: [roleVisibility, {
+        organizationId,
+        vacancy: {
+          ...(query.departmentId ? { vacancyRequest: { departmentId: query.departmentId } } : {}),
+          ...(query.ownerId ? { primaryRecruiterId: query.ownerId } : {}),
+        },
+      }],
+    };
     const applicationWhere = this.applicationWhere(organizationId, range.from, range.to, query, visibility);
     const [branches, applications, joinedCases, vacancies] = await Promise.all([
       this.prisma.branch.findMany({
@@ -1808,7 +1867,7 @@ export class ReportsService {
         },
       }),
       this.prisma.vacancy.findMany({
-        where: { organizationId, ...(query.branchId ? { branchId: query.branchId } : {}) },
+        where: this.reportVacancyWhere(organizationId, query, vacancyVisibility),
         select: { branchId: true, status: true, approvedHeadcount: true, joinedHeadcount: true },
       }),
     ]);
@@ -1866,6 +1925,19 @@ export class ReportsService {
       row.timeToFillDays = days.length === 0 ? null : Math.max(0, Math.round(days.reduce((a, b) => a + b, 0) / days.length));
     }
     return [...rows.values()];
+  }
+
+  private reportVacancyWhere(organizationId: string, query: ReportOverviewQueryDto, visibility: Prisma.VacancyWhereInput): Prisma.VacancyWhereInput {
+    const owner = query.ownerId ?? query.recruiterId;
+    return {
+      organizationId,
+      AND: [visibility],
+      ...(query.vacancyId ? { id: query.vacancyId } : {}),
+      ...(query.branchId ? { branchId: query.branchId } : {}),
+      ...(query.positionId ? { positionId: query.positionId } : {}),
+      ...(query.departmentId ? { vacancyRequest: { departmentId: query.departmentId } } : {}),
+      ...(owner ? { primaryRecruiterId: owner } : {}),
+    };
   }
 
   /** Meeting notes 2026-11-25 (item 5): a branchId filter never replaces the access scope. */

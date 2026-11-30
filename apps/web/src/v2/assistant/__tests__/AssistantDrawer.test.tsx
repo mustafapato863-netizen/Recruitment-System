@@ -6,15 +6,10 @@ import { axeViolations } from '../../../components/v2/__tests__/axe';
 
 const getApi = vi.fn();
 const postApi = vi.fn();
-const openGuide = vi.fn();
 
 vi.mock('../../../api/client', () => ({
   getApi: (p: string) => getApi(p),
   postApi: (p: string, b?: unknown) => postApi(p, b),
-}));
-
-vi.mock('../../../quickguide', () => ({
-  useQuickGuide: () => ({ openGuide }),
 }));
 
 import { AssistantDrawer } from '../AssistantDrawer';
@@ -47,7 +42,6 @@ function renderDrawer(props: Partial<React.ComponentProps<typeof AssistantDrawer
 beforeEach(() => {
   getApi.mockReset();
   postApi.mockReset();
-  openGuide.mockReset();
 });
 
 afterEach(() => {
@@ -133,17 +127,15 @@ describe('AssistantDrawer', () => {
     expect(await screen.findByText('/vacancy-requests')).toBeInTheDocument();
   });
 
-  it('closes on Escape and switches cleanly to Page Guide', async () => {
+  it('closes on Escape and keeps help in the assistant', async () => {
     getApi.mockResolvedValue({ seat: 'admin', mode: 'grounded-fallback', prompts: [] });
     const u = userEvent.setup();
     const { onClose } = renderDrawer({ seat: 'admin' });
 
     await screen.findByRole('dialog', { name: 'RecruitFlow Guide Assistant' });
-    await u.click(screen.getByRole('button', { name: 'Page Guide' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(openGuide).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Page Guide' })).not.toBeInTheDocument();
 
     await u.keyboard('{Escape}');
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });

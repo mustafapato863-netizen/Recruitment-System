@@ -255,7 +255,7 @@ export interface OperationalReportsFilter {
   vacancyId?: string | null;
 }
 
-function buildQuery(filters: OperationalReportsFilter): string {
+export function buildOperationalReportQuery(filters: OperationalReportsFilter): string {
   const qs = new URLSearchParams();
   if (filters.country) qs.set('country', filters.country);
   if (filters.month) qs.set('month', filters.month);
@@ -296,7 +296,7 @@ export function OperationalReportsPanel({
   const [exportError, setExportError] = useState<string | null>(null);
 
   const tab = activeTab ?? localTab;
-  const queryStr = buildQuery(tab === 'monthly' ? filters : { ...filters, country: null });
+  const queryStr = buildOperationalReportQuery(tab === 'monthly' ? filters : { ...filters, country: null });
 
   const selectTab = (nextTab: 'monthly' | 'vacancy' | 'activity', nextOpen = true) => {
     if (activeTab === undefined) setTab(nextTab);

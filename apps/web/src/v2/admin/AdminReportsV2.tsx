@@ -29,6 +29,7 @@ import '../pages/team.css';
 import './admin.css';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { OperationalReportsPanel } from '../components/OperationalReportsPanel';
+import { DepartmentHiringReport } from '../components/DepartmentHiringReport';
 
 const shift = (m: string, n: number) => {
   const d = new Date(`${m}-15T12:00:00Z`);
@@ -211,8 +212,10 @@ export function AdminReportsV2() {
   };
 
   const allJobs = useMemo(() => (jobsState.kind === 'ready' ? jobsState.data : []), [jobsState]);
-  const sites = useMemo(() => [...new Set(allJobs.map((j) => j.site).filter(Boolean) as string[])].sort(), [allJobs]);
-  const jobs = allJobs.filter((j) => site === 'all' || j.site === site).sort((a, b) => a.title.localeCompare(b.title));
+  const sites = useMemo(() => new Map(allJobs.flatMap((job) => job.siteId && job.site ? [[job.siteId, job.site] as const] : [])
+    .sort((a, b) => a[1].localeCompare(b[1]))), [allJobs]);
+  const siteName = sites.get(site) ?? 'All sites';
+  const jobs = allJobs.filter((j) => site === 'all' || j.siteId === site).sort((a, b) => a.title.localeCompare(b.title));
   const overriding = allJobs.find((j) => j.id === params.get('override')) ?? null;
   const stages = stagesState.kind === 'ready' ? stagesState.data : null;
   const max = Math.max(1, ...(stages ?? []).map((s) => s.count));
@@ -225,7 +228,7 @@ export function AdminReportsV2() {
 
   const exportCsv = () => {
     if (!anyReady) return;
-    const siteScopeLabel = site === 'all' ? 'All sites' : site;
+    const siteScopeLabel = siteName;
     const teamCompleteness =
       teamState.kind === 'ready'
         ? teamState.data.partial
@@ -381,9 +384,9 @@ export function AdminReportsV2() {
           </div>
           <SelectV2 label="Site filter" fieldClassName="rf2-sr-label" value={site} onChange={(e) => setSite(e.target.value)}>
             <option value="all">Open jobs site: All</option>
-            {sites.map((s) => (
-              <option key={s} value={s}>
-                Open jobs site: {s}
+            {[...sites].map(([id, name]) => (
+              <option key={id} value={id}>
+                Open jobs site: {name}
               </option>
             ))}
           </SelectV2>
@@ -395,7 +398,7 @@ export function AdminReportsV2() {
           <span className="rf2-admin-kpi__copy">
             <span className="rf2-admin-kpi__value">{jobsState.kind === 'ready' ? jobs.length : '—'}</span>
             <span className="rf2-admin-kpi__label">Open jobs</span>
-            <span className="rf2-admin-kpi__sub">Site: {site === 'all' ? 'All sites' : site}</span>
+            <span className="rf2-admin-kpi__sub">Site: {siteName}</span>
           </span>
         </li>
         <li className="rf2-admin-kpi">
@@ -433,6 +436,7 @@ export function AdminReportsV2() {
         </p>
       ) : null}
 
+      <DepartmentHiringReport filters={{ month, branchId: site !== 'all' ? site : null }} refresh={stagesAttempt} showJobLinks={false} />
       <section className="rf2-panel rf2-admin__card" aria-labelledby="oj-h" tabIndex={0}>
         <div className="rf2-row-between rf2-admin__head">
           <h2 id="oj-h" className="rf2-jtable__name">
@@ -440,7 +444,7 @@ export function AdminReportsV2() {
           </h2>
           <span className="rf2-jtable__sub">
             {jobsState.kind === 'ready' ? `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ` : ''}
-            Live snapshot today · Site: {site === 'all' ? 'All' : site}
+            Live snapshot today · Site: {siteName}
           </span>
         </div>
         {jobsState.kind === 'loading' ? <SkeletonV2 lines={4} label="Loading open jobs…" /> : null}

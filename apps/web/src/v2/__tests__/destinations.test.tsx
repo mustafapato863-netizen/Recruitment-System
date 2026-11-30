@@ -5,9 +5,6 @@ import type { UserProfile } from '@recruitflow/contracts';
 import { authorizedLanding, canOpenRoute, routeActor, v2Redirect, SEAT_HOME } from '../destinations';
 
 vi.mock('../../api/client', () => ({ getApi: vi.fn().mockResolvedValue({ unreadCount: 0 }) }));
-vi.mock('../../quickguide', () => ({
-  QuickGuideProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>, QuickGuideModal: () => null, useQuickGuide: () => ({ openGuide: vi.fn() }),
-}));
 import { AppShellV2 } from '../../components/v2/shell/AppShellV2';
 import { ThemeProvider } from '../../theme/ThemeContext';
 import type { Seat } from '../seat';

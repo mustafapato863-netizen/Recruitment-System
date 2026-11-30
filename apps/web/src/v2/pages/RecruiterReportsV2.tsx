@@ -22,8 +22,10 @@ import {
   type StatusTone,
 } from '../../components/v2';
 import { cairoMonth, monthLabel } from '../api/myResult';
+import { cairoToday } from '../api/jobs';
 import { withReturnTo } from '../returnTarget';
 import { OperationalReportsPanel } from '../components/OperationalReportsPanel';
+import { DepartmentHiringReport } from '../components/DepartmentHiringReport';
 import './jobs.css';
 import './reports-v2.css';
 
@@ -295,6 +297,14 @@ export function RecruiterReportsV2() {
 
   const month = hasExplicitMonth ? (params.get('month') as string) : currentMonth;
   const jobFilter = params.get('job')?.trim() || '';
+  const reportFilters = useMemo(() => {
+    const filters = { vacancyId: jobFilter || null };
+    if (periodMode === 'month') return { ...filters, month };
+    const to = cairoToday();
+    const days = periodMode === '7d' ? 6 : periodMode === '90d' ? 89 : 29;
+    const from = new Date(Date.parse(`${to}T12:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+    return { ...filters, from, to };
+  }, [jobFilter, month, periodMode]);
   const stageFilter = params.get('stage')?.trim() || '';
   const sourceFilter = params.get('source')?.trim() || '';
   const drillJob = params.get('drillJob')?.trim() || '';
@@ -306,7 +316,7 @@ export function RecruiterReportsV2() {
 
   const [state, setState] = useState<
     | { kind: 'loading' }
-    | { kind: 'ready'; data: ReportOverview }
+    | { kind: 'ready'; data: ReportOverview; filters: typeof reportFilters }
     | { kind: 'forbidden' }
     | { kind: 'error'; message: string }
   >({ kind: 'loading' });
@@ -331,20 +341,11 @@ export function RecruiterReportsV2() {
     let live = true;
     setState({ kind: 'loading' });
     const q = new URLSearchParams();
-    if (periodMode === 'month') {
-      q.set('month', month);
-    } else {
-      const toDate = new Date();
-      const days = periodMode === '7d' ? 6 : periodMode === '90d' ? 89 : 29;
-      const fromDate = new Date(toDate.getTime() - days * 86_400_000);
-      q.set('from', fromDate.toISOString().slice(0, 10));
-      q.set('to', toDate.toISOString().slice(0, 10));
-    }
-    if (jobFilter) q.set('vacancyId', jobFilter);
+    for (const [name, value] of Object.entries(reportFilters)) if (value) q.set(name, value);
 
     getApi<ReportOverview>(`/reports/overview?${q.toString()}`)
       .then((data) => {
-        if (live) setState({ kind: 'ready', data });
+        if (live) setState({ kind: 'ready', data, filters: reportFilters });
       })
       .catch((e: { statusCode?: number; message?: string }) => {
         if (!live) return;
@@ -366,7 +367,7 @@ export function RecruiterReportsV2() {
     return () => {
       live = false;
     };
-  }, [periodMode, month, jobFilter, attempt]);
+  }, [reportFilters, attempt]);
 
   const jobOptions = useMemo(() => {
     if (state.kind !== 'ready') return [];
@@ -527,14 +528,11 @@ export function RecruiterReportsV2() {
         />
       ) : null}
 
-      {state.kind === 'ready' ? (
-        <OperationalReportsPanel
-          defaultOpen={false}
-          filters={{
-            from: state.data.range?.from?.slice(0, 10) ?? null,
-            to: state.data.range?.to?.slice(0, 10) ?? null,
-          }}
-        />
+      {state.kind === 'ready' && state.filters === reportFilters ? (
+        <>
+          <DepartmentHiringReport filters={reportFilters} refresh={attempt} />
+          <OperationalReportsPanel defaultOpen={false} filters={reportFilters} />
+        </>
       ) : null}
     </div>
   );

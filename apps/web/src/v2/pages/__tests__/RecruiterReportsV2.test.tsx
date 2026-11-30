@@ -24,12 +24,6 @@ vi.mock('../../../api/client', async () => {
   };
 });
 
-vi.mock('../../../quickguide', () => ({
-  QuickGuideProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  QuickGuideModal: () => null,
-  useQuickGuide: () => ({ openGuide: vi.fn() }),
-}));
-
 const employeeUser: UserProfile = {
   id: 'u-rec',
   email: 'recruiter@sgh.test',
@@ -385,6 +379,30 @@ describe('RecruiterReportsV2 — single-page recruitment analytics dashboard', (
     api.getApi.mockRejectedValueOnce(new ApiError(403, 'Forbidden'));
     renderReports('/reports');
     expect(await screen.findByText('Your role does not include reports.')).toBeInTheDocument();
+  });
+
+  it('passes the report filters to department hiring and shows the selected department jobs', async () => {
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/reports/overview')) return makeOverview();
+      if (path.startsWith('/reports/hiring-by-department')) return [
+        { key: 'dept-1', departmentId: 'dept-1', department: 'Clinical Services', target: 5, openJobs: 1, remainingSeats: 2,
+          applications: 0, joined: 0, jobs: [{ id: 'vac-1', title: 'Registered Nurse', code: 'VAC-101', site: 'Dubai',
+            status: 'Open', remainingSeats: 2, applications: 0, joined: 0 }] },
+        { key: 'dept-2', departmentId: 'dept-2', department: 'IT', target: 5, openJobs: 0, remainingSeats: 0,
+          applications: 4, joined: 2, jobs: [] },
+      ];
+      return [];
+    });
+    const user = userEvent.setup();
+    renderReports('/reports?period=month&month=2026-10&job=vac-1');
+    const report = within(await screen.findByRole('region', { name: 'Hiring by department' }));
+    expect(api.getApi).toHaveBeenCalledWith('/reports/hiring-by-department?month=2026-10&vacancyId=vac-1', undefined);
+    await user.selectOptions(await report.findByLabelText('Show departments'), 'no-applications');
+    expect(report.queryByRole('button', { name: 'IT' })).not.toBeInTheDocument();
+    await user.click(report.getByRole('button', { name: 'Clinical Services' }));
+    const jobs = report.getByRole('table', { name: 'Clinical Services jobs' });
+    expect(within(jobs).getByRole('link', { name: 'Registered Nurse' })).toHaveAttribute('href', expect.stringContaining('/vacancies/vac-1'));
+    expect(jobs).toHaveTextContent('Dubai');
   });
 
   // Meeting notes 2026-11-25 (item 5): per-entity (per-branch) report section.

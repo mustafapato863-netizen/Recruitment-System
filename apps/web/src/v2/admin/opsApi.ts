@@ -29,12 +29,12 @@ const list = <T,>(r: T[] | { data: T[] } | null | undefined): T[] => (Array.isAr
 const enc = encodeURIComponent;
 const ACTIVE = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire'];
 
-export interface OrgJob { id: string; title: string; site: string | null; owner: string | null; status: JobStatus | null; seats: { filled: number; target: number }; dueDate: string | null; active: number | null; redacted: boolean }
+export interface OrgJob { id: string; title: string; site: string | null; siteId: string | null; owner: string | null; status: JobStatus | null; seats: { filled: number; target: number }; dueDate: string | null; active: number | null; redacted: boolean }
 export async function fetchOrgJobs(): Promise<OrgJob[]> {
   const r = stripPay(await fetchAllPages<JobWorkQueueItem | RedactedJob>('/vacancies/work-queue'));
   return r.map((j) => (isRedactedJob(j)
-    ? { id: j.id, title: j.title, site: j.site?.name ?? null, owner: null, status: null, seats: j.seats, dueDate: null, active: null, redacted: true }
-    : { id: j.id, title: j.title, site: j.branch?.name ?? null, owner: j.owner?.displayName ?? null, status: j.status, seats: { filled: j.headcount.joined, target: j.headcount.approved }, dueDate: j.dueDate ?? null,
+    ? { id: j.id, title: j.title, site: j.site?.name ?? null, siteId: j.site?.id ?? null, owner: null, status: null, seats: j.seats, dueDate: null, active: null, redacted: true }
+    : { id: j.id, title: j.title, site: j.branch?.name ?? null, siteId: j.branch?.id ?? null, owner: j.owner?.displayName ?? null, status: j.status, seats: { filled: j.headcount.joined, target: j.headcount.approved }, dueDate: j.dueDate ?? null,
         active: ACTIVE.reduce((n, s) => n + (j.pipelineCounts?.[s] ?? 0), 0), redacted: false }))
     .filter((j) => j.status !== 'Closed' && j.status !== 'Filled');
 }
