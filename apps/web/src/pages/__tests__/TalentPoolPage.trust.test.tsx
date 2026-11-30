@@ -117,6 +117,21 @@ describe('TalentPoolPage match trust', () => {
     expect(context).toHaveTextContent('Seats not specified');
     expect(within(await row('Alpha')).getByRole('img', { name: '— Requirements needed' })).toBeInTheDocument();
     expect(within(context).getByRole('button', { name: 'Add / Edit skills' })).toBeEnabled();
+    const beta = within(await row('Beta'));
+    expect(beta.getByRole('group', { name: 'Candidate profile skills' })).toHaveTextContent('SQL');
+    expect(beta.queryByText(/Matched skills/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Candidate match tiers' })).not.toBeInTheDocument();
+  });
+
+  it('uses approved headcount and job details from the vacancy record', async () => {
+    api.fetchVacancyList.mockResolvedValue({ full: [{ ...job, approvedHeadcount: 1, location: null,
+      branch: { id: 'site-1', name: 'Offshore' }, jobSummary: null, description: 'Maintain secure networks.' }], redacted: [] });
+    mount();
+    await row('Alpha');
+    const context = screen.getByRole('region', { name: 'Target job specification' });
+    expect(within(context).getByText('1 seat')).toBeInTheDocument();
+    expect(context).toHaveTextContent('Offshore');
+    expect(context).toHaveTextContent('Maintain secure networks.');
   });
 
   it('keeps short license requirements verbatim', async () => {
@@ -357,7 +372,7 @@ describe('TalentPoolPage match trust', () => {
     });
 
     expect(screen.queryByText(/Stale Procedure/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Python Toolkit/)).toBeInTheDocument();
+    expect(screen.getByText(/Not in the active skill library: Python Toolkit/)).toBeInTheDocument();
     expect(screen.getByLabelText('Job to match against')).toHaveValue('v2');
   });
 

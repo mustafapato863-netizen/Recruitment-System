@@ -15,7 +15,7 @@ import { useToast } from '../../components/ui/ToastContext';
 import { CandidateFitScorecard } from '../../components/candidate/CandidateFitScorecard';
 import { EditPositionRequirementsModal } from '../../components/vacancy/EditPositionRequirementsModal';
 import { calculateCandidateFitScore, type CriteriaBreakdown } from '@recruitflow/validation';
-import type { Candidate, TalentPoolItem, Vacancy } from '@recruitflow/contracts';
+import type { Candidate, JdCriteriaDefinition, TalentPoolItem, Vacancy } from '@recruitflow/contracts';
 import { formatSkillLabel } from '../drawers/skillFormat';
 import {
   fetchPoolMemberIdsSafe, fetchPoolsSafe, SaveToPoolModal, TalentPoolsWorkspacePanel,
@@ -57,7 +57,7 @@ interface ServerCandidateMatch {
 
 interface ServerJobMatch {
   vacancyId: string;
-  requiredCount: number;
+  requiredSkills: string[];
   unmappedRequiredSkills: string[];
   byCandidateId: Record<string, ServerCandidateMatch>;
 }
@@ -67,16 +67,20 @@ interface MatchSkillsVacancy {
   id: string;
   title?: string | null;
   position?: { id?: string; title?: string; code?: string } | null;
+  branch?: Vacancy['branch'];
   positionId?: string;
   vacancyCode?: string;
   status?: string;
   department?: string | null;
   location?: string | null;
   openings?: number | null;
+  approvedHeadcount?: number | null;
   requiredSkills?: string[] | null;
+  jdCriteria?: JdCriteriaDefinition | null;
   minExperienceYears?: number | null;
   qualifications?: string | null;
   jobSummary?: string | null;
+  description?: string | null;
   openedAt?: string | null;
   redacted?: boolean;
   siteName?: string | null;
@@ -231,7 +235,8 @@ function parseSuggestions(raw: unknown, vacancyId: string): ServerJobMatch | nul
       addable: typeof item.addable === 'boolean' ? item.addable : (alreadyOnJob ? false : null),
     };
   }
-  return { vacancyId, requiredCount: raw.requiredSkills.length, unmappedRequiredSkills, byCandidateId };
+  const requiredSkills = skillNames(raw.requiredSkills);
+  return { vacancyId, requiredSkills, unmappedRequiredSkills, byCandidateId };
 }
 
 function applyServerMatch(
@@ -241,7 +246,7 @@ function applyServerMatch(
   activeRequiredSkills: string[],
 ): ScoredBenchCandidate {
   if (!server || server.vacancyId !== vacancyId) return row;
-  const totalRequiredCount = server.requiredCount + server.unmappedRequiredSkills.length;
+  const totalRequiredCount = server.requiredSkills.length + server.unmappedRequiredSkills.length;
   const match = server.byCandidateId[row.candidate.id];
   if (!match) {
     return {
@@ -287,42 +292,34 @@ function getGaugeMeta(score: number): { label: string; tone: 'excellent' | 'stro
 }
 
 function MatchRingGauge({ score, mode }: { score: number; mode: RingMode }) {
-  const hideScore = mode === 'needs-requirements' || mode === 'no-job' || mode === 'unavailable';
-  const meta = mode === 'unavailable'
-    ? { label: 'Match unavailable', tone: 'low' as const, color: '#94a3b8' }
-    : mode === 'needs-requirements' || mode === 'no-job'
-      ? {
-          label: mode === 'no-job' ? 'No requirements' : 'Requirements needed',
-          tone: 'low' as const,
-          color: '#94a3b8',
-        }
-      : mode === 'no-evidence'
-        ? { label: 'No evidence found', tone: 'low' as const, color: '#dc2626' }
-        : getGaugeMeta(score);
+  const unavailable = mode === 'unavailable' || mode === 'needs-requirements' || mode === 'no-job';
+  if (unavailable) {
+    const label = mode === 'unavailable' ? 'Match unavailable' : mode === 'no-job' ? 'No requirements' : 'Requirements needed';
+    return <span className="rf2-ms__unscored" role="img" aria-label={`— ${label}`}><AlertCircle aria-hidden="true" />{label}</span>;
+  }
+  const meta = mode === 'no-evidence' ? { label: 'No evidence found', tone: 'low' as const, color: '#dc2626' } : getGaugeMeta(score);
   const radius = 23;
   const circumference = 2 * Math.PI * radius;
-  const clamped = hideScore ? 0 : Math.max(0, Math.min(100, score));
+  const clamped = Math.max(0, Math.min(100, score));
   const dashOffset = circumference - (clamped / 100) * circumference;
-  const valueText = hideScore ? '—' : `${clamped}%`;
+  const valueText = `${clamped}%`;
 
   return (
     <div className="rf2-ms__gauge" role="img" aria-label={`${valueText} ${meta.label}`}>
       <div className="rf2-ms__gauge-ring">
         <svg className="rf2-ms__gauge-svg" viewBox="0 0 56 56" aria-hidden="true">
           <circle cx="28" cy="28" r={radius} stroke="rgba(148, 163, 184, 0.22)" strokeWidth="4.5" fill="none" />
-          {hideScore ? null : (
-            <circle
-              cx="28"
-              cy="28"
-              r={radius}
-              stroke={meta.color}
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              fill="none"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-            />
-          )}
+          <circle
+            cx="28"
+            cy="28"
+            r={radius}
+            stroke={meta.color}
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            fill="none"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+          />
         </svg>
         <span className="rf2-ms__gauge-pct">{valueText}</span>
       </div>
@@ -636,13 +633,21 @@ export function TalentPoolPage() {
   }, [vacancies, selectedVacancyId]);
 
   const activeRequiredSkills = useMemo(() => {
-    return (selectedVacancy?.requiredSkills || []).map((skill) => skill.trim()).filter(Boolean);
-  }, [selectedVacancy]);
+    if (!selectedVacancy || selectedVacancy.redacted) return [];
+    if (serverJobMatch?.vacancyId === selectedVacancy.id) {
+      return [...serverJobMatch.requiredSkills, ...serverJobMatch.unmappedRequiredSkills];
+    }
+    const configured = selectedVacancy.jdCriteria?.mustHaveSkills?.map((skill) => skill.name);
+    return (configured?.length ? configured : selectedVacancy.requiredSkills ?? []).map((skill) => skill.trim()).filter(Boolean);
+  }, [selectedVacancy, serverJobMatch]);
+  const skillMatchReady = Boolean(selectedVacancy) && !selectedVacancy?.redacted && activeRequiredSkills.length > 0;
+  const canFilterByMatch = skillMatchReady && !suggestionsError;
+  const visibleTier = canFilterByMatch ? tierFilter : 'all';
+  const visibleSort = !canFilterByMatch && sortBy === 'best' ? 'name' : sortBy;
 
   const scoredCandidates: ScoredBenchCandidate[] = useMemo(() => {
     if (benchCandidates.length === 0) return [];
 
-    const skillMatchReady = Boolean(selectedVacancy) && !selectedVacancy?.redacted && activeRequiredSkills.length > 0;
     const requirementsInput = skillMatchReady
       ? {
           requiredSkills: activeRequiredSkills,
@@ -716,7 +721,7 @@ export function TalentPoolPage() {
       ))
       .map((row) => applyLocalPipeline(row, pipelineMembership, selectedVacancyId))
       .sort((a, b) => b.displayScore - a.displayScore);
-  }, [benchCandidates, selectedVacancy, activeRequiredSkills, serverJobMatch, selectedVacancyId, pipelineMembership, suggestionsError]);
+  }, [benchCandidates, selectedVacancy, activeRequiredSkills, skillMatchReady, serverJobMatch, selectedVacancyId, pipelineMembership, suggestionsError]);
 
   const distinctLocations = useMemo(() => {
     return Array.from(new Set(benchCandidates.map((c) => c.location).filter((loc): loc is string => Boolean(loc))));
@@ -755,28 +760,28 @@ export function TalentPoolPage() {
       const matchesAvail = !availFilter || item.availability === availFilter;
 
       const matchesTier =
-        tierFilter === 'all' ||
+        visibleTier === 'all' ||
         (!item.scoreState && (
-          (tierFilter === 'best' && item.displayScore >= 85) ||
-          (tierFilter === 'good' && item.displayScore >= 75 && item.displayScore < 85) ||
-          (tierFilter === 'potential' && item.displayScore >= 60 && item.displayScore < 75) ||
-          (tierFilter === 'low' && item.displayScore < 60)
+          (visibleTier === 'best' && item.displayScore >= 85) ||
+          (visibleTier === 'good' && item.displayScore >= 75 && item.displayScore < 85) ||
+          (visibleTier === 'potential' && item.displayScore >= 60 && item.displayScore < 75) ||
+          (visibleTier === 'low' && item.displayScore < 60)
         ));
       const matchesPool = !poolFilterId || !poolMemberIds || poolMemberIds.has(c.id);
 
       return matchesSearch && matchesLoc && matchesExp && matchesAvail && matchesTier && matchesPool;
     });
 
-    if (sortBy === 'exp') {
+    if (visibleSort === 'exp') {
       return [...list].sort((a, b) => (b.candidate.experienceYears ?? 0) - (a.candidate.experienceYears ?? 0));
     }
-    if (sortBy === 'name') {
+    if (visibleSort === 'name') {
       return [...list].sort((a, b) =>
         `${a.candidate.firstName} ${a.candidate.lastName}`.localeCompare(`${b.candidate.firstName} ${b.candidate.lastName}`),
       );
     }
     return list;
-  }, [scoredCandidates, benchSearch, locationFilter, expFilter, availFilter, tierFilter, sortBy, poolFilterId, poolMemberIds]);
+  }, [scoredCandidates, benchSearch, locationFilter, expFilter, availFilter, visibleTier, visibleSort, poolFilterId, poolMemberIds]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCandidates.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -964,26 +969,24 @@ export function TalentPoolPage() {
 
   const unmappedRequiredSkills = serverJobMatch?.vacancyId === selectedVacancyId ? serverJobMatch.unmappedRequiredSkills : [];
   const jobIsRedacted = Boolean(selectedVacancy?.redacted);
-  const skillMatchReady = Boolean(selectedVacancy) && !jobIsRedacted && activeRequiredSkills.length > 0;
   const jobTitle = selectedVacancy?.title || selectedVacancy?.position?.title || (jobIsRedacted ? 'Restricted job' : 'No job selected');
   const jobCode = selectedVacancy?.vacancyCode || '—';
   const jobLocation = jobIsRedacted
     ? (selectedVacancy?.location || 'Restricted location')
-    : (selectedVacancy?.location || 'Location not specified');
+    : (selectedVacancy?.location || selectedVacancy?.branch?.name || 'Location not specified');
   const jobDept = jobIsRedacted
     ? 'Restricted access'
     : (selectedVacancy?.department || 'Department not specified');
-  const jobSeats = selectedVacancy?.openings ?? null;
-  const jobSummary = jobIsRedacted
-    ? 'Restricted access'
-    : (selectedVacancy?.jobSummary || 'No job description provided.');
+  const jobSeats = selectedVacancy?.approvedHeadcount ?? selectedVacancy?.openings ?? selectedVacancy?.targetSeats ?? null;
+  const jobDescription = selectedVacancy?.jobSummary?.trim() || selectedVacancy?.description?.trim();
+  const jobSummary = jobIsRedacted ? 'Restricted access' : jobDescription || 'No job description provided.';
   const openedAt = selectedVacancy?.openedAt ? new Date(selectedVacancy.openedAt) : null;
   const postedLabel = jobIsRedacted
     ? 'Restricted access'
     : openedAt && !Number.isNaN(openedAt.getTime())
       ? `Posted ${openedAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
       : 'Posted date not specified';
-  const seatsLabel = jobSeats != null ? `${jobSeats} seats` : 'Seats not specified';
+  const seatsLabel = jobSeats != null ? `${jobSeats} ${jobSeats === 1 ? 'seat' : 'seats'}` : 'Seats not specified';
   const pipelineBlocked = !selectedVacancy || jobIsRedacted || activeRequiredSkills.length === 0;
   const jobNotAccepting = Boolean(selectedVacancy) && !ACCEPTING_APPLICATION_STATUSES.has(selectedVacancy?.status ?? '');
   const compareCountOk = selectedIds.length >= 2 && selectedIds.length <= 4;
@@ -1235,21 +1238,16 @@ export function TalentPoolPage() {
                 <FileText aria-hidden="true" />
                 <span>Job description</span>
               </span>
-              {selectedVacancy ? (
+              {selectedVacancy && !jobIsRedacted ? (
                 <Link className="rf2-ms__desc-link" to={`/vacancies/${encodeURIComponent(selectedVacancy.id)}`}>
-                  <span>View full description</span>
+                  <span>Open job</span>
                   <ExternalLink className="rf2-ms__desc-icon" aria-hidden="true" />
                 </Link>
-              ) : (
-                <Link className="rf2-ms__desc-link" to="/vacancies">
-                  <span>View full description</span>
-                  <ExternalLink className="rf2-ms__desc-icon" aria-hidden="true" />
-                </Link>
-              )}
+              ) : null}
             </div>
             <p
               className="rf2-ms__desc-text"
-              data-empty={!selectedVacancy?.jobSummary || jobIsRedacted ? 'true' : undefined}
+              data-empty={!jobDescription || jobIsRedacted ? 'true' : undefined}
             >
               {jobSummary}
             </p>
@@ -1351,16 +1349,16 @@ export function TalentPoolPage() {
           <span className="rf2-ms__sort-label">Sort by</span>
           <div className="rf2-ms__filter-box">
             <span className="rf2-ms__filter-label" aria-hidden="true">
-              {sortBy === 'exp' ? 'Experience: High to low' : sortBy === 'name' ? 'Name: A–Z' : 'Best match'}
+              {visibleSort === 'exp' ? 'Experience: High to low' : visibleSort === 'name' ? 'Name: A–Z' : 'Best match'}
             </span>
             <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
             <select
               aria-label="Sort candidates"
-              value={sortBy}
+              value={visibleSort}
               onChange={(e) => setSortBy(e.target.value as 'best' | 'exp' | 'name')}
               className="rf2-ms__native-select"
             >
-              <option value="best">Best match</option>
+              {canFilterByMatch ? <option value="best">Best match</option> : null}
               <option value="exp">Experience: High to low</option>
               <option value="name">Name: A–Z</option>
             </select>
@@ -1369,7 +1367,7 @@ export function TalentPoolPage() {
       </div>
 
       {/* Match Tier Tabs */}
-      <div ref={listTopRef} className="rf2-ms__tabs" role="tablist" aria-label="Candidate match tiers">
+      {canFilterByMatch ? <div ref={listTopRef} className="rf2-ms__tabs" role="tablist" aria-label="Candidate match tiers">
         <button
           type="button"
           role="tab"
@@ -1415,7 +1413,7 @@ export function TalentPoolPage() {
         >
           Low match ({tierCounts.low})
         </button>
-      </div>
+      </div> : <div ref={listTopRef} className="rf2-ms__candidate-count">All candidates ({tierCounts.all})</div>}
 
       {selectedIds.length > 0 ? (
         <div className="rf2-ms__toolbar" role="region" aria-label="Selected candidates">
@@ -1478,6 +1476,8 @@ export function TalentPoolPage() {
               const initials = ((candidate.firstName?.[0] || 'C') + (candidate.lastName?.[0] || 'D')).toUpperCase();
               const tone = AVATAR_TONES[(pageStartIndex + index) % AVATAR_TONES.length];
               const totalSkillsCount = matchedSkills.length + missingSkills.length;
+              const showMatchDetails = skillMatchReady && scoreState === undefined;
+              const profileSkills = (candidate.skills ?? []).filter(Boolean).slice(0, 4);
               const skillChips = evidenceSnippets.length > 0
                 ? evidenceSnippets
                 : matchedSkills.map((skill) => ({ skill, snippets: [] as string[] }));
@@ -1485,7 +1485,7 @@ export function TalentPoolPage() {
 
             return (
               <article key={candidate.id} className="rf2-ms__card">
-                <div className="rf2-ms__card-row">
+                <div className="rf2-ms__card-row" data-unscored={!showMatchDetails || undefined}>
                   {/* Column 1: Checkbox + Avatar + Candidate Info */}
                   <div className="rf2-ms__cand-col">
                     <input
@@ -1506,7 +1506,7 @@ export function TalentPoolPage() {
                         </span>
                         <span className="rf2-ms__cand-meta-bit">
                           <BriefcaseBusiness aria-hidden="true" />
-                          <span>{candidate.experienceYears != null ? `${candidate.experienceYears} years` : 'Experience not specified'}</span>
+                          <span>{candidate.experienceYears != null ? `${candidate.experienceYears} ${candidate.experienceYears === 1 ? 'year' : 'years'}` : 'Experience not specified'}</span>
                         </span>
                         <span className="rf2-ms__avail-pill" data-tone={availability}>
                           {availabilityLabel(availability)}
@@ -1522,9 +1522,16 @@ export function TalentPoolPage() {
                   />
 
                   {/* Column 3: Matched & Missing Skills */}
-                  <div className="rf2-ms__skills-col" role="group" aria-label="Matched and missing skills">
-                    {scoreState === 'unavailable' ? (
-                      <p>Server skill match is unavailable.</p>
+                  <div className="rf2-ms__skills-col" role="group" aria-label={showMatchDetails ? 'Matched and missing skills' : 'Candidate profile skills'}>
+                    {!showMatchDetails ? (
+                      <>
+                        <span className="rf2-ms__skill-group-label">Profile skills</span>
+                        {profileSkills.length > 0 ? (
+                          <div className="rf2-ms__skill-chips">
+                            {profileSkills.map((skill, i) => <span key={`${skill}-${i}`} className="rf2-ms__skill-chip">{formatSkillLabel(skill)}</span>)}
+                          </div>
+                        ) : <span className="rf2-ms__cand-role">No skills recorded</span>}
+                      </>
                     ) : (
                       <>
                     <span className="rf2-ms__skill-group-label">
@@ -1587,7 +1594,7 @@ export function TalentPoolPage() {
                           className="rf2-ms__btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
                           onClick={() => setFastTrackTarget({ candidate, fit })}
                           disabled={addDisabled}
-                          title={jobNotAccepting ? 'Job is not accepting new applications' : undefined}
+                          title={jobNotAccepting ? 'Job is not accepting new applications' : pipelineBlocked ? 'Choose an accessible job with required skills' : undefined}
                         >
                           <PlusCircle aria-hidden="true" />
                           <span>Add to pipeline</span>
@@ -1602,7 +1609,7 @@ export function TalentPoolPage() {
                         <span>Save to pool</span>
                       </button>
                     </div>
-                    <button
+                    {showMatchDetails ? <button
                       type="button"
                       className="rf2-ms__more-btn"
                       aria-label={isExpanded ? `Hide fit details for ${fullName}` : `Show fit details for ${fullName}`}
@@ -1610,11 +1617,11 @@ export function TalentPoolPage() {
                       onClick={() => setExpandedCandidateId(isExpanded ? null : candidate.id)}
                     >
                       <MoreVertical aria-hidden="true" />
-                    </button>
+                    </button> : null}
                   </div>
                 </div>
 
-                {isExpanded ? (
+                {isExpanded && showMatchDetails ? (
                   <div className="rf2-ms__expanded">
                     <CandidateFitScorecard variant="full" breakdown={fit} />
                   </div>

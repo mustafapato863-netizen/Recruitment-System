@@ -835,6 +835,34 @@
   min-width: 0;
 }
 
+.rf2-ms__candidate-count {
+  padding: 6px 2px;
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  color: var(--rf2-ink);
+}
+
+.rf2-ms__unscored {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  color: var(--rf2-muted);
+  font-size: var(--rf2-text-caption);
+  line-height: 1.35;
+}
+
+.rf2-ms__unscored svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--rf2-action);
+}
+
+.rf2-ms__card-row[data-unscored] .rf2-ms__actions-col {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .rf2-ms__cand-col {
   display: flex;
   align-items: center;

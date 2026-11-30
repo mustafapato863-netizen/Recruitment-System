@@ -155,6 +155,9 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     renderCompare();
     expect(await screen.findAllByText('Requirements needed')).not.toHaveLength(0);
     expect(screen.queryByText('0% (0/0 evidenced)')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open job requirements' })).toHaveAttribute('href', `/sourcing-match?vacancyId=${JOB_ID}`);
+    expect(screen.getByRole('button', { name: 'Shortlist selected candidate' })).toBeDisabled();
+    for (const button of screen.getAllByRole('button', { name: 'Move to pipeline' })) expect(button).toBeDisabled();
   });
 
   it('shows a retryable error state when loading fails and never falls back to fake sample data', async () => {

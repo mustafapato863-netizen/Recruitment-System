@@ -70,6 +70,16 @@ describe('extractCandidateFromText', () => {
     expect(extracted.email).toBe('johndoe@example.com');
   });
 
+  it('uses a software developer headline without treating it as the employer', () => {
+    const header = 'Mariam Nabil\nSoftware Developer | Cairo, Egypt\nmariam@example.com';
+    const withoutEmployer = extractCandidateFromText(`${header}\nSkills\nC#, SQL`, 'Mariam_Nabil_CV.pdf');
+    expect(withoutEmployer.title).toBe('Software Developer');
+    expect(withoutEmployer.currentCompany).toBeUndefined();
+
+    const withEmployer = extractCandidateFromText(`${header}\nWork Experience:\nSoftware Developer | Nile Health Systems | 2022 – Present`, 'Mariam_Nabil_CV.pdf');
+    expect(withEmployer.currentCompany).toBe('Nile Health Systems');
+  });
+
   it('keeps job titles out of names and filename fallbacks', () => {
     const resumeWithTitleInHeader = `
       Data Analyst
@@ -192,6 +202,14 @@ describe('extractCandidateFromText', () => {
 });
 
 describe('CV skill extraction', () => {
+  it('removes isolated fragments and normalizes specific skills without changing named credentials', () => {
+    const cv = `Technical Skills: ASP.NET Core MVC, Basic SOAP, Familiarity, Agile/Scrum, Basic EMR Exposure, Input, Validation, Input Validation, Basic Life Support
+Professional Experience:
+Worked on ASP.NET Core and authentication.`;
+    expect(extractResumeSkills(cv)).toEqual([
+      'ASP.NET Core MVC', 'SOAP', 'Agile', 'Scrum', 'EMR', 'Input Validation', 'Basic Life Support',
+    ]);
+  });
   it('extracts grouped and inline skills without counting headings or casing variants twice', () => {
     const cvText = [
       'Worked with Microsoft SQL Server.',
