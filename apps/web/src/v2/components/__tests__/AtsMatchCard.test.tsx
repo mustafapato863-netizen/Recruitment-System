@@ -118,4 +118,36 @@ describe('AtsMatchCard', () => {
     await user.click(screen.getByRole('button', { name: /Suggest Other Open Roles/i }));
     expect(onSuggest).toHaveBeenCalledTimes(1);
   });
+
+  it('shows neutral unconfigured state instead of false 0% Low Fit when JD has no ATS criteria', async () => {
+    atsApi.fetchApplicationAts.mockResolvedValueOnce({
+      ...mockResult,
+      atsScore: 0,
+      atsKnockoutPass: true,
+      breakdown: {
+        ...mockResult.breakdown,
+        mustHaveSkillsPassed: true,
+        mustHaveMatchedCount: 0,
+        mustHaveTotalCount: 0,
+        niceToHaveMatchedCount: 0,
+        niceToHaveTotalCount: 0,
+        knockoutsPassed: true,
+        knockoutFailures: [],
+        manualReviewRequired: [],
+        missingKeywords: [],
+        overallScore: 0,
+        semanticSkillMatchPct: 0,
+        experienceMatch: { actualYears: null, requiredYears: 0, passed: null },
+        skillBreakdown: [],
+      },
+    });
+
+    render(<AtsMatchCard applicationId="app-100" />);
+
+    expect(await screen.findByText('Not scored — No JD criteria')).toBeInTheDocument();
+    expect(screen.getByText(/No structured JD criteria configured yet/i)).toBeInTheDocument();
+    expect(screen.getAllByText('None configured')).toHaveLength(2);
+    expect(screen.queryByText(/Low Fit/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/100% matched/i)).not.toBeInTheDocument();
+  });
 });

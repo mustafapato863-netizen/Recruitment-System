@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { usePageReturn, withInterviewReturnTo, withReturnTo } from '../returnTarget';
 import { useKeyboardListTriage } from '../useKeyboardListTriage';
-import { ArrowLeft, ArrowLeftRight, ArrowRight, BarChart3, Briefcase, CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Clock, Copy, Eye, FileSignature, FileText, Folder, Info, Pause, RotateCw, Search, Users, XCircle } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, ArrowRight, BarChart3, Briefcase, Building2, CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Clock, Copy, Eye, FileSignature, FileText, Folder, Info, MapPin, Pause, RotateCw, Search, ShieldCheck, Users, XCircle } from 'lucide-react';
 import { ButtonV2, DiscardChangesDialog, DrawerV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, TextareaV2, WorkspaceHeaderV2 } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import type { StatusTone } from '../../components/v2';
@@ -1383,22 +1383,30 @@ function ApprovalDecision({ approvalId, reqBox, people, onBack, onDone }: {
       {match ? (
         <div className="rf2-team__decide">
           <div>
-            <h2 className="rf2-team__h">{titleOf(match, reqBox.ctx)}</h2>
+            <div className="rf2-team__approval-head">
+              <span className="rf2-team__sum-icon" data-tone="info" aria-hidden="true"><ClipboardCheck /></span>
+              <div>
+                <h2 className="rf2-team__h">{titleOf(match, reqBox.ctx)}</h2>
+                <p className="rf2-jtable__sub">{match.requestCode} · Requested by {match.requesterName ?? 'Team'}</p>
+              </div>
+              <StatusChip tone="warning" label="Pending approval" />
+            </div>
             <dl className="rf2-decide__facts">
-              <dt>Job title</dt><dd>{titleOf(match, reqBox.ctx)}</dd>
-              <dt>Code</dt><dd>{match.requestCode}</dd>
-              <dt>Site</dt><dd>{siteOf(match, reqBox.ctx)}</dd>
-              <dt>Department</dt><dd>{deptOf(match, reqBox.ctx) ?? '—'}</dd>
-              <dt>Requested seats</dt><dd>{match.requestedHeadcount}</dd>
-              <dt>Primary recruiter</dt><dd>{ownerOf(match, people)}</dd>
-              <dt>Due date</dt><dd>{formatDue(dueOf(match))}</dd>
-              <dt>Justification</dt><dd>{match.justification?.trim() || '—'}</dd>
+              <div><dt><Briefcase aria-hidden="true" /> Job title</dt><dd>{titleOf(match, reqBox.ctx)}</dd></div>
+              <div><dt><FileText aria-hidden="true" /> Code</dt><dd>{match.requestCode}</dd></div>
+              <div><dt><MapPin aria-hidden="true" /> Site</dt><dd>{siteOf(match, reqBox.ctx)}</dd></div>
+              <div><dt><Building2 aria-hidden="true" /> Department</dt><dd>{deptOf(match, reqBox.ctx) ?? '—'}</dd></div>
+              <div><dt><Users aria-hidden="true" /> Requested seats</dt><dd>{match.requestedHeadcount}</dd></div>
+              <div><dt><Users aria-hidden="true" /> Primary recruiter</dt><dd>{ownerOf(match, people)}</dd></div>
+              <div><dt><CalendarDays aria-hidden="true" /> Due date</dt><dd>{formatDue(dueOf(match))}</dd></div>
+              <div><dt><FileSignature aria-hidden="true" /> Opening type</dt><dd>{match.openingType ?? 'New position'}{match.employmentType ? ` · ${match.employmentType}` : ''}</dd></div>
+              <div className="rf2-decide__fact-wide"><dt><Info aria-hidden="true" /> Justification</dt><dd>{match.justification?.trim() || '—'}</dd></div>
             </dl>
             <p className="rf2-jtable__sub">Draft → Submitted → Pending Approval</p>
             <ol className="rf2-team__timeline" aria-label="Status timeline">
-              <li>Draft</li>
-              <li>Submitted</li>
-              <li aria-current="step">Pending Approval</li>
+              <li><CircleCheck size={13} aria-hidden="true" /> Draft</li>
+              <li><CircleCheck size={13} aria-hidden="true" /> Submitted</li>
+              <li aria-current="step"><Clock size={13} aria-hidden="true" /> Pending Approval</li>
             </ol>
             <details className="rf2-tres__method">
               <summary>Audit history</summary>
@@ -1444,7 +1452,11 @@ function DecisionBox({ comment, commentError, confirming, busy, formError, disab
   const trimmed = comment.trim();
   return (
     <div className="rf2-team__decide-side">
-      <h2 className="rf2-team__h">Decision</h2>
+      <div className="rf2-team__decide-head">
+        <span className="rf2-team__sum-icon" data-tone="info" aria-hidden="true"><ShieldCheck /></span>
+        <h2 className="rf2-team__h">Decision</h2>
+      </div>
+      <p className="rf2-jtable__sub">Approve to authorize hiring, return to request edits, or decline to close this requisition.</p>
       {formError ? <p className="rf2-form-error" role="alert">{formError}</p> : null}
       <TextareaV2 label="Reason / comment" required={confirming === 'changes' || confirming === 'decline'} rows={3} value={comment} disabled={disabled} error={commentError ?? undefined} hint="Required for return or decline (at least 3 characters). Optional for approve." onChange={(e) => onComment(e.target.value)} />
       {copy ? (
@@ -1460,8 +1472,8 @@ function DecisionBox({ comment, commentError, confirming, busy, formError, disab
       ) : (
         <div className="rf2-team__decide-actions">
           <ButtonV2 disabled={disabled} icon={<CircleCheck />} onClick={() => onStart('approve')}>Approve</ButtonV2>
-          <ButtonV2 kind="secondary" disabled={disabled} onClick={() => onStart('changes')}>Return for changes</ButtonV2>
-          <ButtonV2 kind="danger" disabled={disabled} onClick={() => onStart('decline')}>Decline</ButtonV2>
+          <ButtonV2 kind="secondary" disabled={disabled} icon={<ArrowLeftRight />} onClick={() => onStart('changes')}>Return for changes</ButtonV2>
+          <ButtonV2 kind="danger" disabled={disabled} icon={<XCircle />} onClick={() => onStart('decline')}>Decline</ButtonV2>
         </div>
       )}
     </div>

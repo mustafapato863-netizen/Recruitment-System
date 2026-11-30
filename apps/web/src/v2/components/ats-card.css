@@ -1,9 +1,7 @@
 .rf2-ats-card {
   display: flex;
   flex-direction: column;
-  gap: var(--rf2-space-3);
-  margin-top: var(--rf2-space-4);
-  border-left: 3px solid var(--rf2-action);
+  gap: var(--rf2-space-2);
 }
 
 .rf2-ats-card__loading {
@@ -27,27 +25,30 @@
 
 .rf2-ats-card__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--rf2-space-2);
+  gap: var(--rf2-space-1-5);
 }
 
 .rf2-ats-card__title-group {
   display: flex;
   align-items: center;
-  gap: var(--rf2-space-2);
+  gap: var(--rf2-space-1-5);
 }
 
 .rf2-ats-card__icon {
   color: var(--rf2-action);
   width: 18px;
   height: 18px;
+  flex: none;
 }
 
 .rf2-ats-card__alert {
   display: flex;
-  gap: var(--rf2-space-3);
-  padding: var(--rf2-space-3);
+  align-items: flex-start;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
   border-radius: var(--rf2-radius-control);
   font-size: var(--rf2-text-label);
   line-height: var(--rf2-leading-label);
@@ -55,46 +56,65 @@
 
 .rf2-ats-card__alert--warning {
   background: var(--rf2-warning-tint);
-  border: 1px solid var(--rf2-warning);
+  color: var(--rf2-ink);
+}
+
+.rf2-ats-card__alert--info {
+  background: var(--rf2-info-tint);
   color: var(--rf2-ink);
 }
 
 .rf2-ats-card__alert--success {
   background: var(--rf2-success-tint);
-  border: 1px solid var(--rf2-success);
   color: var(--rf2-ink);
 }
 
 .rf2-ats-card__alert-icon {
   flex-shrink: 0;
+  width: 18px;
+  height: 18px;
   margin-top: 2px;
 }
 
+.rf2-ats-card__alert--info .rf2-ats-card__alert-icon {
+  color: var(--rf2-action);
+}
+
+.rf2-ats-card__alert--success .rf2-ats-card__alert-icon {
+  color: var(--rf2-success);
+}
+
+.rf2-ats-card__alert--warning .rf2-ats-card__alert-icon {
+  color: var(--rf2-warning);
+}
+
 .rf2-ats-card__alert-sub {
-  margin: 2px 0 4px 0;
-  color: inherit;
-  opacity: 0.9;
+  margin: 2px 0 0;
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-caption);
+  line-height: var(--rf2-leading-caption);
 }
 
 .rf2-ats-card__notice {
   font-size: var(--rf2-text-caption);
+  line-height: var(--rf2-leading-caption);
   margin: 0;
-  opacity: 0.8;
-  font-style: italic;
+  color: var(--rf2-muted);
 }
 
 .rf2-ats-card__stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: var(--rf2-space-2);
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--rf2-space-1-5);
 }
 
 .rf2-ats-card__stat-box {
   display: flex;
   flex-direction: column;
-  padding: var(--rf2-space-2) var(--rf2-space-3);
-  background: var(--rf2-card);
-  border: 1px solid var(--rf2-divider);
+  gap: 2px;
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+  background: var(--rf2-neutral-tint);
+  border: 0;
   border-radius: var(--rf2-radius-control);
 }
 

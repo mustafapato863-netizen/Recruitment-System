@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Calendar, Clock, AlertTriangle, Users, RotateCw, CheckCircle2, UserX } from 'lucide-react';
+import { Calendar, Clock, AlertTriangle, Users, RotateCw, CheckCircle2, ClipboardCheck, FileSignature, Search, ShieldCheck, UserX } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { InputV2 } from '../../components/v2/Field';
 import { getApi, ApiError } from '../../api/client';
@@ -206,6 +206,37 @@ export function JoiningV2() {
         </li>
       </ul>
 
+      <ol className="rf2-joining__steps" aria-label="Joining workflow guide">
+        <li>
+          <span className="rf2-joining__step-ico" aria-hidden="true"><FileSignature /></span>
+          <div>
+            <strong>1. Offer accepted</strong>
+            <span>Candidate enters pre-boarding with target start date</span>
+          </div>
+        </li>
+        <li>
+          <span className="rf2-joining__step-ico" aria-hidden="true"><ClipboardCheck /></span>
+          <div>
+            <strong>2. Pre-boarding &amp; licences</strong>
+            <span>Verify required SCFHS, background, and medical checks</span>
+          </div>
+        </li>
+        <li>
+          <span className="rf2-joining__step-ico" aria-hidden="true"><ShieldCheck /></span>
+          <div>
+            <strong>3. Final hiring approval</strong>
+            <span>Approved headcount and compliance sign-off completed</span>
+          </div>
+        </li>
+        <li>
+          <span className="rf2-joining__step-ico" aria-hidden="true"><CheckCircle2 /></span>
+          <div>
+            <strong>4. Record Day-One joining</strong>
+            <span>Confirm actual start date, postponed, or no-show status</span>
+          </div>
+        </li>
+      </ol>
+
       {forecast ? (
         <section className="rf2-panel rf2-joining__forecast" aria-labelledby="forecast-h">
           <header className="rf2-joining__forecast-head">
@@ -352,6 +383,7 @@ export function JoiningV2() {
               label="Search candidates"
               fieldClassName="rf2-jobs__search rf2-sr-label"
               placeholder="Search candidate, position or site…"
+              leadingIcon={<Search />}
               value={searchFilter}
               onChange={(e) => updateParams({ search: e.target.value || null })}
             />
@@ -414,26 +446,15 @@ export function JoiningV2() {
                       </span>
                     </td>
                     <td>
-                      <div style={{ minWidth: 120 }}>
+                      <div className="rf2-joining__progress">
                         <span className="text-xs font-medium">
                           {item.completedItems ?? 0}/{item.totalItems ?? 0} items
                         </span>
-                        <div
-                          style={{
-                            height: 6,
-                            background: 'var(--rf2-border-subtle, #e2e8f0)',
-                            borderRadius: 3,
-                            marginTop: 4,
-                            overflow: 'hidden',
-                          }}
-                        >
+                        <div className="rf2-joining__progress-track">
                           <div
-                            style={{
-                              height: '100%',
-                              width: `${item.checklistProgress ?? 0}%`,
-                              background: (item.checklistProgress ?? 0) === 100 ? 'var(--rf2-success, #16a34a)' : 'var(--rf2-action, #2563eb)',
-                              borderRadius: 3,
-                            }}
+                            className="rf2-joining__progress-fill"
+                            data-done={(item.checklistProgress ?? 0) === 100 || undefined}
+                            style={{ width: `${item.checklistProgress ?? 0}%` }}
                           />
                         </div>
                       </div>

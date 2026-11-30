@@ -63,16 +63,36 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
 
   const { atsScore, atsKnockoutPass, breakdown } = data;
   const manualReview = breakdown.manualReviewRequired ?? [];
-  const scoreTone = !atsKnockoutPass ? 'danger' : manualReview.length > 0 ? 'warning' : atsScore >= 70 ? 'success' : atsScore >= 50 ? 'warning' : 'danger';
+  const hasEvaluatedExp = breakdown.experienceMatch?.actualYears != null && breakdown.experienceMatch.requiredYears > 0;
+  const hasEvaluatedCriteria =
+    breakdown.mustHaveTotalCount > 0 ||
+    breakdown.niceToHaveTotalCount > 0 ||
+    hasEvaluatedExp ||
+    breakdown.knockoutFailures.length > 0 ||
+    atsScore > 0;
+
+  const scoreTone = !atsKnockoutPass
+    ? 'danger'
+    : manualReview.length > 0
+      ? 'warning'
+      : !hasEvaluatedCriteria
+        ? 'neutral'
+        : atsScore >= 70
+          ? 'success'
+          : atsScore >= 50
+            ? 'warning'
+            : 'danger';
   const scoreLabel = !atsKnockoutPass
     ? `${atsScore}% (Knockout Flagged)`
     : manualReview.length > 0
       ? `${atsScore}% — Provisional (review needed)`
-      : atsScore >= 70
-        ? `${atsScore}% — Strong Fit`
-        : atsScore >= 50
-          ? `${atsScore}% — Moderate Fit`
-          : `${atsScore}% — Low Fit`;
+      : !hasEvaluatedCriteria
+        ? 'Not scored — No JD criteria'
+        : atsScore >= 70
+          ? `${atsScore}% — Strong Fit`
+          : atsScore >= 50
+            ? `${atsScore}% — Moderate Fit`
+            : `${atsScore}% — Low Fit`;
 
   const skillsWithEvidence = breakdown.skillBreakdown.filter((s) => s.matched && s.evidenceSnippet);
 
@@ -110,6 +130,16 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
             <p className="rf2-ats-card__notice">No verified knockout failed, but unverified requirements are not marked as passed. This score is advisory only.</p>
           </div>
         </div>
+      ) : !hasEvaluatedCriteria ? (
+        <div className="rf2-ats-card__alert rf2-ats-card__alert--info" role="status">
+          <FileSearch className="rf2-ats-card__alert-icon" aria-hidden="true" />
+          <div>
+            <strong>No structured JD criteria configured yet</strong>
+            <p className="rf2-ats-card__alert-sub">
+              This vacancy has no required skills or tenure weights set for ATS scoring. Review screening notes and interview scorecards directly.
+            </p>
+          </div>
+        </div>
       ) : (
         <div className="rf2-ats-card__alert rf2-ats-card__alert--success" role="status">
           <CheckCircle2 className="rf2-ats-card__alert-icon" aria-hidden="true" />
@@ -128,7 +158,11 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
             {breakdown.mustHaveMatchedCount} / {breakdown.mustHaveTotalCount}
           </span>
           <span className="rf2-ats-card__stat-hint">
-            {breakdown.mustHaveSkillsPassed ? '100% matched' : `${breakdown.mustHaveTotalCount - breakdown.mustHaveMatchedCount} missing`}
+            {breakdown.mustHaveTotalCount === 0
+              ? 'None configured'
+              : breakdown.mustHaveSkillsPassed
+                ? '100% matched'
+                : `${breakdown.mustHaveTotalCount - breakdown.mustHaveMatchedCount} missing`}
           </span>
         </div>
 
@@ -137,7 +171,9 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
           <span className="rf2-ats-card__stat-val">
             {breakdown.niceToHaveMatchedCount} / {breakdown.niceToHaveTotalCount}
           </span>
-          <span className="rf2-ats-card__stat-hint">Preferred additions</span>
+          <span className="rf2-ats-card__stat-hint">
+            {breakdown.niceToHaveTotalCount === 0 ? 'None configured' : 'Preferred additions'}
+          </span>
         </div>
 
         <div className="rf2-ats-card__stat-box">

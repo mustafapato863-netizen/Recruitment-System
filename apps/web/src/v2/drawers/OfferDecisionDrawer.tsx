@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CircleCheck, Info, PencilLine, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
+import { Award, Briefcase, CalendarDays, CircleCheck, CircleDollarSign, Clock, FileText, Info, PencilLine, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, DrawerV2, initials, InputV2, SelectV2, StatusChip, TextareaV2 } from '../../components/v2';
 import {
   bandFor, bandPosition, CURRENCIES, currentVersion, decide, decisionError, defaultCurrency, loadDecision, money, payOf,
@@ -81,23 +81,28 @@ export function OfferDecisionDrawer({ offerId, ownerName, showPay, onClose, onDo
       dirty={Boolean(reason.trim())} discardBody="Discard your decision comment?">
       {offer && v ? (
         <div className="rf2-drawer-form rf2-decide">
+          <ol className="rf2-decide__steps" aria-label="Offer approval steps">
+            <li data-state="done"><CircleCheck aria-hidden="true" /> 1. Submitted by recruiter</li>
+            <li data-state={pending ? 'current' : 'done'} aria-current={pending ? 'step' : undefined}><Clock aria-hidden="true" /> 2. Manager review &amp; pay</li>
+            <li data-state={!pending && (v.status === 'Approved' || offer.status === 'Approved') ? 'done' : 'later'}><ShieldCheck aria-hidden="true" /> 3. Ready to send</li>
+          </ol>
           <div className="rf2-decide__by">
             <span className="rf2-avatar" aria-hidden="true">{initials(owner)}</span>
             <div><p className="rf2-jtable__name">Submitted by {owner}</p><p className="rf2-jtable__sub">{fmtWhen(v.createdAt)}</p></div>
-            {pending && waitingFor(v.createdAt) ? <StatusChip tone="neutral" label={waitingFor(v.createdAt)!} /> : <StatusChip tone="info" label={v.status ?? offer.status} />}
+            {pending && waitingFor(v.createdAt) ? <StatusChip tone="warning" label={waitingFor(v.createdAt)!} /> : <StatusChip tone="info" label={v.status ?? offer.status} />}
           </div>
           <dl className="rf2-decide__facts">
-            <dt>Job</dt><dd>{[offer.positionTitle, offer.location].filter(Boolean).join(' · ') || '—'}</dd>
-            <dt>Grade</dt><dd>{offer.grade?.name ?? 'No grade'}</dd>
-            <dt>Start date</dt><dd>{fmtDay(v.proposedJoiningDate)}</dd>
-            <dt>Contract</dt><dd>{v.contractType ?? '—'}</dd>
-            <dt>Probation</dt><dd>{v.probationPeriod ?? '—'}</dd>
+            <div><dt><Briefcase aria-hidden="true" /> Job</dt><dd>{[offer.positionTitle, offer.location].filter(Boolean).join(' · ') || '—'}</dd></div>
+            <div><dt><Award aria-hidden="true" /> Grade</dt><dd>{offer.grade?.name ?? 'No grade'}</dd></div>
+            <div><dt><CalendarDays aria-hidden="true" /> Start date</dt><dd>{fmtDay(v.proposedJoiningDate)}</dd></div>
+            <div><dt><FileText aria-hidden="true" /> Contract</dt><dd>{v.contractType ?? '—'}</dd></div>
+            <div><dt><Clock aria-hidden="true" /> Probation</dt><dd>{v.probationPeriod ?? '—'}</dd></div>
           </dl>
           {showPay ? (
             <>
               {form ? (
                 <fieldset className="rf2-decide__payform" disabled={!pending}>
-                  <legend className="rf2-field__label">Pay (set by you on Approve)</legend>
+                  <legend className="rf2-field__label"><CircleDollarSign aria-hidden="true" /> Pay (set by you on Approve)</legend>
                   {err?.field === 'pay' && err.text && !fieldError(err.inline, 'basePay', 'currency') ? <p className="rf2-form-error" role="alert" ref={(el) => el?.scrollIntoView?.({ block: 'nearest' })} data-testid="decision-error">{err.text}</p> : null}
                   {pay?.mixed ? <p className="rf2-jtable__sub">The version mixes currencies; pick one.</p> : null}
                   <div className="rf2-req__row">
@@ -117,6 +122,12 @@ export function OfferDecisionDrawer({ offerId, ownerName, showPay, onClose, onDo
                     <ButtonV2 kind="tertiary" size="sm" icon={<Plus />} onClick={() => setForm({ ...form, allowances: [...form.allowances, { name: '', amount: '' }] })}>Add allowance</ButtonV2>
                     <p className="rf2-jtable__sub">Allowances {money(allowTotal, form.currency)} / month · not counted in the band</p>
                   </div>
+                  {baseNum !== null && baseNum > 0 ? (
+                    <div className="rf2-decide__package-total">
+                      <span><CircleDollarSign aria-hidden="true" /> Total monthly package</span>
+                      <strong>{money(baseNum + allowTotal, form.currency)}</strong>
+                    </div>
+                  ) : null}
                 </fieldset>
               ) : null}
               <BandPanel band={shownBand} grade={offer.grade?.name ?? null} amount={amount} pos={shownPos} code={err?.code} bandsListed={state.kind === 'ready' && state.bands !== null} />

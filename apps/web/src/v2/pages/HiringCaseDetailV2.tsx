@@ -10,6 +10,7 @@ import { Button } from '../../components/ui/Button';
 import { ActivityTimeline } from '../../components/ui/ActivityTimeline';
 import { ProgressBar } from '../../components/ui/ProgressBar';
 import { StatusBadge } from '../../components/StatusBadge';
+import { CalendarCheck, CheckCircle2, ClipboardCheck, ShieldCheck } from 'lucide-react';
 import { Icon, type IconName } from '../../components/Icon';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ListSkeleton } from '../../components/ui/Skeleton';
@@ -518,6 +519,28 @@ export function HiringCasePage() {
           Verify required items before submitting for approval.
         </Alert>
       )}
+
+      <ol className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label="Joining case steps">
+        {[
+          { label: '1. Pre-hire checks', state: hiringCase.status === 'Pending Compliance' ? (isReady ? 'done' : 'current') : 'done', icon: ClipboardCheck },
+          { label: '2. Final approval', state: hiringCase.status === 'Pending Compliance' ? 'later' : hiringCase.status === 'Pending Final Approval' ? 'current' : 'done', icon: ShieldCheck },
+          { label: '3. Joining readiness', state: hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed' ? 'current' : hiringCase.status === 'Joined' ? 'done' : 'later', icon: CalendarCheck },
+          { label: '4. Joined on file', state: hiringCase.status === 'Joined' ? 'done' : 'later', icon: CheckCircle2 },
+        ].map((step) => {
+          const StepIcon = step.icon;
+          const toneCls = step.state === 'done'
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+            : step.state === 'current'
+              ? 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300'
+              : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400';
+          return (
+            <li key={step.label} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${toneCls}`}>
+              <StepIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{step.label}</span>
+            </li>
+          );
+        })}
+      </ol>
 
       <div className="mb-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900">
         <div>

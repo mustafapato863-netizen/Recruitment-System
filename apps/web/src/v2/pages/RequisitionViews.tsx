@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Copy } from 'lucide-react';
+import { ArrowLeft, Briefcase, Building2, CalendarDays, CheckCircle2, CircleDollarSign, ClipboardList, Clock, Copy, FileText, Globe2, MapPin, ShieldCheck, Target, Users } from 'lucide-react';
 import { ButtonV2, DiscardChangesDialog, InputV2, SelectV2, StatusChip, TabsV2, TextareaV2 } from '../../components/v2';
 import { RequisitionNationalities } from '../drawers/RequisitionNationalities';
 import {
@@ -507,23 +507,35 @@ export function RequisitionDetailView({ current, ctx, people, me = null, go }: R
       <ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => go(null)}>Back to requisitions</ButtonV2>
       <div className="rf2-req__hero">
         <div className="rf2-req__who">
-          <h2>{title}</h2>
-          <StatusChip tone={STATUS_TONE[current.status]} label={statusText(current.status)} />
+          <div className="rf2-req__hero-title">
+            <span className="rf2-reqs__tile" data-tone="info" aria-hidden="true"><ClipboardList /></span>
+            <div>
+              <h2>{title}</h2>
+              <p className="rf2-jtable__sub">{current.requestCode} · {siteOf(current, ctx)}</p>
+            </div>
+            <StatusChip tone={STATUS_TONE[current.status]} label={statusText(current.status)} />
+          </div>
+          <ol className="rf2-decide__steps rf2-decide__steps--4" aria-label="Requisition lifecycle">
+            <li data-state={current.status === 'Draft' ? 'current' : 'done'}><FileText aria-hidden="true" /> 1. Draft</li>
+            <li data-state={current.status === 'Pending Approval' ? 'current' : current.status === 'Draft' || current.status === 'Changes Requested' ? 'later' : 'done'}><Clock aria-hidden="true" /> 2. Approval</li>
+            <li data-state={current.status === 'Approved' || current.status === 'Converted to Vacancy' ? 'done' : 'later'}><ShieldCheck aria-hidden="true" /> 3. Approved</li>
+            <li data-state={current.status === 'Converted to Vacancy' ? 'done' : 'later'}><CheckCircle2 aria-hidden="true" /> 4. Live job</li>
+          </ol>
           <dl className="rf2-req__facts">
-            <div><dt>ID</dt><dd>{current.requestCode}</dd></div>
-            <div><dt>Site</dt><dd>{siteOf(current, ctx)}</dd></div>
-            <div><dt>Requested seats</dt><dd>{total} requested seats</dd></div>
-            <div><dt>Fill progress</dt><dd>{fillLabel}</dd></div>
-            <div><dt>Due</dt><dd>{formatDue(due)}</dd></div>
-            <div><dt>Primary recruiter</dt><dd>{ownerOf(current, people)}</dd></div>
-            <div><dt>Target</dt><dd>{targetLabel}</dd></div>
+            <div><dt><FileText aria-hidden="true" /> ID</dt><dd>{current.requestCode}</dd></div>
+            <div><dt><MapPin aria-hidden="true" /> Site</dt><dd>{siteOf(current, ctx)}</dd></div>
+            <div><dt><Users aria-hidden="true" /> Requested seats</dt><dd>{total} requested seats</dd></div>
+            <div><dt><Target aria-hidden="true" /> Fill progress</dt><dd>{fillLabel}</dd></div>
+            <div><dt><CalendarDays aria-hidden="true" /> Due</dt><dd>{formatDue(due)}</dd></div>
+            <div><dt><Users aria-hidden="true" /> Primary recruiter</dt><dd>{ownerOf(current, people)}</dd></div>
+            <div><dt><CheckCircle2 aria-hidden="true" /> Target</dt><dd>{targetLabel}</dd></div>
             {/* Meeting notes 2026-11-25 (items 1–2): approvers see the opening kind, hiring type, reason and preference. */}
-            <div><dt>Opening type</dt><dd>{current.openingType ?? 'New position'}</dd></div>
-            {current.openingType === 'Replacement' && current.replacedEmployee ? <div><dt>Replaces</dt><dd>{current.replacedEmployee.name}</dd></div> : null}
-            <div><dt>Employment type</dt><dd>{current.employmentType ?? '—'}</dd></div>
-            <div><dt>Opening reason</dt><dd>{current.reason ?? '—'}</dd></div>
-            <div><dt>Salary range</dt><dd>{formatSalaryRange(current)}</dd></div>
-            <div><dt>Nationality preference</dt><dd>{(current.nationalityPreference ?? []).length ? current.nationalityPreference!.join(', ') : 'None — soft preference only'}</dd></div>
+            <div><dt><Briefcase aria-hidden="true" /> Opening type</dt><dd>{current.openingType ?? 'New position'}</dd></div>
+            {current.openingType === 'Replacement' && current.replacedEmployee ? <div><dt><Users aria-hidden="true" /> Replaces</dt><dd>{current.replacedEmployee.name}</dd></div> : null}
+            <div><dt><Building2 aria-hidden="true" /> Employment type</dt><dd>{current.employmentType ?? '—'}</dd></div>
+            <div><dt><ClipboardList aria-hidden="true" /> Opening reason</dt><dd>{current.reason ?? '—'}</dd></div>
+            <div><dt><CircleDollarSign aria-hidden="true" /> Salary range</dt><dd>{formatSalaryRange(current)}</dd></div>
+            <div><dt><Globe2 aria-hidden="true" /> Nationality preference</dt><dd>{(current.nationalityPreference ?? []).length ? current.nationalityPreference!.join(', ') : 'None — soft preference only'}</dd></div>
           </dl>
         </div>
         <div className="rf2-req__actions">

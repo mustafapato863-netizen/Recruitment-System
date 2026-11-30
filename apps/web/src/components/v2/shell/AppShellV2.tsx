@@ -314,23 +314,25 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
       <a className="rf2-skip-link" href="#rf2-main">Skip to main content</a>
       {topNav ? null : (
       <aside className="rf2-shell__sidebar" id={sidebarId}>
-        <div className="rf2-brand">
-          <Link to={homeTo} className="rf2-brand__home" aria-label={`RecruitFlow, ${user.organizationName || 'Saudi German Health'}`}>
-            <span className="rf2-brand__mark" aria-hidden="true"><SghHeartIcon size={30} /></span>
-            <span className="rf2-brand__text">
-              <span className="rf2-brand__name">RecruitFlow</span>
-              <span className="rf2-brand__sub">{user.organizationName || 'Saudi German Health'}</span>
-            </span>
-          </Link>
-          <button type="button" className="rf2-collapse" hidden={narrow} aria-controls={sidebarId} aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleCollapsed}>
-            {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
-          </button>
+        <div className="rf2-shell__sidebar-inner">
+          <div className="rf2-brand">
+            <Link to={homeTo} className="rf2-brand__home" aria-label={`RecruitFlow, ${user.organizationName || 'Saudi German Health'}`}>
+              <span className="rf2-brand__mark" aria-hidden="true"><SghHeartIcon size={30} /></span>
+              <span className="rf2-brand__text">
+                <span className="rf2-brand__name">RecruitFlow</span>
+                <span className="rf2-brand__sub">{user.organizationName || 'Saudi German Health'}</span>
+              </span>
+            </Link>
+            <button type="button" className="rf2-collapse" hidden={narrow} aria-controls={sidebarId} aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleCollapsed}>
+              {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+            </button>
+          </div>
+          <p className="rf2-shell__heading" id={headingId}>{config.heading}</p>
+          <nav aria-labelledby={headingId} className="rf2-shell__nav">
+            {navLinks}
+          </nav>
         </div>
-        <p className="rf2-shell__heading" id={headingId}>{config.heading}</p>
-        <nav aria-labelledby={headingId} className="rf2-shell__nav">
-          {navLinks}
-        </nav>
       </aside>
       )}
       <div className="rf2-shell__main">

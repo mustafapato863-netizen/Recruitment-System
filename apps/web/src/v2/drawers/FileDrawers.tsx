@@ -679,18 +679,22 @@ function ExistingOfferView({ file, offer, onClose, params }: { file: Application
     <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${version?.versionNumber ?? 1}`} title={`Draft offer — ${candidateName(app)}`}
       primaryAction={<Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={action.to}>{action.label}</Link>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2>}>
-      <div className="rf2-drawer-form">
-        <p><StatusChip tone={chip.tone} label={chip.label} /> {offer.offerCode}</p>
-        <ul className="rf2-approvals" aria-label="Approvals">
-          {(version?.approvals ?? []).map((approval) => <li key={approval.id}>{approval.approverName ?? 'Offer approver'} · {approval.status}{approval.comment ? ` · “${approval.comment}”` : ''}</li>)}
-          {!version?.approvals?.length ? <li>Offer approver · Pending</li> : null}
-        </ul>
-        <dl className="rf2-terms">
-          <dt>Start date</dt><dd>{version?.proposedJoiningDate?.slice(0, 10) ?? '—'}</dd>
-          <dt>Contract</dt><dd>{version?.contractType ?? '—'}</dd>
-          <dt>Probation</dt><dd>{version?.probationPeriod ?? '—'}</dd>
-          <dt>Work location</dt><dd>{version?.workLocation ?? '—'}</dd>
-        </dl>
+      <div className="rf2-drawer-form rf2-stage-form">
+        <StageFormSection headingLevel={2} title="Offer status & approvals" icon={FileSignature}>
+          <p><StatusChip tone={chip.tone} label={chip.label} /> <strong>{offer.offerCode}</strong></p>
+          <ul className="rf2-approvals" aria-label="Approvals">
+            {(version?.approvals ?? []).map((approval) => <li key={approval.id}>{approval.approverName ?? 'Offer approver'} · {approval.status}{approval.comment ? ` · “${approval.comment}”` : ''}</li>)}
+            {!version?.approvals?.length ? <li>Offer approver · Pending</li> : null}
+          </ul>
+        </StageFormSection>
+        <StageFormSection headingLevel={2} title="Offer details" icon={CalendarClock} tone="neutral">
+          <dl className="rf2-terms">
+            <dt>Start date</dt><dd>{version?.proposedJoiningDate?.slice(0, 10) ?? '—'}</dd>
+            <dt>Contract</dt><dd>{version?.contractType ?? '—'}</dd>
+            <dt>Probation</dt><dd>{version?.probationPeriod ?? '—'}</dd>
+            <dt>Work location</dt><dd>{version?.workLocation ?? '—'}</dd>
+          </dl>
+        </StageFormSection>
         <PayNote />
       </div>
     </ApplicationStagePage>
@@ -803,17 +807,21 @@ export function WaitingDrawer({ file, onClose, onDone, params }: DrawerProps) {
         : sent ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={drawerSearch(params, 'answer')}>Record candidate answer</Link>
         : <ButtonV2 onClick={onClose}>Back to the file</ButtonV2>}
       secondaryAction={back || unsentDraft || sent ? <ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2> : undefined}>
-      <div className="rf2-drawer-form">
-        <p><StatusChip tone={chip.tone} label={chip.label} /> {offer?.offerCode}</p>
-        <ul className="rf2-approvals" aria-label="Approvals">
-          {(v?.approvals ?? []).map((a) => <li key={a.id}>{a.approverName ?? 'Offer approver'} · {a.status}{a.comment ? ` · “${a.comment}”` : ''}</li>)}
-          {!v?.approvals?.length && !unsentDraft ? <li>Offer approver · Pending</li> : null}
-        </ul>
-        <dl className="rf2-terms">
-          <dt>Start date</dt><dd>{v?.proposedJoiningDate?.slice(0, 10) ?? '—'}</dd>
-          <dt>Contract</dt><dd>{v?.contractType ?? '—'}</dd>
-          <dt>Probation</dt><dd>{v?.probationPeriod ?? '—'}</dd>
-        </dl>
+      <div className="rf2-drawer-form rf2-stage-form">
+        <StageFormSection headingLevel={2} title="Approval progress" icon={Clock} tone={back ? 'warning' : offer?.status === 'Approved' ? 'success' : 'info'}>
+          <p><StatusChip tone={chip.tone} label={chip.label} /> <strong>{offer?.offerCode}</strong></p>
+          <ul className="rf2-approvals" aria-label="Approvals">
+            {(v?.approvals ?? []).map((a) => <li key={a.id}>{a.approverName ?? 'Offer approver'} · {a.status}{a.comment ? ` · “${a.comment}”` : ''}</li>)}
+            {!v?.approvals?.length && !unsentDraft ? <li>Offer approver · Pending</li> : null}
+          </ul>
+        </StageFormSection>
+        <StageFormSection headingLevel={2} title="Submitted terms" icon={FileSignature} tone="neutral">
+          <dl className="rf2-terms">
+            <dt>Start date</dt><dd>{v?.proposedJoiningDate?.slice(0, 10) ?? '—'}</dd>
+            <dt>Contract</dt><dd>{v?.contractType ?? '—'}</dd>
+            <dt>Probation</dt><dd>{v?.probationPeriod ?? '—'}</dd>
+          </dl>
+        </StageFormSection>
         {back ? <Note tone="warning">The manager rejected v{v?.versionNumber}. The offer is back in Draft and the file stays in Offer. Change the terms and submit again.</Note>
           : unsentDraft ? <Note>This draft has not gone to the manager yet.</Note>
           : sent ? <Note>The offer is with the candidate. Record their answer when it arrives.</Note>
@@ -1136,6 +1144,20 @@ export function PreHireDrawer({ file, onDone }: DrawerProps) {
       primaryAction={primary}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onDone}>Close</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
+        <ol className="rf2-decide__steps rf2-decide__steps--4" aria-label="Pre-hire steps">
+          <li data-state={inOffer ? (gate.offerAccepted ? 'done' : 'current') : 'done'}>
+            <FileSignature aria-hidden="true" /> 1. Offer accepted
+          </li>
+          <li data-state={inOffer ? 'later' : allDone ? 'done' : 'current'}>
+            <ShieldCheck aria-hidden="true" /> 2. Checks ({checks.filter((c) => c.verified).length}/{checks.length})
+          </li>
+          <li data-state={awaiting || joined ? 'done' : waitingApproval ? 'current' : 'later'}>
+            <ClipboardCheck aria-hidden="true" /> 3. Final approval
+          </li>
+          <li data-state={joined ? 'done' : awaiting ? 'current' : 'later'}>
+            <CircleCheck aria-hidden="true" /> 4. Record joining
+          </li>
+        </ol>
         {partialNotice ? <Note tone="warning">{partialNotice}</Note> : null}
         {inOffer ? <ul className="rf2-gates" aria-label="Gate to Pre-hire"><Gate ok={gate.offerAccepted} unknown={gate.unknown.offer} label="The candidate accepted the offer" hint="record the answer first" /></ul> : null}
         {!checksKnown ? <Note tone="warning">Joining checks could not be checked. Verification and final approval stay off so a failed read is not treated as a job with no checks.</Note> : null}

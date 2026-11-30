@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, CalendarCheck, CheckCircle2, ClipboardCheck, Clock, ShieldCheck } from 'lucide-react';
 import { ButtonV2, DrawerV2, StatusChip } from '../../components/v2';
 import { InputV2, SelectV2 } from '../../components/v2/Field';
+import { StageFormSection } from './StageFormSection';
 import { patchApi, postApi, ApiError } from '../../api/client';
 import {
   joiningBlockerSentences,
@@ -129,6 +130,18 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
       onClose={onClose}
       >
       <form onSubmit={handleSubmit} className="rf2-stage-form">
+        <ol className="rf2-decide__steps" aria-label="Onboarding steps">
+          <li data-state={clearedCount === totalCount && totalCount > 0 ? 'done' : 'current'}>
+            <ClipboardCheck aria-hidden="true" /> 1. Checklist ({clearedCount}/{totalCount})
+          </li>
+          <li data-state={blockers.length === 0 ? 'done' : 'later'}>
+            <ShieldCheck aria-hidden="true" /> 2. Readiness gate
+          </li>
+          <li data-state={hiringCase.status === 'Joined' ? 'done' : 'current'}>
+            <CalendarCheck aria-hidden="true" /> 3. Day-One status
+          </li>
+        </ol>
+
         {error ? (
           <div className="rf2-stage-form__error" role="alert">
             <AlertTriangle aria-hidden="true" />
@@ -149,10 +162,7 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
           </div>
         ) : null}
 
-        <section className="rf2-stage-form__section">
-          <h3 className="rf2-stage-form__section-title">
-            Pre-boarding & Licensure Checklist ({clearedCount}/{totalCount})
-          </h3>
+        <StageFormSection headingLevel={3} title={`Pre-boarding & Licensure Checklist (${clearedCount}/${totalCount})`} icon={ClipboardCheck} tone={clearedCount === totalCount && totalCount > 0 ? 'success' : 'info'}>
           <p className="rf2-stage-form__hint">
             Review compliance and professional practice credentials before confirming day-one show.
           </p>
@@ -166,7 +176,11 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
                 return (
                   <li key={idx} className="rf2-stage-form__check-row">
                     <div className="rf2-stage-form__check-label">
-                      <span className="rf2-stage-form__check-name">{req.name || req.label || req.type || 'Requirement'}</span>
+                      <span className="rf2-stage-form__check-name">
+                        {cleared ? <CheckCircle2 size={15} aria-hidden="true" /> : <Clock size={15} aria-hidden="true" />}
+                        {' '}
+                        {req.name || req.label || req.type || 'Requirement'}
+                      </span>
                       {req.expiryDate ? (
                         <span className="rf2-stage-form__check-expiry">
                           Expires: {new Date(req.expiryDate).toLocaleDateString('en-GB')}
@@ -192,10 +206,9 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
               })}
             </ul>
           )}
-        </section>
+        </StageFormSection>
 
-        <section className="rf2-stage-form__section">
-          <h3 className="rf2-stage-form__section-title">Record Day-One Show Status</h3>
+        <StageFormSection headingLevel={3} title="Record Day-One Show Status" icon={CalendarCheck} tone="neutral">
           {/* Meeting notes 2026-11-25 (item 6): reporting cycle + targets status for the joiner. */}
           {hiringCase.reportingCycle ? (
             <p className="rf2-stage-form__hint">
@@ -240,7 +253,7 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
               />
             ) : null}
           </div>
-        </section>
+        </StageFormSection>
 
         <div className="rf2-stage-form__footer">
           <ButtonV2 kind="secondary" onClick={onClose} disabled={submitting}>
