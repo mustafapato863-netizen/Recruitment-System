@@ -5,6 +5,7 @@ import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, InputV2,
 import { getApi, postApi } from '../../api/client';
 import { parseJobDescriptionFile } from '../../utils/jdParser';
 import { domainError } from '../api/gates';
+import { RequisitionNationalities } from './RequisitionNationalities';
 import { jobReasons, OTHER_REASON } from '../api/jobs';
 import {
   activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, fetchOpeningReasons, formatDue, isEditable, reqError, requestRequisitionChanges, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
@@ -105,7 +106,7 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
   const [closeReasons, setCloseReasons] = useState<string[] | null>(null);
   // Meeting notes 2026-11-25 (items 1–2): opening-reason + nationality catalogs.
   const [openingReasons, setOpeningReasons] = useState<string[] | null>(null);
-  const [nationalities, setNationalities] = useState<string[] | null>(null);
+  const [nationalities, setNationalities] = useState<string[] | null>();
 
   // JD Extraction state
   const [extracting, setExtracting] = useState(false);
@@ -134,7 +135,7 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
   useEffect(() => {
     let live = true;
     fetchOpeningReasons().then((r) => live && setOpeningReasons(r?.length ? r : null)).catch(() => live && setOpeningReasons(null));
-    fetchNationalities().then((r) => live && setNationalities(r?.length ? r : null)).catch(() => live && setNationalities(null));
+    fetchNationalities().then((r) => live && setNationalities(r)).catch(() => live && setNationalities(null));
     return () => { live = false; };
   }, []);
   useEffect(() => {
@@ -753,19 +754,7 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
             <InputV2 label="Reason note" value={f.reasonNote} onChange={(e) => set('reasonNote')(e.target.value)} error={errs.reasonNote} disabled={ro} hint="Required when the reason is “Other”." />
           ) : null}
         </div>
-        {nationalities ? (
-          <fieldset className="rf2-req__nationalities" disabled={ro}>
-            <legend className="rf2-field__label">Nationality preference <span className="rf2-jtable__sub">(optional soft signal — never enters automated scoring)</span></legend>
-            <div className="rf2-req__nationalities-list">
-              {nationalities.map((n) => (
-                <label key={n} className="rf2-req__nationality">
-                  <input type="checkbox" checked={f.nationalityPreference.includes(n)} onChange={() => toggleNationality(n)} disabled={ro} />
-                  <span>{n}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : null}
+        <RequisitionNationalities options={nationalities} selected={f.nationalityPreference} onToggle={toggleNationality} readOnly={ro} />
         <div className="rf2-req__section-title">Compensation (Salary Range)</div>
         <div className="rf2-req__row">
           <SelectV2 label="Budget status" value={f.budgetStatus} onChange={(e) => set('budgetStatus')(e.target.value)} error={errs.budgetStatus} disabled={ro}

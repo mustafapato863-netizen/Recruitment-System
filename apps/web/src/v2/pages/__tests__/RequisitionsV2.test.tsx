@@ -224,6 +224,32 @@ describe('M1 requisitions list', () => {
 });
 
 describe('M03 requisition drawer', () => {
+  it('searches and saves multiple nationality preferences from one form section', async () => {
+    serve({ '/master-data/catalog/nationalities': [
+      { name: 'Egyptian', status: 'Active' }, { name: 'Saudi', status: 'Active' },
+    ] });
+    const u = userEvent.setup();
+    api.postApi.mockResolvedValue({ id: 'r-new' });
+    renderAt();
+    await u.click(await screen.findByRole('button', { name: 'New requisition' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'New requisition' }));
+    const choices = await drawer.findByRole('button', { name: 'Choose nationalities' });
+    expect(choices).toHaveAttribute('aria-expanded', 'false');
+    expect(drawer.getAllByLabelText('Minimum salary')).toHaveLength(1);
+    await u.click(choices);
+    const search = drawer.getByRole('searchbox', { name: 'Search nationalities' });
+    await u.type(search, 'egy');
+    expect(drawer.queryByRole('checkbox', { name: 'Saudi' })).not.toBeInTheDocument();
+    await u.click(drawer.getByRole('checkbox', { name: 'Egyptian' }));
+    await u.clear(search);
+    await u.click(drawer.getByRole('checkbox', { name: 'Saudi' }));
+    expect(drawer.getByRole('list', { name: 'Selected nationalities' })).toHaveTextContent('EgyptianSaudi');
+    await u.selectOptions(drawer.getByLabelText(/^Title/), 'p-payroll');
+    await u.selectOptions(drawer.getByLabelText(/^Site/), 'b-riyadh');
+    await u.click(drawer.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/vacancy-requests', expect.objectContaining({ nationalityPreference: ['Egyptian', 'Saudi'] })));
+  });
+
   it('B2F-5 new: incomplete draft can be saved (Ticket 01), Activate requires due date and creates then activates', async () => {
     const u = userEvent.setup();
     api.postApi.mockImplementation(async (p: string) => (p === '/vacancy-requests' ? { ...fx.requisitions[3], id: 'r-new' } : { request: { id: 'r-new', status: 'Converted to Vacancy' } }));

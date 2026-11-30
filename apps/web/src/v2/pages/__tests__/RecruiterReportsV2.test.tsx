@@ -428,6 +428,10 @@ describe('RecruiterReportsV2 — single-page recruitment analytics dashboard', (
     expect(within(table).getByText('15 days')).toBeInTheDocument();
     expect(within(table).getByText('Giza Branch')).toBeInTheDocument();
     expect(within(table).getByText('3 / 2')).toBeInTheDocument();
+    const branch = within(table).getByRole('row', { name: /Cairo Branch/ });
+    const pipeline = within(branch).getByRole('list', { name: 'Pipeline stages' });
+    expect(within(pipeline).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(pipeline).getByText('Applied').parentElement).toHaveTextContent('Applied4');
     expect(api.getApi).toHaveBeenCalledWith(expect.stringContaining('/reports/by-entity'), undefined);
   });
 });

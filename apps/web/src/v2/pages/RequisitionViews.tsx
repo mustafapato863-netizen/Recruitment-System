@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Copy } from 'lucide-react';
 import { ButtonV2, DiscardChangesDialog, InputV2, SelectV2, StatusChip, TabsV2, TextareaV2 } from '../../components/v2';
+import { RequisitionNationalities } from '../drawers/RequisitionNationalities';
 import {
   deptOf, dueOf, EMPLOYMENT_TYPES, fetchGrades, fetchNationalities, fetchOpeningReasons, formatDue, isEditable, OPENING_TYPES, ownerIdOf, ownerOf, reqError, SALARY_CURRENCIES, SALARY_PERIODS, siteOf, STATUS_LABEL, STATUS_TONE, titleOf, updateRequisition,
   type Grade, type Person, type ReqContext, type ReqFields, type ReqStatus, type Requisition,
@@ -106,12 +107,12 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
   const [f, setF] = useState(() => draftFrom(current));
   const [grades, setGrades] = useState<Grade[] | null>(null);
   const [openingReasons, setOpeningReasons] = useState<string[] | null>(null);
-  const [nationalities, setNationalities] = useState<string[] | null>(null);
+  const [nationalities, setNationalities] = useState<string[] | null>();
   useEffect(() => {
     let live = true;
     fetchGrades().then((g) => live && setGrades(g)).catch(() => undefined);
     fetchOpeningReasons().then((r) => live && setOpeningReasons(r?.length ? r : null)).catch(() => undefined);
-    fetchNationalities().then((n) => live && setNationalities(n?.length ? n : null)).catch(() => undefined);
+    fetchNationalities().then((n) => live && setNationalities(n)).catch(() => live && setNationalities(null));
     return () => { live = false; };
   }, []);
   const [errs, setErrs] = useState<EditErrs>({});
@@ -351,19 +352,7 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
                   <InputV2 label="Reason note" value={f.reasonNote} onChange={(event) => set('reasonNote')(event.target.value)} error={errs.reasonNote} />
                 ) : null}
               </div>
-              {nationalities ? (
-                <fieldset className="rf2-req__nationalities">
-                  <legend className="rf2-field__label">Nationality preference <span className="rf2-jtable__sub">(optional soft signal)</span></legend>
-                  <div className="rf2-req__nationalities-list">
-                    {nationalities.map((n) => (
-                      <label key={n} className="rf2-req__nationality">
-                        <input type="checkbox" checked={f.nationalityPreference.includes(n)} onChange={() => toggleNationality(n)} />
-                        <span>{n}</span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              ) : null}
+              <RequisitionNationalities options={nationalities} selected={f.nationalityPreference} onToggle={toggleNationality} />
               <div className="rf2-req__row">
                 <SelectV2 label="Budget status" value={f.budgetStatus} onChange={(event) => set('budgetStatus')(event.target.value)}>
                   <option value="Budgeted">Budgeted</option>

@@ -82,12 +82,16 @@ describe('Phase 3 Frontend Workflows (Tickets 05 & 07)', () => {
     expect(screen.getByTestId('forecast-total-nextMonth')).toHaveTextContent('1');
     expect(screen.getByTestId('forecast-card-thisMonth')).toHaveTextContent('1 pending signature');
     expect(screen.getByTestId('forecast-card-nextMonth')).toHaveTextContent('1 verified signed');
+    expect(screen.getByRole('heading', { name: 'January 2027' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /View next month list/i }));
     const drill = screen.getByTestId('forecast-drilldown');
     expect(drill).toHaveTextContent('Nora Adel');
     expect(drill).toHaveTextContent('2027-01-15');
     expect(drill).toHaveTextContent('Verified signed');
+    expect(screen.getByRole('button', { name: 'Hide list' })).toHaveAttribute('aria-controls', drill.id);
+    await user.click(screen.getByRole('button', { name: 'Hide list' }));
+    expect(screen.queryByTestId('forecast-drilldown')).not.toBeInTheDocument();
   });
 
   it('Ticket 07: OperationalReportsPanel renders Vacancy Tracker & Candidate Activity and exports matching Excel with active filters', async () => {
