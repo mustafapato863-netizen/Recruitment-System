@@ -386,35 +386,141 @@
 }
 
 [data-ui='v2'] .rf2-tres__empty,
-[data-ui='v2'] .rf2-tres__series,
-[data-ui='v2'] .rf2-tres__note {
+[data-ui='v2'] .rf2-tres__series {
   margin: 0;
   color: var(--rf2-ink-2);
   font-size: var(--rf2-text-label);
   line-height: 1.45;
 }
 
-[data-ui='v2'] .rf2-tres__notes {
+[data-ui='v2'] .rf2-tres__reference {
+  min-width: 0;
+  border: 1px solid var(--rf2-border);
+  border-radius: var(--rf2-radius-card);
+  background: var(--color-menu-surface);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-tres__reference > summary {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
+  align-items: center;
+  gap: var(--rf2-space-1-5);
+  min-height: 44px;
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+  border-radius: inherit;
   list-style: none;
+  cursor: pointer;
+  font-weight: var(--rf2-weight-card);
 }
 
-[data-ui='v2'] .rf2-tres__note {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
+[data-ui='v2'] .rf2-tres__reference > summary::-webkit-details-marker {
+  display: none;
 }
 
-[data-ui='v2'] .rf2-tres__note svg {
+[data-ui='v2'] .rf2-tres__reference > summary:hover {
+  background: var(--color-surface-hover);
+}
+
+[data-ui='v2'] .rf2-tres__reference > summary:focus-visible {
+  outline: 2px solid var(--rf2-focus-color);
+  outline-offset: -3px;
+}
+
+[data-ui='v2'] .rf2-tres__reference-icon {
+  display: grid;
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  color: var(--rf2-info);
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--rf2-radius-control);
+  color: var(--color-link);
+  background: var(--rf2-info-tint);
+}
+
+[data-ui='v2'] .rf2-tres__reference svg {
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-tres__reference :is(.rf2-tres__reference-icon, .rf2-tres__guide) svg,
+[data-ui='v2'] .rf2-tres__reference-chevron {
+  width: 18px;
+  height: 18px;
+}
+
+[data-ui='v2'] .rf2-tres__reference-chevron {
+  margin-inline-start: auto;
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-tres__reference[open] > summary .rf2-tres__reference-chevron {
+  transform: rotate(180deg);
+}
+
+[data-ui='v2'] .rf2-tres__reference-body {
+  padding: var(--rf2-space-2);
+}
+
+[data-ui='v2'] .rf2-tres__reference > .rf2-tres__reference-body {
+  border-block-start: 1px solid var(--rf2-border);
+}
+
+[data-ui='v2'] .rf2-tres__guide {
+  display: grid;
+  gap: var(--rf2-space-2);
+  font-size: var(--rf2-text-label);
+  line-height: 1.5;
+}
+
+[data-ui='v2'] .rf2-tres__guide :is(h2, p, dl, dd) {
+  margin: 0;
+}
+
+[data-ui='v2'] .rf2-tres__guide :is(h2, dt) {
+  font-weight: var(--rf2-weight-card);
+}
+
+[data-ui='v2'] .rf2-tres__guide h2 {
+  font-size: var(--rf2-text-card);
+}
+
+[data-ui='v2'] .rf2-tres__guide-group {
+  display: grid;
+  gap: var(--rf2-space-0-5);
+}
+
+[data-ui='v2'] .rf2-tres__guide dl > div {
+  display: grid;
+  gap: var(--rf2-space-0-5);
+  padding-block: var(--rf2-space-1);
+  border-block-end: 1px solid var(--rf2-border);
+}
+
+[data-ui='v2'] .rf2-tres__guide dd {
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-tres__guide-period,
+[data-ui='v2'] .rf2-tres__guide-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--rf2-space-1);
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-tres__guide-period strong {
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-tres__guide :is(.rf2-tres__guide-period, .rf2-tres__guide-note) svg {
+  margin-block-start: 2px;
+  color: var(--color-link);
+}
+
+@media (min-width: 768px) {
+  [data-ui='v2'] .rf2-tres__guide dl > div {
+    grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr);
+    gap: var(--rf2-space-2);
+  }
 }
 
 /* Matrix table & metric cells */
@@ -785,7 +891,6 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-top: 8px;
 }
 
 [data-ui='v2'] .rf2-tres__skel {
@@ -968,14 +1073,6 @@
   border: 0;
   outline: 0;
   box-shadow: none;
-}
-[data-ui='v2'] .rf2-tres__method > summary:focus-visible {
-  background: var(--rf2-info-tint);
-  color: var(--rf2-info);
-  font-weight: var(--rf2-weight-card);
-  outline: 0;
-  box-shadow: none;
-  text-decoration: none;
 }
 @media (max-width: 767px) {
   [data-ui='v2'] .rf2-tres .rf2-jscroll .rf2-tres__matrix {
