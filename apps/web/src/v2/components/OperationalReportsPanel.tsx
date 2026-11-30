@@ -1,10 +1,34 @@
 import { TalentAcquisitionBreakdowns } from './TalentAcquisitionBreakdowns';
 import type { TalentAcquisitionMetrics } from '@recruitflow/contracts';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, RotateCw } from 'lucide-react';
+import {
+  Activity,
+  Armchair,
+  BarChart3,
+  BriefcaseBusiness,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  Download,
+  FileCheck2,
+  FileSpreadsheet,
+  FileText,
+  Filter,
+  Info,
+  PauseCircle,
+  PhoneCall,
+  RotateCw,
+  Send,
+  ShieldAlert,
+  Target,
+  UserCheck,
+  Users,
+  XCircle,
+} from 'lucide-react';
 import { ApiError, downloadFileApi, getApi } from '../../api/client';
 import { ButtonV2, EmptyStateV2, SkeletonV2, StatusChip } from '../../components/v2';
+import './operational-reports.css';
 
 export interface VacancyTrackerRow {
   requestId: string;
@@ -255,6 +279,32 @@ export interface OperationalReportsFilter {
   vacancyId?: string | null;
 }
 
+function OpsKpiCard({
+  icon,
+  tone = 'info',
+  value,
+  label,
+  testId,
+}: {
+  icon: ReactNode;
+  tone?: 'info' | 'success' | 'warning' | 'danger' | 'neutral';
+  value: number;
+  label: string;
+  testId?: string;
+}) {
+  return (
+    <li className="rf2-ops-kpi">
+      <span className="rf2-ops-kpi__icon" data-tone={tone} aria-hidden="true">
+        {icon}
+      </span>
+      <span className="rf2-ops-kpi__copy">
+        <span className="rf2-ops-kpi__value" data-testid={testId}>{value}</span>
+        <span className="rf2-ops-kpi__label">{label}</span>
+      </span>
+    </li>
+  );
+}
+
 export function buildOperationalReportQuery(filters: OperationalReportsFilter): string {
   const qs = new URLSearchParams();
   if (filters.country) qs.set('country', filters.country);
@@ -370,15 +420,20 @@ export function OperationalReportsPanel({
   };
 
   return (
-    <section className="rf2-panel" aria-labelledby="ops-reports-heading" style={{ marginTop: '1.5rem' }}>
-      <div className="rf2-row-between" style={{ gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-        <div>
-          <h2 id="ops-reports-heading" className="rf2-card__title">Operational Reports</h2>
-          <p className="rf2-file__muted">
-            Vacancy Tracker and Candidate Activity scoped to your role and active report filters.
-          </p>
+    <section className="rf2-panel rf2-ops-panel" aria-labelledby="ops-reports-heading">
+      <header className="rf2-ops-panel__head">
+        <div className="rf2-ops-panel__identity">
+          <span className="rf2-ops-panel__icon" aria-hidden="true">
+            <FileSpreadsheet />
+          </span>
+          <div className="rf2-ops-panel__copy">
+            <h2 id="ops-reports-heading">Operational Reports</h2>
+            <p>
+              Vacancy Tracker and Candidate Activity scoped to your role and active report filters.
+            </p>
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="rf2-ops-panel__actions">
           {open ? (
             <>
               {!summaryOnly ? <div className="rf2-tabs" role="tablist" aria-label="Operational report views">
@@ -431,10 +486,10 @@ export function OperationalReportsPanel({
             </>
           )}
         </div>
-      </div>
+      </header>
 
       {!open ? null : (
-        <>
+        <div className="rf2-ops-body">
           {exportError ? <p className="rf2-form-error" role="alert">{exportError}</p> : null}
 
           {loading ? <SkeletonV2 lines={5} label="Loading operational report…" /> : null}
@@ -451,29 +506,39 @@ export function OperationalReportsPanel({
       ) : null}
 
       {!loading && !error && tab === 'monthly' && monthlyData ? (
-        <div data-testid="monthly-manager-report" style={{ display: 'grid', gap: '1.5rem' }}>
-          <p className="rf2-jtable__sub">
+        <div data-testid="monthly-manager-report" className="rf2-ops-body">
+          <p className="rf2-ops-period">
             Period {monthlyData.range.month || [filters.from, filters.to].filter(Boolean).join(' to ')}
             {filters.country ? ` · ${filters.country === 'ARE' ? 'UAE' : filters.country}` : ''}
           </p>
-          <div className="rf2-jobhead__note" role="note" style={{ display: 'grid', gap: '0.25rem' }}>
-            <p><strong>Definitions:</strong> {monthlyData.definitions.hiredVsAccepted}</p>
-            <p>{monthlyData.definitions.sourcedInvited}</p>
-            <p>{monthlyData.definitions.cohortVsActivity}</p>
+          <div className="rf2-ops-note" role="note">
+            <Info aria-hidden="true" />
+            <div className="rf2-ops-note__copy">
+              <p><strong>Definitions:</strong> {monthlyData.definitions.hiredVsAccepted}</p>
+              <p>{monthlyData.definitions.sourcedInvited}</p>
+              <p>{monthlyData.definitions.cohortVsActivity}</p>
+            </div>
           </div>
 
-          <section aria-labelledby="mm-vt-heading">
-            <h3 id="mm-vt-heading" className="rf2-card__title" style={{ marginBottom: '0.75rem' }}>Vacancy Tracker</h3>
-            <ul className="rf2-team__summary-cards" style={{ marginBottom: '1rem' }}>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-planned">{monthlyData.vacancyTracker.summary.plannedSeats}</span><span className="rf2-team__sum-label">Planned seats</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-filled">{monthlyData.vacancyTracker.summary.filledSeats}</span><span className="rf2-team__sum-label">Filled seats</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-remaining">{monthlyData.vacancyTracker.summary.remainingSeats}</span><span className="rf2-team__sum-label">Remaining seats</span></span></li>
-              {monthlyData.vacancyTracker.summary.stillNeededSeats !== undefined ? <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value">{monthlyData.vacancyTracker.summary.stillNeededSeats}</span><span className="rf2-team__sum-label">Still needed</span></span></li> : null}
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-onhold">{monthlyData.vacancyTracker.summary.onHoldSeats}</span><span className="rf2-team__sum-label">On-hold seats</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-vt-offers">{monthlyData.vacancyTracker.summary.offersInProgress}</span><span className="rf2-team__sum-label">Offers in progress</span></span></li>
+          <section className="rf2-ops-section" aria-labelledby="mm-vt-heading">
+            <div className="rf2-ops-section__head">
+              <h3 id="mm-vt-heading" className="rf2-ops-section__title">
+                <BriefcaseBusiness aria-hidden="true" />
+                <span>Vacancy Tracker</span>
+              </h3>
+            </div>
+            <ul className="rf2-ops-kpis" data-cols="3">
+              <OpsKpiCard icon={<BriefcaseBusiness />} tone="info" value={monthlyData.vacancyTracker.summary.plannedSeats} label="Planned seats" testId="mm-vt-planned" />
+              <OpsKpiCard icon={<UserCheck />} tone="success" value={monthlyData.vacancyTracker.summary.filledSeats} label="Filled seats" testId="mm-vt-filled" />
+              <OpsKpiCard icon={<Armchair />} tone="warning" value={monthlyData.vacancyTracker.summary.remainingSeats} label="Remaining seats" testId="mm-vt-remaining" />
+              {monthlyData.vacancyTracker.summary.stillNeededSeats !== undefined ? (
+                <OpsKpiCard icon={<Target />} tone="info" value={monthlyData.vacancyTracker.summary.stillNeededSeats} label="Still needed" />
+              ) : null}
+              <OpsKpiCard icon={<PauseCircle />} tone="warning" value={monthlyData.vacancyTracker.summary.onHoldSeats} label="On-hold seats" testId="mm-vt-onhold" />
+              <OpsKpiCard icon={<FileCheck2 />} tone="info" value={monthlyData.vacancyTracker.summary.offersInProgress} label="Offers in progress" testId="mm-vt-offers" />
             </ul>
             {monthlyData.vacancyTracker.byBranch.length > 0 ? (
-              <div className="rf2-jscroll" style={{ marginBottom: '1rem' }}>
+              <div className="rf2-ops-table-wrap">
                 <table className="rf2-jtable" aria-label="Vacancy Tracker by branch">
                   <thead>
                     <tr>
@@ -503,7 +568,7 @@ export function OperationalReportsPanel({
               </div>
             ) : null}
             {monthlyData.vacancyTracker.rows.length > 0 ? (
-              <div className="rf2-jscroll">
+              <div className="rf2-ops-table-wrap">
                 <table className="rf2-jtable" aria-label="Vacancy Tracker by job">
                   <thead>
                     <tr>
@@ -539,20 +604,25 @@ export function OperationalReportsPanel({
             ) : <EmptyStateV2 headingLevel={3} title="No vacancies in this scope" body="Adjust the period, branch, department, or recruiter filter." />}
           </section>
 
-          <section aria-labelledby="mm-ca-heading">
-            <h3 id="mm-ca-heading" className="rf2-card__title" style={{ marginBottom: '0.75rem' }}>Candidate Activity (Period Events)</h3>
-            <ul className="rf2-team__summary-cards" style={{ marginBottom: '1rem' }}>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-ca-cvs">{monthlyData.candidateActivity.totals.cvsReviewed}</span><span className="rf2-team__sum-label">CVs reviewed</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-ca-screen">{monthlyData.candidateActivity.totals.screeningTotal}</span><span className="rf2-team__sum-label">Screenings (P:{monthlyData.candidateActivity.totals.screeningPassed} H:{monthlyData.candidateActivity.totals.screeningOnHold} F:{monthlyData.candidateActivity.totals.screeningFailed})</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-ca-iv">{monthlyData.candidateActivity.totals.hrPanelTechnicalInterviews}</span><span className="rf2-team__sum-label">HR/Panel/Tech interviews</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-ca-prehire">{monthlyData.candidateActivity.totals.preHireAssessments}</span><span className="rf2-team__sum-label">Pre-Hire assessments</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-ca-sent">{monthlyData.candidateActivity.totals.offersActuallySent}</span><span className="rf2-team__sum-label">Offers sent ({monthlyData.candidateActivity.totals.offerDrafts} drafts)</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-ca-declined">{monthlyData.candidateActivity.totals.offersDeclined}</span><span className="rf2-team__sum-label">Offers declined</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-ca-accepted">{monthlyData.candidateActivity.totals.offersAccepted}</span><span className="rf2-team__sum-label">Offers accepted</span></span></li>
-              <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="mm-ca-joined">{monthlyData.candidateActivity.totals.actualJoins}</span><span className="rf2-team__sum-label">Actual joins</span></span></li>
+          <section className="rf2-ops-section" aria-labelledby="mm-ca-heading">
+            <div className="rf2-ops-section__head">
+              <h3 id="mm-ca-heading" className="rf2-ops-section__title">
+                <Activity aria-hidden="true" />
+                <span>Candidate Activity (Period Events)</span>
+              </h3>
+            </div>
+            <ul className="rf2-ops-kpis" data-cols="4">
+              <OpsKpiCard icon={<FileText />} tone="info" value={monthlyData.candidateActivity.totals.cvsReviewed} label="CVs reviewed" testId="mm-ca-cvs" />
+              <OpsKpiCard icon={<PhoneCall />} tone="info" value={monthlyData.candidateActivity.totals.screeningTotal} label={`Screenings (P:${monthlyData.candidateActivity.totals.screeningPassed} H:${monthlyData.candidateActivity.totals.screeningOnHold} F:${monthlyData.candidateActivity.totals.screeningFailed})`} testId="mm-ca-screen" />
+              <OpsKpiCard icon={<Users />} tone="info" value={monthlyData.candidateActivity.totals.hrPanelTechnicalInterviews} label="HR/Panel/Tech interviews" testId="mm-ca-iv" />
+              <OpsKpiCard icon={<ClipboardCheck />} tone="neutral" value={monthlyData.candidateActivity.totals.preHireAssessments} label="Pre-Hire assessments" testId="mm-ca-prehire" />
+              <OpsKpiCard icon={<Send />} tone="warning" value={monthlyData.candidateActivity.totals.offersActuallySent} label={`Offers sent (${monthlyData.candidateActivity.totals.offerDrafts} drafts)`} testId="mm-ca-sent" />
+              <OpsKpiCard icon={<XCircle />} tone="danger" value={monthlyData.candidateActivity.totals.offersDeclined} label="Offers declined" testId="mm-ca-declined" />
+              <OpsKpiCard icon={<CheckCircle2 />} tone="success" value={monthlyData.candidateActivity.totals.offersAccepted} label="Offers accepted" testId="mm-ca-accepted" />
+              <OpsKpiCard icon={<UserCheck />} tone="success" value={monthlyData.candidateActivity.totals.actualJoins} label="Actual joins" testId="mm-ca-joined" />
             </ul>
             {monthlyData.candidateActivity.byRecruiter.length > 0 ? (
-              <div className="rf2-jscroll">
+              <div className="rf2-ops-table-wrap">
                 <table className="rf2-jtable" aria-label="Candidate Activity by recruiter">
                   <thead>
                     <tr>
@@ -587,12 +657,17 @@ export function OperationalReportsPanel({
             ) : <EmptyStateV2 headingLevel={3} title="No candidate activity in this period" body="No qualifying screening, interview, offer, or join events were recorded." />}
           </section>
 
-          <section aria-labelledby="mm-funnel-heading">
-            <h3 id="mm-funnel-heading" className="rf2-card__title" style={{ marginBottom: '0.5rem' }}>Cohort Funnel</h3>
-            <p className="rf2-jtable__sub" style={{ marginBottom: '0.75rem' }}>
-              Sourced / Invited (explicit outreach events): {monthlyData.cohortFunnel.sourcedInvited.available ? monthlyData.cohortFunnel.sourcedInvited.count : 'Not recorded (0 outreach events)'}
-            </p>
-            <div className="rf2-jscroll">
+          <section className="rf2-ops-section" aria-labelledby="mm-funnel-heading">
+            <div className="rf2-ops-section__head">
+              <h3 id="mm-funnel-heading" className="rf2-ops-section__title">
+                <Filter aria-hidden="true" />
+                <span>Cohort Funnel</span>
+              </h3>
+              <p className="rf2-ops-section__sub">
+                Sourced / Invited (explicit outreach events): {monthlyData.cohortFunnel.sourcedInvited.available ? monthlyData.cohortFunnel.sourcedInvited.count : 'Not recorded (0 outreach events)'}
+              </p>
+            </div>
+            <div className="rf2-ops-table-wrap">
               <table className="rf2-jtable" aria-label="Cohort Funnel stages">
                 <thead>
                   <tr>
@@ -618,13 +693,18 @@ export function OperationalReportsPanel({
 
           {monthlyData.talentAcquisition ? <TalentAcquisitionBreakdowns metrics={monthlyData.talentAcquisition} /> : null}
 
-          <section aria-labelledby="mm-jf-heading">
-            <h3 id="mm-jf-heading" className="rf2-card__title" style={{ marginBottom: '0.5rem' }}>Joining Forecast vs Actual Joins</h3>
-            <p className="rf2-jtable__sub" style={{ marginBottom: '0.75rem' }}>
-              This month forecast: {monthlyData.joiningForecast.summary.thisMonthCount} · Next month forecast: {monthlyData.joiningForecast.summary.nextMonthCount} · Actual joins in period (separate): {monthlyData.joiningForecast.summary.actualJoinsInPeriod}
-            </p>
+          <section className="rf2-ops-section" aria-labelledby="mm-jf-heading">
+            <div className="rf2-ops-section__head">
+              <h3 id="mm-jf-heading" className="rf2-ops-section__title">
+                <CalendarClock aria-hidden="true" />
+                <span>Joining Forecast vs Actual Joins</span>
+              </h3>
+              <p className="rf2-ops-section__sub">
+                This month forecast: {monthlyData.joiningForecast.summary.thisMonthCount} · Next month forecast: {monthlyData.joiningForecast.summary.nextMonthCount} · Actual joins in period (separate): {monthlyData.joiningForecast.summary.actualJoinsInPeriod}
+              </p>
+            </div>
             {monthlyData.joiningForecast.byBranch.length > 0 ? (
-              <div className="rf2-jscroll" style={{ marginBottom: '1rem' }}>
+              <div className="rf2-ops-table-wrap">
                 <table className="rf2-jtable" aria-label="Joining forecast by branch">
                   <thead>
                     <tr>
@@ -648,7 +728,7 @@ export function OperationalReportsPanel({
               </div>
             ) : null}
             {monthlyData.joiningForecast.rows.length > 0 ? (
-              <div className="rf2-jscroll">
+              <div className="rf2-ops-table-wrap">
                 <table className="rf2-jtable" aria-label="Joining forecast candidates">
                   <thead>
                     <tr>
@@ -679,10 +759,15 @@ export function OperationalReportsPanel({
             ) : <EmptyStateV2 headingLevel={3} title="No upcoming joins forecast" body="Accepted offers and active pre-hire cases with expected joining dates appear here." />}
           </section>
 
-          <section aria-labelledby="mm-fu-heading">
-            <h3 id="mm-fu-heading" className="rf2-card__title" style={{ marginBottom: '0.5rem' }}>Follow-Up & Vacancy Blockers</h3>
+          <section className="rf2-ops-section" aria-labelledby="mm-fu-heading">
+            <div className="rf2-ops-section__head">
+              <h3 id="mm-fu-heading" className="rf2-ops-section__title">
+                <ShieldAlert aria-hidden="true" />
+                <span>Follow-Up & Vacancy Blockers</span>
+              </h3>
+            </div>
             {monthlyData.followUp.rows.length > 0 ? (
-              <div className="rf2-jscroll">
+              <div className="rf2-ops-table-wrap">
                 <table className="rf2-jtable" aria-label="Open follow-up items">
                   <thead>
                     <tr>
@@ -716,38 +801,18 @@ export function OperationalReportsPanel({
       ) : null}
 
       {!loading && !error && tab === 'vacancy' && vacancyData ? (
-        <>
-          <ul className="rf2-team__summary-cards" aria-label="Vacancy Tracker summary" style={{ marginBottom: '1rem' }}>
-            <li>
-              <span className="rf2-team__sum-copy">
-                <span className="rf2-team__sum-value" data-testid="vt-open-requests">{vacancyData.summary.openRequestsCount}</span>
-                <span className="rf2-team__sum-label">Open requests</span>
-              </span>
-            </li>
-            <li>
-              <span className="rf2-team__sum-copy">
-                <span className="rf2-team__sum-value" data-testid="vt-requested-seats">{vacancyData.summary.totalRequestedSeats}</span>
-                <span className="rf2-team__sum-label">Requested seats</span>
-              </span>
-            </li>
-            <li>
-              <span className="rf2-team__sum-copy">
-                <span className="rf2-team__sum-value" data-testid="vt-filled-seats">{vacancyData.summary.totalFilledSeats}</span>
-                <span className="rf2-team__sum-label">Filled seats</span>
-              </span>
-            </li>
-            <li>
-              <span className="rf2-team__sum-copy">
-                <span className="rf2-team__sum-value" data-testid="vt-remaining-seats">{vacancyData.summary.totalRemainingSeats}</span>
-                <span className="rf2-team__sum-label">Remaining seats</span>
-              </span>
-            </li>
+        <section className="rf2-ops-section" aria-label="Vacancy Tracker">
+          <ul className="rf2-ops-kpis" data-cols="4" aria-label="Vacancy Tracker summary">
+            <OpsKpiCard icon={<BarChart3 />} tone="info" value={vacancyData.summary.openRequestsCount} label="Open requests" testId="vt-open-requests" />
+            <OpsKpiCard icon={<BriefcaseBusiness />} tone="info" value={vacancyData.summary.totalRequestedSeats} label="Requested seats" testId="vt-requested-seats" />
+            <OpsKpiCard icon={<UserCheck />} tone="success" value={vacancyData.summary.totalFilledSeats} label="Filled seats" testId="vt-filled-seats" />
+            <OpsKpiCard icon={<Armchair />} tone="warning" value={vacancyData.summary.totalRemainingSeats} label="Remaining seats" testId="vt-remaining-seats" />
           </ul>
 
           {vacancyData.rows.length === 0 ? (
             <EmptyStateV2 headingLevel={3} title="No vacancy requests in this period" body="Adjust the date range or branch filter to view matching requisitions." />
           ) : (
-            <div className="rf2-jscroll">
+            <div className="rf2-ops-table-wrap">
               <table className="rf2-jtable" aria-label="Vacancy Tracker table">
                 <thead>
                   <tr>
@@ -771,32 +836,32 @@ export function OperationalReportsPanel({
                       <td>{row.openingType}</td>
                       <td>{row.ownerName}</td>
                       <td><StatusChip tone={row.isOpen ? 'info' : 'neutral'} label={row.status} /></td>
-                      <td>{row.filledSeats} / {row.requestedSeats}</td>
-                      <td>{row.remainingSeats}</td>
-                      <td>{row.vacantDays == null ? 'Not activated' : `${row.vacantDays} d`}</td>
+                      <td className="rf2-num">{row.filledSeats} / {row.requestedSeats}</td>
+                      <td className="rf2-num">{row.remainingSeats}</td>
+                      <td className="rf2-num">{row.vacantDays == null ? 'Not activated' : `${row.vacantDays} d`}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
-        </>
+        </section>
       ) : null}
 
       {!loading && !error && tab === 'activity' && activityData ? (
-        <>
-          <ul className="rf2-team__summary-cards" aria-label="Candidate Activity summary" style={{ marginBottom: '1rem' }}>
-            <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="ca-applied">{activityData.totals.applied}</span><span className="rf2-team__sum-label">Applied</span></span></li>
-            <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="ca-screening">{activityData.totals.screening}</span><span className="rf2-team__sum-label">Screening</span></span></li>
-            <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="ca-tech">{activityData.totals.technicalInterview}</span><span className="rf2-team__sum-label">Technical Interview</span></span></li>
-            <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="ca-assess">{activityData.totals.assessmentInterview}</span><span className="rf2-team__sum-label">Pre-Hire Assessment</span></span></li>
-            <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="ca-offer">{activityData.totals.offerSent}</span><span className="rf2-team__sum-label">Offer Sent</span></span></li>
-            <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="ca-declined">{activityData.totals.offerDeclined}</span><span className="rf2-team__sum-label">Offer Declined</span></span></li>
-            <li><span className="rf2-team__sum-copy"><span className="rf2-team__sum-value" data-testid="ca-joined">{activityData.totals.joined}</span><span className="rf2-team__sum-label">Joined</span></span></li>
+        <section className="rf2-ops-section" aria-label="Candidate Activity">
+          <ul className="rf2-ops-kpis" data-cols="4" aria-label="Candidate Activity summary">
+            <OpsKpiCard icon={<FileText />} tone="info" value={activityData.totals.applied} label="Applied" testId="ca-applied" />
+            <OpsKpiCard icon={<PhoneCall />} tone="info" value={activityData.totals.screening} label="Screening" testId="ca-screening" />
+            <OpsKpiCard icon={<Users />} tone="info" value={activityData.totals.technicalInterview} label="Technical Interview" testId="ca-tech" />
+            <OpsKpiCard icon={<ClipboardCheck />} tone="neutral" value={activityData.totals.assessmentInterview} label="Pre-Hire Assessment" testId="ca-assess" />
+            <OpsKpiCard icon={<Send />} tone="warning" value={activityData.totals.offerSent} label="Offer Sent" testId="ca-offer" />
+            <OpsKpiCard icon={<XCircle />} tone="danger" value={activityData.totals.offerDeclined} label="Offer Declined" testId="ca-declined" />
+            <OpsKpiCard icon={<UserCheck />} tone="success" value={activityData.totals.joined} label="Joined" testId="ca-joined" />
           </ul>
 
           {activityData.declineReasons.length > 0 ? (
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }} aria-label="Offer decline reasons">
+            <div className="rf2-ops-chips" aria-label="Offer decline reasons">
               {activityData.declineReasons.map((item) => (
                 <StatusChip key={item.reason} tone="warning" label={`${item.reason}: ${item.count}`} />
               ))}
@@ -806,7 +871,7 @@ export function OperationalReportsPanel({
           {activityData.rows.length === 0 ? (
             <EmptyStateV2 headingLevel={3} title="No candidate activity in this period" body="No applications reached a tracked stage during the selected date range and filters." />
           ) : (
-            <div className="rf2-jscroll">
+            <div className="rf2-ops-table-wrap">
               <table className="rf2-jtable" aria-label="Candidate Activity drill-down">
                 <thead>
                   <tr>
@@ -851,9 +916,9 @@ export function OperationalReportsPanel({
               </table>
             </div>
           )}
-        </>
+        </section>
       ) : null}
-        </>
+        </div>
       )}
     </section>
   );

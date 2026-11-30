@@ -1,0 +1,324 @@
+/* Operational Reports panel (Monthly Manager Report, Vacancy Tracker, Candidate Activity) */
+[data-ui='v2'] .rf2-ops-panel {
+  display: grid;
+  gap: var(--rf2-space-2);
+  min-width: 0;
+  max-width: 100%;
+  margin-top: var(--rf2-space-2);
+  padding: clamp(16px, 2.2vw, 24px);
+  border: 0;
+  outline: none;
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  box-shadow: var(--rf2-depth);
+}
+
+[data-ui='v2'] .rf2-tres__view > .rf2-ops-panel {
+  margin-top: 0;
+}
+
+[data-ui='v2'] .rf2-ops-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-ops-panel__identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 20rem;
+}
+
+[data-ui='v2'] .rf2-ops-panel__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-info);
+}
+
+[data-ui='v2'] .rf2-ops-panel__icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+[data-ui='v2'] .rf2-ops-panel__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-ops-panel__copy h2 {
+  margin: 0;
+  font-size: var(--rf2-text-section);
+  line-height: var(--rf2-leading-section);
+  font-weight: var(--rf2-weight-section);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-ops-panel__copy p {
+  margin: 0;
+  color: var(--rf2-muted);
+  font-size: var(--rf2-text-label);
+  line-height: var(--rf2-leading-label);
+}
+
+[data-ui='v2'] .rf2-ops-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-ops-body {
+  display: grid;
+  gap: var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-ops-period {
+  margin: 0;
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-ops-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-label);
+  line-height: 1.5;
+}
+
+[data-ui='v2'] .rf2-ops-note > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  color: var(--rf2-info);
+}
+
+[data-ui='v2'] .rf2-ops-note__copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-ops-note__copy p {
+  margin: 0;
+}
+
+[data-ui='v2'] .rf2-ops-note__copy strong {
+  color: var(--rf2-ink);
+}
+
+/* Report sections: clear borderless cards with nested depth and breathable spacing */
+[data-ui='v2'] .rf2-ops-section {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 0;
+  outline: none;
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-card);
+  box-shadow: var(--rf2-depth-nested);
+}
+
+[data-ui='v2'] .rf2-ops-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-ops-section__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--rf2-text-card);
+  line-height: var(--rf2-leading-card);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-ops-section__title svg {
+  width: 17px;
+  height: 17px;
+  color: var(--rf2-info);
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-ops-section__sub {
+  margin: 0;
+  color: var(--rf2-muted);
+  font-size: var(--rf2-text-label);
+  line-height: 1.45;
+}
+
+/* Symmetrical KPI grids without awkward single-card orphan rows */
+[data-ui='v2'] .rf2-ops-kpis {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 560px) {
+  [data-ui='v2'] .rf2-ops-kpis[data-cols='3'],
+  [data-ui='v2'] .rf2-ops-kpis[data-cols='4'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 960px) {
+  [data-ui='v2'] .rf2-ops-kpis[data-cols='3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  [data-ui='v2'] .rf2-ops-kpis[data-cols='4'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+[data-ui='v2'] .rf2-ops-kpi {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 0;
+  outline: none;
+  border-radius: var(--rf2-radius-kpi);
+  background: var(--rf2-well);
+  box-shadow: var(--rf2-depth-nested);
+  transition: transform 0.2s var(--rf2-ease-soft), box-shadow 0.2s var(--rf2-ease-soft), background-color 0.2s var(--rf2-ease-soft);
+}
+
+[data-ui='v2'] .rf2-ops-kpi:hover {
+  background: var(--rf2-glass-strong);
+  box-shadow: var(--rf2-depth);
+}
+
+[data-ui='v2'] .rf2-ops-kpi__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-info);
+}
+
+[data-ui='v2'] .rf2-ops-kpi__icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+[data-ui='v2'] .rf2-ops-kpi__icon[data-tone='success'] {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
+
+[data-ui='v2'] .rf2-ops-kpi__icon[data-tone='warning'] {
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning);
+}
+
+[data-ui='v2'] .rf2-ops-kpi__icon[data-tone='danger'] {
+  background: var(--rf2-danger-tint);
+  color: var(--rf2-danger);
+}
+
+[data-ui='v2'] .rf2-ops-kpi__icon[data-tone='neutral'] {
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-ops-kpi__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-ops-kpi__value {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-ops-kpi__label {
+  font-size: var(--rf2-text-caption);
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--rf2-ink-2);
+}
+
+/* Compact inline empty state inside report sections */
+[data-ui='v2'] .rf2-ops-section .rf2-state {
+  padding: 20px 16px;
+  background: var(--rf2-neutral-tint);
+  box-shadow: none;
+  border-radius: var(--rf2-radius-control);
+}
+
+[data-ui='v2'] .rf2-ops-table-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-well);
+}
+
+[data-ui='v2'] .rf2-ops-table-wrap .rf2-jtable th {
+  padding: 10px 12px;
+  white-space: nowrap;
+}
+
+[data-ui='v2'] .rf2-ops-table-wrap .rf2-jtable td {
+  padding: 10px 12px;
+}
+
+[data-ui='v2'] .rf2-ops-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+@media (max-width: 639px) {
+  [data-ui='v2'] .rf2-ops-panel {
+    padding: 14px;
+  }
+  [data-ui='v2'] .rf2-ops-section {
+    padding: 14px;
+  }
+  [data-ui='v2'] .rf2-ops-panel__actions {
+    width: 100%;
+  }
+}
