@@ -80,9 +80,8 @@
 .rf2-ms__card,
 .rf2-ms__tabs,
 .rf2-ms__empty {
-  border: 1px solid var(--rf2-glass-line, var(--rf2-ms-line));
-  outline: 1px solid var(--rf2-hair);
-  outline-offset: -1px;
+  border: 0;
+  outline: none;
   background: var(--rf2-glass, var(--rf2-card));
   backdrop-filter: blur(22px) saturate(1.6);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
@@ -91,7 +90,7 @@
 
 :where(:root[data-theme='dark'], html.dark, [data-theme='dark']) :is(.rf2-ms__job-card, .rf2-ms__toolbar, .rf2-ms__card, .rf2-ms__tabs, .rf2-ms__empty) {
   background: var(--rf2-glass);
-  border-color: var(--rf2-glass-line);
+  border: 0;
   box-shadow: var(--rf2-depth);
 }
 
@@ -1453,7 +1452,7 @@
   gap: 4px;
   padding: 14px 16px;
   border-radius: var(--rf2-radius-kpi);
-  border: 1px solid var(--rf2-glass-line, var(--rf2-ms-line));
+  border: 0;
   background: var(--rf2-glass, var(--rf2-card));
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
@@ -1482,8 +1481,7 @@
   gap: 12px;
   padding: 16px 18px;
   border-radius: var(--rf2-radius-card);
-  border: 1px solid var(--rf2-glass-line, var(--rf2-ms-line));
-  border-inline-start: 4px solid var(--rf2-action);
+  border: 0;
   background: var(--rf2-glass, var(--rf2-card));
   backdrop-filter: blur(22px) saturate(1.55);
   -webkit-backdrop-filter: blur(22px) saturate(1.55);
@@ -1519,26 +1517,27 @@
   width: 100%;
   padding: 14px 16px;
   border-radius: var(--rf2-radius-card);
-  border: 1px solid var(--rf2-glass-line, var(--rf2-ms-line));
+  border: 0;
+  outline: none;
   background: var(--rf2-glass, var(--rf2-card));
   backdrop-filter: blur(20px) saturate(1.5);
   -webkit-backdrop-filter: blur(20px) saturate(1.5);
   box-shadow: var(--rf2-depth);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+  transition: background-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
 }
 
 .rf2-ms__pool-item:hover {
-  border-color: var(--rf2-action);
+  background: var(--rf2-glass-strong);
   transform: translateY(-1px);
   box-shadow: var(--rf2-card-shadow-hover);
 }
 
 .rf2-ms__pool-item[data-selected='true'] {
-  border-color: var(--rf2-action);
-  outline: 2px solid var(--rf2-action);
-  outline-offset: -2px;
+  border: 0;
+  outline: none;
+  box-shadow: var(--rf2-focus-ring);
   background: var(--rf2-info-tint);
 }
 
@@ -1570,9 +1569,9 @@
 }
 
 .rf2-ms__pool-tag {
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: var(--rf2-radius-pill);
-  border: 1px solid var(--rf2-divider);
+  border: 0;
   background: var(--rf2-neutral-tint);
   color: var(--rf2-ink-2);
   font-size: 11px;
@@ -1585,7 +1584,7 @@
   gap: 14px;
   padding: 18px 20px;
   border-radius: var(--rf2-radius-card);
-  border: 1px solid var(--rf2-glass-line, var(--rf2-ms-line));
+  border: 0;
   background: var(--rf2-glass, var(--rf2-card));
   backdrop-filter: blur(22px) saturate(1.55);
   -webkit-backdrop-filter: blur(22px) saturate(1.55);

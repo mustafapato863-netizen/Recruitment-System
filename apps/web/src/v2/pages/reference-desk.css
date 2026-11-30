@@ -16,7 +16,7 @@
 
 [data-ui='v2'] .rf2-mywork__count {
   display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px;
-  background: var(--rf2-glass); border: 1px solid var(--rf2-glass-line); outline: 1px solid var(--rf2-hair); outline-offset: -1px;
+  background: var(--rf2-glass); border: 0; outline: none;
   border-radius: var(--rf2-radius-kpi);
   box-shadow: var(--rf2-depth); backdrop-filter: blur(22px) saturate(1.6); -webkit-backdrop-filter: blur(22px) saturate(1.6);
 }
@@ -35,7 +35,7 @@
 [data-ui='v2'] .rf2-mywork__filter {
   flex-direction: row; align-items: baseline; width: auto; height: auto; min-height: 40px;
   padding: 6px 14px; border-radius: 999px; background: var(--rf2-glass-strong);
-  border: 1px solid var(--rf2-hair); box-shadow: var(--rf2-btn-shadow);
+  border: 0; outline: none; box-shadow: var(--rf2-depth-nested);
 }
 [data-ui='v2'] .rf2-mywork__filter-value { font-size: var(--rf2-text-body); line-height: var(--rf2-leading-body); }
 [data-ui='v2'] .rf2-mywork__list-head { height: auto; }
@@ -51,9 +51,8 @@
 [data-ui='v2'] .rf2-team .rf2-panel,
 [data-ui='v2'] .rf2-cand .rf2-panel {
   background: var(--rf2-glass);
-  border: 1px solid var(--rf2-glass-line);
-  outline: 1px solid var(--rf2-hair);
-  outline-offset: -1px;
+  border: 0;
+  outline: none;
   box-shadow: var(--rf2-depth);
   backdrop-filter: blur(22px) saturate(1.6);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
@@ -64,7 +63,8 @@
 [data-ui='v2'] .rf2-notify__item,
 [data-ui='v2'] .rf2-mywork__surface .rf2-task-row {
   background: var(--rf2-glass-strong);
-  border: 1px solid var(--rf2-hair);
+  border: 0;
+  outline: none;
   border-radius: var(--rf2-radius-row);
   box-shadow: var(--rf2-depth-nested);
   backdrop-filter: none;
@@ -74,10 +74,10 @@
 [data-ui='v2'] .rf2-jobs__pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 [data-ui='v2'] .rf2-jobs__pill {
   display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
-  border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface);
+  border: 0; border-radius: 999px; background: var(--rf2-well); box-shadow: var(--rf2-depth-nested);
   color: var(--rf2-ink-2); font: inherit; font-size: var(--rf2-text-label); font-weight: 600; cursor: pointer;
 }
-[data-ui='v2'] .rf2-jobs__pill[aria-pressed='true'] { border-color: var(--rf2-action); background: var(--rf2-info-tint); color: var(--rf2-action); }
+[data-ui='v2'] .rf2-jobs__pill[aria-pressed='true'] { background: var(--rf2-info-tint); color: var(--rf2-action); box-shadow: var(--rf2-depth); }
 [data-ui='v2'] .rf2-jobs__pill:focus-visible { outline: var(--rf2-focus-width) solid var(--rf2-focus-color); outline-offset: var(--rf2-focus-offset); }
 [data-ui='v2'] .rf2-jobs__pill span { font-variant-numeric: tabular-nums; }
 [data-ui='v2'] .rf2-open .rf2-jtable tbody tr:hover { background: var(--rf2-neutral-tint); }

@@ -55,7 +55,7 @@
 [data-ui='v2'] .rf2-search-entry svg, [data-ui='v2'] .rf2-icon-button svg, [data-ui='v2'] .rf2-user-menu__item svg { width: 16px; height: 16px; flex: none; }
 [data-ui='v2'] .rf2-icon-button {
   position: relative; display: grid; place-items: center; width: 38px; height: 38px;
-  border: 1px solid var(--rf2-glass-line); outline: 1px solid var(--rf2-hair); outline-offset: -1px;
+  border: 0; outline: none;
   border-radius: var(--rf2-radius-pill); background: var(--rf2-glass-strong);
   backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
   color: var(--rf2-ink-2); box-shadow: var(--rf2-btn-shadow); cursor: pointer;
@@ -257,7 +257,7 @@
 [data-ui='v2'] .rf2-back-to-top {
   position: fixed; bottom: 20px; inset-inline-end: 20px; z-index: 45;
   display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
-  border: 1px solid var(--rf2-glass-line); outline: 1px solid var(--rf2-hair); outline-offset: -1px;
+  border: 0; outline: none;
   border-radius: var(--rf2-radius-pill); background: var(--rf2-glass-strong);
   backdrop-filter: blur(22px) saturate(1.6); -webkit-backdrop-filter: blur(22px) saturate(1.6);
   color: var(--rf2-action); box-shadow: var(--rf2-depth); cursor: pointer;

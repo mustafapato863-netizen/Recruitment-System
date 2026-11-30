@@ -46,12 +46,11 @@
   background: var(--rf2-glass);
   backdrop-filter: blur(22px) saturate(1.6);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  border: 1px solid var(--rf2-glass-line);
-  outline: 1px solid var(--rf2-hair);
-  outline-offset: -1px;
+  border: 0;
+  outline: none;
   border-radius: var(--rf2-radius-card);
   box-shadow: var(--rf2-depth);
-  transition: border-color var(--rf2-motion-fast) var(--rf2-ease-soft), box-shadow 0.28s var(--rf2-ease-soft), transform 0.28s var(--rf2-ease-soft), background-color var(--rf2-motion-fast) var(--rf2-ease-soft);
+  transition: box-shadow 0.28s var(--rf2-ease-soft), transform 0.28s var(--rf2-ease-soft), background-color var(--rf2-motion-fast) var(--rf2-ease-soft);
 }
 
 [data-ui='v2'] .rf2-shell__content :is(
@@ -64,7 +63,6 @@
   .rf2-team__kpis > li, .rf2-team__summary-cards > li, .rf2-cvb__kpi, .rf2-team__member, .rf2-rep-kpi
 ):hover {
   background: var(--rf2-glass-strong);
-  border-color: var(--rf2-glass-line);
   box-shadow: var(--rf2-depth-hover);
   transform: translateY(-2px);
 }
@@ -78,14 +76,25 @@
 [data-ui='v2'] .rf2-shell__content :is(
   .rf2-jobs__filters, .rf2-team__toolbar
 ) {
+  padding: 12px 16px;
   background: var(--rf2-glass);
   backdrop-filter: blur(18px) saturate(1.5);
   -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  border: 1px solid var(--rf2-glass-line);
-  outline: 1px solid var(--rf2-hair);
-  outline-offset: -1px;
+  border: 0;
+  outline: none;
   border-radius: var(--rf2-radius-card);
   box-shadow: var(--rf2-depth);
+}
+[data-ui='v2'] .rf2-shell__content .rf2-team__toolbar .rf2-jobs__filters,
+[data-ui='v2'] .rf2-shell__content .rf2-workspace-head__bar .rf2-jobs__filters {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
 }
 
 /* Compact data tables with readable row separation and safe horizontal scroll. */
@@ -176,11 +185,14 @@
 /*
  * Existing V2 primitive rules suppress outlines on multiple controls.
  * This last-loaded rule restores a visible focus indicator throughout every
- * signed-in view without styling plain mouse clicks.
+ * signed-in view without stacking a second outline inside field wrapper boxes.
  */
 [data-ui='v2'] .rf2-shell :is(
-  a[href], button:not(:disabled), input:not(:disabled),
-  select:not(:disabled), textarea:not(:disabled), summary,
+  a[href], button:not(:disabled),
+  input:not(:disabled):not(.rf2-field__control),
+  select:not(:disabled):not(.rf2-field__control):not(.rf2-ms__native-select):not(.rf2-ms__filter-select):not(.rf2-rep-select):not([data-rf2-select-open='true']),
+  textarea:not(:disabled):not(.rf2-field__control),
+  summary,
   [role='button']:not([aria-disabled='true']),
   [role='tab']:not([aria-disabled='true']), [tabindex='0']
 ):focus-visible {
@@ -188,9 +200,19 @@
   outline-offset: 2px;
 }
 [data-ui='v2'] .rf2-shell :is(
+  .rf2-field__box .rf2-field__control,
+  .rf2-ms__select-box .rf2-ms__native-select,
+  .rf2-ms__filter-box .rf2-ms__filter-select
+):is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+[data-ui='v2'] .rf2-shell :is(
   .rf2-field__box, .rf2-select__trigger
 ):focus-within {
-  border-color: var(--rf2-action);
+  border-color: transparent;
+  outline: none;
   box-shadow: var(--rf2-focus-ring);
 }
 [data-ui='v2'] .rf2-skip-link:focus-visible {
@@ -222,7 +244,8 @@
 }
 [data-ui='v2'] .rf2-cand__intake-right {
   background: var(--rf2-neutral-tint);
-  border: 1px solid var(--rf2-divider);
+  border: 0;
+  box-shadow: var(--rf2-depth-nested);
 }
 [data-ui='v2'] .rf2-cand__next-icon {
   color: var(--rf2-action);
@@ -309,9 +332,11 @@
   min-width: 0;
   margin-block: var(--rf2-space-1);
   padding: var(--rf2-space-1-5) var(--rf2-space-2);
-  border: 1px solid var(--rf2-divider);
+  border: 0;
+  outline: none;
   border-radius: var(--rf2-radius-card);
   background: var(--rf2-card);
+  box-shadow: var(--rf2-depth);
 }
 [data-ui='v2'] .rf2-workflow-shortcuts__label {
   flex: none;
@@ -336,18 +361,20 @@
   gap: 6px;
   min-height: 36px;
   padding: 7px 10px;
-  border: 1px solid var(--rf2-divider);
+  border: 0;
+  outline: none;
   border-radius: var(--rf2-radius-control);
-  background: var(--rf2-card);
+  background: var(--rf2-well);
+  box-shadow: var(--rf2-depth-nested);
   color: var(--rf2-ink-2);
   font-size: var(--rf2-text-label);
   font-weight: 600;
   text-decoration: none;
 }
 [data-ui='v2'] .rf2-workflow-shortcuts__link:hover {
-  border-color: var(--rf2-action);
   background: var(--rf2-info-tint);
   color: var(--rf2-action);
+  box-shadow: var(--rf2-depth);
 }
 [data-ui='v2'] .rf2-workflow-shortcuts__link svg {
   width: 15px;

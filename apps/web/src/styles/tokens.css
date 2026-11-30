@@ -8,14 +8,14 @@
   --font-rf-heading: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /* Apple-style Calm Glass Material Tokens */
-  --glass: rgba(255, 255, 255, 0.78);
-  --glass-strong: rgba(255, 255, 255, 0.93);
-  --glass-line: rgba(255, 255, 255, 0.80);
-  --hair: rgba(20, 50, 90, 0.08);
-  --border: rgba(20, 50, 90, 0.10);
-  --depth: 0 1px 2px rgba(20, 50, 90, 0.05), 0 10px 32px rgba(20, 70, 120, 0.09);
-  --depth-hover: 0 2px 4px rgba(20, 50, 90, 0.06), 0 16px 40px rgba(20, 70, 120, 0.14);
-  --depth-nested: 0 1px 2px rgba(20, 50, 90, 0.05);
+  --glass: rgba(255, 255, 255, 0.80);
+  --glass-strong: rgba(255, 255, 255, 0.94);
+  --glass-line: rgba(255, 255, 255, 0.86);
+  --hair: rgba(20, 50, 90, 0.06);
+  --border: rgba(20, 50, 90, 0.08);
+  --depth: 0 2px 6px rgba(20, 50, 90, 0.04), 0 12px 32px rgba(20, 70, 120, 0.08);
+  --depth-hover: 0 4px 10px rgba(20, 50, 90, 0.05), 0 16px 40px rgba(20, 70, 120, 0.12);
+  --depth-nested: 0 1px 3px rgba(20, 50, 90, 0.04), 0 4px 12px rgba(20, 70, 120, 0.04);
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Surfaces & Canvas (fixed tinted mesh canvas) */
@@ -78,26 +78,26 @@
   --color-neon-cyan: #00a3e0;
   --color-neon-violet: #00a859;
 
-  /* Semantic Palettes (tonal Apple status fills) */
+  /* Semantic Palettes (smooth tonal Apple status washes) */
   --color-success: #047857;
   --color-success-strong: #065f46;
-  --color-success-soft: rgba(4, 120, 87, 0.11);
-  --color-success-border: rgba(4, 120, 87, 0.28);
+  --color-success-soft: rgba(16, 185, 129, 0.10);
+  --color-success-border: rgba(16, 185, 129, 0.18);
 
-  --color-warning: #b45309;
-  --color-warning-strong: #9a4a06;
-  --color-warning-soft: rgba(255, 244, 222, 0.85);
-  --color-warning-border: rgba(228, 170, 70, 0.55);
+  --color-warning: #a16207;
+  --color-warning-strong: #854d0e;
+  --color-warning-soft: rgba(245, 158, 11, 0.11);
+  --color-warning-border: rgba(245, 158, 11, 0.22);
 
   --color-danger: #be123c;
   --color-danger-strong: #9f1239;
-  --color-danger-soft: rgba(190, 18, 60, 0.10);
-  --color-danger-border: rgba(190, 18, 60, 0.28);
+  --color-danger-soft: rgba(225, 29, 72, 0.09);
+  --color-danger-border: rgba(225, 29, 72, 0.18);
 
-  --color-info: #0084ce;
-  --color-info-strong: #005f9f;
-  --color-info-soft: rgba(0, 132, 206, 0.12);
-  --color-info-border: rgba(0, 132, 206, 0.28);
+  --color-info: #0369a1;
+  --color-info-strong: #075985;
+  --color-info-soft: rgba(14, 165, 233, 0.10);
+  --color-info-border: rgba(14, 165, 233, 0.18);
 
   --color-purple: #5b3cc4;
   --color-purple-soft: rgba(91, 60, 196, 0.10);

@@ -238,8 +238,8 @@ function DeltaChip({ text, amount, downIsGood = false }: { text: string; amount:
 }
 
 function Sparkline({ values }: { values: number[] }) {
-  const width = 88;
-  const height = 28;
+  const width = 68;
+  const height = 22;
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
@@ -250,7 +250,7 @@ function Sparkline({ values }: { values: number[] }) {
   }).join(' ');
   return (
     <svg className="rf2-tres__spark" viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true" focusable="false">
-      <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={points} />
+      <polyline fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" points={points} />
     </svg>
   );
 }
@@ -1097,9 +1097,13 @@ function Kpi({ tone, icon, value, label, sub, spark, delta }: {
   spark: number[] | null;
   delta: { text: string; amount: number; downIsGood?: boolean } | null;
 }) {
+  const hasTrend = spark !== null && spark.length > 1 && Math.max(...spark) > Math.min(...spark);
   return (
     <li className="rf2-tres__kpi" data-tone={tone}>
-      <span className="rf2-tres__kpi-icon">{icon}</span>
+      <span className="rf2-tres__kpi-head">
+        <span className="rf2-tres__kpi-icon">{icon}</span>
+        {hasTrend ? <Sparkline values={spark} /> : null}
+      </span>
       <span className="rf2-tres__kpi-top">
         <span className="rf2-tres__kpi-value">{value}</span>
         {delta ? <DeltaChip text={delta.text} amount={delta.amount} downIsGood={delta.downIsGood} /> : null}
@@ -1107,7 +1111,6 @@ function Kpi({ tone, icon, value, label, sub, spark, delta }: {
       <span className="rf2-tres__kpi-label">{label}</span>
       {sub ? <span className="rf2-tres__kpi-sub">{sub}</span> : null}
       {spark ? <span className="rf2-sr-only">{label} across fetched months: {spark.join(', ')}</span> : null}
-      {spark ? <Sparkline values={spark} /> : null}
     </li>
   );
 }

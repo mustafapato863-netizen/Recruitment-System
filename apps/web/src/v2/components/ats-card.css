@@ -116,6 +116,7 @@
   background: var(--rf2-neutral-tint);
   border: 0;
   border-radius: var(--rf2-radius-control);
+  box-shadow: var(--rf2-depth-nested);
 }
 
 .rf2-ats-card__stat-label {
@@ -159,36 +160,38 @@
 .rf2-ats-card__missing-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
+  gap: 5px;
+  padding: 4px 10px;
   background: var(--rf2-danger-tint);
-  border: 1px solid var(--rf2-danger);
-  color: var(--rf2-ink);
+  border: 0;
+  color: var(--rf2-danger);
   font-size: var(--rf2-text-caption);
   border-radius: var(--rf2-radius-pill);
   font-weight: var(--rf2-weight-caption);
 }
 
 .rf2-ats-card__evidence-section {
-  border-top: 1px solid var(--rf2-divider);
-  padding-top: var(--rf2-space-2);
+  padding-top: var(--rf2-space-1);
 }
 
 .rf2-ats-card__evidence-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--rf2-space-2);
-  background: none;
-  border: none;
+  gap: 6px;
+  background: var(--rf2-info-tint);
+  border: 0;
+  border-radius: var(--rf2-radius-pill);
   cursor: pointer;
-  padding: 4px 0;
+  padding: 6px 14px;
   color: var(--rf2-action);
   font-size: var(--rf2-text-label);
   font-weight: var(--rf2-weight-label);
+  box-shadow: var(--rf2-depth-nested);
 }
 
 .rf2-ats-card__evidence-toggle:hover {
-  text-decoration: underline;
+  text-decoration: none;
+  box-shadow: var(--rf2-btn-shadow-hover);
 }
 
 .rf2-ats-card__evidence-list {
@@ -197,14 +200,15 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--rf2-space-2);
+  gap: var(--rf2-space-1-5);
 }
 
 .rf2-ats-card__evidence-item {
   padding: var(--rf2-space-2);
-  background: var(--rf2-card);
-  border: 1px solid var(--rf2-divider);
+  background: var(--rf2-neutral-tint);
+  border: 0;
   border-radius: var(--rf2-radius-control);
+  box-shadow: var(--rf2-depth-nested);
   font-size: var(--rf2-text-caption);
 }
 

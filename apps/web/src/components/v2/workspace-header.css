@@ -1,8 +1,10 @@
 [data-ui='v2'] .rf2-workspace-head {
   min-width: 0;
-  border: 1px solid var(--color-field-border);
-  border-radius: var(--rf2-radius-row);
-  background: var(--color-menu-surface);
+  border: 0;
+  outline: none;
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  box-shadow: var(--rf2-depth);
   color: var(--rf2-ink);
 }
 
@@ -52,7 +54,7 @@
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--rf2-info-border);
+  border: 0;
   border-radius: var(--rf2-radius-control);
   background: var(--rf2-info-tint);
   color: var(--color-info-strong);
@@ -118,7 +120,7 @@
   min-height: 44px;
   max-width: 100%;
   padding: var(--rf2-space-0-5) var(--rf2-space-1-5);
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--rf2-radius-control);
   color: var(--rf2-ink-2);
   text-align: start;
@@ -133,9 +135,9 @@
 
 [data-ui='v2'] .rf2-workspace-tabs.rf2-tabs .rf2-tab[aria-selected='true'],
 [data-ui='v2'] .rf2-workspace-tabs.rf2-tabs .rf2-tab[aria-selected='true']:hover {
-  border-color: var(--rf2-info-border);
   background: var(--rf2-info-tint);
   color: var(--color-info-strong);
+  box-shadow: var(--rf2-depth-nested);
 }
 
 [data-ui='v2'] .rf2-workspace-tabs.rf2-tabs .rf2-tab:disabled {
