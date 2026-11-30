@@ -12,11 +12,6 @@ vi.mock('../../../../api/client', () => ({
   getApi: (p: string) => getApi(p),
   postApi: (p: string, b?: unknown) => postApi(p, b),
 }));
-vi.mock('../../../../quickguide', () => ({
-  QuickGuideProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  QuickGuideModal: () => null,
-  useQuickGuide: () => ({ openGuide: vi.fn() }),
-}));
 
 import { AppShellV2, TOPNAV_MENU_QUERY, useV2Shell } from '../AppShellV2';
 import { useSetBreadcrumbTitle } from '../../../../context/BreadcrumbContext';
@@ -331,7 +326,7 @@ describe('header', () => {
     getApi.mockRejectedValueOnce(new Error('x'));
     renderShell('employee');
     await waitFor(() => expect(getApi).toHaveBeenCalled());
-    expect(screen.getByRole('button', { name: 'Open Guide Assistant' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Guide Assistant' })).toHaveAttribute('title', 'RecruitFlow AI Guide');
     expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
   });
 

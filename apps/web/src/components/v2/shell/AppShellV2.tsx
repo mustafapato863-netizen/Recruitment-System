@@ -1,13 +1,12 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowUp, BarChart3, BriefcaseBusiness, CalendarCheck, CalendarClock, CheckCircle2, ClipboardList, Columns3, Compass, Database, FileText, History,
+  ArrowUp, BarChart3, Bot, BriefcaseBusiness, CalendarCheck, CalendarClock, CheckCircle2, ClipboardList, Columns3, Database, FileText, History,
   KeyRound, ListChecks, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plug, Shield, Target, User, UserCheck, UserRound, Users, X,
   Archive } from 'lucide-react';
 import type { UserProfile } from '@recruitflow/contracts';
 import { getApi } from '../../../api/client';
 import { BreadcrumbProvider, useBreadcrumb } from '../../../context/BreadcrumbContext';
-import { QuickGuideModal, QuickGuideProvider } from '../../../quickguide';
 import { SEAT_LABEL, type Seat, availableWorkspaceSeats, distinctSeatCount } from '../../../v2/seat';
 import { canUseRequisitions, isInterviewerOnly, specialHome, isRecruiterOnly, SEAT_HOME, v2Redirect } from '../../../v2/destinations';
 import { NavItem } from '../NavItem';
@@ -283,13 +282,13 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
       <div className="rf2-shell__actions">
         <button
           type="button"
-          className="rf2-icon-button"
+          className="rf2-icon-button rf2-icon-button--ai-guide"
           aria-label="Open Guide Assistant"
           aria-expanded={assistantOpen}
-          title="RecruitFlow Guide Assistant"
+          title="RecruitFlow AI Guide"
           onClick={onOpenAssistant}
         >
-          <Compass aria-hidden="true" />
+          <Bot aria-hidden="true" />
         </button>
         {canSeeNotifications ? <NotificationsBell unread={unread} /> : null}
         <UserMenu user={user} seat={seat} availableSeats={availableSeats} onSignOut={onSignOut} onWorkspaceChange={onWorkspaceChange} />
@@ -477,33 +476,30 @@ export function AppShellV2(props: AppShellV2Props) {
   };
 
   return (
-    <QuickGuideProvider>
-      <BreadcrumbProvider>
-        <V2ShellContext.Provider value={{ seat, setApprovalsCount: setApprovalCount }}>
-          <ShellFrame
-            {...props}
+    <BreadcrumbProvider>
+      <V2ShellContext.Provider value={{ seat, setApprovalsCount: setApprovalCount }}>
+        <ShellFrame
+          {...props}
+          seat={seat}
+          availableSeats={availableSeats}
+          approvalCount={approvalCount}
+          assistantOpen={assistantOpen}
+          onOpenAssistant={openAssistantDrawer}
+          onWorkspaceChange={switchWorkspace}
+        />
+      </V2ShellContext.Provider>
+      <GlobalSelectEnhancer />
+      {assistantMounted ? (
+        <Suspense fallback={null}>
+          <AssistantDrawer
+            open={assistantOpen}
             seat={seat}
-            availableSeats={availableSeats}
-            approvalCount={approvalCount}
-            assistantOpen={assistantOpen}
-            onOpenAssistant={openAssistantDrawer}
-            onWorkspaceChange={switchWorkspace}
+            initialQuestion={assistantSeedQuestion}
+            onInitialQuestionConsumed={() => setAssistantSeedQuestion(null)}
+            onClose={() => setAssistantOpen(false)}
           />
-        </V2ShellContext.Provider>
-        <GlobalSelectEnhancer />
-        <QuickGuideModal />
-        {assistantMounted ? (
-          <Suspense fallback={null}>
-            <AssistantDrawer
-              open={assistantOpen}
-              seat={seat}
-              initialQuestion={assistantSeedQuestion}
-              onInitialQuestionConsumed={() => setAssistantSeedQuestion(null)}
-              onClose={() => setAssistantOpen(false)}
-            />
-          </Suspense>
-        ) : null}
-      </BreadcrumbProvider>
-    </QuickGuideProvider>
+        </Suspense>
+      ) : null}
+    </BreadcrumbProvider>
   );
 }

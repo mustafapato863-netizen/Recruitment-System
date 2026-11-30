@@ -1906,8 +1906,25 @@ export interface FunnelStage {
 }
 
 export interface DepartmentHiring {
+  key: string;
   department: string;
+  departmentId: string | null;
   target: number;
+  joined: number;
+  openJobs: number;
+  remainingSeats: number;
+  applications: number;
+  jobs: DepartmentHiringJob[];
+}
+
+export interface DepartmentHiringJob {
+  id: string;
+  code: string;
+  title: string;
+  site: string;
+  status: string;
+  remainingSeats: number;
+  applications: number;
   joined: number;
 }
 

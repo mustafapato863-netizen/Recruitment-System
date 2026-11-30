@@ -81,7 +81,7 @@ describe('A08 Reports (Admin)', () => {
     const u = userEvent.setup();
     renderAt('/reports');
     await screen.findByRole('table', { name: 'Open jobs' });
-    await u.selectOptions(screen.getByLabelText('Site filter'), 'SGH Riyadh');
+    await u.selectOptions(screen.getByLabelText('Site filter'), screen.getByRole('option', { name: 'Open jobs site: SGH Riyadh' }));
     expect(within(screen.getByRole('table', { name: 'Open jobs' })).getAllByRole('row')).toHaveLength(2);
   });
   it('/results/org missing → says so (no fake rows)', async () => {

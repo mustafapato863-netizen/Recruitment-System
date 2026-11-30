@@ -39,6 +39,7 @@ import {
 import { returnFromLocation } from '../returnTarget';
 import { getApi } from '../../api/client';
 import { OperationalReportsPanel } from '../components/OperationalReportsPanel';
+import { DepartmentHiringReport } from '../components/DepartmentHiringReport';
 import './jobs.css';
 import './team.css';
 import './team-result.css';
@@ -46,6 +47,7 @@ import './team-result.css';
 const RESULT_SECTIONS = [
   { key: 'results-overview', label: 'Overview', controls: 'results-overview-panel' },
   { key: 'results-monthly', label: 'Monthly Manager Report', controls: 'results-monthly-panel' },
+  { key: 'results-departments', label: 'Department hiring', controls: 'results-departments-panel' },
   { key: 'results-follow-ups', label: 'Follow-ups', controls: 'results-follow-ups-panel' },
 ];
 
@@ -577,9 +579,11 @@ export function TeamResultV2() {
   const [params, setParams] = useSearchParams();
   const reportParam = params.get('report');
   const reportOpen = reportParam === 'monthly' || reportParam === 'vacancy' || reportParam === 'activity';
+  const departmentOpen = reportParam === 'departments';
+  const scopedReportOpen = reportOpen || departmentOpen;
   const showFollowUps = reportParam === 'follow-ups';
-  const section = reportOpen ? 'results-monthly' : showFollowUps ? 'results-follow-ups' : 'results-overview';
-  const periodType: TargetPeriodType = !reportOpen && params.get('period') === 'weekly' ? 'weekly' : 'monthly';
+  const section = departmentOpen ? 'results-departments' : reportOpen ? 'results-monthly' : showFollowUps ? 'results-follow-ups' : 'results-overview';
+  const periodType: TargetPeriodType = !scopedReportOpen && params.get('period') === 'weekly' ? 'weekly' : 'monthly';
   const rawMonth = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month')! : cairoMonth();
   const month = rawMonth > cairoMonth() ? cairoMonth() : rawMonth;
   const week = /^\d{4}-W\d{2}$/.test(params.get('week') ?? '') ? params.get('week')! : cairoWeek();
@@ -604,7 +608,7 @@ export function TeamResultV2() {
   const resultScope = JSON.stringify([month, periodType === 'weekly' ? week : null, site, job, attempt]);
 
   useEffect(() => {
-    if (!reportOpen) return undefined;
+    if (!scopedReportOpen) return undefined;
     let alive = true;
     setDepartmentError(false);
     getApi<Array<{ id?: string; name?: string; status?: string }> | { data?: Array<{ id?: string; name?: string; status?: string }> }>('/master-data/catalog/departments')
@@ -619,7 +623,7 @@ export function TeamResultV2() {
       })
       .catch(() => { if (alive) setDepartmentError(true); });
     return () => { alive = false; };
-  }, [reportOpen, attempt]);
+  }, [scopedReportOpen, attempt]);
 
   useEffect(() => {
     if (rawMonth <= cairoMonth()) return;
@@ -632,7 +636,7 @@ export function TeamResultV2() {
     let live = true;
     setState({ kind: 'loading' });
     setHistory([]);
-    const months = periodType === 'monthly' && !reportOpen ? trailingMonths(month, 6, cairoMonth()) : [month];
+    const months = periodType === 'monthly' && !scopedReportOpen ? trailingMonths(month, 6, cairoMonth()) : [month];
     Promise.all(months.map(async (item) => {
       try {
         return { month: item, load: await fetchTeamResult(item, job || null, site || null, item === month ? { type: periodType, key: periodType === 'weekly' ? week : month } : undefined) };
@@ -659,7 +663,7 @@ export function TeamResultV2() {
       }
     });
     return () => { live = false; };
-  }, [month, week, periodType, site, job, reportOpen, resultScope]);
+  }, [month, week, periodType, site, job, scopedReportOpen, resultScope]);
 
   useEffect(() => {
     targetRequestId.current += 1;
@@ -712,7 +716,7 @@ export function TeamResultV2() {
     : periodType === 'monthly') ? state.data : null;
   const isCurrent = month >= cairoMonth();
   const canExport = !!data && data.rows.length > 0;
-  const showDrill = !reportOpen && !showFollowUps && Boolean(data && recruiterId);
+  const showDrill = !scopedReportOpen && !showFollowUps && Boolean(data && recruiterId);
   const previous = history.find((entry) => entry.month === shiftMonth(month, -1) && entry.load.kind === 'ready');
   const previousData = previous && previous.load.kind === 'ready' ? previous.load.data : null;
 
@@ -815,8 +819,8 @@ export function TeamResultV2() {
   const conversionPrev = previousData ? judgedRate('screensReachedInterview', previousData.tiles.screensReachedInterview) : null;
 
   const contextParts = [
-    reportOpen ? 'Operational reports' : 'Direct reports',
-    ...(!reportOpen && data ? [`${authorizedPeople.length} ${authorizedPeople.length === 1 ? 'employee' : 'employees'}`] : []),
+    departmentOpen ? 'Department hiring' : reportOpen ? 'Operational reports' : 'Direct reports',
+    ...(!scopedReportOpen && data ? [`${authorizedPeople.length} ${authorizedPeople.length === 1 ? 'employee' : 'employees'}`] : []),
     periodDisplayLabel,
     ...(site ? [siteLabel] : []),
     ...(job ? [jobScopeLabel] : []),
@@ -834,13 +838,13 @@ export function TeamResultV2() {
             items={RESULT_SECTIONS.map((item) => item.key === section ? item : { ...item, controls: undefined })}
             activeKey={section}
             onChange={(key) => updateParams({
-              report: key === 'results-monthly' ? 'monthly' : key === 'results-follow-ups' ? 'follow-ups' : null,
+              report: key === 'results-monthly' ? 'monthly' : key === 'results-departments' ? 'departments' : key === 'results-follow-ups' ? 'follow-ups' : null,
               recruiter: null,
             })}
             ariaLabel="Team results sections"
           />
-          <div className="rf2-tres__controls" role="group" aria-label={reportOpen ? 'Monthly report filters' : 'Team results filters'}>
-            {!reportOpen ? <div className="rf2-segmented" role="group" aria-label="Period type">
+          <div className="rf2-tres__controls" role="group" aria-label={departmentOpen ? 'Department report filters' : reportOpen ? 'Monthly report filters' : 'Team results filters'}>
+            {!scopedReportOpen ? <div className="rf2-segmented" role="group" aria-label="Period type">
               <ButtonV2
                 kind="secondary"
                 size="sm"
@@ -882,7 +886,7 @@ export function TeamResultV2() {
               {jobOptions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
               {job && !jobKnown ? <option value={job}>Selected job</option> : null}
             </SelectV2>
-            {reportOpen ? (
+            {scopedReportOpen ? (
               <>
                 <SelectV2 label="Department" fieldClassName="rf2-sr-label" value={dept} onChange={(event) => updateParams({ dept: event.target.value || null })}>
                   <option value="">All departments</option>
@@ -899,7 +903,7 @@ export function TeamResultV2() {
             <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={handleRefresh} aria-label="Refresh">
               Refresh
             </ButtonV2>
-            {!reportOpen && !showFollowUps && canExport && data ? (
+            {!scopedReportOpen && !showFollowUps && canExport && data ? (
               <ButtonV2
                 kind="secondary"
                 size="sm"
@@ -910,7 +914,7 @@ export function TeamResultV2() {
               </ButtonV2>
             ) : null}
           </div>
-          {reportOpen && departmentError ? <p className="rf2-jobs__sub" role="status">Could not load departments. Select Refresh to retry.</p> : null}
+          {scopedReportOpen && departmentError ? <p className="rf2-jobs__sub" role="status">Could not load departments. Select Refresh to retry.</p> : null}
         </div>
       )}
 
@@ -920,7 +924,7 @@ export function TeamResultV2() {
         aria-labelledby={showDrill ? undefined : `rf2-tab-${section}`}
         className="rf2-tres__view"
       >
-        {state.kind === 'loading' || loadedScope !== resultScope ? (
+        {!departmentOpen && (state.kind === 'loading' || loadedScope !== resultScope) ? (
           <>
             <div className="rf2-tres__skel" aria-hidden="true">
               {Array.from({ length: 4 }, (_, index) => <div key={index} className="rf2-tres__skel-card" />)}
@@ -929,15 +933,15 @@ export function TeamResultV2() {
           </>
         ) : null}
 
-        {loadedScope === resultScope && state.kind === 'no-reports' ? (
+        {!departmentOpen && loadedScope === resultScope && state.kind === 'no-reports' ? (
           <ForbiddenStateV2 body="Team result is for managers with direct reports. Nobody reports to you yet." />
         ) : null}
 
-        {loadedScope === resultScope && state.kind === 'unavailable' ? (
+        {!departmentOpen && loadedScope === resultScope && state.kind === 'unavailable' ? (
           <EmptyStateV2 title="Team result is not available yet" body="Period analytics are unavailable on this server. Refresh after the reporting service is updated." />
         ) : null}
 
-        {loadedScope === resultScope && state.kind === 'error' ? (
+        {!departmentOpen && loadedScope === resultScope && state.kind === 'error' ? (
           <div role="alert">
             <EmptyStateV2
               title="Could not load team results"
@@ -974,6 +978,16 @@ export function TeamResultV2() {
           />
         ) : null}
 
+        {departmentOpen ? (
+          <DepartmentHiringReport refresh={attempt} filters={{
+            month,
+            branchId: site || null,
+            departmentId: dept || null,
+            ownerId: ownerFilter || null,
+            vacancyId: job || null,
+          }} />
+        ) : null}
+
         {data && showFollowUps ? (
           <OverdueHistorySection
             data={data}
@@ -984,7 +998,7 @@ export function TeamResultV2() {
           />
         ) : null}
 
-        {data && !recruiterId && !reportOpen && !showFollowUps ? (
+        {data && !recruiterId && !scopedReportOpen && !showFollowUps ? (
           <>
             <ul className="rf2-tres__kpis" aria-label={`Team summary for ${periodDisplayLabel}`}>
               <Kpi tone="success" icon={<Armchair aria-hidden="true" />} value={String(data.tiles.seats.value)} label="Confirmed joinings"

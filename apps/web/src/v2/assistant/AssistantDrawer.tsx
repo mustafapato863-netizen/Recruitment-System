@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, Compass, RefreshCw, Send, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Bot, RefreshCw, Send, X } from 'lucide-react';
 import type {
   AssistantActionLink,
   AssistantAnswerMode,
@@ -11,7 +11,6 @@ import type {
   AssistantSeat,
 } from '@recruitflow/contracts';
 import { SkeletonV2 } from '../../components/v2';
-import { useQuickGuide } from '../../quickguide';
 import { askAssistant, fetchAssistantSuggestions } from '../api/assistant';
 import './assistant.css';
 
@@ -112,7 +111,6 @@ export function AssistantDrawer({
 }: AssistantDrawerProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { openGuide } = useQuickGuide();
 
   const titleId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -242,11 +240,6 @@ export function AssistantDrawer({
     navigate(route);
   };
 
-  const handleOpenPageGuide = () => {
-    onClose();
-    openGuide();
-  };
-
   if (!open) return null;
 
   return createPortal(
@@ -266,7 +259,7 @@ export function AssistantDrawer({
         <header className="rf2-assistant-header">
           <div className="rf2-assistant-title-wrap">
             <span className="rf2-assistant-emblem" aria-hidden="true">
-              <Compass size={18} />
+              <Bot size={18} />
             </span>
             <div>
               <h2 id={titleId} className="rf2-assistant-title">
@@ -283,14 +276,6 @@ export function AssistantDrawer({
           </div>
 
           <div className="rf2-assistant-header-actions">
-            <button
-              type="button"
-              className="rf2-btn rf2-btn--secondary rf2-btn--sm"
-              onClick={handleOpenPageGuide}
-            >
-              <BookOpen size={14} aria-hidden="true" />
-              Page Guide
-            </button>
             <button
               type="button"
               className="rf2-icon-button"
