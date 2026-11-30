@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { OverflowMenu } from '../../components/ui/OverflowMenu';
 import { useAuth } from '../../auth/AuthContext';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, type StatusTone } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, type StatusTone, WorkspaceHeaderV2 } from '../../components/v2';
 import { fetchOpenJobs, type JobStatus, type MyJobRow, type OpenJobs, type OtherJobRow } from '../api/jobs';
 import { useCachedResource } from '../api/useCachedResource';
 import { JdReviewDrawer } from '../drawers/JdReviewDrawer';
@@ -182,6 +182,11 @@ export function OpenJobsV2() {
 
   return (
     <div className="rf2-jobs rf2-open">
+      <WorkspaceHeaderV2
+        title="Open jobs"
+        icon={<Briefcase />}
+        description="Totals cover your open jobs. Other recruiters’ jobs are listed separately."
+      />
       {state.kind === 'loading' ? <SkeletonV2 lines={6} label="Loading your jobs…" /> : null}
       {state.kind === 'forbidden' ? <ForbiddenStateV2 body="Your role does not include jobs." /> : null}
       {state.kind === 'error' ? (
@@ -189,13 +194,6 @@ export function OpenJobsV2() {
       ) : null}
       {state.kind === 'ready' ? (
         <>
-          <div className="rf2-open__hero">
-            <div className="rf2-open__hero-copy">
-              <p className="rf2-open__hero-title" aria-hidden="true">Open jobs</p>
-              <p className="rf2-open__hero-sub">Totals cover your open jobs. Other recruiters' jobs are shown separately.</p>
-            </div>
-          </div>
-
           <div className="rf2-open__kpis" aria-label="Jobs overview">
             <div className="rf2-open__kpi" data-tone="action">
               <span className="rf2-open__kpi-icon" data-tone="blue" aria-hidden="true"><Briefcase /></span>

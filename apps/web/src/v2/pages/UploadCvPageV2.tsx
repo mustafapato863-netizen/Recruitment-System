@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Building2, FileUp, Layers, RotateCw, Sparkles } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { ArrowLeft, FileUp, Layers, RotateCw, Sparkles } from 'lucide-react';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip, TabsV2, WorkspaceHeaderV2 } from '../../components/v2';
 import { ACCEPTING_JOB_STATUSES, isRedactedJob, jobTitle, loadJobBoard, type JobDetail } from '../api/jobs';
 import { CvIntakeEngineCore } from '../drawers/CvIntakeEngineDrawer';
 import { CvUploadCore } from '../drawers/ImportCvsDrawer';
@@ -130,33 +130,34 @@ export function UploadCvPageV2() {
         )}
       </nav>
 
-      <section className="rf2-panel rf2-jobhead" aria-label="CV intake header">
-        <div className="rf2-jobhead__top">
-          <div className="rf2-jobhead__id">
-            <span className="rf2-jobhead__mark" aria-hidden="true"><FileUp /></span>
-            <div className="rf2-jobhead__copy">
-              <h1 className="rf2-jobhead__title">
-                {job ? `Upload CVs — ${title}` : 'CV Intake & Profile Extraction'}{' '}
-                {job ? <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} /> : null}
-              </h1>
-              {job ? (
-                <p className="rf2-jobhead__meta">
-                  {job.vacancyCode ? <span>{job.vacancyCode}</span> : null}
-                  {job.department ? <span>{job.department}</span> : null}
-                  {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
-                </p>
-              ) : (
-                <p className="rf2-jobhead__meta">
-                  <span>Upload CVs, review extracted profiles, and match candidates to open jobs.</span>
-                </p>
-              )}
-            </div>
-          </div>
-          <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={backHref}>
-            <ArrowLeft aria-hidden="true" /> Back to {title}
-          </Link>
-        </div>
-      </section>
+      <WorkspaceHeaderV2
+        title={job ? `Upload CVs — ${title}` : 'CV Intake & Profile Extraction'}
+        icon={<FileUp />}
+        description={job
+          ? [job.vacancyCode, job.department, job.branch?.name].filter(Boolean).join(' · ')
+          : 'Upload CVs and review the extracted profiles before saving them.'}
+        actions={
+          <>
+            {job ? <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} /> : null}
+            <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={backHref}>
+              <ArrowLeft aria-hidden="true" /> Back to {title}
+            </Link>
+          </>
+        }
+      >
+        {accepting ? (
+          <TabsV2
+            workspace
+            ariaLabel="CV intake mode"
+            activeKey={`intake-${intakeMode}`}
+            items={[
+              { key: 'intake-guided', label: 'Guided Intake Studio', icon: <Sparkles />, controls: intakeMode === 'guided' ? 'intake-panel' : undefined },
+              { key: 'intake-batch', label: 'Batch Upload Queue', icon: <Layers />, controls: intakeMode === 'batch' ? 'intake-panel' : undefined },
+            ]}
+            onChange={(key) => setIntakeMode(key === 'intake-batch' ? 'batch' : 'guided')}
+          />
+        ) : null}
+      </WorkspaceHeaderV2>
 
       {!accepting && job ? (
         <EmptyStateV2
@@ -165,30 +166,7 @@ export function UploadCvPageV2() {
           action={<Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={backHref}>Back to {title}</Link>}
         />
       ) : (
-        <section className="rf2-panel rf2-intake-workspace__panel" aria-label="CV upload workspace">
-          <div className="rf2-intake__mode-bar">
-            <div className="rf2-seg" role="tablist" aria-label="CV intake mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={intakeMode === 'guided'}
-                className="rf2-seg__opt"
-                onClick={() => setIntakeMode('guided')}
-              >
-                <Sparkles size={14} aria-hidden="true" /> Guided Intake Studio
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={intakeMode === 'batch'}
-                className="rf2-seg__opt"
-                onClick={() => setIntakeMode('batch')}
-              >
-                <Layers size={14} aria-hidden="true" /> Batch Upload Queue
-              </button>
-            </div>
-          </div>
-
+        <section className="rf2-panel rf2-intake-workspace__panel" id="intake-panel" role="tabpanel" aria-labelledby={`rf2-tab-intake-${intakeMode}`}>
           {intakeMode === 'guided' ? (
             <CvIntakeEngineCore
               active

@@ -129,9 +129,9 @@ describe('active list paging', () => {
 });
 
 describe('Candidates page', () => {
-  it('keeps the five-row fixture as 5 people and does not send search', async () => {
+  it('counts application rows and does not send an initial search', async () => {
     renderAt('/candidates');
-    expect(await screen.findByText('5 people')).toBeInTheDocument();
+    expect(await screen.findByText('5 applications')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Import history' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Talent pools' })).not.toBeInTheDocument();
     expect(applicationCalls()).toEqual(['/applications?pageSize=100&page=1&sortBy=updatedAt&sortDirection=desc']);
@@ -152,7 +152,7 @@ describe('Candidates page', () => {
     await u.selectOptions(screen.getByLabelText('Stage'), '');
     expect(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' })).not.toBeChecked();
-    expect(screen.getByText('5 people')).toBeInTheDocument();
+    expect(screen.getByText('5 applications')).toBeInTheDocument();
   });
 
   it('restores search, job, source, and stage from the query', async () => {
@@ -182,7 +182,7 @@ describe('Candidates page', () => {
     expect(screen.getByLabelText('Stage')).toHaveValue('Screening');
     expect(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select Salma Adel (HRIS Developer)' })).toBeChecked();
-    expect(screen.getByText('2 people · 2 selected')).toBeInTheDocument();
+    expect(screen.getByText('2 applications · 2 selected')).toBeInTheDocument();
     const compareLink = screen.getByRole('link', { name: 'Compare 2 on skills' });
     expect(compareLink).toHaveAttribute(
       'href',
@@ -218,8 +218,8 @@ describe('Candidates page', () => {
     renderAt('/candidates');
     expect(await screen.findByText(/This list is incomplete/)).toBeInTheDocument();
     expect(screen.getByText(/Loaded 1000 of 1234 applications/)).toBeInTheDocument();
-    expect(screen.getByText('1000 people shown')).toBeInTheDocument();
-    expect(screen.queryByText('1000 people')).not.toBeInTheDocument();
+    expect(screen.getByText('1000 applications shown')).toBeInTheDocument();
+    expect(screen.queryByText('1000 applications')).not.toBeInTheDocument();
     expect(api.getApi).toHaveBeenCalledTimes(10);
   }, 20000);
 
@@ -260,7 +260,7 @@ describe('Candidates page', () => {
     expect(await screen.findByText(/Loaded 1000 of 1234 applications/)).toBeInTheDocument();
     await u.type(screen.getByLabelText('Search people'), 'Record1001');
     expect(await screen.findByText('Record1001 Person')).toBeInTheDocument();
-    expect(screen.getByText('1 people')).toBeInTheDocument();
+    expect(screen.getByText('1 application')).toBeInTheDocument();
   }, 45000);
 
   it('shows the next workflow step and never a past event in Next action', async () => {

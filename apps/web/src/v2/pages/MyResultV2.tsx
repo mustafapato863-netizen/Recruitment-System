@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Info, RotateCw } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { ArrowLeft, BarChart3, ChevronLeft, ChevronRight, Info, RotateCw } from 'lucide-react';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SelectV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import {
   cairoMonth,
@@ -340,19 +340,13 @@ export function MyResultV2() {
 
   return (
     <div className="rf2-jobs">
-      {back}
-      <div className="rf2-row-between">
-        <div>
-          <h1 className="rf2-jobs__title">My result</h1>
-          <p className="rf2-jobs__sub">{monthLabel(month)} · monthly · {scope}.</p>
-          {state.kind === 'ready' ? (
-            <p className="rf2-jtable__sub" data-testid="my-result-freshness">
-              <Clock aria-hidden="true" style={{ width: 14, height: 14, verticalAlign: 'text-bottom', marginRight: 4 }} />
-              Live cohort as of {formatAsOf(state.data.asOf)} · Africa/Cairo
-            </p>
-          ) : null}
-        </div>
-        <div className="rf2-row-between" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+      <WorkspaceHeaderV2
+        title="My result"
+        icon={<BarChart3 />}
+        description={`${monthLabel(month)} · ${scope}`}
+        back={back}
+      >
+        <div className="rf2-tres__controls" role="group" aria-label="Result filters">
           <div className="rf2-segmented" role="group" aria-label="Month">
             <ButtonV2
               kind="secondary"
@@ -395,7 +389,12 @@ export function MyResultV2() {
             Open full reports
           </Link>
         </div>
-      </div>
+        {state.kind === 'ready' ? (
+          <p className="rf2-jtable__sub" data-testid="my-result-freshness">
+            Live cohort as of {formatAsOf(state.data.asOf)} · Africa/Cairo
+          </p>
+        ) : null}
+      </WorkspaceHeaderV2>
 
       {state.kind === 'loading' ? <SkeletonV2 lines={4} label="Loading my result…" /> : null}
       {state.kind === 'unavailable' ? <EmptyStateV2 title="My result is not available yet" body="The result numbers are still being built. Your work is all on My Work in the meantime." /> : null}

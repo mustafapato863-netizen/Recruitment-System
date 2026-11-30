@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ChevronLeft, ChevronRight, CloudUpload, Info, LayoutGrid, List, RotateCcw,
-  RotateCw, Scale, Search,
+  BriefcaseBusiness, ChevronLeft, ChevronRight, CloudUpload, FolderOpen, Info, LayoutGrid, List, RotateCcw,
+  RotateCw, Scale, Search, Users,
 } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, type StatusTone } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, WorkspaceHeaderV2, type StatusTone } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import { fetchActiveApplications, fetchBank, OPEN_APPLICATION_STAGES, type ActiveRow, type BankRow } from '../api/matching';
 import { useCachedResource } from '../api/useCachedResource';
@@ -18,6 +18,7 @@ import './candidates.css';
 const STAGE_LABEL: Record<string, string> = { Applied: 'Applied', Screening: 'Screening', Interview: 'Interview', Offer: 'Offer', 'Pre-Hire': 'Pre-hire' };
 const STAGE_TONE: Record<string, StatusTone> = { Applied: 'neutral', Screening: 'info', Interview: 'info', Offer: 'warning', 'Pre-Hire': 'success' };
 const PAGE_SIZE = 15;
+const CANDIDATE_PANEL_ID = 'candidates-list-panel';
 const QUERY_KEYS = ['tab', 'search', 'job', 'source', 'stage', 'view', 'page'] as const;
 
 function buildPageWindow(current: number, total: number): Array<number | 'ellipsis'> {
@@ -55,9 +56,10 @@ function applicationHref(applicationId: string, returnTo: string) {
   return withReturnTo(`/applications/${encodeURIComponent(applicationId)}`, returnTo);
 }
 
-function listCount(count: number, selected: number, truncated: boolean) {
-  const people = truncated ? `${count} people shown` : `${count} people`;
-  return selected > 0 ? `${people} · ${selected} selected` : people;
+function listCount(tab: 'active' | 'bank', count: number, selected: number, truncated: boolean) {
+  const noun = tab === 'active' ? (count === 1 ? 'application' : 'applications') : (count === 1 ? 'person' : 'people');
+  const total = `${count} ${noun}${truncated ? ' shown' : ''}`;
+  return selected > 0 ? `${total} · ${selected} selected` : total;
 }
 
 function knownStage(value: string) {
@@ -77,6 +79,7 @@ export function CandidatesV2() {
   const candidateId = params.get('candidateId') ?? '';
   const rawIds = params.get('ids') ?? '';
   const urlIds = useMemo(() => parseCompareIds(rawIds), [rawIds]);
+  const searchRef = useRef<HTMLInputElement>(null);
   const seededIdsRef = useRef<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
@@ -260,7 +263,11 @@ export function CandidatesV2() {
       stage,
     })
     : null;
-  const why = pickedRows.length < 2 ? 'Select 2 to 4 people on the same job.' : !sameJob ? 'Compare works within one job; select people on the same job.' : pickedRows.length > 4 ? 'Compare up to 4.' : '';
+  const compareHint = !sameJob
+    ? 'Select candidates from the same job to compare them.'
+    : pickedRows.length > 4
+      ? 'Remove candidates until four or fewer are selected.'
+      : 'Select one more candidate from this job to compare.';
   const toggle = (id: string) => setPicked((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   const cur = tab === 'active' ? effectiveActive : bank;
   const truncated = tab === 'active'
@@ -305,190 +312,207 @@ export function CandidatesV2() {
 
   return (
     <div className="rf2-jobs rf2-cand">
-      <div className="rf2-cand__hero">
-        <div className="rf2-cand__hero-copy">
-          <h1 className="rf2-jobs__title rf2-cand__visible-title">Candidates</h1>
-          <p className="rf2-cand__subtitle">
-            {isManagerSeat
-              ? 'View candidates linked to your team’s requisitions, jobs, and active hiring pipelines.'
-              : 'Review applications and manage candidates across your jobs.'}
-          </p>
+      <WorkspaceHeaderV2
+        title="Candidates"
+        icon={<Users />}
+        description={isManagerSeat ? 'Review applications on your team’s jobs.' : 'Review applications on your jobs.'}
+        actions={
+          <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={cvBankHref}>
+            <CloudUpload aria-hidden="true" /> Upload CVs
+          </Link>
+        }
+      >
+        <div className="rf2-cand__view-row">
+          <TabsV2
+            workspace
+            ariaLabel="Candidates view"
+            activeKey={`candidates-${tab}`}
+            items={[
+              { key: 'candidates-active', label: 'Active applications', icon: <BriefcaseBusiness />, controls: tab === 'active' ? CANDIDATE_PANEL_ID : undefined },
+              { key: 'candidates-bank', label: 'Bank', icon: <FolderOpen />, controls: tab === 'bank' ? CANDIDATE_PANEL_ID : undefined },
+            ]}
+            onChange={(key) => setTab(key === 'candidates-bank' ? 'bank' : 'active')}
+          />
+          <div className="rf2-cand__view-count" aria-live="polite">
+            {cur.kind === 'ready' ? (
+              <span><Users aria-hidden="true" />{listCount(tab, shown, tab === 'active' ? pickedRows.length : 0, truncated)}</span>
+            ) : null}
+          </div>
         </div>
-        <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={cvBankHref}>
-          <CloudUpload aria-hidden="true" /> Upload CVs
-        </Link>
-      </div>
-
-      {/* Candidate views and selection */}
-      <div className="rf2-cand__top-bar">
-        <div className="rf2-seg" role="tablist" aria-label="Candidates view">
-          <button type="button" role="tab" aria-selected={tab === 'active'} className="rf2-seg__opt" onClick={() => setTab('active')}>Active applications</button>
-          <button type="button" role="tab" aria-selected={tab === 'bank'} className="rf2-seg__opt" onClick={() => setTab('bank')}>Bank</button>
-        </div>
-        <div className="rf2-cand__head-tools">
-          <p className="rf2-jobs__count" aria-live="polite">{cur.kind === 'ready' ? listCount(shown, tab === 'active' ? pickedRows.length : 0, truncated) : ''}</p>
-          {tab === 'active' && pickedRows.length > 0 ? (
-            compareHref
-              ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={compareHref}><Scale aria-hidden="true" /> Compare {pickedRows.length} on skills</Link>
-              : <p className="rf2-jobs__sub" role="status">{why}</p>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Filter & View Bar */}
-      <div className="rf2-jobs__filters rf2-cand__filter-bar">
-        <InputV2 label="Search people" fieldClassName="rf2-jobs__search rf2-sr-label" placeholder="Search name, title, or job..." leadingIcon={<Search />} value={q} onChange={(e) => updateQuery({ search: e.target.value || null })} />
-        {tab === 'active' ? (
-          <>
-            <SelectV2 label="Job" fieldClassName="rf2-sr-label" value={job} onChange={(e) => updateQuery({ job: e.target.value || null })}><option value="">Job: All my jobs</option>{jobs.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</SelectV2>
-            <SelectV2 label="Source" fieldClassName="rf2-sr-label" value={source} onChange={(e) => updateQuery({ source: e.target.value || null })}><option value="">Source: All</option>{sources.map((item) => <option key={item} value={item}>{item}</option>)}</SelectV2>
-            <SelectV2 label="Stage" fieldClassName="rf2-sr-label" value={stage} onChange={(e) => updateQuery({ stage: e.target.value || null })}><option value="">All stages</option>{OPEN_APPLICATION_STAGES.map((item) => <option key={item} value={item}>{STAGE_LABEL[item] ?? item}</option>)}</SelectV2>
-          </>
+        {tab === 'active' && pickedRows.length > 0 ? (
+          <div className="rf2-cand__selection" role="group" aria-label="Compare candidates">
+            <div className="rf2-cand__compare">
+              {compareHref ? (
+                <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={compareHref}>
+                  <Scale aria-hidden="true" /> Compare {pickedRows.length} on skills
+                </Link>
+              ) : (
+                <p role="status"><Scale aria-hidden="true" />{compareHint}</p>
+              )}
+            </div>
+            <ButtonV2 kind="tertiary" onClick={() => { setPicked([]); searchRef.current?.focus(); }}>
+              Clear selection
+            </ButtonV2>
+          </div>
         ) : null}
-        {hasFilters ? (
-          <button
-            type="button"
-            className="rf2-cand__reset-btn"
-            onClick={() => updateQuery({ search: null, job: null, source: null, stage: null })}
-          >
-            <RotateCcw aria-hidden="true" />
-            <span>Reset filters</span>
-          </button>
-        ) : null}
-        <div className="rf2-cand__view-switch" role="group" aria-label="Layout view">
-          <button
-            type="button"
-            className={`rf2-cand__view-opt${viewMode === 'cards' ? ' rf2-cand__view-opt--active' : ''}`}
-            aria-pressed={viewMode === 'cards'}
-            onClick={() => setViewMode('cards')}
-          >
-            <LayoutGrid aria-hidden="true" />
-            <span>Cards</span>
-          </button>
-          <button
-            type="button"
-            className={`rf2-cand__view-opt${viewMode === 'list' ? ' rf2-cand__view-opt--active' : ''}`}
-            aria-pressed={viewMode === 'list'}
-            onClick={() => setViewMode('list')}
-          >
-            <List aria-hidden="true" />
-            <span>List</span>
-          </button>
-        </div>
-      </div>
+      </WorkspaceHeaderV2>
 
-      {cur.kind === 'loading' ? <SkeletonV2 lines={6} label="Loading people…" /> : null}
-      {cur.kind === 'forbidden' ? <ForbiddenStateV2 body="Your role does not include candidates." /> : null}
-      {cur.kind === 'error' ? <div role="alert"><EmptyStateV2 title="Could not load people" body={cur.message} action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Try again</ButtonV2>} /></div> : null}
-      {tab === 'active' && effectiveActive.kind === 'ready' ? (
-        <section className="rf2-panel" aria-label="Active applications">
-          {truncated ? <p className="rf2-cand__bound" role="status">{`This list is incomplete. Loaded ${effectiveActive.loaded} of ${effectiveActive.total ?? effectiveActive.loaded} applications; stage, job, source, and search apply only to that window.`}</p> : null}
-          {activeRows.length === 0 ? <EmptyStateV2 headingLevel={3} title={effectiveActive.rows.length === 0 && !truncated ? (isManagerSeat ? 'No candidates in your team yet' : 'No active applications') : 'No people match these filters'} body={effectiveActive.rows.length === 0 && !truncated ? (isManagerSeat ? 'Candidates on your team’s jobs and applications appear here once assigned.' : 'People you add to your jobs show here.') : 'Try another stage, job, source, or search.'} /> : viewMode === 'cards' ? (
+      <div className="rf2-cand__view" role="tabpanel" id={CANDIDATE_PANEL_ID} aria-labelledby={`rf2-tab-candidates-${tab}`}>
+        {/* Filter & View Bar */}
+        <div className="rf2-jobs__filters rf2-cand__filter-bar">
+          <InputV2 ref={searchRef} label="Search people" fieldClassName="rf2-jobs__search rf2-sr-label" placeholder="Search name, title, or job..." leadingIcon={<Search />} value={q} onChange={(e) => updateQuery({ search: e.target.value || null })} />
+          {tab === 'active' ? (
             <>
-              <div className="rf2-cand__grid">
-                {activePageRows.map((row) => {
-                  const href = applicationHref(row.applicationId, returnTo);
-                  const years = [row.experienceYears != null ? `${row.experienceYears} yrs` : null, row.title].filter(Boolean).join(' · ');
-                  return (
-                    <article key={row.applicationId} className="rf2-cand__card" data-selected={picked.includes(row.applicationId) || undefined}>
-                      <div className="rf2-cand__card-head">
-                        <label className="rf2-cand__card-check">
-                          <input type="checkbox" aria-label={`Select ${row.name} (${row.job})`} checked={picked.includes(row.applicationId)} onChange={() => toggle(row.applicationId)} />
-                          <span className="rf2-kcard__avatar" aria-hidden="true">{getInitials(row.name)}</span>
-                        </label>
-                        <div className="rf2-cand__card-who">
-                          <Link className="rf2-kcard__name" to={href}>{row.name}</Link>
-                          {years ? <p className="rf2-jtable__sub">{years}</p> : null}
-                        </div>
-                        <StatusChip tone={STAGE_TONE[row.stage] ?? 'info'} label={STAGE_LABEL[row.stage] ?? row.stage} />
-                      </div>
-                      <div className="rf2-cand__card-meta">
-                        <span className="rf2-cand__job-pill">{row.job}</span>
-                        <span>Source: {row.source ?? '—'}</span>
-                        <span>Owner: {row.owner ?? '—'}</span>
-                      </div>
-                      <div className="rf2-cand__card-foot">
-                        <span className="rf2-cand__next">
-                          {row.nextAt ? <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} /> : row.next ?? '—'}
-                        </span>
-                        <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-              <CandidatePagination
-                total={activeRows.length}
-                page={safeActivePage}
-                onPageChange={setActivePage}
-              />
+              <SelectV2 label="Job" fieldClassName="rf2-sr-label" value={job} onChange={(e) => updateQuery({ job: e.target.value || null })}><option value="">{isManagerSeat ? 'Team jobs' : 'My jobs'}</option>{jobs.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</SelectV2>
+              <SelectV2 label="Source" fieldClassName="rf2-sr-label" value={source} onChange={(e) => updateQuery({ source: e.target.value || null })}><option value="">All sources</option>{sources.map((item) => <option key={item} value={item}>{item}</option>)}</SelectV2>
+              <SelectV2 label="Stage" fieldClassName="rf2-sr-label" value={stage} onChange={(e) => updateQuery({ stage: e.target.value || null })}><option value="">All stages</option>{OPEN_APPLICATION_STAGES.map((item) => <option key={item} value={item}>{STAGE_LABEL[item] ?? item}</option>)}</SelectV2>
             </>
-          ) : (
-            <>
-              <table className="rf2-jtable">
-                <thead>
-                  <tr>
-                    <th scope="col" className="rf2-row-check"><span className="rf2-sr-only">Select</span></th>
-                    <th scope="col">Candidate / job</th>
-                    <th scope="col">Stage</th>
-                    <th scope="col">Source</th>
-                    <th scope="col">Owner</th>
-                    <th scope="col">Next action</th>
-                    <th scope="col"><span className="rf2-sr-only">Open</span></th>
-                  </tr>
-                </thead>
-                <tbody>
+          ) : null}
+          {hasFilters ? (
+            <button
+              type="button"
+              className="rf2-cand__reset-btn"
+              onClick={() => updateQuery({ search: null, job: null, source: null, stage: null })}
+            >
+              <RotateCcw aria-hidden="true" />
+              <span>Reset filters</span>
+            </button>
+          ) : null}
+          <div className="rf2-cand__view-switch" role="group" aria-label="Layout view">
+            <button
+              type="button"
+              className={`rf2-cand__view-opt${viewMode === 'cards' ? ' rf2-cand__view-opt--active' : ''}`}
+              aria-pressed={viewMode === 'cards'}
+              onClick={() => setViewMode('cards')}
+            >
+              <LayoutGrid aria-hidden="true" />
+              <span>Cards</span>
+            </button>
+            <button
+              type="button"
+              className={`rf2-cand__view-opt${viewMode === 'list' ? ' rf2-cand__view-opt--active' : ''}`}
+              aria-pressed={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+            >
+              <List aria-hidden="true" />
+              <span>List</span>
+            </button>
+          </div>
+        </div>
+
+        {cur.kind === 'loading' ? <SkeletonV2 lines={6} label="Loading people…" /> : null}
+        {cur.kind === 'forbidden' ? <ForbiddenStateV2 body="Your role does not include candidates." /> : null}
+        {cur.kind === 'error' ? <div role="alert"><EmptyStateV2 title="Could not load people" body={cur.message} action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Try again</ButtonV2>} /></div> : null}
+        {tab === 'active' && effectiveActive.kind === 'ready' ? (
+          <section className="rf2-panel" aria-label="Active applications">
+            {truncated ? <p className="rf2-cand__bound" role="status">{`This list is incomplete. Loaded ${effectiveActive.loaded} of ${effectiveActive.total ?? effectiveActive.loaded} applications; stage, job, source, and search apply only to that window.`}</p> : null}
+            {activeRows.length === 0 ? <EmptyStateV2 headingLevel={3} title={effectiveActive.rows.length === 0 && !truncated ? (isManagerSeat ? 'No candidates in your team yet' : 'No active applications') : 'No people match these filters'} body={effectiveActive.rows.length === 0 && !truncated ? (isManagerSeat ? 'Candidates on your team’s jobs and applications appear here once assigned.' : 'People you add to your jobs show here.') : 'Try another stage, job, source, or search.'} /> : viewMode === 'cards' ? (
+              <>
+                <div className="rf2-cand__grid">
                   {activePageRows.map((row) => {
                     const href = applicationHref(row.applicationId, returnTo);
                     const years = [row.experienceYears != null ? `${row.experienceYears} yrs` : null, row.title].filter(Boolean).join(' · ');
                     return (
-                      <tr key={row.applicationId} data-selected={picked.includes(row.applicationId) || undefined}>
-                        <td><input type="checkbox" aria-label={`Select ${row.name} (${row.job})`} checked={picked.includes(row.applicationId)} onChange={() => toggle(row.applicationId)} /></td>
-                        <td className="rf2-cand__who">
-                          <div className="rf2-cand__who-split">
-                            <div className="rf2-kcard__top">
-                              <span className="rf2-kcard__avatar" aria-hidden="true">{getInitials(row.name)}</span>
-                              <div>
-                                <Link className="rf2-kcard__name" to={href}>{row.name}</Link>
-                                {years ? <p className="rf2-jtable__sub">{years}</p> : null}
-                              </div>
-                            </div>
-                            <span className="rf2-cand__job-pill">{row.job}</span>
+                      <article key={row.applicationId} className="rf2-cand__card" data-selected={picked.includes(row.applicationId) || undefined}>
+                        <div className="rf2-cand__card-head">
+                          <label className="rf2-cand__card-check">
+                            <input type="checkbox" aria-label={`Select ${row.name} (${row.job})`} checked={picked.includes(row.applicationId)} onChange={() => toggle(row.applicationId)} />
+                            <span className="rf2-kcard__avatar" aria-hidden="true">{getInitials(row.name)}</span>
+                          </label>
+                          <div className="rf2-cand__card-who">
+                            <Link className="rf2-kcard__name" to={href}>{row.name}</Link>
+                            {years ? <p className="rf2-jtable__sub">{years}</p> : null}
                           </div>
-                        </td>
-                        <td><StatusChip tone={STAGE_TONE[row.stage] ?? 'info'} label={STAGE_LABEL[row.stage] ?? row.stage} /></td>
-                        <td className="rf2-cand__quiet"><span className="rf2-cand__label">Source</span>{row.source ?? '—'}</td>
-                        <td className="rf2-cand__quiet"><span className="rf2-cand__label">Owner</span>{row.owner ?? '—'}</td>
-                        <td className="rf2-cand__next">{row.nextAt ? <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} /> : row.next ?? '—'}</td>
-                        <td className="rf2-jtable__act"><Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link></td>
-                      </tr>
+                          <StatusChip tone={STAGE_TONE[row.stage] ?? 'info'} label={STAGE_LABEL[row.stage] ?? row.stage} />
+                        </div>
+                        <div className="rf2-cand__card-meta">
+                          <span className="rf2-cand__job-pill">{row.job}</span>
+                          <span>Source: {row.source ?? '—'}</span>
+                          <span>Owner: {row.owner ?? '—'}</span>
+                        </div>
+                        <div className="rf2-cand__card-foot">
+                          <span className="rf2-cand__next">
+                            {row.nextAt ? <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} /> : row.next ?? '—'}
+                          </span>
+                          <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link>
+                        </div>
+                      </article>
                     );
                   })}
-                </tbody>
-              </table>
-              <CandidatePagination
-                total={activeRows.length}
-                page={safeActivePage}
-                onPageChange={setActivePage}
-              />
-            </>
-          )}
-        </section>
-      ) : null}
-      {tab === 'bank' && bank.kind === 'ready' ? (
-        <BankPanel
-          rows={bank.rows}
-          truncated={bank.truncated}
-          loaded={bank.loaded}
-          total={bank.total}
-          returnTo={returnTo}
-          viewMode={viewMode}
-          page={bankPage}
-          onPageChange={setBankPage}
-          nextSliceRef={nextBankSliceRef}
-        />
-      ) : null}
-      <p className="rf2-inline-note"><Info aria-hidden="true" /> Rejecting someone closes one application only. The person stays in the bank and can be suggested for other jobs.</p>
+                </div>
+                <CandidatePagination
+                  total={activeRows.length}
+                  page={safeActivePage}
+                  onPageChange={setActivePage}
+                />
+              </>
+            ) : (
+              <>
+                <table className="rf2-jtable">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="rf2-row-check"><span className="rf2-sr-only">Select</span></th>
+                      <th scope="col">Candidate / job</th>
+                      <th scope="col">Stage</th>
+                      <th scope="col">Source</th>
+                      <th scope="col">Owner</th>
+                      <th scope="col">Next action</th>
+                      <th scope="col"><span className="rf2-sr-only">Open</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activePageRows.map((row) => {
+                      const href = applicationHref(row.applicationId, returnTo);
+                      const years = [row.experienceYears != null ? `${row.experienceYears} yrs` : null, row.title].filter(Boolean).join(' · ');
+                      return (
+                        <tr key={row.applicationId} data-selected={picked.includes(row.applicationId) || undefined}>
+                          <td><input type="checkbox" aria-label={`Select ${row.name} (${row.job})`} checked={picked.includes(row.applicationId)} onChange={() => toggle(row.applicationId)} /></td>
+                          <td className="rf2-cand__who">
+                            <div className="rf2-cand__who-split">
+                              <div className="rf2-kcard__top">
+                                <span className="rf2-kcard__avatar" aria-hidden="true">{getInitials(row.name)}</span>
+                                <div>
+                                  <Link className="rf2-kcard__name" to={href}>{row.name}</Link>
+                                  {years ? <p className="rf2-jtable__sub">{years}</p> : null}
+                                </div>
+                              </div>
+                              <span className="rf2-cand__job-pill">{row.job}</span>
+                            </div>
+                          </td>
+                          <td><StatusChip tone={STAGE_TONE[row.stage] ?? 'info'} label={STAGE_LABEL[row.stage] ?? row.stage} /></td>
+                          <td className="rf2-cand__quiet"><span className="rf2-cand__label">Source</span>{row.source ?? '—'}</td>
+                          <td className="rf2-cand__quiet"><span className="rf2-cand__label">Owner</span>{row.owner ?? '—'}</td>
+                          <td className="rf2-cand__next">{row.nextAt ? <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} /> : row.next ?? '—'}</td>
+                          <td className="rf2-jtable__act"><Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <CandidatePagination
+                  total={activeRows.length}
+                  page={safeActivePage}
+                  onPageChange={setActivePage}
+                />
+              </>
+            )}
+          </section>
+        ) : null}
+        {tab === 'bank' && bank.kind === 'ready' ? (
+          <BankPanel
+            rows={bank.rows}
+            truncated={bank.truncated}
+            loaded={bank.loaded}
+            total={bank.total}
+            returnTo={returnTo}
+            viewMode={viewMode}
+            page={bankPage}
+            onPageChange={setBankPage}
+            nextSliceRef={nextBankSliceRef}
+          />
+        ) : null}
+        <p className="rf2-inline-note"><Info aria-hidden="true" /> Rejecting someone closes one application only. The person stays in the bank and can be suggested for other jobs.</p>
+      </div>
     </div>
   );
 }

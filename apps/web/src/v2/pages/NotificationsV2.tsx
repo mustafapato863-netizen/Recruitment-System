@@ -12,6 +12,7 @@ import { Pagination } from '../../components/ui/Pagination';
 import { ButtonV2 } from '../../components/v2/Button';
 import { EmptyStateV2, SkeletonV2 } from '../../components/v2/PageStates';
 import { TabsV2, type TabV2Item } from '../../components/v2/Tabs';
+import { WorkspaceHeaderV2 } from '../../components/v2/WorkspaceHeader';
 import { useSetBreadcrumbTitle } from '../../context/BreadcrumbContext';
 import type { StatusTone } from '../../components/StatusBadge';
 import '../../pages/notifications.css';
@@ -210,9 +211,21 @@ export function NotificationsPage() {
 
   return (
     <div className="rf2-notify">
-      <h1 className="rf2-jobs__title">Notifications</h1>
-      <div className="rf2-notify__bar">
+      <WorkspaceHeaderV2
+        title="Notifications"
+        actions={
+          <>
+            {unreadCount > 0 ? (
+              <ButtonV2 kind="secondary" size="sm" loading={markingAll} loadingLabel="Marking all" onClick={() => void handleMarkAllRead()}>
+                Mark all as read
+              </ButtonV2>
+            ) : null}
+            <ButtonV2 kind="secondary" size="sm" aria-label="Refresh notifications" title="Refresh notifications" icon={<RefreshCw className={loading ? 'rf2-spin' : undefined} />} onClick={() => void load()} />
+          </>
+        }
+      >
         <TabsV2
+          workspace
           items={filters}
           activeKey={activeCategory}
           ariaLabel="Notification filters"
@@ -220,15 +233,7 @@ export function NotificationsPage() {
             updateView(key as FilterCategory, 1);
           }}
         />
-        <div className="rf2-notify__actions">
-          {unreadCount > 0 ? (
-            <ButtonV2 kind="secondary" size="sm" loading={markingAll} loadingLabel="Marking all" onClick={() => void handleMarkAllRead()}>
-              Mark all as read
-            </ButtonV2>
-          ) : null}
-          <ButtonV2 kind="secondary" size="sm" aria-label="Refresh notifications" title="Refresh notifications" icon={<RefreshCw className={loading ? 'rf2-spin' : undefined} />} onClick={() => void load()} />
-        </div>
-      </div>
+      </WorkspaceHeaderV2>
 
       {error ? (
         <Alert

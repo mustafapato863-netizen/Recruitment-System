@@ -67,28 +67,11 @@
   outline-offset: 2px;
 }
 
-.rf2-ms__header {
+.rf2-ms__workspace-panel {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px 20px;
-}
-
-.rf2-ms__title {
-  margin: 0;
-  font-size: var(--rf2-text-page);
-  line-height: var(--rf2-leading-page);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: var(--rf2-ink);
-}
-
-.rf2-ms__subtitle {
-  margin: 4px 0 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--rf2-muted);
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+  min-width: 0;
 }
 
 /* Top Job Context Card */
@@ -1440,57 +1423,6 @@
     min-width: 44px;
     min-height: 44px;
   }
-}
-
-/* Header Actions & Segmented Workspace Tabs (Skill Match + Talent Pools) */
-.rf2-ms__header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.rf2-ms__workspace-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--rf2-radius-control);
-  border: 1px solid var(--rf2-glass-line, var(--rf2-ms-line));
-  background: var(--rf2-glass, var(--rf2-card));
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow: var(--rf2-depth);
-  width: fit-content;
-  max-width: 100%;
-}
-
-.rf2-ms__workspace-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 6px 14px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--rf2-ink-2);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
-}
-
-.rf2-ms__workspace-tab[aria-selected='true'] {
-  background: var(--rf2-card);
-  color: var(--rf2-action);
-  box-shadow: var(--rf2-btn-shadow);
-}
-
-.rf2-ms__workspace-tab svg {
-  width: 15px;
-  height: 15px;
 }
 
 .rf2-ms__count-pill {

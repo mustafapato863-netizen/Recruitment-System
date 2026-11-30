@@ -16,9 +16,10 @@ interface TabsV2Props {
   activeKey: string;
   onChange: (key: string) => void;
   ariaLabel: string;
+  workspace?: boolean;
 }
 
-export function TabsV2({ items, activeKey, onChange, ariaLabel }: TabsV2Props) {
+export function TabsV2({ items, activeKey, onChange, ariaLabel, workspace }: TabsV2Props) {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const move = (from: number, key: string) => {
@@ -43,7 +44,7 @@ export function TabsV2({ items, activeKey, onChange, ariaLabel }: TabsV2Props) {
   };
 
   return (
-    <div className="rf2-tabs" role="tablist" aria-label={ariaLabel}>
+    <div className={workspace ? 'rf2-tabs rf2-workspace-tabs' : 'rf2-tabs'} role="tablist" aria-label={ariaLabel}>
       {items.map((item, index) => {
         const selected = item.key === activeKey;
         const countLabel = item.count ? new Intl.NumberFormat('en').format(item.count) : '';

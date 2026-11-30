@@ -97,7 +97,7 @@ describe('E04 My result', () => {
     );
     expect(within(screen.getByRole('region', { name: 'Seats' })).queryByText('Too few to judge')).toBeNull();
     expect(api.getApi).toHaveBeenCalledWith('/results/me?month=2026-10&vacancyId=v1');
-    expect(screen.getByText('October 2026 · monthly · HRIS Developer only.')).toBeInTheDocument();
+    expect(screen.getByText('October 2026 · HRIS Developer only')).toBeInTheDocument();
     expect(screen.getByTestId('my-result-freshness')).toHaveTextContent(/Live cohort as of .* · Africa\/Cairo/);
     expect(screen.getByRole('region', { name: 'Overdue follow-ups' })).toHaveTextContent(
       /^Overdue follow-ups1 of 9past their follow-up date1 of 9 follow-ups due in October 2026 were not acted on by their date\.Based on 9 records/,

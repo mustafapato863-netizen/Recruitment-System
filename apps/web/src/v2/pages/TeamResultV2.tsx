@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Area, AreaChart, XAxis, YAxis } from 'recharts';
 import { Armchair, ChevronLeft, ChevronRight, Clock, Download, Info, Percent, Printer, RotateCw, TrendingDown, TrendingUp } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SelectV2, SkeletonV2, StatusChip, TabsV2 } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SelectV2, SkeletonV2, StatusChip, TabsV2, WorkspaceHeaderV2 } from '../../components/v2';
 import {
   cairoMonth,
   cairoWeek,
@@ -829,12 +829,12 @@ export function TeamResultV2() {
   return (
     <div className="rf2-jobs rf2-tres">
       {showDrill ? null : (
-        <div className="rf2-tres__head">
-          <div>
-            <h1 className="rf2-jobs__title">Team results</h1>
-            <p className="rf2-jobs__sub" data-testid="team-results-context">{contextParts.join(' · ')}</p>
-          </div>
+        <WorkspaceHeaderV2
+          title="Team results"
+          description={<span data-testid="team-results-context">{contextParts.join(' · ')}</span>}
+        >
           <TabsV2
+            workspace
             items={RESULT_SECTIONS.map((item) => item.key === section ? item : { ...item, controls: undefined })}
             activeKey={section}
             onChange={(key) => updateParams({
@@ -915,7 +915,7 @@ export function TeamResultV2() {
             ) : null}
           </div>
           {scopedReportOpen && departmentError ? <p className="rf2-jobs__sub" role="status">Could not load departments. Select Refresh to retry.</p> : null}
-        </div>
+        </WorkspaceHeaderV2>
       )}
 
       <div

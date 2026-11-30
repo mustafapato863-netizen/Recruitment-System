@@ -183,13 +183,18 @@ describe('E23 Candidates', () => {
     expect(btn()).toBeNull();
     await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Saleh (Laravel Backend Engineer)' }));
     expect(btn()).toBeNull();
-    const guidance = screen.getByText('Compare works within one job; select people on the same job.');
+    const selected = screen.getByRole('group', { name: 'Compare candidates' });
+    const guidance = within(selected).getByText('Select candidates from the same job to compare them.');
     expect(guidance).toBeVisible();
     expect(guidance).toHaveAttribute('role', 'status');
     await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Saleh (Laravel Backend Engineer)' }));
     await u.click(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' }));
     expect(btn()).toHaveAttribute('href', '/candidates/compare?job=v1&ids=c-a7,c-a4');
-    expect(screen.getByText('5 people · 2 selected')).toBeInTheDocument();
+    expect(screen.getByText('5 applications · 2 selected')).toBeInTheDocument();
+    await u.click(within(selected).getByRole('button', { name: 'Clear selection' }));
+    expect(screen.queryByRole('group', { name: 'Compare candidates' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Search people')).toHaveFocus();
+    expect(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' })).not.toBeChecked();
   });
   it('filters + Bank tab (search to /candidates, no contact/pay)', async () => {
     const u = userEvent.setup();
@@ -197,7 +202,10 @@ describe('E23 Candidates', () => {
     await screen.findByRole('table');
     await u.selectOptions(screen.getByLabelText('Job'), 'v2');
     expect(screen.getAllByRole('row')).toHaveLength(2);
-    await u.click(screen.getByRole('tab', { name: 'Bank' }));
+    screen.getByRole('tab', { name: 'Active applications' }).focus();
+    await u.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Bank', selected: true })).toHaveFocus();
+    expect(screen.getByRole('tabpanel', { name: 'Bank' })).toBeInTheDocument();
     expect(screen.getByTestId('loc')).toHaveTextContent('/candidates?tab=bank');
     expect(await screen.findByText('Heba Mansour')).toBeInTheDocument();
     expect(api.getApi).toHaveBeenCalledWith('/candidates?pageSize=100&page=1&status=Active');

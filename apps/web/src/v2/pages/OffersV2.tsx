@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { FileText, RotateCw, Search } from 'lucide-react';
 import type { Offer } from '@recruitflow/contracts';
 import { getApi } from '../../api/client';
-import { ButtonV2, EmptyStateV2, InputV2, SkeletonV2, StatusChip, type StatusTone } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, InputV2, SkeletonV2, StatusChip, type StatusTone, WorkspaceHeaderV2 } from '../../components/v2';
 import './jobs.css';
 import './team.css';
 
@@ -108,16 +108,17 @@ export function OffersV2() {
 
   return (
     <main className="rf2-jobs rf2-team">
-      <header className="rf2-team__bar">
-        <div>
-          <h1 className="rf2-team__title">Offers</h1>
-          <p className="rf2-team__intro">Track every offer and return to its application file for approvals, revisions and candidate decisions.</p>
-        </div>
-        <div className="rf2-row-between" style={{ gap: '0.5rem' }}>
-          <ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setRefresh((n) => n + 1)}>Refresh</ButtonV2>
-          <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to="/vacancies"><FileText aria-hidden="true" /> Open jobs</Link>
-        </div>
-      </header>
+      <WorkspaceHeaderV2
+        title="Offers"
+        icon={<FileText />}
+        description="Review offer status and open the application to approve or revise an offer."
+        actions={
+          <>
+            <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to="/vacancies"><FileText aria-hidden="true" /> Open jobs</Link>
+            <ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setRefresh((n) => n + 1)}>Refresh</ButtonV2>
+          </>
+        }
+      />
 
       <div className="rf2-team__toolbar">
         <div className="rf2-row-between" style={{ width: '100%', flexWrap: 'wrap', gap: '1rem' }}>

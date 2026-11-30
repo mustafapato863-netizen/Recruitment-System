@@ -17,6 +17,7 @@ export type { TableV2Props, TableRowV2Props } from './Table';
 export { EmptyStateV2, ErrorStateV2, ForbiddenStateV2, SkeletonV2 } from './PageStates';
 export { TabsV2, TabPanelV2 } from './Tabs';
 export type { TabV2Item } from './Tabs';
+export { WorkspaceHeaderV2 } from './WorkspaceHeader';
 export { DrawerV2 } from './Drawer';
 export type { DrawerV2Props, DrawerStatus } from './Drawer';
 export { DiscardChangesDialog, useDiscardGuard } from './DiscardChangesDialog';

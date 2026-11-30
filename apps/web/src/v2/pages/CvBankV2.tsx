@@ -19,6 +19,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { Alert } from '../../components/ui/Alert';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Button } from '../../components/ui/Button';
+import { WorkspaceHeaderV2 } from '../../components/v2/WorkspaceHeader';
 import { Drawer } from '../../components/ui/Drawer';
 import { PageState } from '../../components/ui/PageState';
 import { TableSkeleton } from '../../components/ui/Skeleton';
@@ -702,43 +703,41 @@ export function CVBankPage() {
         }}
       />
 
-      <header className="rf2-cvb__header">
-        <div>
-          <span className="rf2-cvb__eyebrow">Talent / CV Bank</span>
-          <h1 className="rf2-cvb__title">CV Bank</h1>
-          <p className="rf2-cvb__subtitle">
-            Store, parse and manage candidate CVs for easy access and faster hiring.
-          </p>
-        </div>
-        <div className="rf2-cvb__actions">
-          {canUploadCv ? <button
-            type="button"
-            className="rf2-cvb__btn rf2-cvb__btn--primary"
-            disabled={uploading}
-            onClick={() => setIntakeOpen(true)}
-          >
-            <Upload aria-hidden="true" />
-            <span>{uploading ? 'Uploading…' : 'Upload CVs'}</span>
-          </button> : null}
-          {canCreateCandidates ? <button
-            type="button"
-            className="rf2-cvb__btn"
-            onClick={() => navigate(bulkUploadHref)}
-          >
-            <FolderUp aria-hidden="true" />
-            <span>Bulk upload</span>
-          </button> : null}
-          <button
-            type="button"
-            className="rf2-cvb__btn"
-            onClick={() => void loadData()}
-            disabled={loading || uploading}
-          >
-            <RefreshCw aria-hidden="true" className={loading ? 'animate-spin' : ''} />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </header>
+      <WorkspaceHeaderV2
+        title="CV Bank"
+        icon={<Database />}
+        description="Find saved CVs and review extraction status."
+        actions={
+          <div className="rf2-cvb__actions">
+            {canUploadCv ? <button
+              type="button"
+              className="rf2-cvb__btn rf2-cvb__btn--primary"
+              disabled={uploading}
+              onClick={() => setIntakeOpen(true)}
+            >
+              <Upload aria-hidden="true" />
+              <span>{uploading ? 'Uploading…' : 'Upload CVs'}</span>
+            </button> : null}
+            {canCreateCandidates ? <button
+              type="button"
+              className="rf2-cvb__btn"
+              onClick={() => navigate(bulkUploadHref)}
+            >
+              <FolderUp aria-hidden="true" />
+              <span>Bulk upload</span>
+            </button> : null}
+            <button
+              type="button"
+              className="rf2-cvb__btn"
+              onClick={() => void loadData()}
+              disabled={loading || uploading}
+            >
+              <RefreshCw aria-hidden="true" className={loading ? 'animate-spin' : ''} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        }
+      />
 
       {error ? (
         <Alert

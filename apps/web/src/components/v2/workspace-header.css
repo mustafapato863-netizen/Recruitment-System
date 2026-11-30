@@ -1,0 +1,171 @@
+[data-ui='v2'] .rf2-workspace-head {
+  min-width: 0;
+  border: 1px solid var(--color-field-border);
+  border-radius: var(--rf2-radius-row);
+  background: var(--color-menu-surface);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-workspace-head__body {
+  display: grid;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-3);
+}
+
+[data-ui='v2'] .rf2-workspace-head__row,
+[data-ui='v2'] .rf2-workspace-head__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--rf2-space-1-5);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-workspace-head__identity {
+  display: flex;
+  flex: 1 1 18rem;
+  align-items: flex-start;
+  gap: var(--rf2-space-1-5);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-workspace-head__copy h1 {
+  margin: 0;
+  color: var(--rf2-ink);
+  font-size: var(--rf2-text-page);
+  font-weight: var(--rf2-weight-page);
+  line-height: var(--rf2-leading-page);
+  letter-spacing: -0.025em;
+}
+
+[data-ui='v2'] .rf2-workspace-head__copy p {
+  margin: var(--rf2-space-0-5) 0 0;
+  max-width: 66ch;
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-body);
+  line-height: var(--rf2-leading-body);
+}
+
+[data-ui='v2'] .rf2-workspace-head__icon {
+  display: grid;
+  flex: 0 0 40px;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--rf2-info-border);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--color-info-strong);
+}
+
+[data-ui='v2'] .rf2-workspace-head__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+[data-ui='v2'] .rf2-workspace-head__actions > :is(.rf2-btn, button) {
+  min-height: 44px;
+  white-space: normal;
+}
+
+[data-ui='v2'] .rf2-workspace-head__actions .rf2-btn--primary {
+  background: var(--color-action-strong);
+  color: var(--color-on-status);
+  box-shadow: none;
+}
+
+[data-ui='v2'] .rf2-workspace-head__actions .rf2-btn--primary:not(:disabled):hover {
+  background: var(--color-link);
+}
+
+[data-ui='v2'] .rf2-workspace-head .rf2-btn--tertiary {
+  color: var(--color-link);
+}
+
+[data-ui='v2'] .rf2-workspace-head__bar {
+  display: grid;
+  gap: var(--rf2-space-1);
+  min-width: 0;
+  padding: var(--rf2-space-1-5) var(--rf2-space-3);
+  border-block-start: 1px solid var(--rf2-divider);
+  background: var(--color-surface-muted);
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+}
+
+[data-ui='v2'] .rf2-workspace-head__bar:empty { display: none; }
+
+[data-ui='v2'] .rf2-shell__content .rf2-workspace-tabs.rf2-tabs,
+[data-ui='v2'] .rf2-workspace-head .rf2-workspace-tabs.rf2-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rf2-space-0-5);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+[data-ui='v2'] .rf2-workspace-tabs.rf2-tabs .rf2-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rf2-space-1);
+  flex: 0 1 auto;
+  min-height: 44px;
+  max-width: 100%;
+  padding: var(--rf2-space-0-5) var(--rf2-space-1-5);
+  border: 1px solid transparent;
+  border-radius: var(--rf2-radius-control);
+  color: var(--rf2-ink-2);
+  text-align: start;
+  white-space: normal;
+  box-shadow: none;
+}
+
+[data-ui='v2'] .rf2-workspace-tabs.rf2-tabs .rf2-tab:not(:disabled):hover {
+  background: var(--color-surface-hover);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-workspace-tabs.rf2-tabs .rf2-tab[aria-selected='true'],
+[data-ui='v2'] .rf2-workspace-tabs.rf2-tabs .rf2-tab[aria-selected='true']:hover {
+  border-color: var(--rf2-info-border);
+  background: var(--rf2-info-tint);
+  color: var(--color-info-strong);
+}
+
+[data-ui='v2'] .rf2-workspace-tabs.rf2-tabs .rf2-tab:disabled {
+  color: var(--rf2-muted);
+}
+
+[data-ui='v2'] .rf2-workspace-tabs .rf2-tab__icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--color-info-strong);
+}
+
+[data-ui='v2'] .rf2-workspace-tabs .rf2-tab__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 639px) {
+  [data-ui='v2'] .rf2-workspace-head__body,
+  [data-ui='v2'] .rf2-workspace-head__bar {
+    padding-inline: var(--rf2-space-1-5);
+  }
+
+  [data-ui='v2'] .rf2-workspace-head__body {
+    padding-block: var(--rf2-space-2);
+  }
+
+  [data-ui='v2'] .rf2-workspace-head__copy h1 {
+    font-size: var(--rf2-text-section);
+    line-height: var(--rf2-leading-section);
+  }
+}

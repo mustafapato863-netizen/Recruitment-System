@@ -226,7 +226,9 @@ describe('RecruiterReportsV2 — single-page recruitment analytics dashboard', (
 
     const summaryRegion = await screen.findByRole('region', { name: 'Recruitment summary' });
     expect(screen.getAllByRole('heading', { level: 1, name: 'Reports' }).length).toBeGreaterThan(0);
-    expect(screen.getByText('Get insights into your recruitment activity.')).toBeInTheDocument();
+    const filters = screen.getByRole('group', { name: 'Report filters' });
+    expect(within(filters).getByText('Period')).toBeVisible();
+    expect(within(filters).getByText('Job')).toBeVisible();
 
     // No report tabs exist
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();

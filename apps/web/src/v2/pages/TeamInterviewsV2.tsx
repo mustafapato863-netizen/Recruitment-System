@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Download, Info, RotateCw, Users } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { getApi } from '../../api/client';
 import { downloadErrorMessage, downloadIcs, listMyInterviews, type MyInterview } from '../../api/myInterviews';
 import { useCachedResource } from '../api/useCachedResource';
@@ -308,16 +308,17 @@ export function TeamInterviewsV2() {
 
   return (
     <div className="rf2-jobs rf2-team rf2-intv-mgr">
-      <header className="rf2-team__bar">
-        <div>
-          <h1 className="rf2-team__title">Interviews</h1>
-          <p className="rf2-team__intro">Coordinate interview schedules, track evaluation scorecards, and review candidate sessions. Times are shown in Africa/Cairo.</p>
-        </div>
-        <div className="rf2-team__actions" role="group" aria-label="Interview scope">
-          <ButtonV2 kind={scope === 'mine' ? 'primary' : 'secondary'} size="sm" aria-pressed={scope === 'mine'} onClick={() => set({ scope: null })}>My interviews</ButtonV2>
-          <ButtonV2 kind={scope === 'team' ? 'primary' : 'secondary'} size="sm" aria-pressed={scope === 'team'} onClick={() => set({ scope: 'team' })}>Team interviews</ButtonV2>
-        </div>
-      </header>
+      <WorkspaceHeaderV2
+        title="Interviews"
+        icon={<CalendarDays />}
+        description="Schedule interviews and review scorecards. Times are shown in Africa/Cairo."
+        actions={
+          <div className="rf2-team__actions" role="group" aria-label="Interview scope">
+            <ButtonV2 kind={scope === 'mine' ? 'primary' : 'secondary'} size="sm" aria-pressed={scope === 'mine'} onClick={() => set({ scope: null })}>My interviews</ButtonV2>
+            <ButtonV2 kind={scope === 'team' ? 'primary' : 'secondary'} size="sm" aria-pressed={scope === 'team'} onClick={() => set({ scope: 'team' })}>Team interviews</ButtonV2>
+          </div>
+        }
+      />
       <ul className="rf2-team__summary-cards" aria-label="Interview summary">
         <li>
           <span className="rf2-team__sum-icon" data-tone="info" aria-hidden="true"><CalendarDays /></span>

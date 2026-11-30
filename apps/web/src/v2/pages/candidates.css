@@ -5,65 +5,64 @@
   gap: 14px;
 }
 
-[data-ui='v2'] .rf2-cand__hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px 20px;
-}
-
-[data-ui='v2'] .rf2-cand__hero-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1 1 20rem;
+[data-ui='v2'] .rf2-cand__view {
+  display: grid;
+  gap: var(--rf2-space-1-5);
   min-width: 0;
 }
 
-[data-ui='v2'] .rf2-cand__hero > .rf2-btn {
-  flex: 0 0 auto;
-  min-height: 44px;
-  text-decoration: none;
-}
-
-[data-ui='v2'] .rf2-cand .rf2-cand__visible-title {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip: auto;
-  white-space: normal;
-  margin: 0;
-  font-size: var(--rf2-text-page);
-  line-height: var(--rf2-leading-page);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: var(--rf2-ink);
-}
-
-[data-ui='v2'] .rf2-cand__subtitle {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--rf2-muted);
-}
-
-[data-ui='v2'] .rf2-cand__top-bar {
+[data-ui='v2'] .rf2-cand__view-row,
+[data-ui='v2'] .rf2-cand__selection {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--rf2-space-1) var(--rf2-space-2);
 }
 
-[data-ui='v2'] .rf2-cand__head-tools {
-  display: flex;
-  flex-wrap: wrap;
+[data-ui='v2'] .rf2-cand__view-count > span {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-inline-start: auto;
+  gap: var(--rf2-space-1);
+  padding: var(--rf2-space-0-5) var(--rf2-space-1-5);
+  border: 1px solid var(--color-field-border);
+  border-radius: var(--rf2-radius-control);
+  background: var(--color-menu-surface);
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-label);
+  font-weight: var(--rf2-weight-label);
+  font-variant-numeric: tabular-nums;
 }
+
+[data-ui='v2'] .rf2-cand__view-count:empty { display: none; }
+
+[data-ui='v2'] .rf2-cand__selection {
+  padding: var(--rf2-space-0-5) var(--rf2-space-1-5);
+  border: 1px solid var(--rf2-info-border);
+  border-radius: var(--rf2-radius-control);
+  background: var(--color-menu-surface);
+}
+
+[data-ui='v2'] .rf2-cand__compare { min-width: 0; }
+
+[data-ui='v2'] .rf2-cand__compare > p {
+  display: flex;
+  align-items: center;
+  gap: var(--rf2-space-1);
+  margin: var(--rf2-space-1) 0;
+  color: var(--rf2-ink);
+  font-size: var(--rf2-text-body);
+  line-height: var(--rf2-leading-body);
+}
+
+[data-ui='v2'] :is(.rf2-cand__view-count, .rf2-cand__compare > p) svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--color-info-strong);
+}
+
+[data-ui='v2'] .rf2-cand__selection .rf2-btn { min-height: 44px; }
 
 /* Filter Bar */
 [data-ui='v2'] .rf2-cand .rf2-jobs__filters {
@@ -415,11 +414,14 @@
   [data-ui='v2'] .rf2-cand__actions .rf2-btn,
   [data-ui='v2'] .rf2-cand .rf2-btn { flex: 1 1 10rem; max-width: 100%; white-space: normal; }
   [data-ui='v2'] .rf2-cand .rf2-jobs__filters,
-  [data-ui='v2'] .rf2-cand .rf2-panel,
-  [data-ui='v2'] .rf2-cand .rf2-seg { min-width: 0; max-width: 100%; }
-  [data-ui='v2'] .rf2-cand .rf2-seg { flex-wrap: wrap; }
-  [data-ui='v2'] .rf2-cand .rf2-jobs__search,
-  [data-ui='v2'] .rf2-cand .rf2-jobs__filters > .rf2-field { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+  [data-ui='v2'] .rf2-cand .rf2-panel { min-width: 0; max-width: 100%; }
+  [data-ui='v2'] .rf2-cand .rf2-cand__filter-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-ui='v2'] .rf2-cand .rf2-jobs__search { grid-column: 1 / -1; }
+  [data-ui='v2'] .rf2-cand .rf2-cand__filter-bar > .rf2-field { min-width: 0; max-width: 100%; }
+  [data-ui='v2'] .rf2-cand__view-switch { justify-self: end; margin-inline-start: 0; }
   [data-ui='v2'] .rf2-cand .rf2-bank__forms { grid-template-columns: minmax(0, 1fr); }
   [data-ui='v2'] .rf2-cand .rf2-bank-links,
   [data-ui='v2'] .rf2-cand .rf2-bank-add { max-width: 100%; }
@@ -442,13 +444,12 @@
   [data-ui='v2'] .rf2-cand .rf2-jtable tbody tr:last-child { border-bottom: 0; }
 
   [data-ui='v2'] .rf2-cand [aria-label='Active applications'] .rf2-jtable tbody tr {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto repeat(2, minmax(0, 1fr));
     grid-template-areas:
-      "check who open"
-      ". source source"
-      ". owner owner"
-      "stage stage stage"
-      "next next next";
+      "check who who"
+      ". source owner"
+      ". next next"
+      ". stage open";
   }
   [data-ui='v2'] .rf2-cand [aria-label='Active applications'] td:nth-child(1) { grid-area: check; }
   [data-ui='v2'] .rf2-cand [aria-label='Active applications'] td:nth-child(2) { grid-area: who; }
@@ -473,6 +474,7 @@
 
   [data-ui='v2'] .rf2-cand__who,
   [data-ui='v2'] .rf2-cand__next { width: auto; max-width: 100%; }
+  [data-ui='v2'] .rf2-cand__who-split { flex-direction: column; align-items: flex-start; gap: var(--rf2-space-0-5); }
   [data-ui='v2'] .rf2-cand .rf2-kcard__top { align-items: flex-start; min-width: 0; max-width: 100%; }
   [data-ui='v2'] .rf2-cand .rf2-kcard__top > div,
   [data-ui='v2'] .rf2-cand .rf2-jtable__name,
@@ -486,6 +488,8 @@
   [data-ui='v2'] .rf2-cand__grid { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   [data-ui='v2'] .rf2-cand__view-opt,
   [data-ui='v2'] .rf2-cand__page-btn { min-height: 44px; min-width: 44px; }
+  [data-ui='v2'] .rf2-cand__view-opt { padding-inline: var(--rf2-space-0-5); white-space: nowrap; }
+  [data-ui='v2'] .rf2-cand__view-opt svg { flex: none; }
   [data-ui='v2'] .rf2-cand .rf2-chip { white-space: normal; max-width: 100%; }
   [data-ui='v2'] .rf2-cand__label {
     display: block; margin: 0; color: var(--rf2-muted);
@@ -495,3 +499,9 @@
 
 [data-ui='v2'] .rf2-cand__doc-link { color: var(--rf2-action); font-weight: 600; text-decoration: none; }
 [data-ui='v2'] .rf2-cand__doc-link:hover { text-decoration: underline; }
+
+@media (max-width: 639px) {
+  [data-ui='v2'] .rf2-cand__view-row > .rf2-tabs { flex: 1 0 100%; }
+  [data-ui='v2'] .rf2-cand__view-row .rf2-workspace-tabs.rf2-tabs .rf2-tab { padding-inline: var(--rf2-space-1); }
+  [data-ui='v2'] .rf2-cand__selection { padding-block: var(--rf2-space-1); }
+}
