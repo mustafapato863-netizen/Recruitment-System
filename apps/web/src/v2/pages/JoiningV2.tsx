@@ -12,6 +12,7 @@ import { OnboardingChecklistDrawer, type OnboardingCase } from '../drawers/Onboa
 import { getInitials } from '../userIdentity';
 import './jobs.css';
 import './team.css';
+import './joining-v2.css';
 
 export interface JoiningCase extends OnboardingCase {
   ownerUserId: string | null;
@@ -64,6 +65,13 @@ export interface JoiningForecast {
   asOf: string;
   thisMonth: JoiningForecastBucket;
   nextMonth: JoiningForecastBucket;
+}
+
+const forecastMonthFormatter = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+function forecastMonthLabel(month: string): string {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? month : forecastMonthFormatter.format(date);
 }
 
 export function JoiningV2() {
@@ -153,7 +161,7 @@ export function JoiningV2() {
   const activeCase = items.find((i) => i.id === activeCaseId);
 
   return (
-    <div className="rf2-jobs rf2-team">
+    <div className="rf2-jobs rf2-team rf2-joining">
       <header className="rf2-team__bar">
         <div>
           <h1 className="rf2-team__title">Joining & Onboarding</h1>
@@ -202,26 +210,25 @@ export function JoiningV2() {
       </ul>
 
       {forecast ? (
-        <section className="rf2-panel" aria-labelledby="forecast-h" style={{ marginBottom: '1rem' }}>
-          <div className="rf2-row-between" style={{ gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-            <div>
+        <section className="rf2-panel rf2-joining__forecast" aria-labelledby="forecast-h">
+          <header className="rf2-joining__forecast-head">
               <h2 id="forecast-h" className="rf2-card__title">Expected joiners forecast</h2>
-              <p className="rf2-file__muted">
-                Each application counted once ({forecast.timezone}). Actual joiners and withdrawn offers are excluded.
-              </p>
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
+              <p className="rf2-file__muted">Upcoming start dates for active offers ({forecast.timezone}).</p>
+          </header>
+          <div className="rf2-joining__forecast-months">
             {(['thisMonth', 'nextMonth'] as const).map((key) => {
               const bucket = forecast[key];
               const isSelected = forecastBucket === key;
               return (
-                <div key={key} className="rf2-card" data-testid={`forecast-card-${key}`} style={{ padding: '1rem' }}>
-                  <div className="rf2-row-between" style={{ alignItems: 'center', gap: '0.5rem' }}>
-                    <strong>{key === 'thisMonth' ? `Expected this month (${bucket.month})` : `Expected next month (${bucket.month})`}</strong>
+                <div key={key} className="rf2-joining__month" data-testid={`forecast-card-${key}`} data-selected={isSelected || undefined}>
+                  <div className="rf2-joining__month-head">
+                    <div>
+                      <h3>{forecastMonthLabel(bucket.month)}</h3>
+                      <p className="rf2-file__muted">{key === 'thisMonth' ? 'This month' : 'Next month'}</p>
+                    </div>
                     <span className="rf2-team__sum-value" data-testid={`forecast-total-${key}`}>{bucket.total}</span>
                   </div>
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', margin: '0.5rem 0' }}>
+                  <div className="rf2-joining__month-status">
                     <StatusChip tone="success" label={`${bucket.signed} verified signed`} />
                     <StatusChip tone="warning" label={`${bucket.pendingSignature} pending signature`} />
                   </div>
@@ -229,9 +236,10 @@ export function JoiningV2() {
                     kind="secondary"
                     size="sm"
                     aria-expanded={isSelected}
+                    aria-controls={isSelected ? 'joining-forecast-detail' : undefined}
                     onClick={() => setForecastBucket(isSelected ? null : key)}
                   >
-                    {isSelected ? 'Hide drill-down' : `View ${key === 'thisMonth' ? 'this month' : 'next month'} list`}
+                    {isSelected ? 'Hide list' : `View ${key === 'thisMonth' ? 'this month' : 'next month'} list`}
                   </ButtonV2>
                 </div>
               );
@@ -239,14 +247,14 @@ export function JoiningV2() {
           </div>
 
           {activeForecast ? (
-            <div style={{ marginTop: '1rem' }} data-testid="forecast-drilldown">
+            <div className="rf2-joining__forecast-detail" id="joining-forecast-detail" data-testid="forecast-drilldown">
               <h3 className="rf2-card__title">
-                Expected joiners — {activeForecast.month} ({activeForecastItems.length})
+                Expected joiners for {forecastMonthLabel(activeForecast.month)} ({activeForecastItems.length})
               </h3>
               {activeForecastItems.length === 0 ? (
-                <p className="rf2-file__muted">No expected joiners match this month and search filter.</p>
+                <p className="rf2-file__muted">{activeForecast.total === 0 ? 'No expected joiners for this month.' : 'No expected joiners match your search.'}</p>
               ) : (
-                <div className="rf2-jscroll">
+                <div className="rf2-jscroll" role="region" aria-label="Scrollable expected joiners" tabIndex={0}>
                   <table className="rf2-jtable" aria-label={`Expected joiners for ${activeForecast.month}`}>
                     <thead>
                       <tr>

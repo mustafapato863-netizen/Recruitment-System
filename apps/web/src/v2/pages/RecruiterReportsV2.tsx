@@ -1113,7 +1113,7 @@ function DashboardContent({
         </section>
 
         {/* Meeting notes 2026-11-25 (item 5): per-entity (per-branch) report — ENTITY = BRANCH. */}
-        <section className="rf2-rep-panel" aria-labelledby="rep-by-entity-heading">
+        <section className="rf2-rep-panel rf2-rep-panel--branches" aria-labelledby="rep-by-entity-heading">
           <div className="rf2-rep-panel__head">
             <h2 id="rep-by-entity-heading" className="rf2-rep-panel__title">
               By entity (branch)
@@ -1127,35 +1127,45 @@ function DashboardContent({
           ) : entityState.entities.length === 0 ? (
             <p className="rf2-rep-panel__sub">No branches in this organisation yet.</p>
           ) : (
-            <table className="rf2-jtable" aria-label="Report by branch">
-              <thead>
-                <tr>
-                  <th scope="col">Branch</th>
-                  <th scope="col">Applications</th>
-                  <th scope="col">Hires</th>
-                  <th scope="col">Time to fill</th>
-                  <th scope="col">Open vacancies</th>
-                  <th scope="col">Approved / joined</th>
-                  <th scope="col">Funnel</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entityState.entities.map((entity) => (
-                  <tr key={entity.entityId}>
-                    <th scope="row">
-                      <p className="rf2-jtable__name">{entity.entityName}</p>
-                      {entity.entityCode ? <p className="rf2-jtable__sub">{entity.entityCode}</p> : null}
-                    </th>
-                    <td>{entity.applications}</td>
-                    <td>{entity.hires}</td>
-                    <td>{entity.timeToFillDays === null ? '—' : `${entity.timeToFillDays} days`}</td>
-                    <td>{entity.openVacancies}</td>
-                    <td>{entity.approvedHeadcount} / {entity.joinedHeadcount}</td>
-                    <td>{entity.funnel.map((stage) => `${stage.name}: ${stage.count}`).join(' · ') || '—'}</td>
+            <div className="rf2-rep-branch-scroll" role="region" aria-label="Scrollable branch breakdown" tabIndex={0}>
+              <table className="rf2-jtable rf2-rep-branch-table" aria-label="Report by branch">
+                <thead>
+                  <tr>
+                    <th scope="col">Branch</th>
+                    <th scope="col">Applications</th>
+                    <th scope="col">Hires</th>
+                    <th scope="col">Time to fill</th>
+                    <th scope="col">Open vacancies</th>
+                    <th scope="col">Approved / joined</th>
+                    <th scope="col">Funnel</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {entityState.entities.map((entity) => (
+                    <tr key={entity.entityId}>
+                      <th scope="row">
+                        <p className="rf2-jtable__name">{entity.entityName}</p>
+                        {entity.entityCode ? <p className="rf2-jtable__sub">{entity.entityCode}</p> : null}
+                      </th>
+                      <td>{entity.applications}</td>
+                      <td>{entity.hires}</td>
+                      <td>{entity.timeToFillDays === null ? '—' : `${entity.timeToFillDays} days`}</td>
+                      <td>{entity.openVacancies}</td>
+                      <td>{entity.approvedHeadcount} / {entity.joinedHeadcount}</td>
+                      <td>{entity.funnel.length ? (
+                        <ul className="rf2-rep-branch-stages" aria-label="Pipeline stages">
+                          {entity.funnel.map((stage) => (
+                            <li key={stage.name} data-has-count={stage.count > 0 || undefined}>
+                              <span>{stage.name}</span><strong>{stage.count}</strong>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       </div>

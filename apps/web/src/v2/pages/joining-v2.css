@@ -1,0 +1,45 @@
+[data-ui='v2'] .rf2-joining .rf2-team__sum-icon[data-tone='warning'] {
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning);
+}
+
+[data-ui='v2'] .rf2-joining__forecast {
+  display: grid;
+  gap: var(--rf2-space-2);
+  margin-bottom: var(--rf2-space-2);
+  padding: clamp(14px, 2vw, 24px);
+}
+
+[data-ui='v2'] .rf2-joining__forecast :is(h2, h3, p) { margin: 0; }
+[data-ui='v2'] .rf2-joining__forecast-head { display: grid; gap: 4px; }
+[data-ui='v2'] .rf2-joining__forecast-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-joining__month {
+  display: grid;
+  gap: var(--rf2-space-1);
+  min-width: 0;
+  padding: var(--rf2-space-2);
+  border: 1px solid var(--rf2-divider);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-well);
+}
+
+[data-ui='v2'] .rf2-joining__month[data-selected] { border-color: var(--rf2-action); }
+[data-ui='v2'] .rf2-joining__month-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+[data-ui='v2'] .rf2-joining__month-head h3 { font-size: var(--rf2-text-body); }
+[data-ui='v2'] .rf2-joining__month-status { display: flex; flex-wrap: wrap; gap: 6px; }
+[data-ui='v2'] .rf2-joining__month > button { justify-self: start; min-height: 44px; }
+
+[data-ui='v2'] .rf2-joining__forecast-detail {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-block-start: var(--rf2-space-1-5);
+  border-top: 1px solid var(--rf2-divider);
+}
+[data-ui='v2'] .rf2-joining__forecast-detail .rf2-jscroll { min-width: 0; overflow-x: auto; }
+[data-ui='v2'] .rf2-joining__forecast-detail .rf2-jtable { min-width: 680px; }
