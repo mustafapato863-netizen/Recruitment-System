@@ -4,7 +4,7 @@ import {
   Briefcase, Calendar, CircleCheck, ClipboardList, Clock, Code2, EllipsisVertical, Eye, FileText, FlaskConical, HeartPulse, Info, Pencil, Pill, Plus, RotateCw, ScanLine, Search, Target, Users,
   type LucideIcon,
 } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, SelectV2, StatusChip } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, SelectV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { useMediaQuery } from '../../components/ui/useMediaQuery';
 import { useAuth } from '../../auth/AuthContext';
 import {
@@ -419,15 +419,14 @@ export function RequisitionsV2() {
 
   return (
     <div className="rf2-jobs rf2-reqs">
-      <div className="rf2-row-between">
-        <div>
-          <h1 className="rf2-jobs__title">Requisitions</h1>
-          <p className="rf2-jobs__sub">Create, track, and manage your team&apos;s hiring requisitions from request to fill.</p>
-        </div>
-        {canCreate && !showDetail && !showEdit ? (
+      <WorkspaceHeaderV2
+        title="Requisitions"
+        icon={<ClipboardList />}
+        description="Create hiring requests and follow their approval status."
+        actions={canCreate && !showDetail && !showEdit ? (
           <ButtonV2 icon={<Plus />} onClick={() => go('new')}>New requisition</ButtonV2>
         ) : null}
-      </div>
+      />
       {toast ? <p className="rf2-inline-note" data-tone="success" role="status"><CircleCheck aria-hidden="true" /> {toast}</p> : null}
       {state.kind === 'loading' ? (
         <div role="status" aria-busy="true" aria-label="Loading requisitions">

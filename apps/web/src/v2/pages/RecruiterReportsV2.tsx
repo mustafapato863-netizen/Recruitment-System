@@ -20,6 +20,7 @@ import {
   SkeletonV2,
   StatusChip,
   type StatusTone,
+  WorkspaceHeaderV2,
 } from '../../components/v2';
 import { cairoMonth, monthLabel } from '../api/myResult';
 import { cairoToday } from '../api/jobs';
@@ -400,16 +401,13 @@ export function RecruiterReportsV2() {
 
   return (
     <div className="rf2-rep-page">
-      {/* Header row matching reference */}
-      <header className="rf2-rep-header">
-        <div className="rf2-rep-header__titles">
-          <h1 className="rf2-rep-header__title">Reports</h1>
-          <p className="rf2-rep-header__sub">Get insights into your recruitment activity.</p>
-        </div>
-
+      <WorkspaceHeaderV2
+        title="Reports"
+        description="Track applications, interviews, offers, and hires by job or department."
+      >
         <div className="rf2-rep-header__filters" role="group" aria-label="Report filters">
           <label className="rf2-rep-filter">
-            <span className="rf2-sr-only">Period</span>
+            <span className="rf2-rep-filter__label">Period</span>
             <select
               aria-label="Period"
               className="rf2-rep-select"
@@ -431,7 +429,7 @@ export function RecruiterReportsV2() {
           </label>
 
           <label className="rf2-rep-filter">
-            <span className="rf2-sr-only">Job</span>
+            <span className="rf2-rep-filter__label">Job</span>
             <select
               aria-label="Job"
               className="rf2-rep-select"
@@ -447,7 +445,7 @@ export function RecruiterReportsV2() {
             </select>
           </label>
         </div>
-      </header>
+      </WorkspaceHeaderV2>
 
       {state.kind === 'loading' ? <SkeletonV2 lines={6} label="Loading reports…" /> : null}
       {state.kind === 'forbidden' ? <ForbiddenStateV2 body="Your role does not include reports." /> : null}

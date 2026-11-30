@@ -11,6 +11,7 @@ import { ButtonV2 } from '../../components/v2/Button';
 import { StatusChip } from '../../components/v2/StatusChip';
 import { EmptyStateV2, ForbiddenStateV2, SkeletonV2 } from '../../components/v2/PageStates';
 import { TabsV2, type TabV2Item } from '../../components/v2/Tabs';
+import { WorkspaceHeaderV2 } from '../../components/v2/WorkspaceHeader';
 import { TaskRow } from '../../components/v2/Task';
 import '../../components/v2/v2-primitives.css';
 import { WorkflowShortcutsV2 } from './WorkflowShortcutsV2';
@@ -309,7 +310,7 @@ function NextActions({ data, day, filter, onFilter, f, ctx, onReload }: {
       <div className="rf2-mywork__card-head">
         <div className="rf2-mywork__card-title-wrap">
           <span className="rf2-mywork__card-icon" data-tone="blue" aria-hidden="true"><ListChecks /></span>
-          <span className="rf2-mywork__card-title">My tasks &amp; action queue</span>
+          <h2 className="rf2-mywork__card-title">My tasks &amp; action queue</h2>
         </div>
         <span className="rf2-mywork__card-badge">{ordered.length} active</span>
       </div>
@@ -512,6 +513,7 @@ function InterviewPanel({ rows, f, ctx }: { rows: UpcomingInterview[] | undefine
   const assigned = rows.filter((row) => row.access === 'evaluation');
   return (
     <div className="rf2-mywork__surface">
+      <h2 className="rf2-sr-only">Upcoming interviews</h2>
       <InterviewGroup title="Interview schedule" rows={fileRows} f={f} ctx={ctx} />
       <InterviewGroup title="Your assigned interviews" rows={assigned} f={f} ctx={ctx} />
     </div>
@@ -635,12 +637,11 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
 
   return (
     <div ref={rootRef} className="rf2-mywork">
-      <div className="rf2-mywork__hero">
-        <div className="rf2-mywork__hero-copy">
-          <p className="rf2-mywork__welcome"><ClipboardCheck aria-hidden="true" />{welcomeLine(user?.displayName)}</p>
-          <p className="rf2-mywork__subtitle">Your next actions, interviews, and targets.</p>
-        </div>
-        {data ? (
+      <WorkspaceHeaderV2
+        title={welcomeLine(user?.displayName)}
+        icon={<ClipboardCheck />}
+        description="Review what’s due and see your upcoming interviews."
+        actions={data ? (
           <div className="rf2-mywork__day">
             <div className="rf2-mywork__head-actions">
               {!noWork && tab === 'actions' ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to="/vacancies"><span>View open jobs</span></Link> : null}
@@ -659,7 +660,9 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
             </div>
           </div>
         ) : null}
-      </div>
+      >
+        {data ? <TabsV2 workspace items={tabs} activeKey={tab} onChange={setTab} ariaLabel="My Work sections" /> : null}
+      </WorkspaceHeaderV2>
 
       {data && !data.reminderWorkerHealthy && !noWork ? (
         <p className="rf2-mywork__note" role="note" data-testid="sla-hidden">
@@ -683,10 +686,6 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
 
       {data ? (
         <>
-          <div className="rf2-mywork__toolbar">
-            <TabsV2 items={tabs} activeKey={tab} onChange={setTab} ariaLabel="My Work sections" />
-          </div>
-
           <div role="tabpanel" id={panelId(tab)} aria-labelledby={`rf2-tab-${tab}`} className="rf2-mywork__panel">
             {tab === 'actions' ? (
               <div className="rf2-mywork__workspace">

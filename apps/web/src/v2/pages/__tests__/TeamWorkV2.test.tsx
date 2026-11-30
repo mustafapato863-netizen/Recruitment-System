@@ -71,7 +71,7 @@ describe('Team work desk', () => {
     expect(screen.queryByText(/Open work of your/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading', { name: 'Team work' })).toHaveLength(1);
-    expect(screen.getByText("Oversee your team's workload, open items, and approvals.")).toBeInTheDocument();
+    expect(screen.getByText('See who owns your team’s jobs and where work is waiting.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Redistribute work' })).toBeNull();
     expect(screen.getByRole('note')).toHaveTextContent(/Your reporting line appears here, including people who report through someone else/);
     expect(screen.getByRole('heading', { name: 'Noura Al-Dosari' })).toBeInTheDocument();

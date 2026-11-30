@@ -70,12 +70,13 @@ describe('Open jobs desk', () => {
     expect(within(card).getByRole('link', { name: 'Open pipeline: BI Data Analyst' })).toBeInTheDocument();
     expect(within(screen.getByLabelText('Jobs overview')).getByText('My open jobs').parentElement).toHaveTextContent('My open jobs4');
   });
-  it('keeps the header as the only Open jobs name', async () => {
+  it('shows one page heading and explains which jobs the totals cover', async () => {
     renderAt('/vacancies');
     const search = await screen.findByLabelText('Search my jobs');
     expect(screen.queryByText('Jobs assigned to you.')).not.toBeInTheDocument();
     expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Open jobs' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1, name: 'Open jobs' })).toHaveLength(1);
+    expect(screen.getByText(/Totals cover your open jobs/)).toBeVisible();
     expect(search).toBeInTheDocument();
   });
 });

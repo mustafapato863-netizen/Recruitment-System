@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { RotateCw, Search } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, InputV2, SkeletonV2, StatusChip, type StatusTone } from '../../components/v2';
+import { ClipboardCheck, RotateCw, Search } from 'lucide-react';
+import { ButtonV2, EmptyStateV2, InputV2, SkeletonV2, StatusChip, type StatusTone, WorkspaceHeaderV2 } from '../../components/v2';
 import { getApi } from '../../api/client';
 import './jobs.css';
 import './team.css';
@@ -91,13 +91,14 @@ export function HiresV2() {
 
   return (
     <main className="rf2-jobs rf2-team">
-      <header className="rf2-team__bar">
-        <div>
-          <h1 className="rf2-team__title">Hiring cases</h1>
-          <p className="rf2-team__intro">Track compliance, final authorization and actual joining as separate controlled steps.</p>
-        </div>
-        <ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Refresh</ButtonV2>
-      </header>
+      <WorkspaceHeaderV2
+        title="Hiring cases"
+        icon={<ClipboardCheck />}
+        description="Check compliance, final approvals, and confirmed start dates."
+        actions={
+          <ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Refresh</ButtonV2>
+        }
+      />
 
       <div className="rf2-team__toolbar">
         <div className="rf2-row-between" style={{ flexWrap: 'wrap', width: '100%', gap: '1rem' }}>

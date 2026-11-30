@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, RotateCw, ShieldCheck, XCircle } from 'lucide-react';
-import { ButtonV2, DrawerV2, EmptyStateV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { ClipboardCheck, CheckCircle2, RotateCw, ShieldCheck, XCircle } from 'lucide-react';
+import { ButtonV2, DrawerV2, EmptyStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { getApi, postApi } from '../../api/client';
 import './jobs.css';
 import './team.css';
@@ -92,13 +92,14 @@ export function FinalApprovalInboxV2() {
 
   return (
     <main className="rf2-jobs rf2-team">
-      <header className="rf2-team__bar">
-        <div>
-          <h1 className="rf2-team__title">Final hiring approvals</h1>
-          <p className="rf2-team__intro">Review each case and confirm compliance before authorizing hiring. Final approval never records actual joining.</p>
-        </div>
-        <ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Refresh</ButtonV2>
-      </header>
+      <WorkspaceHeaderV2
+        title="Final hiring approvals"
+        icon={<ClipboardCheck />}
+        description="Check compliance and decide which hiring cases can proceed."
+        actions={
+          <ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Refresh</ButtonV2>
+        }
+      />
       {state.kind === 'ready' ? (
         <div className="rf2-team__toolbar" role="status">
           <StatusChip tone={items.length ? 'warning' : 'success'} label={`${items.length} pending`} />

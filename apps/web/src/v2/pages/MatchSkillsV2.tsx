@@ -8,6 +8,7 @@ import {
   Pencil, PlusCircle, RotateCcw, Search, Tags, Users,
 } from 'lucide-react';
 import { getApi, postApi } from '../../api/client';
+import { TabsV2, WorkspaceHeaderV2 } from '../../components/v2';
 import { PageState } from '../../components/ui/PageState';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
@@ -994,47 +995,34 @@ export function TalentPoolPage() {
 
   return (
     <div className="rf2-ms">
-      <header className="rf2-ms__header">
-        <div>
-          <h1 className="rf2-ms__title">Talent Pool &amp; Skill Match</h1>
-          <p className="rf2-ms__subtitle">Rank bench candidates against open jobs with evidence-backed skill matching, and organize named Talent Pools.</p>
-        </div>
-        <div className="rf2-ms__header-actions">
-          <Link className="rf2-ms__btn-secondary no-underline" to="/candidates/upload-cv">
-            <CloudUpload aria-hidden="true" />
-            <span>CV Intake Studio</span>
-          </Link>
-          <Link className="rf2-ms__btn-secondary no-underline" to="/cv-bank">
-            <FolderOpen aria-hidden="true" />
-            <span>CV Bank</span>
-          </Link>
-        </div>
-      </header>
+      <WorkspaceHeaderV2
+        title="Talent Pool & Skill Match"
+        icon={<Tags />}
+        description="Compare candidates against job requirements and save them to talent pools."
+        actions={
+          <>
+            <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to="/candidates/upload-cv">
+              <CloudUpload aria-hidden="true" /> Upload CVs
+            </Link>
+            <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to="/cv-bank">
+              <FolderOpen aria-hidden="true" /> CV Bank
+            </Link>
+          </>
+        }
+      >
+        <TabsV2
+          workspace
+          ariaLabel="Sourcing workspace"
+          activeKey={`sourcing-${workspaceTab}`}
+          items={[
+            { key: 'sourcing-match', label: 'Skill Match Bench', icon: <BriefcaseBusiness />, controls: workspaceTab === 'match' ? 'sourcing-panel' : undefined },
+            { key: 'sourcing-pools', label: 'Talent Pools', icon: <Layers />, count: pools.length, controls: workspaceTab === 'pools' ? 'sourcing-panel' : undefined },
+          ]}
+          onChange={(key) => setWorkspaceTab(key === 'sourcing-pools' ? 'pools' : 'match')}
+        />
+      </WorkspaceHeaderV2>
 
-      <div className="rf2-ms__workspace-tabs" role="tablist" aria-label="Sourcing workspace">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={workspaceTab === 'match'}
-          className="rf2-ms__workspace-tab"
-          onClick={() => setWorkspaceTab('match')}
-        >
-          <BriefcaseBusiness aria-hidden="true" />
-          <span>Skill Match Bench</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={workspaceTab === 'pools'}
-          className="rf2-ms__workspace-tab"
-          onClick={() => setWorkspaceTab('pools')}
-        >
-          <Layers aria-hidden="true" />
-          <span>Talent Pools</span>
-          {pools.length > 0 ? <span className="rf2-ms__count-pill">{pools.length}</span> : null}
-        </button>
-      </div>
-
+      <div className="rf2-ms__workspace-panel" id="sourcing-panel" role="tabpanel" aria-labelledby={`rf2-tab-sourcing-${workspaceTab}`}>
       {workspaceTab === 'pools' ? (
         <TalentPoolsWorkspacePanel
           pools={pools}
@@ -1772,6 +1760,8 @@ export function TalentPoolPage() {
       ) : null}
         </>
       )}
+
+      </div>
 
       <SaveToPoolModal
         open={Boolean(poolModalTarget)}

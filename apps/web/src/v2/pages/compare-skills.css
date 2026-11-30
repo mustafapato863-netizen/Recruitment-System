@@ -7,44 +7,6 @@
 }
 
 /* Top Hero Header */
-[data-ui='v2'] .rf2-cstudio__hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px 20px;
-}
-
-[data-ui='v2'] .rf2-cstudio__hero-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-[data-ui='v2'] .rf2-cstudio__back-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 2px;
-}
-
-[data-ui='v2'] .rf2-cstudio__title {
-  margin: 0;
-  font-size: var(--rf2-text-page);
-  line-height: var(--rf2-leading-page);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: var(--rf2-ink);
-}
-
-[data-ui='v2'] .rf2-cstudio__subtitle {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--rf2-muted);
-}
-
-/* Control Bar Card (Job Selector + Comparison View + Add Candidates) */
 [data-ui='v2'] .rf2-cstudio__controls-card {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(240px, 0.85fr);
@@ -1060,13 +1022,6 @@
   }
 }
 
-[data-ui='v2'] .rf2-cstudio__title {
-  display: flex;
-  align-items: center;
-  gap: var(--rf2-space-1-5);
-}
-
-[data-ui='v2'] .rf2-cstudio__heading-icon,
 [data-ui='v2'] .rf2-cstudio__candidate-avatar {
   display: inline-grid;
   flex: none;
@@ -1078,7 +1033,6 @@
   color: var(--color-link);
 }
 
-[data-ui='v2'] .rf2-cstudio__heading-icon svg { width: 19px; height: 19px; }
 [data-ui='v2'] .rf2-cstudio__candidate-avatar {
   border-radius: var(--rf2-radius-pill);
   font-size: var(--rf2-text-caption);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Calendar, Clock, AlertTriangle, Users, RotateCw, CheckCircle2, UserX } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { InputV2 } from '../../components/v2/Field';
 import { getApi, ApiError } from '../../api/client';
 import { useCachedResource } from '../api/useCachedResource';
@@ -162,14 +162,11 @@ export function JoiningV2() {
 
   return (
     <div className="rf2-jobs rf2-team rf2-joining">
-      <header className="rf2-team__bar">
-        <div>
-          <h1 className="rf2-team__title">Joining & Onboarding</h1>
-          <p className="rf2-team__intro">
-            Track accepted offers through pre-boarding compliance checklists, target start dates, and day-one show confirmations.
-          </p>
-        </div>
-      </header>
+      <WorkspaceHeaderV2
+        title="Joining & Onboarding"
+        icon={<Calendar />}
+        description="Check start dates, pre-boarding tasks, and who has joined."
+      />
 
       <ul className="rf2-team__summary-cards rf2-team__summary-cards--5" aria-label="Joining summary">
         <li>

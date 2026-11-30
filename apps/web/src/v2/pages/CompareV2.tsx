@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Candidate } from '@recruitflow/contracts';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { getApi } from '../../api/client';
 import {
   addToJob,
@@ -549,19 +549,16 @@ function CompareCandidatesStudio() {
 
   return (
     <div className="rf2-jobs rf2-cstudio" ref={controlsRef}>
-      <div className="rf2-cstudio__hero">
-        <div className="rf2-cstudio__hero-copy">
-          <div className="rf2-cstudio__back-row">
-            <Link className="rf2-file__back" to={candidatesReturn}>
-              <ArrowLeft aria-hidden="true" /> Back to Candidates
-            </Link>
-          </div>
-          <h1 className="rf2-cstudio__title"><span className="rf2-cstudio__heading-icon"><Scale aria-hidden="true" /></span>Compare candidates</h1>
-          <p className="rf2-cstudio__subtitle">
-            Review candidate evidence against the selected job’s requirements.
-          </p>
-        </div>
-      </div>
+      <WorkspaceHeaderV2
+        title="Compare candidates"
+        icon={<Scale />}
+        description="Review candidate evidence against the selected job’s requirements."
+        back={
+          <Link className="rf2-file__back" to={candidatesReturn}>
+            <ArrowLeft aria-hidden="true" /> Back to Candidates
+          </Link>
+        }
+      />
 
       {shortlistedBanner ? (
         <div className="rf2-inline-note" role="status" aria-live="polite">

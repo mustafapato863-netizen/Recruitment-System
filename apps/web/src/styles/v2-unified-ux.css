@@ -21,7 +21,7 @@
 
 /* A consistent, restrained hierarchy for both full V2 and retained pages. */
 [data-ui='v2'] .rf2-shell__content :is(
-  .rf2-jobs__title, .rf2-team__title, .rf2-cvb__title, .rf-page-title
+  .rf2-jobs__title, .rf2-team__title, .rf-page-title
 ) {
   color: var(--rf2-ink);
   letter-spacing: -0.025em;
@@ -29,7 +29,7 @@
 }
 
 [data-ui='v2'] .rf2-shell__content :is(
-  .rf2-team__intro, .rf2-cand__subtitle, .rf2-jobs__sub, .rf2-cvb__subtitle
+  .rf2-jobs__sub
 ) {
   max-width: 78ch;
   color: var(--rf2-muted);
@@ -243,8 +243,7 @@
 
 /* Guard against panels, toolbars and chips clipping core actions. */
 [data-ui='v2'] .rf2-shell__content :is(
-  .rf2-team__bar, .rf2-jobhead__top, .rf2-jobhead__actions,
-  .rf2-cand__top-bar, .rf2-cvb__actions, .rf2-row-between
+  .rf2-jobhead__top, .rf2-jobhead__actions, .rf2-cvb__actions, .rf2-row-between
 ) {
   min-width: 0;
   flex-wrap: wrap;

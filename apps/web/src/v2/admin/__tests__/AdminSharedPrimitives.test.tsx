@@ -25,7 +25,7 @@ function DirtyFormFixture({ dirty }: { dirty: boolean }) {
 }
 
 describe('ADM-04: AdminWorkspaceHeader & AdminToolbarV2 composition', () => {
-  it('renders header kicker, title, subtitle, sub-navigation, toolbar chips, and passes axe', async () => {
+  it('renders the title, description, sub-navigation and toolbar chips, and passes axe', async () => {
     const u = userEvent.setup();
     const onRemoveRole = vi.fn();
     const onClearAll = vi.fn();
@@ -60,7 +60,7 @@ describe('ADM-04: AdminWorkspaceHeader & AdminToolbarV2 composition', () => {
     );
 
     expect(screen.getByRole('heading', { level: 1, name: 'Audit' })).toBeInTheDocument();
-    expect(screen.getByText('Settings')).toBeInTheDocument();
+    expect(screen.getByText('Inspect immutable configuration, workflow and override activity.')).toBeVisible();
     const subnav = screen.getByRole('navigation', { name: 'Settings pages' });
     const links = subnav.querySelectorAll('a');
     expect(Array.from(links).map((a) => a.textContent)).toEqual(['Audit', 'Integrations']);

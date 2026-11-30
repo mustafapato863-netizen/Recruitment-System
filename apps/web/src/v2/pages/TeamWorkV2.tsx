@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { usePageReturn, withInterviewReturnTo, withReturnTo } from '../returnTarget';
 import { useKeyboardListTriage } from '../useKeyboardListTriage';
 import { ArrowLeft, ArrowLeftRight, ArrowRight, BarChart3, Briefcase, CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Clock, Copy, Eye, FileSignature, FileText, Folder, Info, Pause, RotateCw, Search, Users, XCircle } from 'lucide-react';
-import { ButtonV2, DiscardChangesDialog, DrawerV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, TextareaV2 } from '../../components/v2';
+import { ButtonV2, DiscardChangesDialog, DrawerV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, TextareaV2, WorkspaceHeaderV2 } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import type { StatusTone } from '../../components/v2';
 import { useAuth } from '../../auth/AuthContext';
@@ -294,17 +294,13 @@ export function TeamWorkV2() {
             )
           ) : (
           <>
-          <header className="rf2-team__bar">
-            <div>
-              <h1 className="rf2-team__title">{approvalsPage ? 'Approvals' : 'Team work'}</h1>
-              <p className="rf2-team__intro">
-                {approvalsPage
-                  ? 'Review pending offer approvals, vacancy requisitions, and interview scorecards.'
-                  : "Oversee your team's workload, open items, and approvals."}
-              </p>
-            </div>
-
-          </header>
+          <WorkspaceHeaderV2
+            title={approvalsPage ? 'Approvals' : 'Team work'}
+            icon={approvalsPage ? <ClipboardCheck /> : <Users />}
+            description={approvalsPage
+              ? 'Review offers, requisitions, and scorecards awaiting a decision.'
+              : 'See who owns your team’s jobs and where work is waiting.'}
+          />
           <WorkflowShortcutsV2 seat="manager" />
           {approvalsPage && tab === 'waiting' ? (
             <ul className="rf2-team__summary-cards rf2-team__summary-cards--3" aria-label="Approvals summary">
@@ -365,6 +361,7 @@ export function TeamWorkV2() {
           ) : null}
           <div className="rf2-team__toolbar">
             <TabsV2
+              workspace
               ariaLabel="Team work"
               activeKey={tab}
               onChange={(key) => go({ tab: key === 'members' && !approvalsPage ? null : key === 'waiting' && approvalsPage ? null : key })}

@@ -565,34 +565,6 @@
 /* ==========================================================================
    Open Jobs V2 Executive Redesign (KPI Sparklines, Enhanced Table & 4-Col Cards)
    ========================================================================== */
-[data-ui='v2'] .rf2-open__hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-[data-ui='v2'] .rf2-open__hero-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-[data-ui='v2'] .rf2-open__hero-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--rf2-ink);
-}
-
-[data-ui='v2'] .rf2-open__hero-sub {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--rf2-muted);
-}
-
 [data-ui='v2'] .rf2-open__create-btn {
   display: inline-flex;
   align-items: center;

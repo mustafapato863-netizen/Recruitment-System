@@ -8,6 +8,7 @@ import {
   ErrorStateV2,
   ForbiddenStateV2,
   SkeletonV2,
+  WorkspaceHeaderV2,
 } from '../../components/v2';
 import {
   permittedAdminGroupItems,
@@ -89,27 +90,17 @@ export function AdminWorkspaceHeader({
   const permissions = user ? (user.permissions ?? []) : undefined;
 
   return (
-    <header className="rf2-admin-header">
-      {inRouter && backHref ? (
-        <div className="rf2-admin-header__back-row">
-          <Link to={backHref} className="rf2-admin-header__back">
-            <ArrowLeft aria-hidden="true" />
-            <span>{backLabel}</span>
-          </Link>
-        </div>
+    <WorkspaceHeaderV2
+      title={title}
+      description={subtitle}
+      actions={actions}
+      back={inRouter && backHref ? (
+        <Link to={backHref} className="rf2-admin-header__back">
+          <ArrowLeft aria-hidden="true" />
+          <span>{backLabel}</span>
+        </Link>
       ) : null}
-      <div className="rf2-row-between rf2-admin-header__top">
-        <div className="rf2-admin-header__titles">
-          <p className="rf2-admin-header__kicker">{group}</p>
-          <h1 className="rf2-jobs__title">{title}</h1>
-          {subtitle ? (
-            <p className="rf2-admin-header__subtitle">{subtitle}</p>
-          ) : null}
-        </div>
-        {actions ? (
-          <div className="rf2-admin-header__actions">{actions}</div>
-        ) : null}
-      </div>
+    >
       {inRouter ? (
         <RouterSubnav
           group={group}
@@ -117,7 +108,7 @@ export function AdminWorkspaceHeader({
           isAdministrator={isAdministrator}
         />
       ) : null}
-    </header>
+    </WorkspaceHeaderV2>
   );
 }
 
