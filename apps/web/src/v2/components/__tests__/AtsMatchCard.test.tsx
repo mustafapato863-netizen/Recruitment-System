@@ -97,10 +97,10 @@ describe('AtsMatchCard', () => {
     render(<AtsMatchCard applicationId="app-100" />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Verbatim CV Evidence/i)).toBeInTheDocument();
+      expect(screen.getByText(/Skill evidence/i)).toBeInTheDocument();
     });
 
-    const toggleBtn = screen.getByRole('button', { name: /Verbatim CV Evidence/i });
+    const toggleBtn = screen.getByRole('button', { name: /Skill evidence/i });
     await user.click(toggleBtn);
 
     expect(screen.getByText(/"5 years developing backend services in TypeScript."/i)).toBeInTheDocument();

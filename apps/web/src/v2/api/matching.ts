@@ -31,7 +31,15 @@ export interface CompareCell { candidateId: string; status: CompareStatus; evide
 /** notice-period: days (number) or profile availability text; fit-note: this job's screening note. null = not recorded. */
 export interface CompareInfoCell { candidateId: string; value: number | string | null; source: 'screening' | 'profile' | null; by?: { id: string; name: string } | null; at?: string | null }
 export interface CompareInfoRow { key: 'notice-period' | 'fit-note' | 'nationality' | 'experience' | 'certifications' | 'preferred-skills'; label: string; cells: CompareInfoCell[] }
-export interface CompareResponse { unmappedRequiredSkills?: string[]; vacancyId: string; nationalityPreference?: string[]; candidates: SuggestionCandidate[]; roleFits?: Record<string, RoleFitSummary>; rows: Array<{ skill: SkillRef; cells: CompareCell[] }>; infoRows?: CompareInfoRow[] }
+export interface ComparisonCandidate extends SuggestionCandidate {
+  currentCompany?: string | null;
+  certifications?: string[];
+  education?: string[];
+  languages?: string[];
+  profileSkills?: string[];
+  application?: { id: string; stage: string } | null;
+}
+export interface CompareResponse { unmappedRequiredSkills?: string[]; vacancyId: string; nationalityPreference?: string[]; candidates: ComparisonCandidate[]; roleFits?: Record<string, RoleFitSummary>; rows: Array<{ skill: SkillRef; cells: CompareCell[] }>; infoRows?: CompareInfoRow[] }
 /** Server sends addable; older servers did not list people on the job at all, so missing = addable. */
 export const canAdd = (s: Suggestion) => s.addable !== false && !s.alreadyOnJob;
 
@@ -52,7 +60,7 @@ export const fetchCompare = async (vacancyId: string, ids: string[]) =>
   stripScores(stripPay(await getApi<CompareResponse>(`/vacancies/${enc(vacancyId)}/compare?candidateIds=${ids.map(enc).join(',')}`)));
 export const addToJob = (vacancyId: string, candidateId: string) => postApi<{ id: string }>('/applications', { vacancyId, candidateId, source: 'Suggested from bank' });
 
-export const SOURCE_LABEL: Record<string, string> = { CV: 'CV', SCREENING_NOTE: 'screening note', SCORECARD: 'scorecard', IMPORT: 'import', MANUAL: 'added by hand', NOTE: 'note' };
+export const SOURCE_LABEL: Record<string, string> = { CV: 'CV', CV_TEXT: 'CV', SCREENING_NOTE: 'screening note', SCORECARD: 'scorecard', IMPORT: 'import', MANUAL: 'added by hand', NOTE: 'note' };
 export const sourceLabel = (t: string) => SOURCE_LABEL[t] ?? t.toLowerCase().replace(/_/g, ' ');
 
 // ── E23 Candidates ──────────────────────────────────────────────────────────

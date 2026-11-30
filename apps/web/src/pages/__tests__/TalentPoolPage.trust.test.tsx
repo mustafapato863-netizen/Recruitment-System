@@ -67,15 +67,28 @@ describe('TalentPoolPage match trust', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.fetchVacancyList.mockResolvedValue({ full: [job], redacted: [] });
-    api.getApi.mockResolvedValue({
-      data: [person('a', 'Alpha'), person('b', 'Beta', ['SQL', 'React'])],
-    });
+    mockBench([person('a', 'Alpha'), person('b', 'Beta', ['SQL', 'React'])]);
   });
+
+  function mockBench(people: ReturnType<typeof person>[], required = job.requiredSkills) {
+    api.getApi.mockImplementation(async (url: string) => {
+      if (!url.includes('/suggestions')) return { data: people };
+      const skills = required.map((name) => ({ id: name, name }));
+      return {
+        vacancyId: job.id, requiredSkills: skills, unmappedRequiredSkills: [],
+        suggestions: people.map((candidate) => ({
+          candidate,
+          matchedSkills: candidate.id === 'b' ? skills.map((skill) => ({ skill, hasEvidence: true, evidence: [] })) : [],
+          missingSkills: candidate.id === 'a' ? skills : [],
+        })),
+      };
+    });
+  }
 
   it('shows 0% and No evidence found when the candidate has no matching skills', async () => {
     mount();
     const card = await row('Alpha');
-    expect(within(card).getByRole('img', { name: '0% No evidence found' })).toBeInTheDocument();
+    expect(await within(card).findByRole('img', { name: '0% No evidence found' })).toBeInTheDocument();
     expect(within(card).getByText('0%')).toBeInTheDocument();
     expect(within(card).getByText('No evidence found')).toBeInTheDocument();
     expect(within(card).queryByText('95%')).not.toBeInTheDocument();
@@ -85,23 +98,22 @@ describe('TalentPoolPage match trust', () => {
 
   it('keeps each candidate score when the API returns candidates in a different order', async () => {
     mount();
-    expect(within(await row('Alpha')).getByRole('img', { name: '0% No evidence found' })).toBeInTheDocument();
-    expect(within(await row('Beta')).getByRole('img', { name: '100% Excellent match' })).toBeInTheDocument();
+    expect(await within(await row('Alpha')).findByRole('img', { name: '0% No evidence found' })).toBeInTheDocument();
+    expect(await within(await row('Beta')).findByRole('img', { name: '100% Excellent match' })).toBeInTheDocument();
     cleanup();
 
-    api.getApi.mockResolvedValue({
-      data: [person('b', 'Beta', ['SQL', 'React']), person('a', 'Alpha')],
-    });
+    mockBench([person('b', 'Beta', ['SQL', 'React']), person('a', 'Alpha')]);
     mount();
 
-    expect(within(await row('Alpha')).getByRole('img', { name: '0% No evidence found' })).toBeInTheDocument();
-    expect(within(await row('Beta')).getByRole('img', { name: '100% Excellent match' })).toBeInTheDocument();
+    expect(await within(await row('Alpha')).findByRole('img', { name: '0% No evidence found' })).toBeInTheDocument();
+    expect(await within(await row('Beta')).findByRole('img', { name: '100% Excellent match' })).toBeInTheDocument();
     expect(within(await row('Alpha')).queryByText('88%')).not.toBeInTheDocument();
     expect(within(await row('Beta')).queryByText('95%')).not.toBeInTheDocument();
   });
 
   it('does not substitute nursing skills when the job has no required skills', async () => {
     api.fetchVacancyList.mockResolvedValue({ full: [{ ...job, requiredSkills: [] }], redacted: [] });
+    mockBench([person('a', 'Alpha')], []);
     mount();
     await row('Alpha');
     const context = screen.getByRole('region', { name: 'Target job specification' });
@@ -124,6 +136,7 @@ describe('TalentPoolPage match trust', () => {
       full: [{ ...job, requiredSkills: ['DHA', 'MOH'] }],
       redacted: [],
     });
+    mockBench([person('a', 'Alpha')], ['DHA', 'MOH']);
     mount();
     await row('Alpha');
     const context = screen.getByRole('region', { name: 'Target job specification' });
@@ -272,7 +285,7 @@ describe('TalentPoolPage match trust', () => {
     expect(within(beta).getByRole('button', { name: 'Add to pipeline' })).toBeEnabled();
   });
 
-  it('zeros a candidate the server did not match instead of keeping the local score', async () => {
+  it('marks a candidate outside the returned suggestion set as not evaluated', async () => {
     api.getApi.mockImplementation((url: string) => {
       if (String(url).includes('/suggestions')) {
         return Promise.resolve(suggestionPayload('v1', [], [
@@ -291,12 +304,12 @@ describe('TalentPoolPage match trust', () => {
     });
 
     mount();
-    expect(await within(await row('Beta')).findByRole('img', { name: '0% No evidence found' })).toBeInTheDocument();
+    expect(await within(await row('Beta')).findByRole('img', { name: '— Not evaluated' })).toBeInTheDocument();
     expect(within(await row('Beta')).queryByRole('img', { name: '100% Excellent match' })).not.toBeInTheDocument();
-    expect(within(await row('Beta')).getByText(/Matched skills/)).toHaveTextContent('(0/2)');
+    expect(within(await row('Beta')).getByText(/Compare this candidate/)).toBeInTheDocument();
   });
 
-  it('ignores a forbidden suggestions response and keeps the local match', async () => {
+  it('does not calculate a local score after a forbidden suggestions response', async () => {
     api.getApi.mockImplementation((url: string) => {
       if (String(url).includes('/suggestions')) {
         return Promise.reject(Object.assign(new Error('forbidden'), { statusCode: 403 }));
@@ -305,15 +318,15 @@ describe('TalentPoolPage match trust', () => {
     });
 
     mount();
-    expect(within(await row('Alpha')).getByRole('img', { name: '0% No evidence found' })).toBeInTheDocument();
-    expect(within(await row('Beta')).getByRole('img', { name: '100% Excellent match' })).toBeInTheDocument();
+    expect(await within(await row('Alpha')).findByRole('img', { name: '— Match unavailable' })).toBeInTheDocument();
+    expect(await within(await row('Beta')).findByRole('img', { name: '— Match unavailable' })).toBeInTheDocument();
     await waitFor(() => expect(api.getApi).toHaveBeenCalledWith('/vacancies/v1/suggestions'));
     expect(screen.queryByText(/Not in the active skill library/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(within(await row('Beta')).getByRole('button', { name: 'Add to pipeline' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Retry matching' })).toBeInTheDocument();
+    expect(within(await row('Beta')).getByRole('button', { name: 'Add to pipeline' })).toBeDisabled();
   });
 
-  it('ignores a missing suggestions route and keeps the local match', async () => {
+  it('offers a retry without a local score when suggestions cannot load', async () => {
     api.getApi.mockImplementation((url: string) => {
       if (String(url).includes('/suggestions')) {
         return Promise.reject(Object.assign(new Error('missing'), { status: 404 }));
@@ -322,9 +335,9 @@ describe('TalentPoolPage match trust', () => {
     });
 
     mount();
-    expect(within(await row('Beta')).getByRole('img', { name: '100% Excellent match' })).toBeInTheDocument();
+    expect(await within(await row('Beta')).findByRole('img', { name: '— Match unavailable' })).toBeInTheDocument();
     await waitFor(() => expect(api.getApi).toHaveBeenCalledWith('/vacancies/v1/suggestions'));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry matching' })).toBeInTheDocument();
   });
 
   it('discards a stale suggestions response after the selected job changes', async () => {
@@ -357,7 +370,7 @@ describe('TalentPoolPage match trust', () => {
     });
 
     expect(screen.queryByText(/Stale Procedure/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Python Toolkit/)).toBeInTheDocument();
+    expect(screen.getByText(/Not in the active skill library: Python Toolkit/)).toBeInTheDocument();
     expect(screen.getByLabelText('Job to match against')).toHaveValue('v2');
   });
 

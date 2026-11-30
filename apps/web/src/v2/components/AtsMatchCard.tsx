@@ -1,3 +1,4 @@
+import { sourceLabel } from '../api/matching';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Briefcase, CheckCircle2, ChevronDown, ChevronUp, FileSearch, RefreshCw, XCircle } from 'lucide-react';
 import { fetchApplicationAts } from '../api/ats';
@@ -95,6 +96,7 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
             : `${atsScore}% — Low Fit`;
 
   const skillsWithEvidence = breakdown.skillBreakdown.filter((s) => s.matched && s.evidenceSnippet);
+  const requiredProfileOnly = breakdown.skillBreakdown.filter((s) => s.isMustHave && s.profileOnly).length;
 
   return (
     <section className="rf2-card rf2-ats-card" aria-labelledby="ats-fit-heading">
@@ -162,7 +164,7 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
               ? 'None configured'
               : breakdown.mustHaveSkillsPassed
                 ? '100% matched'
-                : `${breakdown.mustHaveTotalCount - breakdown.mustHaveMatchedCount} missing`}
+                : `${breakdown.mustHaveTotalCount - breakdown.mustHaveMatchedCount} without evidence${requiredProfileOnly ? ` · ${requiredProfileOnly} listed on profile` : ''}`}
           </span>
         </div>
 
@@ -209,7 +211,7 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
             onClick={() => setShowEvidence((prev) => !prev)}
           >
             <FileSearch aria-hidden="true" size={15} />
-            <span>Verbatim CV Evidence ({skillsWithEvidence.length} matches)</span>
+            <span>Skill evidence ({skillsWithEvidence.length} matches)</span>
             {showEvidence ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
 
@@ -220,6 +222,7 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
                   <div className="rf2-ats-card__evidence-title">
                     <CheckCircle2 size={13} className="rf2-ats-card__check" aria-hidden="true" />
                     <strong>{s.skillName}</strong>
+                    {s.sourceType ? <span>{sourceLabel(s.sourceType)}</span> : null}
                     {s.isMustHave ? <span className="rf2-ats-card__tag-req">Must-have</span> : null}
                   </div>
                   {s.evidenceSnippet ? (

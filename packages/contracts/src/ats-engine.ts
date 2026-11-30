@@ -51,6 +51,7 @@ export interface AtsSkillMatchItem {
   skillName: string;
   isMustHave: boolean;
   matched: boolean;
+  profileOnly?: boolean;
   evidenceSnippet?: string | null;
   sourceType?: string | null;
 }

@@ -1072,3 +1072,24 @@
 
 [data-ui='v2'] .rf2-cstudio__job-meta-item:nth-child(3) svg { color: var(--rf2-success); }
 [data-ui='v2'] .rf2-cstudio__job-meta-item:nth-child(4) svg { color: var(--rf2-warning); }
+
+[data-ui='v2'] .rf2-cstudio__candidate-search {
+  padding: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-cstudio__dropdown-opt:disabled {
+  cursor: default;
+  color: var(--rf2-ink-2);
+  opacity: 0.65;
+}
+
+[data-ui='v2'] .rf2-cstudio__scroll-hint {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  [data-ui='v2'] .rf2-cstudio__scroll-hint {
+    display: block;
+    padding: var(--rf2-space-1) var(--rf2-space-1-5);
+  }
+}

@@ -40,7 +40,7 @@ export class MatchingController {
   @UseGuards(TenantScopedGuard)
   @TenantResource({ resource: 'candidate', param: 'id' })
   getCandidateJobRecommendations(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.atsScoring.getJobRecommendationsForCandidate(user.organizationId, id);
+    return this.atsScoring.getJobRecommendationsForCandidate(user.organizationId, id, user);
   }
 
   @Get('vacancies/:id/compare')

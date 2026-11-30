@@ -6,7 +6,7 @@ import { PrismaService } from '../database/prisma.service';
 import { UserPermissionsService } from '../common/user-permissions.service';
 import { catalogKey } from '../master-data/catalog-normalization';
 import { normalizeEmailKey, normalizePhoneKey } from '../candidates/contact-keys';
-import { EVIDENCE_SOURCE_TYPES, findSkillSnippet, type EvidenceSourceType } from './skill-evidence';
+import { EVIDENCE_SOURCE_TYPES, eligibleCvText, evidenceSkillKey, findSkillEvidenceSnippet, findSkillSnippet, recordedEducation, type EvidenceSourceType } from './skill-evidence';
 import { isSkillLinkActive } from './skill-links';
 
 export interface EvidenceItem {
@@ -76,7 +76,14 @@ export interface CompareResponse {
   vacancyId: string;
   /** Meeting notes 2026-11-25 (item 2): the job's nationality preference (soft signal; never a filter). */
   nationalityPreference: string[];
-  candidates: Suggestion['candidate'][];
+  candidates: Array<Suggestion['candidate'] & {
+    currentCompany: string | null;
+    languages: string[];
+    certifications: string[];
+    education: string[];
+    profileSkills: string[];
+    application: { id: string; stage: string } | null;
+  }>;
   roleFits?: Record<string, RoleFitSummary>;
   rows: Array<{ skill: SkillRef; cells: CompareCell[] }>;
   /** Non-skill rows: notice period and the fit note from this job's screening. No score. */
@@ -137,10 +144,13 @@ type CandidateWithSkills = {
   experienceYears?: number | null;
   certifications?: string[] | null;
   skills?: string[] | null;
-  skillLinks: Array<{ skillId: string; evidence: Array<{ id: string; sourceType: string; sourceRef: string | null; snippet: string | null; createdAt: Date; addedBy: { id: string; displayName: string } | null }> }>;
+  documents?: Array<{ id: string; extractionText: string | null; createdAt: Date }>;
+  skillLinks: Array<{ skillId: string; skill?: { name: string }; evidence: Array<{ id: string; sourceType: string; sourceRef: string | null; snippet: string | null; createdAt: Date; addedBy: { id: string; displayName: string } | null }> }>;
 };
 
 interface VacancyRequirements {
+  requiredLinkIds: string[];
+  allLinkIds: string[];
   requiredSkills: Array<{ id: string; name: string }>;
   unmappedRequiredSkills: string[];
   preferredSkills: Array<{ id: string | null; name: string }>;
@@ -206,13 +216,13 @@ export class MatchingService {
     });
     const byKey = new Map<string, { id: string; name: string }>();
     for (const v of library) {
-      if (!byKey.has(catalogKey(v.name))) byKey.set(catalogKey(v.name), v);
+      if (!byKey.has(evidenceSkillKey(v.name))) byKey.set(evidenceSkillKey(v.name), v);
     }
     const requiredSkills: Array<{ id: string; name: string }> = [];
     const unmappedRequiredSkills: string[] = [];
     const seen = new Set<string>();
     for (const raw of rawRequired) {
-      const key = catalogKey(raw);
+      const key = evidenceSkillKey(raw);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       const hit = byKey.get(key);
@@ -222,13 +232,17 @@ export class MatchingService {
     const preferredSkills: Array<{ id: string | null; name: string }> = [];
     const seenPref = new Set<string>();
     for (const raw of rawPreferred) {
-      const key = catalogKey(raw);
+      const key = evidenceSkillKey(raw);
       if (!key || seenPref.has(key) || seen.has(key)) continue;
       seenPref.add(key);
       const hit = byKey.get(key);
       preferredSkills.push({ id: hit?.id ?? null, name: hit?.name ?? raw.trim() });
     }
-    return { requiredSkills, unmappedRequiredSkills, preferredSkills, minExperienceYears, requiredCertifications };
+    const requiredKeys = new Set(requiredSkills.map((skill) => evidenceSkillKey(skill.name)));
+    const allKeys = new Set([...requiredKeys, ...preferredSkills.map((skill) => evidenceSkillKey(skill.name))]);
+    const requiredLinkIds = library.filter((skill) => requiredKeys.has(evidenceSkillKey(skill.name))).map((skill) => skill.id);
+    const allLinkIds = library.filter((skill) => allKeys.has(evidenceSkillKey(skill.name))).map((skill) => skill.id);
+    return { requiredSkills, unmappedRequiredSkills, preferredSkills, minExperienceYears, requiredCertifications, requiredLinkIds, allLinkIds };
   }
 
   private candidateSelect(skillIds: string[]) {
@@ -238,6 +252,7 @@ export class MatchingService {
         where: { skillId: { in: skillIds } },
         select: {
           skillId: true,
+          skill: { select: { name: true } },
           evidence: {
             orderBy: [{ createdAt: 'desc' as const }, { id: 'asc' as const }],
             select: { id: true, sourceType: true, sourceRef: true, snippet: true, createdAt: true, addedBy: { select: { id: true, displayName: true } } },
@@ -254,13 +269,21 @@ export class MatchingService {
       certifications?: readonly string[] | null;
       experienceYears?: number | null;
       rawText?: string | null;
+      documents?: CandidateWithSkills['documents'];
       skillLinks?: CandidateWithSkills['skillLinks'];
     },
   ): RoleFitSummary {
-    const linksBySkillId = new Map((candidate.skillLinks ?? []).map((l) => [l.skillId, l]));
-    const profileSkillKeys = new Set((candidate.skills ?? []).map((s) => catalogKey(s)).filter(Boolean));
+    const profileSkillKeys = new Set((candidate.skills ?? []).map(evidenceSkillKey).filter(Boolean));
     const profileCertKeys = new Set((candidate.certifications ?? []).map((c) => catalogKey(c)).filter(Boolean));
     const rawText = candidate.rawText ?? '';
+    const lookupEvidence = (name: string) => {
+      for (const doc of candidate.documents ?? []) {
+        const snippet = findSkillEvidenceSnippet(doc.extractionText, name);
+        if (snippet) return [{ id: `cv-${doc.id}-${evidenceSkillKey(name)}`, sourceType: 'CV_TEXT', sourceRef: doc.id, snippet, addedBy: null, addedAt: doc.createdAt.toISOString() }];
+      }
+      const snippet = findSkillEvidenceSnippet(rawText, name);
+      return snippet ? [{ id: `cv-${evidenceSkillKey(name)}`, sourceType: 'CV_TEXT', sourceRef: 'parsed-cv', snippet, addedBy: null, addedAt: new Date().toISOString() }] : [];
+    };
 
     const criteria: RoleFitCriterion[] = [];
     let evidencedRequiredSkills = 0;
@@ -268,9 +291,10 @@ export class MatchingService {
     let evidencedCertifications = 0;
 
     const evaluateSkill = (skill: { id: string | null; name: string }, kind: 'required_skill' | 'preferred_skill') => {
-      const link = skill.id ? linksBySkillId.get(skill.id) : undefined;
-      const activeLink = link && isSkillLinkActive(candidate.skills ?? undefined, skill.name, link.evidence) ? link : undefined;
-      const storedEvidence: EvidenceItem[] = (activeLink?.evidence ?? []).map((e) => ({
+      const activeLinks = (candidate.skillLinks ?? []).filter((link) =>
+        (link.skillId === skill.id || (link.skill && evidenceSkillKey(link.skill.name) === evidenceSkillKey(skill.name)))
+        && isSkillLinkActive(candidate.skills ?? undefined, link.skill?.name ?? skill.name, link.evidence));
+      const storedEvidence: EvidenceItem[] = activeLinks.flatMap((link) => link.evidence).map((e) => ({
         id: e.id,
         sourceType: e.sourceType,
         sourceRef: e.sourceRef,
@@ -278,12 +302,8 @@ export class MatchingService {
         addedBy: e.addedBy ? { id: e.addedBy.id, name: e.addedBy.displayName } : null,
         addedAt: e.createdAt.toISOString(),
       }));
-      const rawSnippet = storedEvidence.length === 0 && rawText ? findSkillSnippet(rawText, skill.name) : null;
-      const evidence: EvidenceItem[] = rawSnippet
-        ? [{ id: `cv-${catalogKey(skill.name)}`, sourceType: 'CV_TEXT', sourceRef: 'parsed-cv', snippet: rawSnippet, addedBy: null, addedAt: new Date().toISOString() }]
-        : storedEvidence;
-
-      const onProfile = profileSkillKeys.has(catalogKey(skill.name));
+      const evidence = storedEvidence.length ? storedEvidence : lookupEvidence(skill.name);
+      const onProfile = profileSkillKeys.has(evidenceSkillKey(skill.name)) || activeLinks.length > 0;
       const status: FitRequirementStatus = evidence.length > 0
         ? 'evidence_found'
         : onProfile
@@ -303,20 +323,7 @@ export class MatchingService {
     };
 
     for (const s of req.requiredSkills) evaluateSkill(s, 'required_skill');
-    for (const u of req.unmappedRequiredSkills) {
-      const snippet = rawText ? findSkillSnippet(rawText, u) : null;
-      const onProfile = profileSkillKeys.has(catalogKey(u));
-      const status: FitRequirementStatus = snippet ? 'evidence_found' : onProfile ? 'confirmation_needed' : 'missing';
-      if (status === 'evidence_found') evidencedRequiredSkills += 1;
-      criteria.push({
-        key: `required_skill:${u}`,
-        label: u,
-        kind: 'required_skill',
-        status,
-        detail: status === 'evidence_found' ? snippet! : status === 'confirmation_needed' ? 'Unmapped library skill — confirmation needed' : 'Missing from candidate evidence',
-        evidence: snippet ? [{ id: `cv-${catalogKey(u)}`, sourceType: 'CV_TEXT', sourceRef: 'parsed-cv', snippet, addedBy: null, addedAt: new Date().toISOString() }] : [],
-      });
-    }
+    for (const name of req.unmappedRequiredSkills) evaluateSkill({ id: null, name }, 'required_skill');
     for (const p of req.preferredSkills) evaluateSkill(p, 'preferred_skill');
 
     const minExp = req.minExperienceYears ?? null;
@@ -392,10 +399,10 @@ export class MatchingService {
     let fitBand: RoleFitSummary['fitBand'] = 'Requirements needed';
     if (hasAnyRequirement) {
       const reqItems = criteria.filter((c) => c.kind !== 'preferred_skill');
-      const denom = reqItems.length || criteria.length;
-      const covered = reqItems.filter((c) => c.status === 'evidence_found').length;
-      const ratio = denom > 0 ? covered / denom : 0;
-      if (ratio >= 0.8 && missingCount === 0) fitBand = 'Strong fit';
+      const scoredCriteria = reqItems.length ? reqItems : criteria;
+      const covered = scoredCriteria.filter((c) => c.status === 'evidence_found').length;
+      const ratio = scoredCriteria.length ? covered / scoredCriteria.length : 0;
+      if (ratio === 1) fitBand = 'Strong fit';
       else if (ratio >= 0.5) fitBand = 'Good fit';
       else if (evidenceFoundCount > 0 || confirmationNeededCount > 0) fitBand = 'Partial fit';
       else fitBand = 'Low fit';
@@ -420,33 +427,33 @@ export class MatchingService {
     };
   }
 
-  private shape(c: CandidateWithSkills, required: Array<{ id: string; name: string }>, reqSummary?: VacancyRequirements): Suggestion & { _evidenced: number; _held: number; _latest: number } {
-    const links = new Map(c.skillLinks.map((l) => [l.skillId, l]));
+  private shape(c: CandidateWithSkills, required: SkillRef[], reqSummary: VacancyRequirements): Suggestion & { _evidenced: number; _held: number; _latest: number } {
+    const roleFit = this.buildRoleFitSummary(reqSummary, {
+      ...(c.skills !== undefined ? { skills: c.skills } : {}),
+      certifications: c.certifications ?? null,
+      experienceYears: c.experienceYears ?? null,
+      skillLinks: c.skillLinks,
+      documents: c.documents,
+    });
+    const bySkill = new Map(roleFit.criteria
+      .filter((criterion) => criterion.kind === 'required_skill')
+      .map((criterion) => [evidenceSkillKey(criterion.label), criterion]));
     const matchedSkills: MatchedSkill[] = [];
     const missingSkills: SkillRef[] = [];
     let latest = 0;
     for (const skill of required) {
-      const link = links.get(skill.id);
-      if (!link || !isSkillLinkActive(c.skills ?? undefined, skill.name, link.evidence)) {
+      const result = bySkill.get(evidenceSkillKey(skill.name));
+      if (!result || result.status === 'missing') {
         missingSkills.push(skill);
         continue;
       }
-      const evidence = link.evidence.map((e) => {
-        latest = Math.max(latest, e.createdAt.getTime());
-        return { id: e.id, sourceType: e.sourceType, sourceRef: e.sourceRef, snippet: e.snippet, addedBy: e.addedBy ? { id: e.addedBy.id, name: e.addedBy.displayName } : null, addedAt: e.createdAt.toISOString() };
-      });
-      matchedSkills.push({ skill, hasEvidence: evidence.length > 0, evidence });
+      for (const evidence of result.evidence) latest = Math.max(latest, Date.parse(evidence.addedAt));
+      matchedSkills.push({ skill, hasEvidence: result.status === 'evidence_found', evidence: result.evidence });
     }
-    const roleFit = reqSummary ? this.buildRoleFitSummary(reqSummary, {
-      skills: c.skills ?? [],
-      certifications: c.certifications ?? [],
-      experienceYears: c.experienceYears ?? null,
-      skillLinks: c.skillLinks,
-    }) : undefined;
     return {
       candidate: { id: c.id, code: c.candidateCode, name: `${c.firstName} ${c.lastName}`.trim(), currentTitle: c.currentTitle, location: c.location, nationality: c.nationality ?? null, experienceYears: c.experienceYears ?? null },
       matchedSkills, missingSkills,
-      ...(roleFit ? { roleFit } : {}),
+      roleFit,
       _evidenced: matchedSkills.filter((m) => m.hasEvidence).length, _held: matchedSkills.length, _latest: latest,
     };
   }
@@ -458,15 +465,11 @@ export class MatchingService {
   ): Promise<RoleFitSummary> {
     const vacancy = await this.assertJobAccess(user, vacancyId);
     const req = await this.resolveVacancyRequirements(user.organizationId, vacancy);
-    const allSkillIds = [
-      ...req.requiredSkills.map((r) => r.id),
-      ...req.preferredSkills.map((p) => p.id).filter((id): id is string => Boolean(id)),
-    ];
     let candidateRecord: CandidateWithSkills | null = null;
     if (input.candidateId) {
       candidateRecord = await this.prisma.candidate.findFirst({
         where: { id: input.candidateId, organizationId: user.organizationId },
-        select: this.candidateSelect(allSkillIds),
+        select: this.candidateSelect(req.allLinkIds),
       }) as CandidateWithSkills | null;
     }
     return this.buildRoleFitSummary(req, {
@@ -483,16 +486,19 @@ export class MatchingService {
     const req = await this.resolveVacancyRequirements(user.organizationId, vacancy);
     const { requiredSkills: required, unmappedRequiredSkills: unmapped, preferredSkills, requiredCertifications, minExperienceYears } = req;
     const base = { vacancyId, requiredSkills: required, preferredSkills, requiredCertifications, minExperienceYears, unmappedRequiredSkills: unmapped, orderedBy: SUGGESTION_ORDER };
-    if (required.length === 0) return { ...base, suggestions: [] };
-    const skillIds = [...new Set([...required.map((r) => r.id), ...preferredSkills.map((p) => p.id).filter((id): id is string => Boolean(id))])];
+    if (required.length === 0 && unmapped.length === 0) return { ...base, suggestions: [] };
     const candidates = await this.prisma.candidate.findMany({
       where: {
         organizationId: user.organizationId,
-        // Excludes Archived / Blacklisted. TODO(B2): also exclude anonymizedAt IS NOT NULL once #6 merges.
         status: ACTIVE_CANDIDATE,
-        skillLinks: { some: { skillId: { in: required.map((r) => r.id) } } },
+        anonymizedAt: null,
+        OR: [
+          { skillLinks: { some: { skillId: { in: req.requiredLinkIds } } } },
+          { skills: { hasSome: [...required.map((skill) => skill.name), ...unmapped].flatMap((name) => [name, name.toLowerCase(), name.toUpperCase()]) } },
+        ],
       },
-      select: { ...this.candidateSelect(skillIds), applications: { where: { vacancyId }, select: { id: true, stage: true }, take: 1 } },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+      select: { ...this.candidateSelect(req.allLinkIds), applications: { where: { vacancyId }, select: { id: true, stage: true }, take: 1 } },
       take: 1000,
     });
     // Older callers omit status. Treat that as Open so a person not already on the job stays addable.
@@ -501,7 +507,7 @@ export class MatchingService {
     const shaped = candidates.map((c) => {
       const onJob = c.applications[0];
       return {
-        ...this.shape(c, required, req),
+        ...this.shape(c, [...required, ...unmapped.map((name) => ({ id: null, name }))], req),
         updatedAt: c.updatedAt.getTime(),
         applicationId: onJob?.id ?? null,
         alreadyOnJob: Boolean(onJob),
@@ -514,7 +520,7 @@ export class MatchingService {
     return {
       ...base,
       suggestions: shaped.slice(0, SUGGESTION_LIMIT).map(({ candidate, matchedSkills, missingSkills, roleFit, applicationId, alreadyOnJob, stage, addable }) => ({
-        candidate, matchedSkills, missingSkills, ...(roleFit ? { roleFit } : {}), applicationId, alreadyOnJob, stage, addable,
+        candidate, matchedSkills, missingSkills: missingSkills.filter((skill) => skill.id !== null), roleFit, applicationId, alreadyOnJob, stage, addable,
       })),
     };
   }
@@ -524,14 +530,32 @@ export class MatchingService {
     if (ids.length < 2 || ids.length > 4) throw new BadRequestException({ code: 'COMPARE_COUNT', message: 'Compare 2 to 4 candidates.' });
     const vacancy = await this.assertJobAccess(user, vacancyId);
     const req = await this.resolveVacancyRequirements(user.organizationId, vacancy);
-    const { requiredSkills: required, unmappedRequiredSkills: unmapped, preferredSkills } = req;
-    const allSkillIds = [...new Set([...required.map((r) => r.id), ...preferredSkills.map((p) => p.id).filter((id): id is string => Boolean(id))])];
+    const { requiredSkills: required, unmappedRequiredSkills: unmapped } = req;
     const found = await this.prisma.candidate.findMany({
-      where: { id: { in: ids }, organizationId: user.organizationId, status: ACTIVE_CANDIDATE },
-      select: this.candidateSelect(allSkillIds),
+      where: { id: { in: ids }, organizationId: user.organizationId, status: ACTIVE_CANDIDATE, anonymizedAt: null },
+      select: {
+        ...this.candidateSelect(req.allLinkIds),
+        documents: {
+          where: { organizationId: user.organizationId, ...eligibleCvText() },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          take: 3,
+          select: { id: true, extractionText: true, createdAt: true },
+        },
+        availability: true,
+        currentCompany: true,
+        languages: true,
+        metadata: true,
+        applications: {
+          where: { organizationId: user.organizationId, vacancyId },
+          select: { id: true, stage: true },
+          take: 1,
+        },
+      },
     });
     if (found.length !== ids.length) throw new NotFoundException({ code: 'COMPARE_CANDIDATE_NOT_FOUND', message: 'One or more candidates were not found or are not active.' });
-    const shaped = ids.map((id) => this.shape(found.find((c) => c.id === id)!, required, req));
+    const profiles = new Map(found.map((candidate) => [candidate.id, candidate]));
+    const allRequiredSkills = [...required, ...unmapped.map((name) => ({ id: null, name }))];
+    const shaped = ids.map((id) => this.shape(profiles.get(id)!, allRequiredSkills, req));
     // Info rows come from this job's files only (the caller has access to this job); never from other files.
     // TODO(B1): also use files on other jobs the caller owns once #4 merges.
     const logs = await this.prisma.screeningLog.findMany({
@@ -539,20 +563,19 @@ export class MatchingService {
       orderBy: { screenedAt: 'desc' },
       select: { notes: true, noticePeriodDays: true, screenedAt: true, application: { select: { candidateId: true } }, screener: { select: { id: true, displayName: true } } },
     });
-    const profiles = await this.prisma.candidate.findMany({ where: { id: { in: ids } }, select: { id: true, availability: true, nationality: true, experienceYears: true, certifications: true } });
     const nationality = (id: string): CompareInfoCell => {
       // Meeting notes 2026-11-25 (item 2): shown for information only — never a filter.
-      const value = profiles.find((p) => p.id === id)?.nationality?.trim() || null;
+      const value = profiles.get(id)?.nationality?.trim() || null;
       return { candidateId: id, value, source: value ? 'profile' : null };
     };
     const experience = (id: string): CompareInfoCell => {
-      const years = profiles.find((p) => p.id === id)?.experienceYears ?? null;
+      const years = profiles.get(id)?.experienceYears ?? null;
       const reqExp = req.minExperienceYears;
       const label = years === null ? null : reqExp ? `${years} yrs (req ${reqExp}+)` : `${years} yrs`;
       return { candidateId: id, value: label, source: years !== null ? 'profile' : null };
     };
     const certifications = (id: string): CompareInfoCell => {
-      const certs = profiles.find((p) => p.id === id)?.certifications ?? [];
+      const certs = profiles.get(id)?.certifications ?? [];
       return { candidateId: id, value: certs.length ? certs.join(', ') : null, source: certs.length ? 'profile' : null };
     };
     const preferredCell = (id: string): CompareInfoCell => {
@@ -563,7 +586,7 @@ export class MatchingService {
     const notice = (id: string): CompareInfoCell => {
       const log = logs.find((l) => l.application.candidateId === id && l.noticePeriodDays !== null);
       if (log) return { candidateId: id, value: log.noticePeriodDays, source: 'screening', at: log.screenedAt.toISOString() };
-      const avail = profiles.find((p) => p.id === id)?.availability?.trim();
+      const avail = profiles.get(id)?.availability?.trim();
       return { candidateId: id, value: avail || null, source: avail ? 'profile' : null };
     };
     const fit = (id: string): CompareInfoCell => {
@@ -580,12 +603,23 @@ export class MatchingService {
       vacancyId,
       unmappedRequiredSkills: unmapped,
       nationalityPreference: vacancy.nationalityPreference ?? [],
-      candidates: shaped.map((s) => s.candidate),
+      candidates: shaped.map(({ candidate }) => {
+        const profile = profiles.get(candidate.id)!;
+        return {
+          ...candidate,
+          currentCompany: profile.currentCompany ?? null,
+          languages: profile.languages ?? [],
+          certifications: profile.certifications ?? [],
+          education: recordedEducation(profile.metadata),
+          profileSkills: profile.skills ?? [],
+          application: profile.applications?.[0] ?? null,
+        };
+      }),
       roleFits,
-      rows: required.map((skill) => ({
+      rows: allRequiredSkills.map((skill) => ({
         skill,
         cells: shaped.map((s) => {
-          const m = s.matchedSkills.find((x) => x.skill.id === skill.id);
+          const m = s.matchedSkills.find((x) => evidenceSkillKey(x.skill.name) === evidenceSkillKey(skill.name));
           return { candidateId: s.candidate.id, status: !m ? 'missing' : m.hasEvidence ? 'evidence' : 'no-evidence', evidence: m?.evidence ?? [] } as CompareCell;
         }),
       })),
@@ -667,7 +701,7 @@ export class MatchingService {
     await this.candidateOrThrow(organizationId, candidateId);
     const [skills, docs, screens, cards] = await Promise.all([
       this.prisma.masterDataValue.findMany({ where: { organizationId, category: 'skills', status: 'Active' }, select: { id: true, name: true } }),
-      this.prisma.candidateDocument.findMany({ where: { organizationId, candidateId, deletedAt: null, extractionText: { not: null } }, select: { id: true, extractionText: true } }),
+      this.prisma.candidateDocument.findMany({ where: { organizationId, candidateId, ...eligibleCvText() }, select: { id: true, extractionText: true } }),
       this.prisma.screeningLog.findMany({ where: { organizationId, application: { candidateId } }, select: { id: true, notes: true } }),
       this.prisma.interviewScorecard.findMany({
         where: { status: 'Submitted', interview: { organizationId, application: { candidateId } } },
@@ -684,7 +718,7 @@ export class MatchingService {
     await this.prisma.$transaction(async (tx) => {
       for (const src of sources) {
         for (const skill of skills) {
-          const snippet = findSkillSnippet(src.text, skill.name);
+          const snippet = findSkillEvidenceSnippet(src.text, skill.name);
           if (!snippet) continue;
           await this.recordEvidence(tx, organizationId, candidateId, skill.id, src.type, src.ref, snippet, actorUserId);
           found.push({ skillId: skill.id, skill: skill.name, sourceType: src.type, sourceRef: src.ref });
