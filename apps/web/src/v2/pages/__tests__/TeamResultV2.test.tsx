@@ -180,6 +180,33 @@ describe('M4 Team results (B8 /results/team & in-page target workspace)', () => 
     expect(screen.queryByRole('heading', { name: 'Hiring analysis' })).not.toBeInTheDocument();
   });
 
+  it('opens the measure guide and displays the included Cairo dates', async () => {
+    const user = userEvent.setup();
+    api.getApi.mockResolvedValue(team({
+      range: { from: '2026-10-31T22:00:00.000Z', to: '2026-11-30T22:00:00.000Z' },
+    }));
+    renderAt('/reports?month=2026-11');
+
+    const disclosure = await screen.findByText('How these measures are counted');
+    const details = disclosure.closest('details')!;
+    expect(details).not.toHaveAttribute('open');
+    await user.click(disclosure);
+    expect(details).toHaveAttribute('open');
+    const guide = within(details);
+    expect(guide.getByRole('heading', { name: 'Activity targets' })).toBeVisible();
+    expect(guide.getByRole('heading', { name: 'Report measures' })).toBeVisible();
+    expect(guide.getByText(/1\s*[–-]\s*30 Nov 2026/)).toBeVisible();
+    expect(details).not.toHaveTextContent('T22:00:00');
+
+    await user.click(disclosure);
+    expect(details).not.toHaveAttribute('open');
+    await user.click(screen.getByRole('button', { name: 'Open performance details for Mariam Farag' }));
+    await user.click(await screen.findByRole('tab', { name: 'Definitions' }));
+    const definitions = screen.getByRole('tabpanel', { name: 'Definitions' });
+    expect(within(definitions).getByText(/1\s*[–-]\s*30 Nov 2026/)).toBeVisible();
+    expect(within(definitions).queryByRole('heading', { name: 'Activity targets' })).toBeNull();
+  });
+
   it('avoids undefined percentage comparisons when previous value is zero and shows delta when previous is positive', async () => {
     const current = cairoMonth();
     const previous = shiftMonth(current, -1);

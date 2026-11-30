@@ -729,22 +729,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-[data-ui='v2'] .rf2-tres__method {
-  display: flex;
-  flex-direction: column;
-  gap: var(--rf2-space-1);
-}
-
-[data-ui='v2'] .rf2-tres__method summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-
-[data-ui='v2'] .rf2-tres__method summary:focus-visible {
-  outline: 2px solid var(--rf2-action);
-  outline-offset: 2px;
-}
-
 [data-ui='v2'] .rf2-tres__table td[data-too-few] .rf2-tres__v {
   color: var(--rf2-ink-2);
 }
@@ -790,22 +774,6 @@
 [data-ui='v2'] .rf2-tres__row:focus-visible {
   outline: 2px solid var(--rf2-action);
   outline-offset: -2px;
-}
-
-[data-ui='v2'] .rf2-tres__links {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--rf2-space-1);
-}
-
-[data-ui='v2'] .rf2-tres__people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--rf2-space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 [data-ui='v2'] .rf2-tres__drill {
@@ -876,22 +844,6 @@
   min-width: min(100%, 12rem);
 }
 
-[data-ui='v2'] .rf2-tres__defs {
-  display: grid;
-  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr);
-  gap: var(--rf2-space-1) var(--rf2-space-2);
-  width: 100%;
-  margin: 0;
-}
-
-[data-ui='v2'] .rf2-tres__defs dt {
-  color: var(--rf2-ink-2);
-}
-
-[data-ui='v2'] .rf2-tres__defs dd {
-  margin: 0;
-}
-
 [data-ui='v2'] .rf2-tres a.rf2-btn {
   min-height: 44px;
   padding: 0 var(--rf2-space-2);
@@ -920,10 +872,6 @@
 @media (max-width: 767px) {
   [data-ui='v2'] .rf2-tres__toolbar {
     justify-content: flex-start;
-  }
-
-  [data-ui='v2'] .rf2-tres__defs {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

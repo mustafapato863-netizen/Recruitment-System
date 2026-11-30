@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Area, AreaChart, XAxis, YAxis } from 'recharts';
-import { Armchair, ChevronLeft, ChevronRight, Clock, Download, Info, Percent, Printer, RotateCw, TrendingDown, TrendingUp } from 'lucide-react';
+import { Armchair, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, Info, Percent, Printer, RotateCw, TrendingDown, TrendingUp } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SelectV2, SkeletonV2, StatusChip, TabsV2, WorkspaceHeaderV2 } from '../../components/v2';
 import {
   cairoMonth,
@@ -136,11 +136,93 @@ interface EligibleEvent {
   outcome: string;
 }
 
+const CAIRO_DAY_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'Africa/Cairo',
+});
+
 function formatEventDate(value: string | null): string {
   if (!value) return '—';
   const dt = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : value);
-  if (Number.isNaN(dt.getTime())) return value;
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Cairo' }).format(dt);
+  return Number.isNaN(dt.getTime()) ? value : CAIRO_DAY_FORMAT.format(dt);
+}
+
+const ACTIVITY_DEFINITIONS = [
+  ['Screenings completed', 'First completed screening per application for each recruiter during the period.'],
+  ['Interviews conducted', 'Completed interviews the recruiter took part in, counted once per application and interview type.'],
+  ['Feedback submitted', 'First submitted scorecard per recruiter and interview. Cancelled interviews and no-shows are excluded.'],
+  ['Confirmed joinings', 'Hiring cases marked Joined with an actual start date in the period.'],
+] as const;
+
+const RESULT_DEFINITIONS = [
+  ['Screen → Interview', 'Of the screenings with a note recorded during the period, how many applications reached Interview.'],
+  ['Offers accepted', 'Of the offer versions sent during the period, how many are now accepted.'],
+  ['Overdue follow-ups', 'Open files with a follow-up due date in the period that has passed and still need action.'],
+] as const;
+
+function ResultDefinitions({ range, team = false }: { range: TeamResult['range']; team?: boolean }) {
+  const from = new Date(range.from);
+  // The API returns an exclusive end. Show the last included day in Cairo.
+  const through = new Date(new Date(range.to).getTime() - 1);
+  const days = from <= through ? CAIRO_DAY_FORMAT.formatRange(from, through) : null;
+
+  return (
+    <div className="rf2-tres__guide">
+      <p className="rf2-tres__guide-period">
+        <CalendarDays aria-hidden="true" />
+        <span>{days ? <><strong>{days}</strong> · Cairo time</> : 'Selected period · Cairo time'}{team ? ' · Direct reports' : ''}</span>
+      </p>
+      {team ? <DefinitionGroup title="Activity targets" items={ACTIVITY_DEFINITIONS} /> : null}
+      <DefinitionGroup
+        title={team ? 'Report measures' : 'Measure definitions'}
+        items={[
+          ['Joined vs approved seats', 'Actual starts during the period compared with approved seats on the jobs in scope.'],
+          ...RESULT_DEFINITIONS,
+          ...(team ? [['Hiring funnel', 'Of the applications received during the period, how many reached each stage.'] as const] : []),
+        ]}
+      />
+      <p className="rf2-tres__guide-note">
+        <Info aria-hidden="true" />
+        <span>With fewer than {MIN_SAMPLE} eligible records, follow-ups, screening conversion and offer acceptance show counts only.</span>
+      </p>
+    </div>
+  );
+}
+
+function DefinitionGroup({ title, items }: { title: string; items: ReadonlyArray<readonly [string, string]> }) {
+  return (
+    <div className="rf2-tres__guide-group">
+      <h2>{title}</h2>
+      <dl>
+        {items.map(([label, description]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{description}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function ResultDisclosure({ title, icon, initiallyOpen, children }: {
+  title: string;
+  icon: ReactNode;
+  initiallyOpen?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details className="rf2-tres__reference" open={initiallyOpen}>
+      <summary>
+        <span className="rf2-tres__reference-icon" aria-hidden="true">{icon}</span>
+        <span>{title}</span>
+        <ChevronDown className="rf2-tres__reference-chevron" aria-hidden="true" />
+      </summary>
+      <div className="rf2-tres__reference-body">{children}</div>
+    </details>
+  );
 }
 
 function eligibleEvents(details: ResultsResponse['details'] | undefined): EligibleEvent[] {
@@ -429,26 +511,8 @@ function RecruiterDrill({ data, recruiterId, month, periodType, periodLabel, isC
           </div>
         ) : null}
         {mtab === 'definitions' ? (
-          <div className="rf2-tres__events">
-            <h2 className="rf2-team__h">Definitions</h2>
-            <p>Counted inside the Cairo calendar month from {data.range.from} to {data.range.to}.</p>
-            <dl className="rf2-tres__defs">
-              <dt>Confirmed joinings</dt>
-              <dd>People who joined in the month, over approved seats on the jobs in scope. A join counts when the actual joining date falls in the month.</dd>
-              <dt>Overdue follow-ups</dt>
-              <dd>Follow-ups due in the month that were not acted on by their date, over follow-ups due.</dd>
-              <dt>Screen → Interview</dt>
-              <dd>Screens with a note that reached Interview, over eligible screens with a note.</dd>
-              <dt>Offers accepted</dt>
-              <dd>Accepted offers, over offers sent in the selected period.</dd>
-            </dl>
-            <h3 className="rf2-field__label">Exclusions</h3>
-            <ul>
-              <li>Screens without a note are excluded.</li>
-              <li>Offers are counted by sent date in the month.</li>
-              <li>Joins are counted by actual joining date in the month.</li>
-            </ul>
-            <p>Measures with fewer than 5 eligible cases show Too few to judge and raw counts only. Calls, messages, and CV views are never scored.</p>
+          <div className="rf2-tres__reference rf2-tres__reference-body">
+            <ResultDefinitions range={data.range} />
           </div>
         ) : null}
         {mtab === 'workload' ? (
@@ -525,8 +589,7 @@ function OverdueHistorySection({
   const compare = previous && previousVal > 0 ? percentDelta(current, previousVal) : null;
 
   return (
-    <details className="rf2-tres__method rf2-tres__trend-details" open>
-      <summary>Overdue follow-ups history</summary>
+    <ResultDisclosure title="Overdue follow-ups history" icon={<Clock />} initiallyOpen>
       {!hasMeaningfulTrend && current === 0 ? (
         <p className="rf2-tres__empty">No overdue follow-ups in {periodLabel}.</p>
       ) : (
@@ -535,7 +598,7 @@ function OverdueHistorySection({
             <p className="rf2-tres__series">
               {weekly
                 ? 'Overdue follow-ups grouped by week within the selected period.'
-                : history.length > 0 ? 'Monthly overdue follow-up totals across loaded months.' : 'Overdue follow-ups in the selected period.'}
+                : history.length > 0 ? 'Overdue follow-up totals by month.' : 'Overdue follow-ups in the selected period.'}
             </p>
             {compare !== null && previous ? (
               <span className="rf2-tres__chip">
@@ -569,7 +632,7 @@ function OverdueHistorySection({
           )}
         </div>
       )}
-    </details>
+    </ResultDisclosure>
   );
 }
 
@@ -1046,41 +1109,9 @@ export function TeamResultV2() {
               onOpenRecruiterDrill={(id) => setRecruiter(id)}
             />
 
-            <details className="rf2-tres__method">
-              <summary>How these measures are counted</summary>
-              <div className="rf2-tres__notes">
-                <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Team results count direct reports only, while Team work lists the reporting line.</span></p>
-                <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Small sample sizes (fewer than 5 cases) show &quot;Too few to judge&quot; and raw counts only (e.g., Confirmed joinings are never judged on sample).</span></p>
-                <p role="note" className="rf2-tres__note"><Info aria-hidden="true" /><span>Activity is not a score. It shows recruiting actions (e.g., screenings, interviews, feedback, joinings) to help you remove blockers and improve outcomes.</span></p>
-              </div>
-              <dl className="rf2-tres__defs">
-                <dt>Screenings completed</dt>
-                <dd>Recorded completed screening activity within the selected Cairo period.</dd>
-                <dt>Interviews conducted</dt>
-                <dd>Completed interviews within the period, excluding cancelled appointments and no-shows.</dd>
-                <dt>Feedback submitted</dt>
-                <dd>Submitted interview feedback within the period, without counting drafts or revisions twice.</dd>
-                <dt>Confirmed joinings</dt>
-                <dd>Actual joining records where the joining date falls in the period, rather than accepted offers or planned start dates.</dd>
-                <dt>Offer acceptance</dt>
-                <dd>Accepted offers, over offers sent in the month.</dd>
-                <dt>Overdue follow-ups</dt>
-                <dd>Follow-ups due in the selected period that were not acted on by their date.</dd>
-                <dt>Hiring funnel</dt>
-                <dd>Applications applied in the selected period by these direct reports, and how many reached each later stage.</dd>
-              </dl>
-              <p>Counted inside the Africa/Cairo timezone ({data.range.from} to {data.range.to}). Calls, messages, and CV views are never scored.</p>
-              {authorizedPeople.length > 0 ? (
-                <div className="rf2-tres__links">
-                  <p id="tres-direct" className="rf2-jtable__name">Direct reports</p>
-                  <ul className="rf2-tres__people" aria-labelledby="tres-direct">
-                    {authorizedPeople.map((person) => (
-                      <li key={person.id}><ButtonV2 kind="secondary" size="sm" onClick={() => setRecruiter(person.id)}>{person.name}</ButtonV2></li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </details>
+            <ResultDisclosure title="How these measures are counted" icon={<Info />}>
+              <ResultDefinitions range={data.range} team />
+            </ResultDisclosure>
           </>
         ) : null}
       </div>
