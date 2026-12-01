@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  BriefcaseBusiness, ChevronLeft, ChevronRight, CloudUpload, FolderOpen, Info, LayoutGrid, List, RotateCcw,
-  RotateCw, Scale, Search, Users,
+  Briefcase, BriefcaseBusiness, ChevronLeft, ChevronRight, CloudUpload, Download, FileText, FolderOpen, Info,
+  LayoutGrid, List, MapPin, RotateCcw, RotateCw, Scale, Search, Sparkles, Users,
 } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, WorkspaceHeaderV2, type StatusTone } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
-import { fetchActiveApplications, fetchBank, OPEN_APPLICATION_STAGES, type ActiveRow, type BankRow } from '../api/matching';
+import { downloadCandidateCv, fetchActiveApplications, fetchBank, OPEN_APPLICATION_STAGES, type ActiveRow, type BankRow } from '../api/matching';
 import { useCachedResource } from '../api/useCachedResource';
 import { loadCachedView, readViewCache } from '../api/viewCache';
 import { buildCandidatesHref, buildCompareHref, parseCompareIds, withReturnTo } from '../returnTarget';
@@ -525,7 +525,7 @@ export function CandidatesV2() {
             nextSliceRef={nextBankSliceRef}
           />
         ) : null}
-        <p className="rf2-inline-note"><Info aria-hidden="true" /> Rejecting someone closes one application only. The person stays in the bank and can be suggested for other jobs.</p>
+        <p className="rf2-cand__foot-note"><Info aria-hidden="true" /> Rejecting someone closes one application only. The person stays in the bank and can be suggested for other jobs.</p>
       </div>
     </div>
   );
@@ -646,14 +646,40 @@ function BankPanel({
     }
   }, [rows, safePage, totalPages, nextSliceRef]);
 
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [cvNotice, setCvNotice] = useState<{ tone: 'success' | 'danger'; message: string } | null>(null);
+  const handleDownloadCv = async (row: BankRow) => {
+    setDownloadingId(row.candidateId);
+    setCvNotice(null);
+    try {
+      const fileName = await downloadCandidateCv(row);
+      setCvNotice({ tone: 'success', message: `Downloaded ${fileName} for ${row.name}.` });
+    } catch (err) {
+      setCvNotice({ tone: 'danger', message: err instanceof Error ? err.message : `Could not download CV for ${row.name}.` });
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   return (
     <section className="rf2-panel" aria-label="Bank">
       {truncated ? <p className="rf2-cand__bound" role="status">{`This list is incomplete. Loaded ${loaded ?? rows.length} of ${total ?? loaded ?? rows.length} bank people; search applies across the full bank.`}</p> : null}
-      <nav className="rf2-bank-links" aria-label="Bank tools">
-        <Link to="/cv-bank">CV bank</Link>
-        <Link to="/sourcing-match">Match Skills</Link>
-      </nav>
-      <p className="rf2-inline-note"><Info aria-hidden="true" /> PDF and Word CVs are added from a job or via Upload CVs. Each duplicate person stays one record in the bank.</p>
+      <div className="rf2-bank__head">
+        <div className="rf2-bank__copy">
+          <p className="rf2-bank__title"><FileText aria-hidden="true" /> Candidate bank</p>
+          <p className="rf2-bank__sub">PDF and Word CVs are added from a job or via Upload CVs. Each duplicate person stays one record in the bank.</p>
+        </div>
+        <nav className="rf2-bank-links" aria-label="Bank tools">
+          <Link className="rf2-bank-link" to="/cv-bank"><FolderOpen aria-hidden="true" /> CV bank</Link>
+          <Link className="rf2-bank-link" to="/sourcing-match"><Sparkles aria-hidden="true" /> Match Skills</Link>
+        </nav>
+      </div>
+      {cvNotice ? (
+        <div className="rf2-bank__notice" data-tone={cvNotice.tone} role={cvNotice.tone === 'danger' ? 'alert' : 'status'}>
+          <span>{cvNotice.message}</span>
+          <button type="button" className="rf2-link" onClick={() => setCvNotice(null)} aria-label="Dismiss CV message">×</button>
+        </div>
+      ) : null}
       {rows.length === 0 ? <EmptyStateV2 headingLevel={3} title="No one found" body="Try another name or title." /> : viewMode === 'cards' ? (
         <>
           <div className="rf2-cand__grid">
@@ -669,9 +695,29 @@ function BankPanel({
                   </div>
                 </div>
                 <div className="rf2-cand__card-meta">
-                  <span>{row.title ?? 'Title not specified'}</span>
-                  <span>{row.location ?? 'Location not specified'}</span>
-                  <span>{row.experienceYears != null ? `${row.experienceYears} yrs` : 'Experience not specified'}</span>
+                  <span><Briefcase aria-hidden="true" /> {row.title ?? 'Title not specified'}</span>
+                  <span><MapPin aria-hidden="true" /> {row.location ?? 'Location not specified'}</span>
+                  <span className="rf2-cand__exp-pill">{row.experienceYears != null ? `${row.experienceYears} yrs` : 'Experience not specified'}</span>
+                </div>
+                <div className="rf2-cand__card-foot">
+                  <Link className="rf2-cand__doc-link" to={withReturnTo(`/candidates/${encodeURIComponent(row.candidateId)}/documents`, returnTo)}>
+                    View files
+                  </Link>
+                  {row.latestCvDocumentId === null ? (
+                    <span className="rf2-cand__no-cv" title="No uploaded CV file on record">No CV</span>
+                  ) : (
+                    <ButtonV2
+                      kind="secondary"
+                      size="sm"
+                      icon={<Download />}
+                      loading={downloadingId === row.candidateId}
+                      onClick={() => void handleDownloadCv(row)}
+                      aria-label={`Download CV for ${row.name}`}
+                      title={row.latestCvFileName ? `Download ${row.latestCvFileName}` : `Download CV for ${row.name}`}
+                    >
+                      Download CV
+                    </ButtonV2>
+                  )}
                 </div>
               </article>
             ))}
@@ -680,17 +726,58 @@ function BankPanel({
         </>
       ) : (
         <>
-          <table className="rf2-jtable">
-            <thead><tr><th scope="col">Name</th><th scope="col">Current title</th><th scope="col">Location</th><th scope="col">Experience</th></tr></thead>
-            <tbody>{pageRows.map((row) => (
-              <tr key={row.candidateId}>
-                <td><div className="rf2-kcard__top"><span className="rf2-kcard__avatar" aria-hidden="true">{getInitials(row.name)}</span><div><Link className="rf2-jtable__name" to={withReturnTo(`/candidates/${encodeURIComponent(row.candidateId)}`, returnTo)}>{row.name}</Link><p className="rf2-jtable__sub">{row.code} · <Link className="rf2-cand__doc-link" to={withReturnTo(`/candidates/${encodeURIComponent(row.candidateId)}/documents`, returnTo)} aria-label={`Documents for ${row.name}`}>Documents</Link></p></div></div></td>
-                <td><span className="rf2-cand__label">Title</span>{row.title ?? '—'}</td>
-                <td><span className="rf2-cand__label">Location</span>{row.location ?? '—'}</td>
-                <td className="rf2-num"><span className="rf2-cand__label">Experience</span>{row.experienceYears != null ? `${row.experienceYears} yrs` : '—'}</td>
-              </tr>
-            ))}</tbody>
-          </table>
+          <div className="rf2-jscroll">
+            <table className="rf2-jtable rf2-cand__bank-table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Current title</th>
+                  <th scope="col">Location</th>
+                  <th scope="col">Experience</th>
+                  <th scope="col" className="rf2-cand__col-cv">Download CV</th>
+                </tr>
+              </thead>
+              <tbody>{pageRows.map((row) => (
+                <tr key={row.candidateId}>
+                  <td>
+                    <div className="rf2-kcard__top">
+                      <span className="rf2-kcard__avatar" aria-hidden="true">{getInitials(row.name)}</span>
+                      <div>
+                        <Link className="rf2-jtable__name" to={withReturnTo(`/candidates/${encodeURIComponent(row.candidateId)}`, returnTo)}>{row.name}</Link>
+                        <p className="rf2-jtable__sub">{row.code} · <Link className="rf2-cand__doc-link" to={withReturnTo(`/candidates/${encodeURIComponent(row.candidateId)}/documents`, returnTo)} aria-label={`Documents for ${row.name}`}>Documents</Link></p>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span className="rf2-cand__label">Title</span>{row.title ?? <span className="rf2-cand__muted">—</span>}</td>
+                  <td>
+                    <span className="rf2-cand__label">Location</span>
+                    {row.location ? <span className="rf2-cand__loc"><MapPin aria-hidden="true" />{row.location}</span> : <span className="rf2-cand__muted">—</span>}
+                  </td>
+                  <td className="rf2-num">
+                    <span className="rf2-cand__label">Experience</span>
+                    {row.experienceYears != null ? <span className="rf2-cand__exp-pill">{row.experienceYears} yrs</span> : <span className="rf2-cand__muted">—</span>}
+                  </td>
+                  <td className="rf2-jtable__act rf2-cand__cv-cell">
+                    {row.latestCvDocumentId === null ? (
+                      <span className="rf2-cand__no-cv" title="No uploaded CV file on record">No CV</span>
+                    ) : (
+                      <ButtonV2
+                        kind="secondary"
+                        size="sm"
+                        icon={<Download />}
+                        loading={downloadingId === row.candidateId}
+                        onClick={() => void handleDownloadCv(row)}
+                        aria-label={`Download CV for ${row.name}`}
+                        title={row.latestCvFileName ? `Download ${row.latestCvFileName}` : `Download CV for ${row.name}`}
+                      >
+                        Download CV
+                      </ButtonV2>
+                    )}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
           <CandidatePagination total={rows.length} page={safePage} onPageChange={onPageChange} />
         </>
       )}

@@ -26,7 +26,7 @@ vi.mock('../../../auth/AuthContext', () => ({
   }),
 }));
 
-const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn() }));
+const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn(), downloadFileApi: vi.fn() }));
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
 
 const openJob = {
@@ -77,6 +77,8 @@ const applicationCalls = () => api.getApi.mock.calls.map((call) => String(call[0
 beforeEach(() => {
   api.getApi.mockReset();
   api.postApi.mockReset();
+  api.downloadFileApi.mockReset();
+  api.downloadFileApi.mockResolvedValue({ blob: new Blob(['pdf']), filename: 'cv.pdf' });
   api.getApi.mockImplementation(async (path: string) => defaultGet(path));
 });
 
@@ -498,5 +500,40 @@ describe('Ticket 10 intake', () => {
 
     await u.click(screen.getByRole('button', { name: 'List' }));
     expect(screen.getByRole('table')).toBeInTheDocument();
+  });
+
+  it('adds a Download CV column in Bank view, downloads latest CV cleanly, and shows No CV when none exists', async () => {
+    const u = userEvent.setup();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:cv-test');
+    const revokeUrlSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      api.getApi.mockImplementation(async (path: string) => {
+        const [p] = String(path).split('?');
+        if (p === '/candidates') {
+          return {
+            data: [
+              { id: 'c1', candidateCode: 'CND-1', firstName: 'Youssef', lastName: 'Adel', currentTitle: 'Developer', location: 'Cairo', experienceYears: 4, status: 'Active', latestCvDocumentId: 'doc-1', latestCvFileName: 'youssef-cv.pdf' },
+              { id: 'c2', candidateCode: 'CND-2', firstName: 'Nadia', lastName: 'Kamel', currentTitle: 'Nurse', location: 'Riyadh', experienceYears: 6, status: 'Active', latestCvDocumentId: null, latestCvFileName: null },
+            ],
+            total: 2,
+          };
+        }
+        return defaultGet(path);
+      });
+
+      renderAt('/candidates?tab=bank');
+      const table = await screen.findByRole('table');
+      expect(within(table).getByRole('columnheader', { name: 'Download CV' })).toBeInTheDocument();
+      expect(within(table).getByText('No CV')).toBeInTheDocument();
+
+      await u.click(within(table).getByRole('button', { name: 'Download CV for Youssef Adel' }));
+      await waitFor(() => expect(api.downloadFileApi).toHaveBeenCalledWith('/documents/doc-1/download', 'youssef-cv.pdf'));
+      expect(await screen.findByText(/Downloaded youssef-cv\.pdf for Youssef Adel/)).toBeInTheDocument();
+    } finally {
+      clickSpy.mockRestore();
+      createUrlSpy.mockRestore();
+      revokeUrlSpy.mockRestore();
+    }
   });
 });

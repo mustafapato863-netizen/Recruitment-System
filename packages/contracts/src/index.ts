@@ -879,6 +879,8 @@ export interface Candidate {
   languages?: string[];
   availability?: string | null;
   metadata?: Record<string, unknown> | null;
+  latestCvDocumentId?: string | null;
+  latestCvFileName?: string | null;
   createdAt: string;
   updatedAt: string;
 }

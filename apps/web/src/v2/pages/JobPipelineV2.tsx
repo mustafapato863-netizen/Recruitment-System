@@ -4,7 +4,7 @@ import { allowedReturn, usePageReturn, withReturnTo } from '../returnTarget';
 import { routeActor } from '../destinations';
 import { resolveSeat } from '../seat';
 import { useDndContext } from '@dnd-kit/core';
-import { ArrowLeft, ArrowRight, BriefcaseBusiness, Building2, CalendarDays, CircleAlert, CircleX, Clock, LayoutGrid, List, MoveRight, Pause, Play, RotateCw, Search, Upload, UserRound, UserSearch, UsersRound } from 'lucide-react';
+import { Archive, ArrowLeft, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, CircleAlert, CircleX, Clock, LayoutGrid, List, MoveRight, Pause, Play, RotateCw, Search, Upload, UserRound, UserSearch, UsersRound } from 'lucide-react';
 import { Kanban, KanbanBoard, KanbanColumn, KanbanColumnContent, KanbanItem, KanbanItemHandle, KanbanOverlay, type KanbanMoveEvent } from '../../components/ui/kanban';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { patchApi } from '../../api/client';
@@ -338,9 +338,6 @@ export function JobPipelineV2() {
       )}
 
       <div className="rf2-board__foot">
-        <button type="button" className="rf2-link rf2-closed-link" aria-expanded={closedOpen} aria-controls="closed-files" onClick={() => setClosedOpen((v) => !v)}>
-          <ArrowRight aria-hidden="true" /> Closed for this job · {closed.rejected} rejected, {closed.joined} joined{closed.withdrawn ? `, ${closed.withdrawn} withdrawn` : ''}
-        </button>
         {toast ? (
           <div className="rf2-toast" data-tone={toast.tone} role={toast.tone === 'danger' ? 'alert' : 'status'}>
             {toast.tone === 'danger' ? <CircleX aria-hidden="true" /> : null}
@@ -348,8 +345,35 @@ export function JobPipelineV2() {
             <button type="button" className="rf2-link" onClick={() => setToast(null)} aria-label="Dismiss">×</button>
           </div>
         ) : null}
+        <div className="rf2-panel rf2-closed-card" data-open={closedOpen || undefined}>
+          <button
+            type="button"
+            className="rf2-closed-toggle"
+            aria-expanded={closedOpen}
+            aria-controls="closed-files"
+            onClick={() => setClosedOpen((v) => !v)}
+          >
+            <span className="rf2-closed-toggle__left">
+              <span className="rf2-closed-toggle__icon" aria-hidden="true"><Archive /></span>
+              <span className="rf2-closed-toggle__copy">
+                <span className="rf2-closed-toggle__title">
+                  Closed for this job · {closed.rejected} rejected, {closed.joined} joined{closed.withdrawn ? `, ${closed.withdrawn} withdrawn` : ''}
+                </span>
+                <span className="rf2-closed-toggle__sub" aria-hidden="true">
+                  Hires, rejections, and withdrawals recorded for this vacancy
+                </span>
+              </span>
+            </span>
+            <span className="rf2-closed-toggle__right" aria-hidden="true">
+              <span className="rf2-closed-stat" data-tone={closed.joined > 0 ? 'success' : 'neutral'}>{closed.joined} Joined</span>
+              <span className="rf2-closed-stat" data-tone="neutral">{closed.rejected} Rejected</span>
+              {closed.withdrawn ? <span className="rf2-closed-stat" data-tone="warning">{closed.withdrawn} Withdrawn</span> : null}
+              <span className="rf2-closed-toggle__chev"><ChevronDown /></span>
+            </span>
+          </button>
+          {closedOpen ? <ClosedFiles id="closed-files" vacancyId={job.id} /> : null}
+        </div>
       </div>
-      {closedOpen ? <ClosedFiles id="closed-files" vacancyId={job.id} /> : null}
 
       {drawer === 'status' && mayChangeStatus ? (
         <JobStatusDrawer
@@ -681,7 +705,7 @@ function ClosedFiles({ id, vacancyId }: { id: string; vacancyId: string }) {
     return () => { live = false; };
   }, [vacancyId, attempt]);
   return (
-    <section id={id} className="rf2-panel" aria-label="Closed files">
+    <div id={id} className="rf2-closed-body" role="region" aria-label="Closed files">
       {rows === null ? <SkeletonV2 lines={2} label="Loading closed files…" /> : error ? (
         <div role="alert">
           <EmptyStateV2
@@ -691,9 +715,33 @@ function ClosedFiles({ id, vacancyId }: { id: string; vacancyId: string }) {
             action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => { setError(null); setRows(null); setAttempt((n) => n + 1); }}>Try again</ButtonV2>}
           />
         </div>
-      ) : rows.length === 0 ? <p className="rf2-jtable__sub">No closed files yet.</p> : (
-        <ul className="rf2-closed">{rows.map((a) => <li key={a.id}><Link to={withReturnTo(`/applications/${encodeURIComponent(a.id)}`, pageReturn)}>{cardName(a)}</Link> <StatusChip tone={a.stage === 'Joined' ? 'success' : 'neutral'} label={a.stage} /></li>)}</ul>
+      ) : rows.length === 0 ? (
+        <div className="rf2-closed-empty">
+          <span className="rf2-closed-empty__icon" aria-hidden="true"><Archive /></span>
+          <div className="rf2-closed-empty__copy">
+            <p className="rf2-closed-empty__title">No closed files yet</p>
+            <p className="rf2-closed-empty__sub">Candidates who join, withdraw, or are rejected will appear here for reference.</p>
+          </div>
+        </div>
+      ) : (
+        <ul className="rf2-closed">
+          {rows.map((a) => {
+            const name = cardName(a);
+            const meta = [cardRole(a), a.applicationCode].filter(Boolean).join(' · ');
+            const chipTone = a.stage === 'Joined' ? 'success' : a.stage === 'Withdrawn' ? 'warning' : 'neutral';
+            return (
+              <li key={a.id} className="rf2-closed__item">
+                <span className="rf2-closed__av" aria-hidden="true">{getInitials(name)}</span>
+                <div className="rf2-closed__who">
+                  <Link className="rf2-closed__name" to={withReturnTo(`/applications/${encodeURIComponent(a.id)}`, pageReturn)}>{name}</Link>
+                  {meta ? <p className="rf2-closed__meta">{meta}</p> : null}
+                </div>
+                <StatusChip tone={chipTone} label={a.stage} />
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </section>
+    </div>
   );
 }

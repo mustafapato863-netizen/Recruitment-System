@@ -302,11 +302,23 @@ describe('E09 Job pipeline', () => {
     expect(screen.getByRole('link', { name: 'Draft offer for Lina Hassan' })).toHaveAttribute('href', '/applications/a10?drawer=offer&returnTo=%2Fvacancies%2Fv1');
     expect(screen.getByRole('button', { name: 'Suggest from bank' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import CVs' })).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: /Closed for this job · 3 rejected, 1 joined/ }));
+    const closedPanel = await screen.findByRole('region', { name: 'Closed files' });
+    expect(within(closedPanel).getByRole('link', { name: 'Hoda Saleh' })).toHaveAttribute('href', '/applications/a14?returnTo=%2Fvacancies%2Fv1');
+    expect(within(closedPanel).getByText('Joined')).toBeInTheDocument();
     expect(container.textContent).not.toMatch(PAY);
     expect(await axeViolations(container)).toEqual([]);
     await u.click(screen.getByRole('link', { name: (value) => value === 'Ahmed Embaby' }));
     expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a7?returnTo=%2Fvacancies%2Fv1');
     expect(screen.getByTestId('loc').textContent).not.toContain('drawer');
+  });
+  it('shows a calm padded empty state inside Closed for this job when no closed files exist', async () => {
+    const u = userEvent.setup();
+    serve({ '/applications': { data: [], total: 0, page: 1, pageSize: 100 } });
+    renderAt('/vacancies/v1');
+    await u.click(await screen.findByRole('button', { name: /Closed for this job · 0 rejected, 0 joined/ }));
+    const closedPanel = await screen.findByRole('region', { name: 'Closed files' });
+    expect(within(closedPanel).getByText('No closed files yet')).toBeInTheDocument();
   });
   it('the next-action control opens the file on that drawer', async () => {
     const u = userEvent.setup();

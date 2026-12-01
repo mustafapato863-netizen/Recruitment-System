@@ -81,9 +81,10 @@
 [data-ui='v2'] .rf2-cand .rf2-jobs__filters {
   margin-top: 0;
   padding: 10px 14px;
-  border: 1px solid var(--rf2-divider);
-  border-radius: 12px;
+  border: 0;
+  border-radius: var(--rf2-radius-card);
   background: var(--rf2-card);
+  box-shadow: var(--rf2-depth-nested);
 }
 
 [data-ui='v2'] .rf2-cand .rf2-jobs__search {
@@ -120,10 +121,10 @@
   align-items: center;
   gap: 2px;
   margin-left: auto;
-  padding: 2px;
-  border: 1px solid var(--rf2-divider);
-  border-radius: 8px;
-  background: var(--rf2-surface);
+  padding: 3px;
+  border: 0;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-neutral-tint);
 }
 
 [data-ui='v2'] .rf2-cand__view-opt {
@@ -175,22 +176,22 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--rf2-divider);
+  padding: 16px;
+  border: 0;
   border-radius: var(--rf2-radius-card);
   background: var(--rf2-card);
-  box-shadow: var(--rf2-card-shadow);
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  box-shadow: var(--rf2-depth-nested);
+  transition: transform 140ms ease, box-shadow 140ms ease;
 }
 
 [data-ui='v2'] .rf2-cand__card:hover {
-  border-color: color-mix(in srgb, var(--rf2-action) 36%, var(--rf2-divider));
-  box-shadow: var(--rf2-card-shadow-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--rf2-depth);
 }
 
 [data-ui='v2'] .rf2-cand__card[data-selected='true'] {
-  border-color: var(--rf2-action);
   background: var(--rf2-info-tint);
+  box-shadow: var(--rf2-depth);
 }
 
 [data-ui='v2'] .rf2-cand__card-head {
@@ -215,9 +216,22 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 8px 12px;
   font-size: var(--rf2-text-caption);
   color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-cand__card-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+[data-ui='v2'] .rf2-cand__card-meta svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--rf2-action);
 }
 
 [data-ui='v2'] .rf2-cand__card-foot {
@@ -237,7 +251,7 @@
   justify-content: space-between;
   gap: 10px 16px;
   padding: 12px 16px;
-  border-top: 1px solid var(--rf2-divider);
+  border-top: 0;
   background: var(--rf2-neutral-tint);
 }
 
@@ -261,7 +275,7 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--rf2-radius-pill);
-  border: 1px solid var(--rf2-divider);
+  border: 0;
   background: var(--rf2-card);
   color: var(--rf2-ink-2);
   font-size: 11px;
@@ -294,7 +308,7 @@
   min-width: 34px;
   height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--rf2-border);
+  border: 0;
   border-radius: var(--rf2-radius-control);
   background: var(--rf2-card);
   color: var(--rf2-ink);
@@ -303,11 +317,11 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  box-shadow: var(--rf2-depth-nested);
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 [data-ui='v2'] .rf2-cand__page-btn:hover:not(:disabled) {
-  border-color: var(--rf2-action);
   background: var(--rf2-info-tint);
   color: var(--rf2-action);
 }
@@ -478,12 +492,15 @@
       "name"
       "title"
       "place"
-      "years";
+      "years"
+      "cv";
   }
   [data-ui='v2'] .rf2-cand [aria-label='Bank'] td:nth-child(1) { grid-area: name; }
   [data-ui='v2'] .rf2-cand [aria-label='Bank'] td:nth-child(2) { grid-area: title; }
   [data-ui='v2'] .rf2-cand [aria-label='Bank'] td:nth-child(3) { grid-area: place; }
   [data-ui='v2'] .rf2-cand [aria-label='Bank'] td:nth-child(4) { grid-area: years; }
+  [data-ui='v2'] .rf2-cand [aria-label='Bank'] td:nth-child(5) { grid-area: cv; margin-top: 6px; text-align: start; }
+  [data-ui='v2'] .rf2-cand [aria-label='Bank'] td:nth-child(5) .rf2-btn { min-height: 44px; width: 100%; justify-content: center; }
 
   [data-ui='v2'] .rf2-cand__who,
   [data-ui='v2'] .rf2-cand__next { width: auto; max-width: 100%; }
@@ -512,6 +529,153 @@
 
 [data-ui='v2'] .rf2-cand__doc-link { color: var(--rf2-action); font-weight: 600; text-decoration: none; }
 [data-ui='v2'] .rf2-cand__doc-link:hover { text-decoration: underline; }
+
+/* Candidate Bank Panel Redesign + Download CV Column */
+[data-ui='v2'] .rf2-bank__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  background: color-mix(in srgb, var(--rf2-neutral-tint) 55%, var(--rf2-card));
+}
+[data-ui='v2'] .rf2-bank__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+[data-ui='v2'] .rf2-bank__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--rf2-text-body);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+[data-ui='v2'] .rf2-bank__title svg { width: 16px; height: 16px; color: var(--rf2-action); flex: none; }
+[data-ui='v2'] .rf2-bank__sub {
+  margin: 0;
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-ink-2);
+  line-height: var(--rf2-leading-caption);
+}
+[data-ui='v2'] .rf2-bank-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+}
+[data-ui='v2'] .rf2-bank-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--rf2-card);
+  color: var(--rf2-ink);
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--rf2-depth-nested);
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+[data-ui='v2'] .rf2-bank-link:hover {
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+  transform: translateY(-1px);
+}
+[data-ui='v2'] .rf2-bank-link svg { width: 15px; height: 15px; color: var(--rf2-action); }
+
+[data-ui='v2'] .rf2-bank__notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 20px 0;
+  padding: 10px 14px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-success-tint);
+  color: var(--rf2-ink);
+  font-size: var(--rf2-text-label);
+}
+[data-ui='v2'] .rf2-bank__notice[data-tone='danger'] {
+  background: var(--rf2-danger-tint);
+  color: var(--rf2-danger);
+}
+
+[data-ui='v2'] .rf2-cand__bank-table thead th {
+  padding: 12px 16px;
+  font-size: var(--rf2-text-caption);
+  font-weight: 700;
+  color: var(--rf2-ink-2);
+  background: color-mix(in srgb, var(--rf2-neutral-tint) 35%, var(--rf2-card));
+}
+[data-ui='v2'] .rf2-cand__bank-table tbody td {
+  padding: 13px 16px;
+  vertical-align: middle;
+}
+[data-ui='v2'] .rf2-cand__col-cv,
+[data-ui='v2'] .rf2-cand__cv-cell {
+  text-align: right;
+  white-space: nowrap;
+  width: 1%;
+}
+[data-ui='v2'] .rf2-cand__loc {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--rf2-ink-2);
+}
+[data-ui='v2'] .rf2-cand__loc svg { width: 13px; height: 13px; color: var(--rf2-muted); flex: none; }
+[data-ui='v2'] .rf2-cand__exp-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-ink);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+[data-ui='v2'] .rf2-cand__no-cv {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-muted);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+}
+[data-ui='v2'] .rf2-cand__muted { color: var(--rf2-muted); }
+
+[data-ui='v2'] .rf2-cand__foot-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-card);
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-caption);
+  line-height: var(--rf2-leading-caption);
+  box-shadow: var(--rf2-depth-nested);
+}
+[data-ui='v2'] .rf2-cand__foot-note svg { width: 15px; height: 15px; flex: none; color: var(--rf2-action); }
+
+@media (max-width: 767px) {
+  [data-ui='v2'] .rf2-bank__head { padding: 14px 16px; }
+  [data-ui='v2'] .rf2-bank-link { min-height: 44px; }
+  [data-ui='v2'] .rf2-cand__foot-note { align-items: flex-start; }
+}
 
 @media (max-width: 639px) {
   [data-ui='v2'] .rf2-cand__view-row > .rf2-tabs { flex: 1 0 100%; }

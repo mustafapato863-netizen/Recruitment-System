@@ -209,6 +209,20 @@ export class CandidatesService {
       this.prisma.candidate.count({ where }),
       this.prisma.candidate.findMany({
         where,
+        include: {
+          documents: {
+            where: {
+              deletedAt: null,
+              documentType: { in: ['CV', 'Resume'] },
+              scanStatus: 'Clean',
+              storageProvider: { not: 'metadata-only' },
+              NOT: { storageKey: { startsWith: 'metadata-only/' } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { id: true, fileName: true },
+          },
+        },
         orderBy: { createdAt: 'desc' },
         skip,
         take: pageSize,
@@ -805,9 +819,11 @@ export class CandidatesService {
   }
 
   private toCandidate(
-    record: Prisma.CandidateGetPayload<{}>,
+    record: Prisma.CandidateGetPayload<{}> & { documents?: Array<{ id: string; fileName: string }> },
     disclosure: { viewPii: boolean },
   ): Candidate {
+    const hasLoadedDocs = Array.isArray(record.documents);
+    const latestCv = hasLoadedDocs ? record.documents?.[0] : undefined;
     return {
       id: record.id,
       organizationId: record.organizationId,
@@ -833,6 +849,7 @@ export class CandidatesService {
       languages: record.languages,
       availability: record.availability,
       metadata: (record as { metadata?: Record<string, unknown> | null }).metadata ?? null,
+      ...(hasLoadedDocs ? { latestCvDocumentId: latestCv?.id ?? null, latestCvFileName: latestCv?.fileName ?? null } : {}),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };

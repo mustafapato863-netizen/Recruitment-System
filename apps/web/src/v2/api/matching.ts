@@ -13,6 +13,7 @@
  */
 import { domainError } from './gates';
 import { getApi, postApi } from '../../api/client';
+import { downloadDocument } from './applicationFile';
 import { stripPay } from './paySafety';
 import { cardNextAction, type CardInterview, type FileGate } from './jobs';
 import type { RoleFitSummary } from './cvImport';
@@ -68,7 +69,7 @@ export interface ActiveRow { applicationId: string; candidateId: string; name: s
 /** Caller-scoped pages of GET /applications. `truncated` is set only when 10 full pages are loaded and `total` is still larger. */
 export interface ActiveApplicationsResult { rows: ActiveRow[]; truncated: boolean; loaded: number; total: number | null }
 export interface ActiveApplicationFilters { search?: string; job?: string; source?: string; stage?: string }
-export interface BankRow { candidateId: string; code: string; name: string; title: string | null; location: string | null; experienceYears: number | null; status: string }
+export interface BankRow { candidateId: string; code: string; name: string; title: string | null; location: string | null; experienceYears: number | null; status: string; latestCvDocumentId?: string | null; latestCvFileName?: string | null }
 export type BankRowsResult = BankRow[] & { truncated?: boolean; loaded?: number; total?: number | null };
 
 type RawApp = {
@@ -79,7 +80,7 @@ type RawApp = {
 };
 /** Past events belong on lastActivityLabel. They are never a next action. */
 const PAST_EVENT = /^(note added|application updated|moved\b|status changed|stage changed)/i;
-type RawCand = { id: string; candidateCode: string; firstName: string; lastName: string; currentTitle?: string | null; location?: string | null; experienceYears?: number | null; status: string };
+type RawCand = { id: string; candidateCode: string; firstName: string; lastName: string; currentTitle?: string | null; location?: string | null; experienceYears?: number | null; status: string; latestCvDocumentId?: string | null; latestCvFileName?: string | null };
 const list = <T,>(r: T[] | { data: T[] } | null | undefined): T[] => (Array.isArray(r) ? r : r?.data ?? []);
 /** Open files on the candidates list. Same bound as the bank loader: 10 pages of 100. */
 export const OPEN_APPLICATION_STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire'] as const;
@@ -164,6 +165,7 @@ export async function fetchBank(search: string): Promise<BankRowsResult> {
       location: c.location ?? null,
       experienceYears: c.experienceYears ?? null,
       status: c.status,
+      ...(c.latestCvDocumentId !== undefined ? { latestCvDocumentId: c.latestCvDocumentId, latestCvFileName: c.latestCvFileName ?? null } : {}),
     })) as BankRowsResult;
   rows.truncated = truncated;
   rows.loaded = raw.length;
@@ -182,4 +184,58 @@ export function matchErrorFromError(e: unknown): { code: MatchCode; message: str
 
 export function evidencedSkillPercentage(evidenced: number, total: number): number | null {
   return total > 0 ? Math.round(100 * evidenced / total) : null;
+}
+
+type BankDocItem = {
+  id: string;
+  fileName?: string;
+  name?: string;
+  documentType?: string;
+  type?: string;
+  scanStatus?: string;
+  hasFile?: boolean;
+};
+
+/**
+ * Download the newest CV/Resume document for a bank candidate.
+ * Uses `latestCvDocumentId` when already provided by `/candidates`, or resolves `/documents/candidate/:id`.
+ */
+export async function downloadCandidateCv(
+  candidate: Pick<BankRow, 'candidateId' | 'name' | 'latestCvDocumentId' | 'latestCvFileName'>,
+): Promise<string> {
+  const triggerDownload = async (id: string, name: string) => {
+    try {
+      await downloadDocument({ id, name });
+      return name;
+    } catch (err) {
+      const status = (err as { statusCode?: number })?.statusCode;
+      if (status === 403) throw new Error('Your role does not have permission to download CVs.', { cause: err });
+      if (status === 404) throw new Error('No downloadable CV file is stored for this candidate yet.', { cause: err });
+      throw err;
+    }
+  };
+
+  if (candidate.latestCvDocumentId) {
+    return triggerDownload(candidate.latestCvDocumentId, candidate.latestCvFileName || `${candidate.name}-cv.pdf`);
+  }
+
+  let rawDocs: BankDocItem[] | { data?: BankDocItem[] };
+  try {
+    rawDocs = stripPay(await getApi<BankDocItem[] | { data?: BankDocItem[] }>(`/documents/candidate/${enc(candidate.candidateId)}`));
+  } catch (err) {
+    const status = (err as { statusCode?: number })?.statusCode;
+    if (status === 403) throw new Error('Your role does not have permission to download candidate documents.', { cause: err });
+    throw err;
+  }
+
+  const docs = Array.isArray(rawDocs) ? rawDocs : rawDocs?.data ?? [];
+  const cv = docs.find((d) => {
+    const kind = String(d.documentType ?? d.type ?? '');
+    return /^(cv|resume)$/i.test(kind) && d.hasFile !== false && d.scanStatus !== 'MetadataOnly';
+  }) ?? docs.find((d) => /^(cv|resume)$/i.test(String(d.documentType ?? d.type ?? '')));
+
+  if (!cv?.id) {
+    throw new Error(`No downloadable CV uploaded for ${candidate.name} yet.`);
+  }
+  return triggerDownload(cv.id, cv.fileName ?? cv.name ?? `${candidate.name}-cv.pdf`);
 }
