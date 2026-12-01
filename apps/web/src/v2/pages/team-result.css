@@ -2,7 +2,7 @@
 [data-ui='v2'] .rf2-monthly-plan {
   display: grid;
   gap: 16px;
-  padding: 16px;
+  padding: 20px;
   border: 0;
   border-radius: var(--rf2-radius-card);
   background: var(--rf2-neutral-tint);
@@ -15,27 +15,45 @@
 [data-ui='v2'] .rf2-monthly-plan h3 { font-size: var(--rf2-text-card); }
 [data-ui='v2'] .rf2-monthly-plan__intro p { color: var(--rf2-ink-2); font-size: var(--rf2-text-label); }
 [data-ui='v2'] .rf2-monthly-plan__context,
-[data-ui='v2'] .rf2-monthly-plan__metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+[data-ui='v2'] .rf2-monthly-plan__metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 [data-ui='v2'] .rf2-monthly-plan__metric { display: flex; gap: 10px; align-items: center; min-width: 0; }
 [data-ui='v2'] .rf2-monthly-plan__metric > .rf2-field { flex: 1; min-width: 0; }
-[data-ui='v2'] .rf2-monthly-plan :is(input,select) {
-  min-width: 0;
+[data-ui='v2'] .rf2-monthly-plan .rf2-field__box {
   min-height: 44px;
+  background: var(--rf2-card);
+  border: 0;
+  box-shadow: var(--rf2-depth-nested);
+}
+[data-ui='v2'] .rf2-monthly-plan .rf2-field__control {
+  min-width: 0;
   width: 100%;
-  max-width: 100%;
-  padding: 10px 12px;
   border: 0;
   outline: 0;
-  border-radius: var(--rf2-radius-control);
-  background: var(--rf2-card);
+  background: transparent;
   color: var(--rf2-ink);
   box-shadow: none;
 }
-[data-ui='v2'] .rf2-monthly-plan :is(input,select):focus-visible { background: var(--rf2-info-tint); }
+[data-ui='v2'] .rf2-monthly-plan .rf2-field__control:is(:focus, :focus-visible) {
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+}
 [data-ui='v2'] .rf2-monthly-plan__preview { color: var(--rf2-ink-2); font-size: var(--rf2-text-caption); min-width: 0; }
 [data-ui='v2'] .rf2-monthly-plan__preview summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; }
 [data-ui='v2'] .rf2-monthly-plan__preview .rf2-jscroll { margin-top: 12px; }
-[data-ui='v2'] .rf2-monthly-plan__row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+[data-ui='v2'] .rf2-monthly-plan__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+[data-ui='v2'] .rf2-monthly-plan__row-actions .rf2-btn {
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--rf2-card);
+  box-shadow: var(--rf2-depth-nested);
+}
 [data-ui='v2'] .rf2-monthly-plan__auto { display: block; margin-top: 4px; color: var(--rf2-ink-2); font-size: var(--rf2-text-caption); }
 [data-ui='v2'] .rf2-tres__cell-progress { height: 6px; margin-top: 6px; border-radius: var(--rf2-radius-pill); background: var(--rf2-neutral-tint); overflow: hidden; }
 [data-ui='v2'] .rf2-tres__cell-progress > span { display: block; height: 100%; background: var(--rf2-info); border-radius: inherit; }
@@ -46,7 +64,10 @@
 [data-ui='v2'] .rf2-monthly-plan__preview summary:focus-visible,
 [data-ui='v2'] .rf2-monthly-plan__records summary:focus-visible { outline: 0; background: var(--rf2-info-tint); font-weight: var(--rf2-weight-label); }
 @media (min-width:1024px) { [data-ui='v2'] .rf2-monthly-plan__metrics { grid-template-columns: repeat(4,minmax(0,1fr)); } }
-@media (max-width:639px) { [data-ui='v2'] .rf2-monthly-plan__context { grid-template-columns: minmax(0,1fr); } }
+@media (max-width:639px) {
+  [data-ui='v2'] .rf2-monthly-plan__context,
+  [data-ui='v2'] .rf2-monthly-plan__metrics { grid-template-columns: minmax(0,1fr); }
+}
 [data-ui='v2'] .rf2-jobs.rf2-tres {
   min-width: 0;
   max-width: 100%;
@@ -563,34 +584,46 @@
   border-spacing: 0 8px;
 }
 
-[data-ui='v2'] .rf2-tres__matrix th,
-[data-ui='v2'] .rf2-tres__matrix td {
+[data-ui='v2'] .rf2-tres__matrix thead th {
+  padding: 10px 16px;
+  background: var(--rf2-neutral-tint);
+  border: 0;
+}
+[data-ui='v2'] .rf2-tres__matrix thead th:first-child { border-radius: var(--rf2-radius-control) 0 0 var(--rf2-radius-control); }
+[data-ui='v2'] .rf2-tres__matrix thead th:last-child { border-radius: 0 var(--rf2-radius-control) var(--rf2-radius-control) 0; }
+
+[data-ui='v2'] .rf2-tres__matrix tbody th,
+[data-ui='v2'] .rf2-tres__matrix tbody td {
   border: 0;
   outline: none;
   vertical-align: top;
-  padding: 12px 14px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--rf2-neutral-tint) 28%, var(--rf2-card));
+  transition: background-color 140ms ease;
 }
 
 [data-ui='v2'] .rf2-tres__matrix-row {
   background: transparent;
-  border-radius: var(--rf2-radius-card);
 }
+[data-ui='v2'] .rf2-tres__matrix-row > th:first-child { border-radius: var(--rf2-radius-control) 0 0 var(--rf2-radius-control); }
+[data-ui='v2'] .rf2-tres__matrix-row > td { border-radius: 0; }
+[data-ui='v2'] .rf2-tres__matrix-row > td:last-child { border-radius: 0 var(--rf2-radius-control) var(--rf2-radius-control) 0; }
 
 [data-ui='v2'] .rf2-tres__matrix-row:hover > th,
 [data-ui='v2'] .rf2-tres__matrix-row:hover > td,
 [data-ui='v2'] .rf2-tres__matrix-row[data-selected='true'] > th,
 [data-ui='v2'] .rf2-tres__matrix-row[data-selected='true'] > td {
-  background: var(--rf2-surface-muted);
+  background: color-mix(in srgb, var(--rf2-info-tint) 65%, var(--rf2-card));
 }
 
 [data-ui='v2'] .rf2-tres__matrix-emp {
-  min-width: 10.5rem;
+  min-width: 13rem;
 }
 
 [data-ui='v2'] .rf2-tres__who {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -598,13 +631,12 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
 [data-ui='v2'] .rf2-tres__matrix-cell {
   min-width: 9.5rem;
-  border-radius: var(--rf2-radius-control);
 }
 
 [data-ui='v2'] .rf2-tres__matrix-cell[data-active='true'] {
@@ -615,7 +647,7 @@
   display: none;
   align-items: center;
   gap: 6px;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
   color: var(--rf2-ink-2);
   font-size: var(--rf2-text-caption);
   font-weight: 600;
@@ -624,8 +656,26 @@
 [data-ui='v2'] .rf2-tres__cell-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
+}
+[data-ui='v2'] .rf2-tres__cell-body > .rf2-tres__series { margin: 0; }
+[data-ui='v2'] .rf2-tres__not-set {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+}
+[data-ui='v2'] .rf2-tres__cell-body > .rf2-btn {
+  min-height: 20px;
+  padding: 0;
+  line-height: 20px;
+  font-weight: 600;
 }
 
 [data-ui='v2'] .rf2-tres__cell-top {

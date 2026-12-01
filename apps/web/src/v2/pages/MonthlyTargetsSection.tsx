@@ -335,13 +335,17 @@ export function TeamTargetsSection(props: TeamTargetsSectionProps) {
                 const actual = target?.achieved ?? row?.workCounts?.[metric.key] ?? (metric.key === 'seats_joined' ? row?.tiles.seats.value : undefined);
                 return <td key={metric.key} className="rf2-tres__matrix-cell">
                   <span className="rf2-tres__cell-mobile-label">
-                    <span className="rf2-tres__metric-icon" data-tone={metric.tone}>{metric.icon}</span>{metric.columnLabel}</span>{targetsState.kind === 'error' ? <span>Unavailable</span> : target ? <>
+                    <span className="rf2-tres__metric-icon" data-tone={metric.tone}>{metric.icon}</span>{metric.columnLabel}</span>
+                  <div className="rf2-tres__cell-body">
+                    {targetsState.kind === 'error' ? <span>Unavailable</span> : target ? <>
                       <ButtonV2 kind="tertiary" size="sm" aria-label={`View supporting records for ${person.name} ${metric.label}`} onClick={() => setSelected(selected === target.id ? null : target.id)}>{target.achieved} / {target.target}</ButtonV2>
                       <div className="rf2-tres__cell-progress" role="progressbar" aria-label={`${metric.columnLabel} progress for ${person.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, target.progressPercent))} aria-valuetext={`${target.achieved} of ${target.target}`}>
                         <span style={{ width: `${Math.min(100, Math.max(0, target.progressPercent))}%` }} />
                       </div>
                       <p className="rf2-tres__series">{target.achieved > target.target ? 'Target exceeded' : `${target.remaining} remaining`} · {target.progressPercent}%</p>{target.source ? <span className="rf2-monthly-plan__auto">{target.source === 'monthly' ? 'Auto from monthly' : 'Existing weekly target'}</span> : null}</> : <>
-                      <span className="rf2-tres__series">Not set</span>{actual !== undefined ? (metric.key === 'seats_joined' && row?.details?.seats ? <ButtonV2 kind="tertiary" size="sm" aria-label={`View supporting records for ${person.name} ${metric.label}`} onClick={() => setSelected(`actual:${person.id}`)}>{actual} achieved</ButtonV2> : <p className="rf2-tres__series">{actual} achieved</p>) : null}</>}</td>;
+                      <span className="rf2-tres__series rf2-tres__not-set">Not set</span>{actual !== undefined ? (metric.key === 'seats_joined' && row?.details?.seats ? <ButtonV2 kind="tertiary" size="sm" aria-label={`View supporting records for ${person.name} ${metric.label}`} onClick={() => setSelected(`actual:${person.id}`)}>{actual} achieved</ButtonV2> : <p className="rf2-tres__series">{actual} achieved</p>) : null}</>}
+                  </div>
+                </td>;
               })}</tr>
           </Fragment>)}
         </tbody>

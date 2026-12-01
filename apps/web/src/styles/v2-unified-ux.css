@@ -203,7 +203,7 @@
   .rf2-field__box .rf2-field__control,
   .rf2-ms__select-box .rf2-ms__native-select,
   .rf2-ms__filter-box .rf2-ms__filter-select
-):is(:focus, :focus-visible) {
+) {
   outline: none !important;
   box-shadow: none !important;
   border: 0 !important;
