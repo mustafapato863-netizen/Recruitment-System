@@ -1,9 +1,11 @@
 import { evidencedSkillPercentage } from '../api/matching';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
+  Award,
+  BriefcaseBusiness,
   Building2,
   Calendar,
   Check,
@@ -11,12 +13,20 @@ import {
   CircleCheck,
   CircleMinus,
   CircleX,
+  Clock,
   FileText,
+  Globe,
+  GraduationCap,
   Info,
+  Languages,
   MapPin,
+  MessageSquare,
   Plus,
   RotateCw,
   Scale,
+  Tags,
+  Target,
+  UserRound,
   UserCheck,
   Users,
   X,
@@ -65,6 +75,43 @@ function infoText(key: CompareInfoRow['key'], cell?: CompareInfoCell) {
       {meta ? <p className="rf2-jtable__sub">{meta}</p> : null}
     </>
   );
+}
+
+function ComparisonLabel({ children, icon, tone = 'blue', hint }: {
+  children: ReactNode;
+  icon: ReactNode;
+  tone?: 'blue' | 'green' | 'amber';
+  hint?: string;
+}) {
+  return (
+    <span className="rf2-cstudio__criterion">
+      <span className="rf2-cstudio__criterion-icon" data-tone={tone} aria-hidden="true">{icon}</span>
+      <span>{children}{hint ? <small>{hint}</small> : null}</span>
+    </span>
+  );
+}
+
+function ComparisonGroup({ title, columns, tone }: { title: string; columns: number; tone: 'blue' | 'green' | 'amber' }) {
+  return (
+    <tr className="rf2-cstudio__row-group" data-tone={tone}>
+      <th scope="rowgroup" colSpan={columns}>{title}</th>
+    </tr>
+  );
+}
+
+function ProfileTags({ items }: { items: string[] }) {
+  if (items.length === 0) return <span className="rf2-jtable__sub">Not recorded</span>;
+  return <ul className="rf2-cstudio__profile-tags" aria-label="Recorded values">{[...new Set(items)].map((item) => <li key={item}>{item}</li>)}</ul>;
+}
+
+const INFO_ROW_DISPLAY = {
+  'fit-note': { icon: <MessageSquare />, tone: 'blue', hint: 'From this job’s screening' },
+  nationality: { icon: <Globe />, tone: 'blue', hint: 'Profile information' },
+  'notice-period': { icon: <Clock />, tone: 'amber', hint: 'Screening or profile' },
+} as const;
+
+function isScreeningRow(row: CompareInfoRow): row is CompareInfoRow & { key: keyof typeof INFO_ROW_DISPLAY } {
+  return row.key === 'fit-note' || row.key === 'nationality' || row.key === 'notice-period';
 }
 
 type LiveJobOption = {
@@ -344,7 +391,6 @@ function CompareCandidatesStudio() {
   const [pendingCandidateId, setPendingCandidateId] = useState<string | null>(null);
 
   const [movedIds, setMovedIds] = useState<Record<string, boolean>>({});
-  const [pipelineTargetId, setPipelineTargetId] = useState<string>('');
   const [pipelineNotice, setPipelineNotice] = useState<string | null>(null);
   const [pipelineError, setPipelineError] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<'job' | 'view' | 'add' | null>(null);
@@ -464,7 +510,6 @@ function CompareCandidatesStudio() {
           : [];
         if (!live) return;
         setCompareState({ kind: 'ready', data, apps });
-        setPipelineTargetId((prev) => data.candidates.some((c) => c.id === prev) ? prev : '');
       })
       .catch((err: { statusCode?: number; message?: string }) => {
         if (!live) return;
@@ -500,13 +545,9 @@ function CompareCandidatesStudio() {
       const profile = candidateById.get(cand.id) ?? null;
       const app = cand.application !== undefined ? cand.application : apps.find((a) => a.candidateId === cand.id) ?? null;
       const matchedSkills: string[] = [];
-      const profileOnlySkills: string[] = [];
-      const missingSkills: string[] = [...unmapped];
       for (const row of data.rows) {
         const cell = row.cells.find((x) => x.candidateId === cand.id);
         if (cell?.status === 'evidence') matchedSkills.push(row.skill.name);
-        else if (cell?.status === 'no-evidence') profileOnlySkills.push(row.skill.name);
-        else missingSkills.push(row.skill.name);
       }
       const matchPct = evidencedSkillPercentage(matchedSkills.length, totalSkills);
       const roleFit = data.roleFits?.[cand.id] ?? null;
@@ -526,8 +567,6 @@ function CompareCandidatesStudio() {
         languages: cand.languages ?? profile?.languages ?? [],
         profileSkills: cand.profileSkills ?? profile?.skills ?? [],
         matchedSkills,
-        profileOnlySkills,
-        missingSkills,
         totalSkills,
         matchPct,
         roleFit,
@@ -536,11 +575,6 @@ function CompareCandidatesStudio() {
       };
     });
   }, [compareState, candidateById]);
-
-  const pipelineCandidate = useMemo(
-    () => comparedCandidates.find((c) => c.id === pipelineTargetId) ?? null,
-    [comparedCandidates, pipelineTargetId],
-  );
 
   const handleToggleCandidate = (id: string) => {
     setSelectedCandidateIds((prev) => {
@@ -581,13 +615,18 @@ function CompareCandidatesStudio() {
     .filter((criterion) => criterion.kind === 'preferred_skill' || criterion.kind === 'certification') ?? [];
   const showSkillsRows = comparisonView === 'skills-fit' || comparisonView === 'core-certs';
   const showExpRows = comparisonView === 'skills-fit' || comparisonView === 'exp-feedback';
+  const hasRequiredSkills = comparedCandidates.some((candidate) => candidate.matchPct !== null);
+  const columns = comparedCandidates.length + 1;
+  const screeningRows = compareState.kind === 'ready'
+    ? (compareState.data.infoRows ?? []).filter(isScreeningRow)
+    : [];
 
   return (
     <div className="rf2-jobs rf2-cstudio" ref={controlsRef}>
       <WorkspaceHeaderV2
         title="Compare candidates"
         icon={<Scale />}
-        description="Review candidate evidence against the selected job’s requirements."
+        description="Compare skills, qualifications and screening notes side by side."
         back={
           <Link className="rf2-file__back" to={candidatesReturn}>
             <ArrowLeft aria-hidden="true" /> Back to Candidates
@@ -630,7 +669,7 @@ function CompareCandidatesStudio() {
           <section className="rf2-cstudio__controls-card" aria-label="Comparison controls">
             <div className="rf2-cstudio__job-col">
               <div className="rf2-cstudio__job-row">
-                <span className="rf2-cstudio__field-label">Select a job</span>
+                <span className="rf2-cstudio__field-label"><BriefcaseBusiness aria-hidden="true" /> Select a job</span>
                 <div className="rf2-cstudio__dropdown-wrap">
                   <button
                     type="button"
@@ -691,7 +730,7 @@ function CompareCandidatesStudio() {
             </div>
 
             <div className="rf2-cstudio__view-col">
-              <span className="rf2-cstudio__field-label">Comparison view</span>
+              <span className="rf2-cstudio__field-label"><Scale aria-hidden="true" /> Comparison view</span>
               <div className="rf2-cstudio__dropdown-wrap">
                 <button
                   type="button"
@@ -838,51 +877,55 @@ function CompareCandidatesStudio() {
               </div>
             )
           ) : compareState.kind === 'ready' ? (
-            <>
-              <section className="rf2-panel" aria-label="Candidate comparison matrix">
-                {compareState.data.rows.length === 0 && !compareState.data.unmappedRequiredSkills?.length ? (
-                  <p className="rf2-inline-note" role="status">
-                    <Info aria-hidden="true" /> Add required skills to this job to calculate skill matches.
-                  </p>
+              <section className="rf2-cstudio__matrix" aria-label="Candidate comparison matrix">
+                {showSkillsRows && !hasRequiredSkills ? (
+                  <div className="rf2-cstudio__requirements" role="note">
+                    <ComparisonLabel icon={<Info />} tone="amber" hint="Add required skills to calculate skill coverage.">
+                      Required skills aren’t set for this job
+                    </ComparisonLabel>
+                    <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/vacancies/${encodeURIComponent(selectedJobId)}`, fileReturn)}>
+                      <BriefcaseBusiness aria-hidden="true" /> View job
+                    </Link>
+                  </div>
                 ) : null}
                 {(compareState.data.nationalityPreference ?? []).length > 0 ? (
-                  <p className="rf2-jtable__sub">
-                    Nationality preference (soft signal only — never enters automated scoring): {compareState.data.nationalityPreference!.join(', ')}.
+                  <p className="rf2-cstudio__context-note rf2-jtable__sub">
+                    Nationality preference (profile information only): {compareState.data.nationalityPreference!.join(', ')}.
                   </p>
                 ) : null}
 
                 <p className="rf2-cstudio__scroll-hint rf2-jtable__sub">Scroll the table sideways to see all candidates.</p>
                 <div className="rf2-jscroll rf2-cstudio__comparison-scroll" tabIndex={0} role="region" aria-label="Scrollable candidate comparison">
                   <table className="rf2-cmp" data-many={comparedCandidates.length > 2 || undefined}>
+                    <colgroup>
+                      <col className="rf2-cstudio__criteria-col" />
+                      <col span={comparedCandidates.length} />
+                    </colgroup>
                     <thead>
                       <tr>
-                        <th scope="col">Criteria</th>
+                        <th scope="col" className="rf2-cstudio__criteria-head">Comparison criteria</th>
                         {comparedCandidates.map((cand, index) => {
                           const inPipeline = isInPipeline(cand);
                           return (
                             <th scope="col" key={cand.id}>
                               <div className="rf2-cstudio__candidate-heading">
                                 <div className="rf2-cstudio__candidate-id">
-                                  <span data-tone={index % 2 === 0 ? 'info' : 'success'} className="rf2-cstudio__candidate-avatar" aria-hidden="true">{getInitials(cand.name)}</span>
+                                  <span data-tone={['blue', 'green', 'amber', 'neutral'][index]} className="rf2-cstudio__candidate-avatar" aria-hidden="true">{getInitials(cand.name)}</span>
                                   <div>
                                     <span className="rf2-jtable__name">{cand.name}</span>
-                                    <p className="rf2-jtable__sub">{cand.role ?? 'Not recorded'}</p>
+                                    {cand.role ? <p className="rf2-jtable__sub">{cand.role}</p> : null}
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  className="rf2-btn rf2-btn--tertiary rf2-btn--sm rf2-cstudio__remove"
-                                  aria-label={`Remove ${cand.name} from comparison`}
-                                  onClick={() => handleToggleCandidate(cand.id)}
-                                >
-                                  <X size={14} aria-hidden="true" />
-                                </button>
                               </div>
-                              <p className="rf2-jtable__sub">
-                                {cand.app ? <StatusChip tone="info" label={cand.app.stage} /> : inPipeline ? 'In pipeline' : 'In candidate bank'}
-                              </p>
+                              <div className="rf2-cstudio__candidate-stage">
+                                <StatusChip
+                                  tone={inPipeline ? 'success' : 'neutral'}
+                                  icon={inPipeline ? <UserCheck /> : <Users />}
+                                  label={cand.app?.stage ?? (inPipeline ? 'In pipeline' : 'Candidate bank')}
+                                />
+                              </div>
                               <div className="rf2-cmp__acts">
-                                <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/candidates/${encodeURIComponent(cand.id)}`, fileReturn)} aria-label={`Open profile for ${cand.name}`}>Profile</Link>
+                                <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/candidates/${encodeURIComponent(cand.id)}`, fileReturn)} aria-label={`Open profile for ${cand.name}`}><UserRound aria-hidden="true" /> Profile</Link>
                                 {cand.app ? (
                                   <Link
                                     className="rf2-btn rf2-btn--secondary rf2-btn--sm"
@@ -891,27 +934,33 @@ function CompareCandidatesStudio() {
                                     <FileText aria-hidden="true" /> Open file
                                   </Link>
                                 ) : null}
-                                <ButtonV2
-                                  kind={inPipeline ? 'secondary' : 'primary'}
-                                  size="sm"
-                                  disabled={inPipeline || !acceptsApplications || pendingCandidateId !== null}
-                                  onClick={() => void handleAddToJob(cand)}
-                                >
-                                  {inPipeline ? 'In pipeline' : 'Move to pipeline'}
-                                </ButtonV2>
+                                {!inPipeline ? (
+                                  <ButtonV2
+                                    icon={<UserCheck />}
+                                    size="sm"
+                                    aria-label={`Add ${cand.name} to Applied`}
+                                    disabled={!acceptsApplications || pendingCandidateId !== null}
+                                    onClick={() => void handleAddToJob(cand)}
+                                  >
+                                    {pendingCandidateId === cand.id ? 'Adding…' : acceptsApplications ? 'Add to Applied' : 'Job closed to applications'}
+                                  </ButtonV2>
+                                ) : null}
                               </div>
                             </th>
                           );
                         })}
                       </tr>
                     </thead>
+                    {showSkillsRows ? (
                     <tbody>
+                      <ComparisonGroup title="Skills & qualifications" columns={columns} tone="blue" />
+                      {hasRequiredSkills ? (
                       <tr>
-                        <th scope="row">Skills match</th>
+                        <th scope="row"><ComparisonLabel icon={<Target />}>Required skill coverage</ComparisonLabel></th>
                         {comparedCandidates.map((cand) => (
                           <td key={cand.id}>
                             {cand.matchPct === null ? (
-                              <StatusChip tone="neutral" label="Requirements needed" />
+                              <span className="rf2-jtable__sub">Not evaluated</span>
                             ) : (
                               <div className="rf2-jimp__card-badges">
                                 <StatusChip
@@ -926,12 +975,12 @@ function CompareCandidatesStudio() {
                           </td>
                         ))}
                       </tr>
+                      ) : null}
 
-                      {showSkillsRows && compareState.data.rows.map((row) => (
+                      {compareState.data.rows.map((row) => (
                         <tr key={row.skill.id ?? row.skill.name}>
                           <th scope="row">
-                            <p className="rf2-jtable__name">{row.skill.name}</p>
-                            <p className="rf2-jtable__sub">Required skill</p>
+                            <ComparisonLabel icon={<Tags />} hint="Required skill">{row.skill.name}</ComparisonLabel>
                           </th>
                           {comparedCandidates.map((cand) => {
                             const cell = row.cells.find((x) => x.candidateId === cand.id);
@@ -963,27 +1012,28 @@ function CompareCandidatesStudio() {
                         </tr>
                       ))}
 
-                      {showSkillsRows ? (
-                        <>
                         <tr>
-                          <th scope="row">Skills listed on profile</th>
+                          <th scope="row"><ComparisonLabel icon={<Tags />}>Skills listed on profile</ComparisonLabel></th>
                           {comparedCandidates.map((cand) => (
-                            <td key={cand.id}>{cand.profileSkills.length ? cand.profileSkills.join(', ') : <span className="rf2-jtable__sub">Not recorded</span>}</td>
+                            <td key={cand.id}><ProfileTags items={cand.profileSkills} /></td>
                           ))}
                         </tr>
                         <tr>
-                          <th scope="row">Certifications</th>
+                          <th scope="row"><ComparisonLabel icon={<Award />} tone="green">Certifications</ComparisonLabel></th>
                           {comparedCandidates.map((cand) => (
                             <td key={cand.id}>
-                              {cand.certifications.length > 0 ? cand.certifications.join(', ') : <span className="rf2-jtable__sub">Not recorded</span>}
+                              <ProfileTags items={cand.certifications} />
                             </td>
                           ))}
                         </tr>
                         {additionalRequirements.map((criterion) => (
                           <tr key={criterion.key}>
                             <th scope="row">
-                              <p className="rf2-jtable__name">{criterion.label}</p>
-                              <p className="rf2-jtable__sub">{criterion.kind === 'certification' ? 'Required certification' : 'Preferred skill'}</p>
+                              <ComparisonLabel
+                                icon={criterion.kind === 'certification' ? <Award /> : <Tags />}
+                                tone={criterion.kind === 'certification' ? 'green' : 'blue'}
+                                hint={criterion.kind === 'certification' ? 'Required certification' : 'Preferred skill'}
+                              >{criterion.label}</ComparisonLabel>
                             </th>
                             {comparedCandidates.map((cand) => {
                               const result = cand.roleFit?.criteria.find((item) => item.key === criterion.key);
@@ -998,19 +1048,20 @@ function CompareCandidatesStudio() {
                             })}
                           </tr>
                         ))}
-                        </>
-                      ) : null}
+                    </tbody>
+                    ) : null}
 
-                      {showExpRows ? (
-                        <>
+                    {showExpRows ? (
+                        <tbody>
+                          <ComparisonGroup title="Experience & profile" columns={columns} tone="green" />
                           <tr>
-                            <th scope="row">Current employer</th>
+                            <th scope="row"><ComparisonLabel icon={<Building2 />} tone="blue">Current employer</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
                               <td key={cand.id}>{cand.company || <span className="rf2-jtable__sub">Not recorded</span>}</td>
                             ))}
                           </tr>
                           <tr>
-                            <th scope="row">Experience</th>
+                            <th scope="row"><ComparisonLabel icon={<BriefcaseBusiness />} tone="green">Experience</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
                               <td key={cand.id}>
                                 {typeof cand.experienceYears === 'number'
@@ -1021,7 +1072,7 @@ function CompareCandidatesStudio() {
                             ))}
                           </tr>
                           <tr>
-                            <th scope="row">Location</th>
+                            <th scope="row"><ComparisonLabel icon={<MapPin />} tone="blue">Location</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
                               <td key={cand.id}>
                                 {cand.location || <span className="rf2-jtable__sub">Not recorded</span>}
@@ -1029,7 +1080,7 @@ function CompareCandidatesStudio() {
                             ))}
                           </tr>
                           <tr>
-                            <th scope="row">Education listed on profile</th>
+                            <th scope="row"><ComparisonLabel icon={<GraduationCap />} tone="green">Education listed on profile</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
                               <td key={cand.id}>
                                 {cand.education.length ? cand.education.join(', ') : <span className="rf2-jtable__sub">Not recorded</span>}
@@ -1037,79 +1088,32 @@ function CompareCandidatesStudio() {
                             ))}
                           </tr>
                           <tr>
-                            <th scope="row">Languages</th>
+                            <th scope="row"><ComparisonLabel icon={<Languages />} tone="blue">Languages</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
                               <td key={cand.id}>
                                 {cand.languages.length > 0 ? cand.languages.join(', ') : <span className="rf2-jtable__sub">Not recorded</span>}
                               </td>
                             ))}
                           </tr>
-                          {(compareState.data.infoRows ?? [])
-                            .filter((row) => row.key !== 'experience' && row.key !== 'certifications' && row.key !== 'preferred-skills')
-                            .map((row) => (
-                            <tr key={row.key} data-info={row.key}>
-                              <th scope="row">
-                                <p className="rf2-jtable__name">{row.label}</p>
-                                <p className="rf2-jtable__sub">
-                                  {row.key === 'fit-note' ? 'From this job’s screening' : row.key === 'nationality' ? 'Soft signal only' : 'Screening, else profile'}
-                                </p>
-                              </th>
-                              {comparedCandidates.map((cand) => (
-                                <td key={cand.id}>{infoText(row.key, cand.infoByKey[row.key])}</td>
-                              ))}
-                            </tr>
-                          ))}
-                        </>
-                      ) : null}
-                    </tbody>
+                        </tbody>
+                    ) : null}
+                    {showExpRows && screeningRows.length > 0 ? (
+                      <tbody>
+                        <ComparisonGroup title="Availability & screening" columns={columns} tone="amber" />
+                        {screeningRows.map((row) => (
+                          <tr key={row.key} data-info={row.key}>
+                            <th scope="row"><ComparisonLabel {...INFO_ROW_DISPLAY[row.key]}>{row.label}</ComparisonLabel></th>
+                            {comparedCandidates.map((cand) => (
+                              <td key={cand.id}>{infoText(row.key, cand.infoByKey[row.key])}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    ) : null}
                   </table>
                 </div>
               </section>
 
-              {/* Shortlist Decision Card — factual evidence summary only, zero fabricated AI commentary */}
-              <section className="rf2-cstudio__rec-card" aria-label="Add a compared candidate to the pipeline">
-                <div className="rf2-row-between">
-                  <div>
-                    <h2 className="rf2-field__label">Add to pipeline</h2>
-                    <p className="rf2-jtable__sub">
-                      Selected: <strong>{pipelineCandidate?.name ?? 'None'}</strong>
-                    </p>
-                  </div>
-                  <ButtonV2
-                    icon={<UserCheck />}
-                    disabled={!pipelineCandidate || isInPipeline(pipelineCandidate) || !acceptsApplications || pendingCandidateId !== null}
-                    onClick={() => pipelineCandidate && void handleAddToJob(pipelineCandidate)}
-                  >
-                    Add selected to Applied
-                  </ButtonV2>
-                </div>
-                <div className="rf2-cstudio__rec-grid">
-                  {comparedCandidates.map((cand) => {
-                    const isSelected = pipelineCandidate?.id === cand.id;
-                    return (
-                      <button
-                        key={cand.id}
-                        type="button"
-                        aria-pressed={isSelected}
-                        aria-label={`Select ${cand.name} for the pipeline`}
-                        className={`rf2-cstudio__rec-item${isSelected ? ' rf2-cstudio__rec-item--selected' : ''}`}
-                        onClick={() => setPipelineTargetId(cand.id)}
-                      >
-                        <div className="rf2-row-between">
-                          <strong>{cand.name}</strong>
-                          {isSelected ? <StatusChip tone="info" label="Selected" /> : null}
-                        </div>
-                        <p className="rf2-jtable__sub">
-                          {cand.matchPct === null
-                            ? 'Requirements needed — no required skills configured yet.'
-                            : `${cand.matchedSkills.length} of ${cand.totalSkills} required skills evidenced (${cand.matchPct}%).`}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            </>
           ) : null}
         </>
       )}
