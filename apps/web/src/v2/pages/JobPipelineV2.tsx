@@ -4,13 +4,13 @@ import { allowedReturn, usePageReturn, withReturnTo } from '../returnTarget';
 import { routeActor } from '../destinations';
 import { resolveSeat } from '../seat';
 import { useDndContext } from '@dnd-kit/core';
-import { ArrowRight, BriefcaseBusiness, Building2, CalendarDays, CircleAlert, CircleX, Clock, LayoutGrid, List, MoveRight, Pause, Play, RotateCw, Search, Upload, UserSearch } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BriefcaseBusiness, Building2, CalendarDays, CircleAlert, CircleX, Clock, LayoutGrid, List, MoveRight, Pause, Play, RotateCw, Search, Upload, UserRound, UserSearch, UsersRound } from 'lucide-react';
 import { Kanban, KanbanBoard, KanbanColumn, KanbanColumnContent, KanbanItem, KanbanItemHandle, KanbanOverlay, type KanbanMoveEvent } from '../../components/ui/kanban';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { patchApi } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  ACCEPTING_JOB_STATUSES, ADMIN_STATUS_TEXT, BOARD_LABEL, BOARD_STAGES, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, savePipelineSourceSet, updateJobBlocker,
+  ACCEPTING_JOB_STATUSES, BOARD_LABEL, BOARD_STAGES, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, savePipelineSourceSet, updateJobBlocker,
   type AssignablePerson, type BoardApplication, type BoardStage, type JobBoard, type JobDetail,
 } from '../api/jobs';
 import { GATE_COPY, type GateCode } from '../api/gates';
@@ -89,12 +89,7 @@ export function JobPipelineV2() {
   const [moving, setMoving] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
   const [closedOpen, setClosedOpen] = useState(false);
-  const [blockerOpen, setBlockerOpen] = useState(false);
-  const [blockerReason, setBlockerReason] = useState('');
-  const [blockerNextAction, setBlockerNextAction] = useState('');
-  const [blockerTargetDate, setBlockerTargetDate] = useState('');
-  const [blockerBusy, setBlockerBusy] = useState(false);
-  const [blockerError, setBlockerError] = useState<string | null>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const jobsBackHref = allowedReturn(params.get('returnTo'), routeActor(resolveSeat(user), user)) ?? '/vacancies';
   const me = user ? { id: user.id, isAdmin: (user.roles ?? []).some((r) => r.code === 'ADMINISTRATOR') } : null;
@@ -200,139 +195,80 @@ export function JobPipelineV2() {
   const seats = { filled: job.targetChip?.filled ?? job.joinedHeadcount, target: job.targetChip?.target ?? job.approvedHeadcount };
   const due = job.targetChip?.dueDate ?? null;
   const overdue = due ? due < new Date().toISOString().slice(0, 10) : false;
-  const filteredApps = filterPipelineApps(apps, { q, stageFilter, blockerFilter });
-  const blockedCount = filteredApps.filter((a) => blockingGate(a)).length;
+  const matchingApps = filterPipelineApps(apps, { q, stageFilter, blockerFilter: '' });
+  const blockedApps = matchingApps.filter((app) => blockingGate(app));
+  const blockedCount = blockedApps.length;
+  const filteredApps = blockerFilter === 'blocked' ? blockedApps
+    : blockerFilter === 'ready' ? matchingApps.filter((app) => !blockingGate(app))
+    : matchingApps;
   const columns = Object.fromEntries(BOARD_STAGES.map((stage) => [stage, filteredApps.filter((a) => a.stage === stage)])) as Record<BoardStage, BoardApplication[]>;
 
   return (
     <div className="rf2-jobs rf2-pipeline">
       <section className="rf2-panel rf2-jobhead" aria-label="Job summary">
-        <nav aria-label="Breadcrumb" className="rf2-crumbs"><Link to={jobsBackHref}>Open jobs</Link> › <span aria-current="page">{title}</span></nav>
-        <div className="rf2-jobhead__top">
-          <div className="rf2-jobhead__id">
-            <span className="rf2-jobhead__mark" aria-hidden="true"><BriefcaseBusiness /></span>
-            <div className="rf2-jobhead__copy">
-              <h1 className="rf2-jobhead__title">{title} <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} /></h1>
-              {job.department || job.branch?.name || owner ? (
-                <p className="rf2-jobhead__meta">
-                  {job.department ? <span>{job.department}</span> : null}
-                  {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
-                  {owner ? <span>Owner: {owner.name}</span> : null}
-                  {/* Meeting notes 2026-11-25 (item 2): nationality preference is a soft signal. */}
-                  {(job.nationalityPreference ?? []).length > 0 ? <span>Prefers: {job.nationalityPreference!.join(', ')}</span> : null}
-                </p>
-              ) : null}
-              {me?.isAdmin ? <p className="rf2-jtable__sub" data-testid="admin-status-note">{ADMIN_STATUS_TEXT}</p> : null}
+        <nav aria-label="Job navigation" className="rf2-crumbs">
+          <Link to={jobsBackHref}><ArrowLeft aria-hidden="true" /> Open jobs</Link>
+        </nav>
+        <div className="rf2-jobhead__id">
+          <span className="rf2-jobhead__mark" aria-hidden="true"><BriefcaseBusiness /></span>
+          <div className="rf2-jobhead__copy">
+            <h1 className="rf2-jobhead__title">{title}</h1>
+            <div className="rf2-jobhead__meta">
+              <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} />
+              {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
+              {job.department ? <span>{job.department}</span> : null}
+              {owner?.name ? <span><UserRound aria-hidden="true" />Owner · {owner.name}</span> : null}
+              {job.nationalityPreference?.length ? <span>Prefers: {job.nationalityPreference.join(', ')}</span> : null}
             </div>
           </div>
+        </div>
+        <div className="rf2-jobhead__toolbar">
+          {actions.includes('reopen') ? <ButtonV2 kind="tertiary" icon={<Play />} onClick={() => setDrawer('status')}>Reopen job</ButtonV2>
+            : actions.length ? <ButtonV2 kind="tertiary" icon={<Pause />} onClick={() => setDrawer('status')}>Hold job</ButtonV2> : null}
+          {me?.isAdmin ? <p className="rf2-jobhead__admin" data-testid="admin-status-note">Change job status in the Admin workspace under Reports → Open jobs.</p> : null}
           <div className="rf2-jobhead__actions">
-            {actions.includes('reopen') ? <ButtonV2 kind="tertiary" icon={<Play />} onClick={() => setDrawer('status')}>Reopen job</ButtonV2>
-              : actions.length ? <ButtonV2 kind="tertiary" icon={<Pause />} onClick={() => setDrawer('status')}>Hold job</ButtonV2> : null}
-            <ButtonV2
-              kind="tertiary"
-              icon={<CircleAlert />}
-              onClick={() => {
-                setBlockerError(null);
-                setBlockerReason(job.blockerReason ?? '');
-                setBlockerNextAction(job.blockerNextAction ?? '');
-                setBlockerTargetDate(job.blockerTargetDate ? job.blockerTargetDate.slice(0, 10) : '');
-                setBlockerOpen((v) => !v);
-              }}
-            >
-              {job.blockerReason ? 'Edit blocker' : 'Record blocker'}
-            </ButtonV2>
             <ButtonV2 kind="secondary" icon={<UserSearch />} onClick={() => setDrawer('suggest')}>Suggest from bank</ButtonV2>
             <ButtonV2 icon={<Upload />} onClick={() => navigate(withReturnTo(`/vacancies/${encodeURIComponent(job.id)}/upload-cv`, pageReturn))} disabled={!accepting} aria-describedby={accepting ? undefined : 'import-why'}>Import CVs</ButtonV2>
             {!accepting ? <span id="import-why" className="rf2-sr-only">{job.status === 'On Hold' ? 'A held job takes no new applications.' : `A ${STATUS_LABEL[job.status].toLowerCase()} job takes no new applications.`}</span> : null}
           </div>
         </div>
         <dl className="rf2-jobhead__stats">
-          <div><dt>Seats</dt><dd className="rf2-num" data-tone={seats.filled > 0 ? 'success' : undefined}>{seats.filled} of {seats.target} filled</dd></div>
-          <div><dt>Due</dt><dd className="rf2-num" data-tone={overdue ? 'warning' : undefined}>{formatDay(due)}</dd></div>
-          <div><dt>Active files</dt><dd className="rf2-num">{filteredApps.length}</dd></div>
-          <div><dt>Gate blocked</dt><dd className="rf2-num" data-tone={blockedCount ? 'warning' : undefined}>{blockedCount}</dd></div>
-        </dl>
-        {job.status === 'On Hold' ? <p className="rf2-jobhead__note"><Clock aria-hidden="true" /> On hold{job.holdUntil ? ` until ${formatDay(`${job.holdUntil.slice(0, 10)}T12:00:00Z`)}` : ''}: new applications are paused. Scheduled interviews, sent offers, and joining commitments stay on My Work.</p> : null}
-        {job.blockerReason && !blockerOpen ? (
-          <p className="rf2-jobhead__note" data-testid="job-blocker-banner">
-            <CircleAlert aria-hidden="true" />
-            <span>
-              <strong>Vacancy blocker:</strong> {job.blockerReason}
-              {job.blockerNextAction ? ` · Next action: ${job.blockerNextAction}` : ''}
-              {job.blockerTargetDate ? ` · Target: ${formatDay(`${job.blockerTargetDate.slice(0, 10)}T12:00:00Z`)}` : ''}
-              {job.blockerOwnerName ? ` · Owner: ${job.blockerOwnerName}` : ''}
-            </span>
-          </p>
-        ) : null}
-        {blockerOpen ? (
-          <form
-            className="rf2-jobhead__note"
-            style={{ display: 'grid', gap: '0.75rem', alignItems: 'end', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}
-            onSubmit={async (event) => {
-              event.preventDefault();
-              setBlockerBusy(true);
-              setBlockerError(null);
-              try {
-                await updateJobBlocker(job.id, {
-                  reason: blockerReason.trim() || null,
-                  nextAction: blockerNextAction.trim() || null,
-                  targetDate: blockerTargetDate || null,
-                });
-                setBlockerOpen(false);
-                setToast({ tone: 'success', title: blockerReason.trim() ? 'Vacancy blocker saved' : 'Vacancy blocker cleared' });
-                reload();
-              } catch (err) {
-                setBlockerError(errorMessage(err, 'Could not update the vacancy blocker.'));
-              } finally {
-                setBlockerBusy(false);
-              }
-            }}
-          >
-            <InputV2 label="Job-wide blocker reason" placeholder="e.g. Awaiting salary band sign-off" value={blockerReason} onChange={(e) => setBlockerReason(e.target.value)} />
-            <InputV2 label="Next action" placeholder="e.g. Follow up with Finance" value={blockerNextAction} onChange={(e) => setBlockerNextAction(e.target.value)} />
-            <InputV2 label="Target date" type="date" value={blockerTargetDate} onChange={(e) => setBlockerTargetDate(e.target.value)} />
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <ButtonV2 type="submit" disabled={blockerBusy}>{blockerBusy ? 'Saving…' : 'Save blocker'}</ButtonV2>
-              {job.blockerReason ? (
+          <div><dt><BriefcaseBusiness aria-hidden="true" /> Seats</dt><dd className="rf2-num" data-tone={seats.filled > 0 ? 'success' : undefined}>{seats.filled} of {seats.target} filled</dd></div>
+          <div><dt><CalendarDays aria-hidden="true" /> Fill by</dt><dd className="rf2-num" data-tone={overdue ? 'warning' : undefined}>{formatDay(due)}</dd></div>
+          <div><dt><UsersRound aria-hidden="true" /> Active applications</dt><dd className="rf2-num">{matchingApps.length}</dd></div>
+          <div data-attention={blockedCount > 0 || undefined}>
+            <dt><CircleAlert aria-hidden="true" /> Missing next steps</dt>
+            <dd className="rf2-num">
+              {blockedCount}
+              {blockedCount > 0 || blockerFilter === 'blocked' ? (
                 <ButtonV2
-                  type="button"
                   kind="tertiary"
-                  disabled={blockerBusy}
-                  onClick={async () => {
-                    setBlockerBusy(true);
-                    setBlockerError(null);
-                    try {
-                      await updateJobBlocker(job.id, { reason: null, nextAction: null, targetDate: null });
-                      setBlockerOpen(false);
-                      setToast({ tone: 'success', title: 'Vacancy blocker cleared' });
-                      reload();
-                    } catch (err) {
-                      setBlockerError(errorMessage(err, 'Could not clear the vacancy blocker.'));
-                    } finally {
-                      setBlockerBusy(false);
-                    }
+                  size="sm"
+                  aria-label={blockerFilter === 'blocked' ? 'Clear step filter' : 'View affected applications'}
+                  onClick={() => {
+                    updateFilter('blocked', blockerFilter === 'blocked' ? '' : 'blocked');
+                    filtersRef.current?.focus();
                   }}
-                >
-                  Clear blocker
-                </ButtonV2>
+                >{blockerFilter === 'blocked' ? 'Clear filter' : 'View affected'}</ButtonV2>
               ) : null}
-              <ButtonV2 type="button" kind="secondary" disabled={blockerBusy} onClick={() => setBlockerOpen(false)}>Cancel</ButtonV2>
-            </div>
-            {blockerError ? <p role="alert" className="rf2-jtable__sub">{blockerError}</p> : null}
-          </form>
-        ) : null}
+            </dd>
+            <dd className="rf2-jobhead__stat-help">Applications waiting on a required step.</dd>
+          </div>
+        </dl>
+        {job.status === 'On Hold' ? <p className="rf2-jobhead__note"><Clock aria-hidden="true" /> On hold{job.holdUntil ? ` until ${formatDay(`${job.holdUntil.slice(0, 10)}T12:00:00Z`)}` : ''}. New applications are paused. Scheduled interviews, sent offers, and joining commitments stay on My Work.</p> : null}
+        <JobHiringIssue key={job.id} job={job} canEdit={Boolean(me && !me.isAdmin)} onSaved={reload} />
       </section>
 
-      <div className="rf2-jobs__filters" role="search" aria-label="Filter candidates in this job">
+      <div ref={filtersRef} tabIndex={-1} className="rf2-jobs__filters" role="search" aria-label="Filter candidates in this job">
         <InputV2 label="Search candidates" fieldClassName="rf2-jobs__search rf2-sr-label" placeholder="Search candidates in this job" leadingIcon={<Search />} value={q} onChange={(event) => updateFilter('q', event.target.value)} />
         <SelectV2 label="Stage filter" fieldClassName="rf2-jobs__select rf2-sr-label" value={stageFilter} onChange={(event) => updateFilter('filterStage', event.target.value)}>
           <option value="">All active stages</option>
           {BOARD_STAGES.map((stage) => <option key={stage} value={stage}>{BOARD_LABEL[stage]}</option>)}
         </SelectV2>
-        <SelectV2 label="Blocker filter" fieldClassName="rf2-jobs__select rf2-sr-label" value={blockerFilter} onChange={(event) => updateFilter('blocked', event.target.value)}>
-          <option value="">All states</option>
-          <option value="blocked">Gate blocked only</option>
-          <option value="ready">Ready to advance</option>
+        <SelectV2 label="Next-step filter" fieldClassName="rf2-jobs__select rf2-sr-label" value={blockerFilter} onChange={(event) => updateFilter('blocked', event.target.value)}>
+          <option value="">Any next-step status</option>
+          <option value="blocked">Missing a next step</option>
+          <option value="ready">No missing next step</option>
         </SelectV2>
         <div className="rf2-jobs__tools">
           <div className="rf2-view" role="group" aria-label="Pipeline view">
@@ -398,6 +334,108 @@ export function JobPipelineV2() {
       {drawer === 'suggest' ? <SuggestDrawer job={job} accepting={accepting} onClose={() => setDrawer(null)} onAdded={reload} /> : null}
       {drawer === 'import' ? <ImportCvsDrawer job={job} onClose={() => setDrawer(null)} onDone={() => { setDrawer(null); reload(); }} onImported={reload} /> : null}
     </div>
+  );
+}
+
+/** The job-wide issue is recorded for follow-up separately from application stage requirements. */
+function JobHiringIssue({ job, canEdit, onSaved }: { job: JobDetail; canEdit: boolean; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [reason, setReason] = useState('');
+  const [nextAction, setNextAction] = useState('');
+  const [targetDate, setTargetDate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const editButton = useRef<HTMLButtonElement>(null);
+  const reasonInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing) reasonInput.current?.focus();
+  }, [editing]);
+
+  if (!canEdit && !job.blockerReason) return null;
+
+  const close = () => {
+    setEditing(false);
+    setError(null);
+    editButton.current?.focus();
+  };
+
+  const save = async (resolve: boolean) => {
+    if (busy || (!resolve && !reason.trim())) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await updateJobBlocker(job.id, {
+        reason: resolve ? null : reason.trim(),
+        nextAction: resolve ? null : nextAction.trim() || null,
+        targetDate: resolve ? null : targetDate || null,
+        ...(!resolve && job.blockerOwnerId ? { ownerId: job.blockerOwnerId } : {}),
+      });
+      setMessage(resolve ? 'Hiring issue resolved.' : 'Hiring issue saved.');
+      close();
+      onSaved();
+    } catch (err) {
+      const code = jobErrorFromError(err)?.code;
+      setError(code === 'JOB_NOT_OWNED' || code === 'ADMIN_CANNOT_CHANGE_JOB_STATUS'
+        ? 'Only the job owner or a manager in their reporting line can update this hiring issue.'
+        : errorMessage(err, 'Could not update the hiring issue.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rf2-jobissue" aria-labelledby="hiring-issue-heading" data-attention={Boolean(job.blockerReason) || undefined}>
+      <div className="rf2-jobissue__header">
+        <CircleAlert aria-hidden="true" />
+        <div className="rf2-jobissue__summary">
+          <h2 id="hiring-issue-heading">Hiring issue</h2>
+          {job.blockerReason ? <p>{job.blockerReason}</p>
+            : <p>Record a delay affecting the whole job, such as a pending approval.</p>}
+        </div>
+        {canEdit ? (
+          <ButtonV2
+            ref={editButton}
+            kind="secondary"
+            aria-expanded={editing}
+            aria-controls={editing ? 'hiring-issue-form' : undefined}
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (busy) return;
+              if (editing) { close(); return; }
+              setMessage('');
+              setReason(job.blockerReason ?? '');
+              setNextAction(job.blockerNextAction ?? '');
+              setTargetDate(job.blockerTargetDate?.slice(0, 10) ?? '');
+              setEditing(true);
+            }}
+          >{job.blockerReason ? 'Edit hiring issue' : 'Record a hiring issue'}</ButtonV2>
+        ) : null}
+      </div>
+      {job.blockerReason && !editing && (job.blockerNextAction || job.blockerTargetDate || job.blockerOwnerName) ? (
+        <dl className="rf2-jobissue__details">
+          {job.blockerNextAction ? <div><dt>Next action</dt><dd>{job.blockerNextAction}</dd></div> : null}
+          {job.blockerTargetDate ? <div><dt>Follow-up date</dt><dd>{formatDay(`${job.blockerTargetDate.slice(0, 10)}T12:00:00Z`)}</dd></div> : null}
+          {job.blockerOwnerName ? <div><dt>Follow-up owner</dt><dd>{job.blockerOwnerName}</dd></div> : null}
+        </dl>
+      ) : null}
+      {canEdit && editing ? (
+        <form id="hiring-issue-form" className="rf2-jobissue__form" aria-labelledby="hiring-issue-heading" aria-busy={busy || undefined} onSubmit={(event) => { event.preventDefault(); void save(false); }}>
+          {job.blockerReason ? <p className="rf2-jobissue__hint">Use this for a delay affecting the whole job.</p> : null}
+          <InputV2 ref={reasonInput} label="What is delaying hiring?" placeholder="e.g. Waiting for approval" maxLength={500} required disabled={busy} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <InputV2 label="Next action" placeholder="e.g. Follow up with Finance" maxLength={500} disabled={busy} value={nextAction} onChange={(e) => setNextAction(e.target.value)} />
+          <InputV2 label="Follow-up date" type="date" disabled={busy} value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
+          <div className="rf2-jobissue__actions">
+            <ButtonV2 type="submit" disabled={busy || !reason.trim()}>Save hiring issue</ButtonV2>
+            <ButtonV2 kind="secondary" disabled={busy} onClick={close}>Cancel</ButtonV2>
+            {job.blockerReason ? <ButtonV2 kind="tertiary" disabled={busy} onClick={() => { void save(true); }}>Mark resolved</ButtonV2> : null}
+          </div>
+          {error ? <p role="alert" className="rf2-form-error">{error}</p> : null}
+        </form>
+      ) : null}
+      {message ? <p role="status" className="rf2-jobissue__status">{message}</p> : null}
+    </section>
   );
 }
 

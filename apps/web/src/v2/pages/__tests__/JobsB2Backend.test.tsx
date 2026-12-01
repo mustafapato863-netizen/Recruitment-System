@@ -171,7 +171,7 @@ describe('B2R: APPLICATION_EXISTS, admin status, open-files 409, job list paging
     who.user = { id: 'u-admin', displayName: 'Admin', roles: [{ code: 'ADMINISTRATOR' }] };
     renderAt('/vacancies/v1');
     expect(await screen.findByTestId('admin-status-note')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Hold job|Reopen job/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Hold job|Reopen job|hiring issue/ })).toBeNull();
   });
   it('open jobs page through the work queue at pageSize 100', async () => {
     const { fetchOpenJobs } = await import('../../api/jobs');

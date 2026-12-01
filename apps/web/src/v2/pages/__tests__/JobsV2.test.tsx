@@ -249,7 +249,7 @@ describe('E09 Job pipeline', () => {
     expect(screen.getByRole('button', { name: /Closed for this job · 3 rejected, 1 joined/ })).toBeInTheDocument();
     expect(within(cols[1]).getByText(/Follow-up 7 Oct 2026/)).toBeInTheDocument();
     // B5 gates[]: badge on the blocked cards + the header count; card interview (Cairo time + room).
-    expect(screen.getByText('Gate blocked').nextElementSibling).toHaveTextContent('4');
+    expect(screen.getByText('Missing next steps').nextElementSibling).toHaveTextContent('4');
     expect(screen.getAllByTestId('gate-badge').map((b) => b.textContent?.trim())).toEqual(['Screen note missing', 'Screen note missing', 'Scorecard missing', 'Offer not accepted yet']);
     const tarek = screen.getByRole('article', { name: 'Tarek Lotfy, Interview' });
     expect(tarek).toHaveTextContent('Interview 12 Oct, 10:00–11:00 · Room 3B, IT wing');
@@ -355,7 +355,7 @@ describe('E09 Job pipeline', () => {
     const imp = screen.getByRole('button', { name: 'Import CVs' });
     expect(imp).toBeDisabled();
     expect(imp).toHaveAccessibleDescription('A held job takes no new applications.');
-    expect(screen.getByText(/new applications are paused/)).toBeInTheDocument();
+    expect(screen.getByText(/new applications are paused/i)).toBeInTheDocument();
     expect(screen.getByText(/stay on My Work/)).toBeInTheDocument();
   });
   it('keeps board and list on the same candidates, filters, and source set', async () => {
@@ -412,7 +412,11 @@ describe('E09 Job pipeline', () => {
     expect(await screen.findByRole('heading', { name: 'No candidates match these filters' })).toBeInTheDocument();
     await waitFor(() => expect(readPipelineSourceSet()?.applicationIds).toEqual([]));
     await u.clear(screen.getByLabelText('Search candidates'));
-    await u.selectOptions(screen.getByLabelText('Blocker filter'), 'blocked');
+    const viewAffected = screen.getByRole('button', { name: 'View affected applications' });
+    viewAffected.focus();
+    await u.keyboard('{Enter}');
+    expect(screen.getByRole('search', { name: 'Filter candidates in this job' })).toHaveFocus();
+    expect(screen.getByLabelText('Next-step filter')).toHaveValue('blocked');
     const blockedTable = screen.getByRole('table', { name: 'HRIS Developer pipeline list' });
     expect(within(blockedTable).getByRole('link', { name: (value) => value === 'Ahmed Embaby' })).toBeInTheDocument();
     expect(within(blockedTable).queryByRole('link', { name: (value) => value === 'Tarek Lotfy' })).not.toBeInTheDocument();
@@ -434,7 +438,8 @@ describe('E09 Job pipeline', () => {
     await waitFor(() => expect(readPipelineSourceSet()).toEqual({
       vacancyId: 'v1', applicationIds: blockedIds, returnHref: '/vacancies/v1?blocked=blocked',
     }));
-    await u.selectOptions(screen.getByLabelText('Blocker filter'), '');
+    await u.click(screen.getByRole('button', { name: 'Clear step filter' }));
+    expect(screen.getByLabelText('Next-step filter')).toHaveValue('');
     await u.selectOptions(screen.getByLabelText('Stage filter'), 'Offer');
     expect(screen.getByTestId('loc').textContent).toBe('/vacancies/v1?filterStage=Offer');
     expect(screen.queryByRole('link', { name: (value) => value === 'Hany Fawzy' })).not.toBeInTheDocument();

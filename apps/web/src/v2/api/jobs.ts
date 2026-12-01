@@ -129,7 +129,7 @@ export interface BoardApplication {
 }
 
 /**
- * The gate blocking this file's next forward move (B5 gates[]), shown as the card badge and counted as "Gate blocked".
+ * The gate blocking this file's next forward move (B5 gates[]), shown as the card badge and counted under "Missing next steps".
  * Not counted: Applied (not worked yet) and Interview before the interview took place (nothing to submit yet).
  * Gate 5 (reject reason) never blocks a forward move.
  */

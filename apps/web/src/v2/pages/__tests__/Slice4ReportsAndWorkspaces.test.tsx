@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -247,8 +247,9 @@ describe('Slice 4 — Monthly Manager Report & Role Workspaces', () => {
     click.mockRestore();
   });
 
-  it('displays vacancy blocker, allows saving a job-wide blocker, and shows application owner column on JobPipelineV2', async () => {
+  it('shows the hiring issue apart from application requirements and can update or resolve it', async () => {
     const user = userEvent.setup();
+    let issue: string | null = 'Awaiting budget sign-off';
     api.getApi.mockImplementation(async (path: string) => {
       if (path.startsWith('/vacancies/vac-1')) {
         return {
@@ -260,8 +261,9 @@ describe('Slice 4 — Monthly Manager Report & Role Workspaces', () => {
           joinedHeadcount: 0,
           branch: { id: 'br-1', name: 'Cairo' },
           assignments: [{ userId: 'u-mgr', isActive: true, assignmentKind: 'PRIMARY', user: { displayName: 'Manager User' } }],
-          blockerReason: 'Awaiting budget sign-off',
-          blockerOwnerName: 'Manager User',
+          blockerReason: issue,
+          blockerOwnerId: issue ? 'u-mgr' : null,
+          blockerOwnerName: issue ? 'Manager User' : null,
         };
       }
       if (path.startsWith('/applications')) {
@@ -280,7 +282,10 @@ describe('Slice 4 — Monthly Manager Report & Role Workspaces', () => {
       }
       return {};
     });
-    api.patchApi.mockResolvedValue({});
+    api.patchApi.mockImplementation(async (_: string, body: { reason: string | null }) => {
+      issue = body.reason;
+      return {};
+    });
 
     render(
       <MemoryRouter initialEntries={['/vacancies/vac-1?view=list']}>
@@ -290,21 +295,38 @@ describe('Slice 4 — Monthly Manager Report & Role Workspaces', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByTestId('job-blocker-banner')).toHaveTextContent('Awaiting budget sign-off');
+    const issuePanel = await screen.findByRole('region', { name: 'Hiring issue' });
+    expect(issuePanel).toHaveTextContent('Awaiting budget sign-off');
+    expect(screen.getByText('Missing next steps').nextElementSibling).toHaveTextContent('0');
     expect(screen.getByRole('columnheader', { name: 'Owner' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Mariam Farag' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Edit blocker/i }));
-    await user.clear(screen.getByLabelText('Job-wide blocker reason'));
-    await user.type(screen.getByLabelText('Job-wide blocker reason'), 'Panel travel postponed');
-    await user.click(screen.getByRole('button', { name: 'Save blocker' }));
+    const edit = within(issuePanel).getByRole('button', { name: 'Edit hiring issue' });
+    await user.click(edit);
+    const reason = within(issuePanel).getByRole('textbox', { name: 'What is delaying hiring?' });
+    expect(reason).toHaveFocus();
+    await user.clear(reason);
+    expect(within(issuePanel).getByRole('button', { name: 'Save hiring issue' })).toBeDisabled();
+    await user.type(reason, 'Panel travel postponed');
+    await user.click(within(issuePanel).getByRole('button', { name: 'Save hiring issue' }));
 
     await waitFor(() =>
       expect(api.patchApi).toHaveBeenCalledWith('/vacancies/vac-1/blocker', {
         reason: 'Panel travel postponed',
         nextAction: null,
         targetDate: null,
+        ownerId: 'u-mgr',
       }),
     );
+    expect(await within(issuePanel).findByText('Panel travel postponed')).toBeInTheDocument();
+    expect(edit).toHaveFocus();
+
+    await user.click(edit);
+    await user.click(within(issuePanel).getByRole('button', { name: 'Mark resolved' }));
+    expect(await within(issuePanel).findByRole('button', { name: 'Record a hiring issue' })).toBeInTheDocument();
+    expect(within(issuePanel).getByRole('status')).toHaveTextContent('Hiring issue resolved.');
+    expect(api.patchApi).toHaveBeenLastCalledWith('/vacancies/vac-1/blocker', {
+      reason: null, nextAction: null, targetDate: null,
+    });
   });
 });
