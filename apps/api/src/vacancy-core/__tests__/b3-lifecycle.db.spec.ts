@@ -238,6 +238,9 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     expect(await code(service.holdVacancy(job.id, ORG, 'Budget review', as(ids.owner!), { holdUntil: '01/02/2031' }))).toBe('VALIDATION_ERROR');
     const held = await service.holdVacancy(job.id, ORG, 'other', as(ids.owner!), { note: 'Clinic renovation', holdUntil: '2031-02-01' });
     expect(held.status).toBe('On Hold');
+    expect(typeof held.heldAt).toBe('string');
+    const heldQueue = await service.getWorkQueue(ORG, { pageSize: 100 } as never);
+    expect(heldQueue.data.find((j) => j.id === job.id)?.heldAt).toBe(held.heldAt);
     expect((await prisma.vacancy.findUniqueOrThrow({ where: { id: job.id } })).holdUntil?.toISOString().slice(0, 10)).toBe('2031-02-01');
     const history = await service.getVacancyStatusHistory(ORG, job.id, as(ids.owner!));
     expect(history.at(-1)).toMatchObject({ toStatus: 'On Hold', reason: 'Other: Clinic renovation' });
@@ -248,7 +251,9 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     try {
       expect(await code(service.closeVacancy(job.id, ORG, 'Budget withdrawn', as(ids.owner!)))).toBe('REASON_NOT_IN_LIST');
     } finally { await prisma.masterDataValue.update({ where: { id: md.id }, data: { status: 'Active' } }); }
-    expect((await service.reopenVacancy(job.id, ORG, 'renovation done', as(ids.owner!))).status).toBe('Open');
+    const reopened = await service.reopenVacancy(job.id, ORG, 'renovation done', as(ids.owner!));
+    expect(reopened.status).toBe('Open');
+    expect(reopened.heldAt).toBeNull();
     expect((await prisma.vacancy.findUniqueOrThrow({ where: { id: job.id } })).holdUntil).toBeNull();
     expect((await service.closeVacancy(job.id, ORG, 'Position no longer needed', as(ids.owner!))).status).toBe('Closed');
   });

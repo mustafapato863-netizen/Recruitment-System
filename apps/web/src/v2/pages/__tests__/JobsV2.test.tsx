@@ -105,6 +105,39 @@ describe('E08 Open jobs', () => {
     expect(container.textContent).not.toMatch(PAY);
     expect(await axeViolations(container)).toEqual([]);
   });
+  it('quick status pills switch to On hold showing live timer and reactivate via Play back to Open jobs', async () => {
+    const u = userEvent.setup();
+    const heldAt = new Date(Date.now() - 125_000).toISOString();
+    const mineWithTimer = structuredClone(fx.workQueueMine);
+    const heldRow = mineWithTimer.data.find((j) => j.id === 'v5');
+    if (heldRow && !('redacted' in heldRow)) Object.assign(heldRow, { heldAt });
+    const reopenedMine = structuredClone(mineWithTimer);
+    const r5 = reopenedMine.data.find((j) => j.id === 'v5');
+    if (r5 && !('redacted' in r5)) Object.assign(r5, { status: 'Open', heldAt: null, holdUntil: null });
+    serve({ '/vacancies/work-queue?mine=true': mineWithTimer, '/vacancies/v5/status-history': fx.statusHistory });
+    api.postApi.mockImplementation(async (path: string) => {
+      if (path === '/vacancies/v5/reopen') {
+        serve({ '/vacancies/work-queue?mine=true': reopenedMine, '/vacancies/v5/status-history': fx.statusHistory });
+        return { ...fx.jobDetail('Open'), id: 'v5' };
+      }
+      return fx.jobDetail('On Hold');
+    });
+    renderAt('/vacancies');
+    await screen.findByRole('list', { name: 'My jobs' });
+    await u.click(screen.getByRole('button', { name: /On hold\s*1/i }));
+    const cards = within(await screen.findByRole('list', { name: 'My jobs' })).getAllByRole('article');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toHaveTextContent(/Medical Coder/);
+    expect(cards[0]).toHaveTextContent(/Paused · 2m/);
+    await u.click(within(cards[0]).getByRole('button', { name: 'Reactivate Medical Coder' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Reopen or close this job' });
+    await u.type(within(dlg).getByLabelText(/^Reason/), 'Budget cleared');
+    await u.click(within(dlg).getByRole('button', { name: 'Reopen job' }));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/vacancies/v5/reopen', { reason: 'Budget cleared' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByText(/Medical Coder reactivated/)).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'My jobs' })).getAllByRole('article')).toHaveLength(5);
+  });
   it('keeps the same jobs in the list', async () => {
     const u = userEvent.setup();
     renderAt('/vacancies');
@@ -348,10 +381,12 @@ describe('E09 Job pipeline', () => {
     renderAt('/vacancies/nope');
     expect(await screen.findByText('Job not found')).toBeInTheDocument();
   });
-  it('held job: Reopen in the header, Import CVs disabled with the reason, cards still movable', async () => {
-    serve({ '/vacancies/v1': fx.jobDetail('On Hold') });
+  it('held job: Reactivate icon and live timer in the header, Import CVs disabled with the reason, cards still movable', async () => {
+    const heldAt = new Date(Date.now() - 125_000).toISOString();
+    serve({ '/vacancies/v1': { ...fx.jobDetail('On Hold'), heldAt } });
     renderAt('/vacancies/v1');
-    expect(await screen.findByRole('button', { name: 'Reopen job' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Reactivate vacancy' })).toBeInTheDocument();
+    expect(screen.getByText(/Paused · 2m/)).toBeInTheDocument();
     const imp = screen.getByRole('button', { name: 'Import CVs' });
     expect(imp).toBeDisabled();
     expect(imp).toHaveAccessibleDescription('A held job takes no new applications.');
@@ -481,7 +516,7 @@ describe('E12 Hold / Reopen / Close (B3 reason lists + holdUntil)', () => {
     const u = userEvent.setup();
     api.postApi.mockResolvedValue(fx.jobDetail('On Hold'));
     renderAt('/vacancies/v1');
-    await u.click(await screen.findByRole('button', { name: 'Hold job' }));
+    await u.click(await screen.findByRole('button', { name: 'Pause vacancy' }));
     const d = await screen.findByRole('dialog', { name: 'Hold or close this job' });
     expect(screen.getByTestId('loc')).toHaveTextContent('/vacancies/v1?drawer=status');
     expect(d.querySelectorAll('.rf2-btn--primary')).toHaveLength(1);

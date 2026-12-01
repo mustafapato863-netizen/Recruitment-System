@@ -22,7 +22,7 @@ type Errs = { reason?: string; note?: string; holdUntil?: string; form?: string 
  * Hold and close reasons come only from master data ('hold-reasons' / 'close-reasons', active values); "Other" needs a note.
  * Hold takes an optional "Hold until" (a future Cairo day). Reopen takes a free-text reason.
  */
-export function JobStatusDrawer({ job, initial, onClose, onDone }: { job: JobDetail; initial?: JobAction; onClose: () => void; onDone: () => void }) {
+export function JobStatusDrawer({ job, initial, onClose, onDone }: { job: JobDetail; initial?: JobAction; onClose: () => void; onDone: (action?: JobAction) => void }) {
   const allowed = jobActions(job.status);
   const [action, setAction] = useState<JobAction | null>(initial && allowed.includes(initial) ? initial : allowed[0] ?? null);
   const [lists, setLists] = useState<Partial<Record<'hold' | 'close', string[] | 'error'>>>({});
@@ -62,7 +62,7 @@ export function JobStatusDrawer({ job, initial, onClose, onDone }: { job: JobDet
     setBusy(true);
     try {
       await changeJobStatus(job.id, action, action === 'reopen' ? { reason: note } : { reason, note, ...(action === 'hold' && holdUntil ? { holdUntil } : {}) });
-      onDone();
+      onDone(action);
     } catch (e) {
       const d = jobErrorFromError(e);
       if (d?.code === 'REASON_NOT_IN_LIST') { setErr({ reason: d.message }); setReason(''); setReload((n) => n + 1); }

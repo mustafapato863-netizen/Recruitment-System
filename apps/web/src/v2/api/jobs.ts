@@ -61,6 +61,8 @@ export interface JobWorkQueueItem {
   department?: string | null;
   /** B3: optional hold-until date (data only; nothing auto-reopens). */
   holdUntil?: string | null;
+  /** Latest timestamp when the vacancy entered On Hold (ISO-8601), null unless On Hold. */
+  heldAt?: string | null;
 }
 
 /** The subset of Vacancy (contracts + B3/B4 additions) the v2 screens read. */
@@ -92,6 +94,7 @@ export interface JobDetail {
   assignments?: Array<{ userId: string; assignmentKind?: 'PRIMARY' | 'SUPPORT'; isActive: boolean; user?: { id: string; displayName: string } }>;
   targetChip?: TargetChip;
   holdUntil?: string | null;
+  heldAt?: string | null;
 }
 
 /** = vacancyStatusHistory select in getVacancyStatusHistory (B3). */
@@ -202,7 +205,7 @@ export function cardFileHref(app: Pick<BoardApplication, 'id' | 'stage' | 'gates
 export interface MyJobRow {
   id: string; code: string; title: string; status: JobStatus;
   site: string | null; siteId: string | null; department: string | null; ownerName: string | null;
-  seats: { filled: number; target: number }; dueDate: string | null; holdUntil: string | null;
+  seats: { filled: number; target: number }; dueDate: string | null; holdUntil: string | null; heldAt?: string | null;
   pipelineCounts: Record<string, number>; active: number;
   /** Files that need a recruiter step. Separate from `active`, which is the open-stage total. */
   needsAction?: number;
@@ -210,7 +213,7 @@ export interface MyJobRow {
   attention?: string | null;
 }
 /** `full`: the server sent the whole job (#23 603d44d: a manager sees their reports' jobs), so it links to the board. */
-export interface OtherJobRow { id: string; title: string; site: string | null; seats: { filled: number; target: number }; full?: boolean; ownerName?: string | null; status?: JobStatus; department?: string | null; active?: number; dueDate?: string | null }
+export interface OtherJobRow { id: string; title: string; site: string | null; seats: { filled: number; target: number }; full?: boolean; ownerName?: string | null; status?: JobStatus; department?: string | null; active?: number; dueDate?: string | null; heldAt?: string | null }
 export interface OpenJobs { mine: MyJobRow[]; others: OtherJobRow[]; othersError?: string | null }
 
 const ACTIVE_STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire'];
@@ -237,7 +240,7 @@ export async function fetchOpenJobs(): Promise<OpenJobs> {
     mine.push({
       id: raw.id, code: raw.code, title: raw.title, status: raw.status,
       site: raw.branch?.name ?? null, siteId: raw.branch?.id ?? null, department: raw.department ?? null, ownerName: raw.owner?.displayName ?? null,
-      seats: { filled: raw.headcount.joined, target: raw.headcount.approved }, dueDate: raw.dueDate ?? null, holdUntil: raw.holdUntil ?? null,
+      seats: { filled: raw.headcount.joined, target: raw.headcount.approved }, dueDate: raw.dueDate ?? null, holdUntil: raw.holdUntil ?? null, heldAt: raw.heldAt ?? null,
       pipelineCounts: counts, active: ACTIVE_STAGES.reduce((n, s) => n + (counts[s] ?? 0), 0),
       needsAction: raw.needsActionCount ?? 0,
       attention: raw.health?.reason ?? null,
@@ -247,7 +250,7 @@ export async function fetchOpenJobs(): Promise<OpenJobs> {
   const others: OtherJobRow[] = stripPay(allData ?? []).filter((raw) => !mineIds.has(raw.id)).map((raw) => (isRedactedJob(raw)
     ? { id: raw.id, title: raw.title, site: raw.site?.name ?? null, seats: raw.seats }
     : { id: raw.id, title: raw.title, site: raw.branch?.name ?? null, seats: { filled: raw.headcount.joined, target: raw.headcount.approved }, full: true, ownerName: raw.owner?.displayName ?? null,
-      status: raw.status, department: raw.department ?? null, active: raw.pipelineCounts ? ACTIVE_STAGES.reduce((n, stage) => n + (raw.pipelineCounts[stage] ?? 0), 0) : undefined, dueDate: raw.dueDate ?? null }));
+      status: raw.status, department: raw.department ?? null, active: raw.pipelineCounts ? ACTIVE_STAGES.reduce((n, stage) => n + (raw.pipelineCounts[stage] ?? 0), 0) : undefined, dueDate: raw.dueDate ?? null, heldAt: raw.heldAt ?? null }));
   mine.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.title.localeCompare(b.title));
   return othersError ? { mine, others, othersError } : { mine, others };
 }
@@ -431,6 +434,37 @@ export function jobActions(status: JobStatus): JobAction[] {
 
 /** Today in Cairo as YYYY-MM-DD (holdUntil must be after it). */
 export const cairoToday = (now: Date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+
+/** Format elapsed time since a job was paused (`heldAt`) for live timer badges. */
+export function formatHoldDuration(heldAt: string | null | undefined, nowMs: number = Date.now()): string | null {
+  if (!heldAt) return null;
+  const startedMs = Date.parse(heldAt);
+  if (!Number.isFinite(startedMs)) return null;
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startedMs) / 1000));
+  if (totalSeconds < 3600) {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${mins}m ${String(secs).padStart(2, '0')}s`;
+  }
+  const totalHours = Math.floor(totalSeconds / 3600);
+  if (totalHours < 24) {
+    const mins = Math.floor((totalSeconds % 3600) / 60);
+    return `${totalHours}h ${String(mins).padStart(2, '0')}m`;
+  }
+  const days = Math.floor(totalHours / 24);
+  const hrs = totalHours % 24;
+  return `${days}d ${hrs}h`;
+}
+
+export function holdTickIntervalMs(heldAt: string | null | undefined, nowMs: number = Date.now()): number | null {
+  if (!heldAt) return null;
+  const startedMs = Date.parse(heldAt);
+  if (!Number.isFinite(startedMs)) return null;
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startedMs) / 1000));
+  if (totalSeconds < 3600) return 1000;
+  if (totalSeconds < 86400) return 30_000;
+  return 60_000;
+}
 
 // ── Error codes ──────────────────────────────────────────────────────────────
 /** Domain code from the API (B3/B5/B6 codes reach the client). No message matching. */

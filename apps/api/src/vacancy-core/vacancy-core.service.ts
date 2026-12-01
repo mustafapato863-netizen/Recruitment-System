@@ -484,6 +484,7 @@ export class VacancyCoreService {
           },
           applications: { select: { stage: true, updatedAt: true } },
           vacancyRequest: { select: { targetFillDate: true } },
+          statusHistory: { where: { toStatus: 'On Hold' }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
         },
       }),
     ]);
@@ -549,6 +550,9 @@ export class VacancyCoreService {
         dueDate: (vacancy.vacancyRequest?.targetFillDate ?? vacancy.targetStartDate)?.toISOString().slice(0, 10) ?? null,
         department: vacancy.department ?? null,
         holdUntil: vacancy.holdUntil ? vacancy.holdUntil.toISOString().slice(0, 10) : null,
+        heldAt: vacancy.status === 'On Hold'
+          ? (vacancy.statusHistory?.[0]?.createdAt.toISOString() ?? vacancy.updatedAt.toISOString())
+          : null,
       };
     });
 

@@ -448,10 +448,10 @@
 }
 [data-ui='v2'] .rf2-pipeline .rf2-jobhead__stats > div {
   display: flex; flex-direction: column; align-items: stretch; gap: var(--rf2-space-0-5); min-width: 0;
-  padding: var(--rf2-space-1-5); border: 1px solid var(--rf2-divider); border-radius: var(--rf2-radius-control);
-  background: var(--rf2-neutral-tint);
+  padding: var(--rf2-space-1-5); border: 0; border-radius: var(--rf2-radius-control);
+  background: var(--rf2-neutral-tint); box-shadow: var(--rf2-depth-nested);
 }
-[data-ui='v2'] .rf2-pipeline .rf2-jobhead__stats > div[data-attention] { background: var(--rf2-warning-tint); border-color: var(--rf2-warning-border); }
+[data-ui='v2'] .rf2-pipeline .rf2-jobhead__stats > div[data-attention] { background: var(--rf2-warning-tint); }
 [data-ui='v2'] .rf2-pipeline .rf2-jobhead__stats dt {
   display: flex; align-items: flex-start; gap: var(--rf2-space-0-5); color: var(--rf2-ink-2);
   font-size: var(--rf2-text-label); font-weight: 600; line-height: var(--rf2-leading-label);
@@ -475,9 +475,10 @@
 [data-ui='v2'] .rf2-pipeline .rf2-jobhead__note svg { flex: none; }
 [data-ui='v2'] .rf2-jobissue {
   display: grid; gap: var(--rf2-space-1-5); min-width: 0; padding: var(--rf2-space-1-5);
-  border: 1px solid var(--rf2-divider); border-radius: var(--rf2-radius-control);
+  border: 0; border-radius: var(--rf2-radius-control); background: var(--rf2-neutral-tint);
+  box-shadow: var(--rf2-depth-nested);
 }
-[data-ui='v2'] .rf2-jobissue[data-attention] { background: var(--rf2-warning-tint); border-color: var(--rf2-warning-border); }
+[data-ui='v2'] .rf2-jobissue[data-attention] { background: var(--rf2-warning-tint); }
 [data-ui='v2'] .rf2-jobissue__header {
   display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--rf2-space-1); min-width: 0;
 }
@@ -1350,3 +1351,132 @@
 [data-ui='v2'] .rf2-jcard,
 [data-ui='v2'] .rf2-open__kpi,
 [data-ui='v2'] .rf2-sugg__card { border: 0; outline: none; box-shadow: none; }
+
+/* Pause / Play status icon buttons & live hold timer */
+[data-ui='v2'] .rf2-jobstatus-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: var(--rf2-depth-nested);
+  transition: transform 0.14s ease, filter 0.14s ease, background-color 0.14s ease;
+}
+[data-ui='v2'] .rf2-jobstatus-icon svg { width: 16px; height: 16px; }
+[data-ui='v2'] .rf2-jobstatus-icon--pause {
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning-ink, var(--rf2-warning));
+}
+[data-ui='v2'] .rf2-jobstatus-icon--play {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success-ink, var(--rf2-success));
+}
+[data-ui='v2'] .rf2-jobstatus-icon:hover { filter: brightness(0.96); transform: translateY(-1px); }
+[data-ui='v2'] .rf2-jobstatus-icon:focus-visible {
+  outline: var(--rf2-focus-width) solid var(--rf2-focus-color);
+  outline-offset: var(--rf2-focus-offset);
+}
+
+[data-ui='v2'] .rf2-hold-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning-ink, var(--rf2-warning));
+  font-size: var(--rf2-text-caption);
+  font-weight: 700;
+  line-height: var(--rf2-leading-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-ui='v2'] .rf2-hold-timer svg { width: 13px; height: 13px; flex: none; }
+
+[data-ui='v2'] .rf2-jcard__hold-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rf2-space-1);
+}
+[data-ui='v2'] .rf2-jcard__hold-row .rf2-jcard__hold { margin: 0; }
+[data-ui='v2'] .rf2-jtable__status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* Quick status filter pills & pause/play notice in Open jobs */
+[data-ui='v2'] .rf2-open__status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rf2-space-1);
+}
+[data-ui='v2'] .rf2-open__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rf2-card);
+  color: var(--rf2-ink-2);
+  font: inherit;
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--rf2-depth-nested);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+[data-ui='v2'] .rf2-open__pill:hover { color: var(--rf2-ink); background: var(--rf2-neutral-tint); }
+[data-ui='v2'] .rf2-open__pill:focus-visible {
+  outline: var(--rf2-focus-width) solid var(--rf2-focus-color);
+  outline-offset: var(--rf2-focus-offset);
+}
+[data-ui='v2'] .rf2-open__pill-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-ink);
+  font-size: var(--rf2-text-caption);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+[data-ui='v2'] .rf2-open__pill[aria-pressed='true'] {
+  background: var(--rf2-action);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-open__pill[aria-pressed='true'] .rf2-open__pill-count {
+  background: color-mix(in srgb, var(--rf2-on-action) 22%, transparent);
+  color: var(--rf2-on-action);
+}
+
+[data-ui='v2'] .rf2-open__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1) var(--rf2-space-2);
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-card);
+  box-shadow: var(--rf2-depth-nested);
+}
+[data-ui='v2'] .rf2-open__notice p { margin: 0; font-size: var(--rf2-text-label); color: var(--rf2-ink-2); }
+[data-ui='v2'] .rf2-open__notice strong { color: var(--rf2-ink); }
+[data-ui='v2'] .rf2-open__notice-act { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rf2-space-1); }
+
+@media (max-width: 767px), (pointer: coarse) {
+  [data-ui='v2'] .rf2-jobstatus-icon { width: 44px; height: 44px; }
+  [data-ui='v2'] .rf2-open__pill { min-height: 44px; }
+}

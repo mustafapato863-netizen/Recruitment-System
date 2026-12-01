@@ -16,6 +16,8 @@ import {
   Lock,
   MapPin,
   Megaphone,
+  Pause,
+  Play,
   RotateCw,
   Search,
   Stethoscope,
@@ -26,9 +28,11 @@ import {
 import { OverflowMenu } from '../../components/ui/OverflowMenu';
 import { useAuth } from '../../auth/AuthContext';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, type StatusTone, WorkspaceHeaderV2 } from '../../components/v2';
-import { fetchOpenJobs, type JobStatus, type MyJobRow, type OpenJobs, type OtherJobRow } from '../api/jobs';
+import { fetchOpenJobs, jobActions, type JobDetail, type JobStatus, type MyJobRow, type OpenJobs, type OtherJobRow } from '../api/jobs';
 import { useCachedResource } from '../api/useCachedResource';
+import { HoldDurationBadge } from '../components/HoldDurationBadge';
 import { JdReviewDrawer } from '../drawers/JdReviewDrawer';
+import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
 import { withReturnTo } from '../returnTarget';
 import { getInitials } from '../userIdentity';
 import './jobs.css';
@@ -80,11 +84,29 @@ function getJobDisplayMeta(title: string, index: number): { tone: JobTone; Icon:
   return { tone: tones[index % tones.length], Icon };
 }
 
+function myJobToDetail(j: MyJobRow): JobDetail {
+  return {
+    id: j.id,
+    vacancyCode: j.code,
+    status: j.status,
+    title: j.title,
+    branch: j.site ? { id: j.siteId ?? '', name: j.site } : null,
+    department: j.department,
+    approvedHeadcount: j.seats.target,
+    joinedHeadcount: j.seats.filled,
+    targetStartDate: j.dueDate,
+    holdUntil: j.holdUntil,
+    heldAt: j.heldAt ?? null,
+  };
+}
+
 /** E08 Open jobs (Employee seat). */
 export function OpenJobsV2() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
+  const [statusEdit, setStatusEdit] = useState<{ job: MyJobRow; action: 'hold' | 'reopen' } | null>(null);
+  const [statusBanner, setStatusBanner] = useState<{ tone: 'pause' | 'play'; title: string; message: string } | null>(null);
   const calibrationId = searchParams.get('calibrate');
   const setJdJob = (job: { id: string } | null) => {
     const next = new URLSearchParams(searchParams);
@@ -140,6 +162,17 @@ export function OpenJobsV2() {
   }, [state, q, filter, site, dept]);
 
   const totalOpenJobs = state.kind === 'ready' ? state.data.mine.filter(job => FILTERS.open.match(job.status)).length : 0;
+  const statusCounts = useMemo<Record<Filter, number>>(() => {
+    if (state.kind !== 'ready') return { open: 0, hold: 0, done: 0, all: 0 };
+    const mine = state.data.mine;
+    return {
+      open: mine.filter((j) => FILTERS.open.match(j.status)).length,
+      hold: mine.filter((j) => FILTERS.hold.match(j.status)).length,
+      done: mine.filter((j) => FILTERS.done.match(j.status)).length,
+      all: mine.length,
+    };
+  }, [state]);
+  const canToggleStatus = !(user?.roles ?? []).some((r) => r.code === 'ADMINISTRATOR' || r.code === 'SYSADMINISTRATOR');
   const pipelineTotals = useMemo(() => {
     if (state.kind !== 'ready') return { applicants: 0, interviews: 0, offers: 0 };
     return state.data.mine.filter(job => FILTERS.open.match(job.status)).reduce((acc, job) => {
@@ -228,6 +261,21 @@ export function OpenJobsV2() {
             </div>
           </div>
 
+          <div className="rf2-open__status-pills" role="group" aria-label="Quick status filters">
+            {(Object.keys(FILTERS) as Filter[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                className="rf2-open__pill"
+                aria-pressed={filter === k}
+                onClick={() => writeQuery({ filter: k })}
+              >
+                <span>{FILTERS[k].label}</span>
+                <span className="rf2-open__pill-count">{statusCounts[k]}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="rf2-jobs__filters" role="search">
             <div className="rf2-jobs__fields">
               <InputV2 label="Search my jobs" fieldClassName="rf2-jobs__search rf2-sr-label" placeholder="Search my jobs..." leadingIcon={<Search />} value={q} onChange={(e) => writeQuery({ q: e.target.value })} />
@@ -260,6 +308,20 @@ export function OpenJobsV2() {
             </div>
           </div>
 
+          {statusBanner ? (
+            <div className="rf2-open__notice" role="status">
+              <p>
+                <strong>{statusBanner.title}</strong> · {statusBanner.message}
+              </p>
+              <div className="rf2-open__notice-act">
+                {statusBanner.tone === 'pause' && filter !== 'hold' ? (
+                  <ButtonV2 kind="secondary" size="sm" onClick={() => writeQuery({ filter: 'hold' })}>View on hold</ButtonV2>
+                ) : null}
+                <ButtonV2 kind="tertiary" size="sm" onClick={() => setStatusBanner(null)} aria-label="Dismiss status message">Dismiss</ButtonV2>
+              </div>
+            </div>
+          ) : null}
+
           <section className={view === 'list' && rows.length > 0 ? 'rf2-panel' : undefined} aria-labelledby="my-jobs-h">
             <h2 id="my-jobs-h" className="rf2-sr-only">My jobs</h2>
             {rows.length === 0 ? (
@@ -271,7 +333,23 @@ export function OpenJobsV2() {
                 />
                 <span className="rf2-open__empty-dismiss" aria-hidden="true"><X /></span>
               </div>
-            ) : view === 'cards' ? <JobCards rows={rows} returnTo={activeFilterReturn} onCalibrateJd={setJdJob} /> : <div className="rf2-jscroll"><JobsTable rows={rows} returnTo={activeFilterReturn} onCalibrateJd={setJdJob} /></div>}
+            ) : view === 'cards' ? (
+              <JobCards
+                rows={rows}
+                returnTo={activeFilterReturn}
+                onCalibrateJd={setJdJob}
+                onStatusChange={canToggleStatus ? (job, action) => setStatusEdit({ job, action }) : undefined}
+              />
+            ) : (
+              <div className="rf2-jscroll">
+                <JobsTable
+                  rows={rows}
+                  returnTo={activeFilterReturn}
+                  onCalibrateJd={setJdJob}
+                  onStatusChange={canToggleStatus ? (job, action) => setStatusEdit({ job, action }) : undefined}
+                />
+              </div>
+            )}
           </section>
 
           {state.data.othersError ? (
@@ -311,6 +389,24 @@ export function OpenJobsV2() {
         </>
       ) : null}
 
+      {statusEdit ? (
+        <JobStatusDrawer
+          job={myJobToDetail(statusEdit.job)}
+          initial={statusEdit.action}
+          onClose={() => setStatusEdit(null)}
+          onDone={(doneAction) => {
+            const title = statusEdit.job.title;
+            setStatusEdit(null);
+            if (doneAction === 'reopen') {
+              writeQuery({ filter: 'open' });
+              setStatusBanner({ tone: 'play', title: `${title} reactivated`, message: 'Now listed in Open jobs and accepting candidates.' });
+            } else if (doneAction === 'hold') {
+              setStatusBanner({ tone: 'pause', title: `${title} paused`, message: 'Hold timer started. Switch to On hold to watch the timer or press Play to reactivate.' });
+            }
+            setAttempt((n) => n + 1);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -343,12 +439,15 @@ function jobMark(title: string, department: string | null): LucideIcon {
   return Briefcase;
 }
 
-function JobCards({ rows, returnTo, onCalibrateJd }: { rows: MyJobRow[]; returnTo: string | null; onCalibrateJd?: (job: { id: string; title: string }) => void }) {
+function JobCards({ rows, returnTo, onCalibrateJd, onStatusChange }: { rows: MyJobRow[]; returnTo: string | null; onCalibrateJd?: (job: { id: string; title: string }) => void; onStatusChange?: (job: MyJobRow, action: 'hold' | 'reopen') => void }) {
   return (
     <ul className="rf2-jcards" aria-labelledby="my-jobs-h">
       {rows.map((j) => {
         const Mark = jobMark(j.title, j.department);
         const filled = j.seats.target > 0 ? Math.min(100, Math.round((j.seats.filled / j.seats.target) * 100)) : 0;
+        const allowed = jobActions(j.status);
+        const canReopen = Boolean(onStatusChange && allowed.includes('reopen'));
+        const canHold = Boolean(onStatusChange && allowed.includes('hold'));
         return (
           <li key={j.id}>
             <article className="rf2-jcard" data-tone={STATUS_TONE[j.status]} aria-labelledby={`job-${j.id}-title`}>
@@ -362,7 +461,12 @@ function JobCards({ rows, returnTo, onCalibrateJd }: { rows: MyJobRow[]; returnT
                 <span><MapPin aria-hidden="true" /> {j.site ?? 'Site not set'}</span>
                 {j.dueDate ? <span>Due {formatDay(j.dueDate)}</span> : null}
               </p>
-              {j.status === 'On Hold' && j.holdUntil ? <p className="rf2-jcard__hold">Hold until {formatDay(`${j.holdUntil}T12:00:00Z`)}</p> : null}
+              {j.status === 'On Hold' && (j.heldAt || j.holdUntil) ? (
+                <div className="rf2-jcard__hold-row">
+                  <HoldDurationBadge heldAt={j.heldAt} />
+                  {j.holdUntil ? <p className="rf2-jcard__hold">Until {formatDay(`${j.holdUntil}T12:00:00Z`)}</p> : null}
+                </div>
+              ) : null}
               <div className="rf2-jcard__metrics">
                 <div className="rf2-jcard__metric">
                   <p className="rf2-jcard__k"><Users aria-hidden="true" /> Applicants</p>
@@ -385,8 +489,29 @@ function JobCards({ rows, returnTo, onCalibrateJd }: { rows: MyJobRow[]; returnT
                   <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={pipelineHref(j.id, returnTo)} aria-label={`Open pipeline: ${j.title}`}>
                     Open pipeline <ArrowRight aria-hidden="true" />
                   </Link>
-                  {(j.status === 'Open' || j.status === 'Partially Filled' || onCalibrateJd) ? (
+                  {(j.status === 'Open' || j.status === 'Partially Filled' || canHold || canReopen || onCalibrateJd) ? (
                     <div className="rf2-jcard__secondary">
+                      {canReopen ? (
+                        <button
+                          type="button"
+                          className="rf2-jobstatus-icon rf2-jobstatus-icon--play"
+                          onClick={() => onStatusChange?.(j, 'reopen')}
+                          aria-label={`Reactivate ${j.title}`}
+                          title={`Reactivate ${j.title}`}
+                        >
+                          <Play aria-hidden="true" />
+                        </button>
+                      ) : canHold ? (
+                        <button
+                          type="button"
+                          className="rf2-jobstatus-icon rf2-jobstatus-icon--pause"
+                          onClick={() => onStatusChange?.(j, 'hold')}
+                          aria-label={`Pause ${j.title}`}
+                          title={`Pause ${j.title}`}
+                        >
+                          <Pause aria-hidden="true" />
+                        </button>
+                      ) : null}
                       {j.status === 'Open' || j.status === 'Partially Filled' ? (
                         <Link
                           className="rf2-btn rf2-btn--secondary rf2-btn--md"
@@ -622,13 +747,16 @@ function OtherTable({ rows, returnTo }: { rows: OtherJobRow[]; returnTo: string 
   );
 }
 
-function JobsTable({ rows, returnTo, onCalibrateJd }: { rows: MyJobRow[]; returnTo: string | null; onCalibrateJd?: (job: { id: string; title: string }) => void }) {
+function JobsTable({ rows, returnTo, onCalibrateJd, onStatusChange }: { rows: MyJobRow[]; returnTo: string | null; onCalibrateJd?: (job: { id: string; title: string }) => void; onStatusChange?: (job: MyJobRow, action: 'hold' | 'reopen') => void }) {
   return (
     <table className="rf2-jtable rf2-jtable--mine" aria-labelledby="my-jobs-h">
       <thead><tr><th scope="col">Job</th><th scope="col">Site</th><th scope="col">Seats</th><th scope="col">Due</th><th scope="col">Pipeline</th><th scope="col">Status</th><th scope="col"><span className="rf2-sr-only">Action</span></th></tr></thead>
       <tbody>
         {rows.map((j, i) => {
           const stages = stageLine(j.pipelineCounts);
+          const allowed = jobActions(j.status);
+          const canReopen = Boolean(onStatusChange && allowed.includes('reopen'));
+          const canHold = Boolean(onStatusChange && allowed.includes('hold'));
           return (
           <tr key={j.id}>
             <td>
@@ -646,8 +774,34 @@ function JobsTable({ rows, returnTo, onCalibrateJd }: { rows: MyJobRow[]; return
               {stages ? <p className="rf2-jtable__sub" aria-hidden="true">{stages}</p> : null}
               <span className="rf2-sr-only">: {stageTitle(j.pipelineCounts)}</span>
             </td>
-            <td data-label="Status"><StatusChip tone={STATUS_TONE[j.status]} label={STATUS_LABEL[j.status]} /></td>
+            <td data-label="Status">
+              <div className="rf2-jtable__status-stack">
+                <StatusChip tone={STATUS_TONE[j.status]} label={STATUS_LABEL[j.status]} />
+                {j.status === 'On Hold' ? <HoldDurationBadge heldAt={j.heldAt} /> : null}
+              </div>
+            </td>
             <td className="rf2-jtable__act">
+              {canReopen ? (
+                <button
+                  type="button"
+                  className="rf2-jobstatus-icon rf2-jobstatus-icon--play"
+                  onClick={() => onStatusChange?.(j, 'reopen')}
+                  aria-label={`Reactivate ${j.title}`}
+                  title={`Reactivate ${j.title}`}
+                >
+                  <Play aria-hidden="true" />
+                </button>
+              ) : canHold ? (
+                <button
+                  type="button"
+                  className="rf2-jobstatus-icon rf2-jobstatus-icon--pause"
+                  onClick={() => onStatusChange?.(j, 'hold')}
+                  aria-label={`Pause ${j.title}`}
+                  title={`Pause ${j.title}`}
+                >
+                  <Pause aria-hidden="true" />
+                </button>
+              ) : null}
               {j.status === 'Open' || j.status === 'Partially Filled' ? (
                 <Link
                   className="rf2-btn rf2-btn--secondary rf2-btn--md"

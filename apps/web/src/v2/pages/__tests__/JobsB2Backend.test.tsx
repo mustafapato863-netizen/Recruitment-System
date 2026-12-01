@@ -46,22 +46,22 @@ describe('#23 NEW-3 JOB_NOT_OWNED: hold/reopen/close only for the owner or the o
     expect(canChangeJobStatus(job, { id: 'u-other' }, [])).toBe(false);
     expect(canChangeJobStatus(job, { id: 'u-mariam', isAdmin: true }, null)).toBe(false);
   });
-  it('a skip-level manager sees the board without Hold job, and ?drawer=status opens nothing', async () => {
+  it('a skip-level manager sees the board without Pause/Play, and ?drawer=status opens nothing', async () => {
     who.user = { id: 'u-hala', displayName: 'Hala Mostafa', roles: [{ code: 'HIRING_MANAGER' }] };
     serve({ '/users/assignable': [{ id: 'u-karim', displayName: 'Karim', managerId: 'u-hala' }, { id: 'u-mariam', displayName: 'Mariam', managerId: 'u-karim' }] });
     renderAt('/vacancies/v1?drawer=status');
     expect(await screen.findByRole('heading', { name: /HRIS Developer/ })).toBeInTheDocument();
     await waitFor(() => expect(api.getApi).toHaveBeenCalledWith('/users/assignable'));
-    expect(screen.queryByRole('button', { name: /Hold job|Reopen job/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Pause vacancy|Reactivate vacancy/ })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
-  it('the owner\'s manager gets Hold job; a 403 JOB_NOT_OWNED still says who may do it', async () => {
+  it('the owner\'s manager gets Pause vacancy; a 403 JOB_NOT_OWNED still says who may do it', async () => {
     const u = userEvent.setup();
     who.user = { id: 'u-karim', displayName: 'Karim Hassan', roles: [{ code: 'HIRING_MANAGER' }] };
     serve({ '/users/assignable': [{ id: 'u-mariam', displayName: 'Mariam', managerId: 'u-karim' }] });
     api.postApi.mockRejectedValue(new ApiError(403, 'Access denied: you do not have permission to perform this action.', { statusCode: 403, code: 'JOB_NOT_OWNED', message: 'Access denied: you do not have permission to perform this action.' }, { code: 'JOB_NOT_OWNED' }));
     renderAt('/vacancies/v1');
-    await u.click(await screen.findByRole('button', { name: 'Hold job' }));
+    await u.click(await screen.findByRole('button', { name: 'Pause vacancy' }));
     const d = await screen.findByRole('dialog');
     await waitFor(() => expect(within(d).getByRole('option', { name: 'Budget review' })).toBeInTheDocument());
     await u.selectOptions(within(d).getByLabelText(/^Reason/), 'Budget review');
@@ -72,7 +72,7 @@ describe('#23 NEW-3 JOB_NOT_OWNED: hold/reopen/close only for the owner or the o
     const u = userEvent.setup();
     api.postApi.mockRejectedValue(new ApiError(400, 'x', { statusCode: 400, code: 'VALIDATION_ERROR', message: 'Please correct the highlighted fields.', field: 'note', fields: { note: ['note must be shorter than or equal to 500 characters'] } }, { code: 'VALIDATION_ERROR', fields: { note: ['note must be shorter than or equal to 500 characters'] } }));
     renderAt('/vacancies/v1');
-    await u.click(await screen.findByRole('button', { name: 'Hold job' }));
+    await u.click(await screen.findByRole('button', { name: 'Pause vacancy' }));
     const d = await screen.findByRole('dialog');
     await waitFor(() => expect(within(d).getByRole('option', { name: 'Budget review' })).toBeInTheDocument());
     await u.selectOptions(within(d).getByLabelText(/^Reason/), 'Budget review');
@@ -171,7 +171,7 @@ describe('B2R: APPLICATION_EXISTS, admin status, open-files 409, job list paging
     who.user = { id: 'u-admin', displayName: 'Admin', roles: [{ code: 'ADMINISTRATOR' }] };
     renderAt('/vacancies/v1');
     expect(await screen.findByTestId('admin-status-note')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Hold job|Reopen job|hiring issue/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Pause vacancy|Reactivate vacancy|hiring issue/ })).toBeNull();
   });
   it('open jobs page through the work queue at pageSize 100', async () => {
     const { fetchOpenJobs } = await import('../../api/jobs');

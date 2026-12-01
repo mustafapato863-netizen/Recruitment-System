@@ -310,6 +310,7 @@ export interface Vacancy {
   targetChip?: TargetChip;
   openedAt: string | null;
   targetStartDate: string | null;
+  heldAt?: string | null;
   /** B1: the single job owner (never an administrator). */
   primaryRecruiterId?: string | null;
   assignments: VacancyAssignment[];
@@ -380,6 +381,8 @@ export interface JobWorkQueueItem {
   department?: string | null;
   /** B3: optional hold-until date (data only). */
   holdUntil?: string | null;
+  /** ISO timestamp of the active On Hold status transition, when paused. */
+  heldAt?: string | null;
 }
 
 export interface CreateVacancyRequestInput {

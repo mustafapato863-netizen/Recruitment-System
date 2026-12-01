@@ -24,6 +24,13 @@ const replacedEmployeeInclude = { replacedEmployee: { select: { id: true, displa
 // B4: requisition fields needed for the target chip.
 const chipRequestSelect = { select: { requestedHeadcount: true, targetFillDate: true } } as const;
 
+const holdHistoryInclude = {
+  where: { toStatus: 'On Hold' },
+  orderBy: { createdAt: 'desc' },
+  take: 1,
+  select: { createdAt: true },
+} as const;
+
 type VacancyWithAssignments = Prisma.VacancyGetPayload<{
   include: {
     assignments: {
@@ -32,7 +39,9 @@ type VacancyWithAssignments = Prisma.VacancyGetPayload<{
     position: true;
     branch: true;
   };
-}>;
+}> & {
+  statusHistory?: Array<{ createdAt: Date }>;
+};
 
 type ApprovalRecord = Prisma.VacancyRequestApprovalGetPayload<{}>;
 type AssignmentRecord = Prisma.VacancyAssignmentGetPayload<{
@@ -223,7 +232,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async listVacancies(organizationId: string): Promise<Vacancy[]> {
     const vacancies = await this.prisma.vacancy.findMany({
       where: { organizationId },
-      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } } },
+      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } }, statusHistory: holdHistoryInclude },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -233,7 +242,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async getVacancyByRequestId(organizationId: string, requestId: string): Promise<Vacancy | null> {
     const vacancy = await this.prisma.vacancy.findUnique({
       where: { vacancyRequestId: requestId },
-      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } } },
+      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } }, statusHistory: holdHistoryInclude },
     });
 
     return vacancy && vacancy.organizationId === organizationId ? this.toVacancy(vacancy) : null;
@@ -242,7 +251,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async getVacancy(organizationId: string, id: string): Promise<Vacancy | null> {
     const vacancy = await this.prisma.vacancy.findUnique({
       where: { id },
-      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } } },
+      include: { assignments: { include: assignmentInclude }, position: true, branch: true, vacancyRequest: chipRequestSelect, blockerOwner: { select: { displayName: true } }, statusHistory: holdHistoryInclude },
     });
 
     return vacancy && vacancy.organizationId === organizationId ? this.toVacancy(vacancy) : null;
@@ -647,6 +656,9 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       primaryRecruiterId: vacancy.primaryRecruiterId ?? null,
       openedAt: toIsoString(vacancy.openedAt),
       targetStartDate: toDateOnlyString(vacancy.targetStartDate),
+      heldAt: vacancy.status === 'On Hold'
+        ? (vacancy.statusHistory?.[0]?.createdAt.toISOString() ?? vacancy.updatedAt.toISOString())
+        : null,
       requiredSkills: vacancy.requiredSkills ?? [],
       nationalityPreference: vacancy.nationalityPreference ?? [],
       minExperienceYears: vacancy.minExperienceYears ?? null,

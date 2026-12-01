@@ -18,6 +18,7 @@ import { getInitials } from '../userIdentity';
 import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
 import { ImportCvsDrawer } from '../drawers/ImportCvsDrawer';
 import { SuggestDrawer } from '../drawers/SuggestDrawer';
+import { HoldDurationBadge } from '../components/HoldDurationBadge';
 import { STATUS_LABEL, STATUS_TONE, formatDay } from './OpenJobsV2';
 import './jobs.css';
 
@@ -215,6 +216,7 @@ export function JobPipelineV2() {
             <h1 className="rf2-jobhead__title">{title}</h1>
             <div className="rf2-jobhead__meta">
               <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} />
+              {job.status === 'On Hold' ? <HoldDurationBadge heldAt={job.heldAt} /> : null}
               {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
               {job.department ? <span>{job.department}</span> : null}
               {owner?.name ? <span><UserRound aria-hidden="true" />Owner · {owner.name}</span> : null}
@@ -223,8 +225,27 @@ export function JobPipelineV2() {
           </div>
         </div>
         <div className="rf2-jobhead__toolbar">
-          {actions.includes('reopen') ? <ButtonV2 kind="tertiary" icon={<Play />} onClick={() => setDrawer('status')}>Reopen job</ButtonV2>
-            : actions.length ? <ButtonV2 kind="tertiary" icon={<Pause />} onClick={() => setDrawer('status')}>Hold job</ButtonV2> : null}
+          {actions.includes('reopen') ? (
+            <button
+              type="button"
+              className="rf2-jobstatus-icon rf2-jobstatus-icon--play"
+              onClick={() => setDrawer('status')}
+              aria-label="Reactivate vacancy"
+              title="Reactivate vacancy"
+            >
+              <Play aria-hidden="true" />
+            </button>
+          ) : actions.length ? (
+            <button
+              type="button"
+              className="rf2-jobstatus-icon rf2-jobstatus-icon--pause"
+              onClick={() => setDrawer('status')}
+              aria-label="Pause vacancy"
+              title="Pause vacancy"
+            >
+              <Pause aria-hidden="true" />
+            </button>
+          ) : null}
           {me?.isAdmin ? <p className="rf2-jobhead__admin" data-testid="admin-status-note">Change job status in the Admin workspace under Reports → Open jobs.</p> : null}
           <div className="rf2-jobhead__actions">
             <ButtonV2 kind="secondary" icon={<UserSearch />} onClick={() => setDrawer('suggest')}>Suggest from bank</ButtonV2>
@@ -330,7 +351,22 @@ export function JobPipelineV2() {
       </div>
       {closedOpen ? <ClosedFiles id="closed-files" vacancyId={job.id} /> : null}
 
-      {drawer === 'status' && mayChangeStatus ? <JobStatusDrawer job={job} onClose={() => setDrawer(null)} onDone={() => { setDrawer(null); reload(); }} /> : null}
+      {drawer === 'status' && mayChangeStatus ? (
+        <JobStatusDrawer
+          job={job}
+          initial={actions.includes('reopen') ? 'reopen' : 'hold'}
+          onClose={() => setDrawer(null)}
+          onDone={(doneAction) => {
+            setDrawer(null);
+            if (doneAction === 'hold') {
+              setToast({ tone: 'success', title: 'Vacancy paused', body: 'Timer started. Use Play anytime to reactivate.' });
+            } else if (doneAction === 'reopen') {
+              setToast({ tone: 'success', title: 'Vacancy reactivated', body: 'Returned to Open jobs and accepting candidates.' });
+            }
+            reload();
+          }}
+        />
+      ) : null}
       {drawer === 'suggest' ? <SuggestDrawer job={job} accepting={accepting} onClose={() => setDrawer(null)} onAdded={reload} /> : null}
       {drawer === 'import' ? <ImportCvsDrawer job={job} onClose={() => setDrawer(null)} onDone={() => { setDrawer(null); reload(); }} onImported={reload} /> : null}
     </div>
