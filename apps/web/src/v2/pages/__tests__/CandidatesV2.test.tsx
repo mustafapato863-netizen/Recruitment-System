@@ -143,12 +143,12 @@ describe('Candidates page', () => {
     await screen.findByRole('table');
     await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' }));
     await u.click(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' }));
-    expect(screen.getByRole('link', { name: 'Compare 2 on skills' })).toHaveAttribute('href', '/candidates/compare?job=v1&ids=c-a7,c-a4');
+    expect(screen.getByRole('link', { name: 'Compare 2 candidates' })).toHaveAttribute('href', '/candidates/compare?job=v1&ids=c-a7,c-a4');
     await u.selectOptions(screen.getByLabelText('Stage'), 'Offer');
     expect(screen.getByTestId('loc')).toHaveTextContent('stage=Offer');
     expect(screen.getAllByRole('row')).toHaveLength(2);
     expect(screen.getByText('Lina Hassan')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^Compare \d on skills/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Compare \d candidates/ })).not.toBeInTheDocument();
     await u.selectOptions(screen.getByLabelText('Stage'), '');
     expect(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' })).not.toBeChecked();
@@ -183,7 +183,7 @@ describe('Candidates page', () => {
     expect(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select Salma Adel (HRIS Developer)' })).toBeChecked();
     expect(screen.getByText('2 applications · 2 selected')).toBeInTheDocument();
-    const compareLink = screen.getByRole('link', { name: 'Compare 2 on skills' });
+    const compareLink = screen.getByRole('link', { name: 'Compare 2 candidates' });
     expect(compareLink).toHaveAttribute(
       'href',
       '/candidates/compare?job=v1&ids=c-a4,c-a6&search=HRIS&stage=Screening',

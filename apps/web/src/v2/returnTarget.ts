@@ -97,6 +97,7 @@ export function buildCandidatesHref(opts: {
 export function buildCompareHref(opts: {
   job: string;
   ids: readonly string[] | string;
+  applicationIds?: readonly string[] | string | null;
   search?: string | null;
   source?: string | null;
   stage?: string | null;
@@ -108,6 +109,10 @@ export function buildCompareHref(opts: {
     `job=${encodeURIComponent(job)}`,
     `ids=${ids.map(encodeURIComponent).join(',')}`,
   ];
+  const applications = parseCompareIds(typeof opts.applicationIds === 'string' ? opts.applicationIds : opts.applicationIds?.join(','));
+  if (applications.length >= 2 && applications.length <= 4) {
+    parts.push(`applications=${applications.map(encodeURIComponent).join(',')}`);
+  }
   const search = (opts.search ?? '').trim();
   const source = (opts.source ?? '').trim();
   const stage = knownCandidateStage(opts.stage);
@@ -118,12 +123,14 @@ export function buildCompareHref(opts: {
 }
 
 export function compareCandidatesReturn(params: URLSearchParams): string {
+  const applications = parseCompareIds(params.get('applications'));
+  const fromMultipleJobs = applications.length >= 2 && applications.length <= 4;
   return buildCandidatesHref({
     search: params.get('search'),
-    job: params.get('job'),
+    job: fromMultipleJobs ? null : params.get('job'),
     source: params.get('source'),
     stage: params.get('stage'),
-    ids: params.get('ids'),
+    ids: fromMultipleJobs ? applications : params.get('ids'),
   });
 }
 
@@ -292,6 +299,7 @@ export function fileReturnTo(raw: string | null | undefined): ReturnDest | null 
     const href = buildCompareHref({
       job: queryParams.get('job') ?? '',
       ids: queryParams.get('ids') ?? '',
+      applicationIds: queryParams.get('applications'),
       search: queryParams.get('search'),
       source: queryParams.get('source'),
       stage: queryParams.get('stage'),

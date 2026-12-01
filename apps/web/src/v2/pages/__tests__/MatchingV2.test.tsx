@@ -174,27 +174,47 @@ describe('E23 Candidates', () => {
     expect(table).not.toHaveTextContent('Moved to Screening');
     expect(table).not.toHaveTextContent('Application updated');
   });
-  it('compare needs 2–4 on the same job', async () => {
+  it('compares two candidates on the same job without asking for a target job', async () => {
     const u = userEvent.setup();
     renderAt('/candidates');
     await screen.findByRole('table');
-    const btn = () => screen.queryByRole('link', { name: /^Compare \d on skills/ });
     await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' }));
-    expect(btn()).toBeNull();
-    await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Saleh (Laravel Backend Engineer)' }));
-    expect(btn()).toBeNull();
     const selected = screen.getByRole('group', { name: 'Compare candidates' });
-    const guidance = within(selected).getByText('Select candidates from the same job to compare them.');
-    expect(guidance).toBeVisible();
-    expect(guidance).toHaveAttribute('role', 'status');
-    await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Saleh (Laravel Backend Engineer)' }));
+    expect(within(selected).getByRole('button', { name: 'Compare candidates' })).toBeDisabled();
+    expect(within(selected).getByRole('status')).toHaveTextContent('Select at least two different candidates.');
     await u.click(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' }));
-    expect(btn()).toHaveAttribute('href', '/candidates/compare?job=v1&ids=c-a7,c-a4');
+    expect(within(selected).queryByRole('combobox', { name: 'Compare against' })).not.toBeInTheDocument();
+    expect(within(selected).getByRole('link', { name: 'Compare 2 candidates' })).toHaveAttribute('href', '/candidates/compare?job=v1&ids=c-a7,c-a4');
     expect(screen.getByText('5 applications · 2 selected')).toBeInTheDocument();
     await u.click(within(selected).getByRole('button', { name: 'Clear selection' }));
     expect(screen.queryByRole('group', { name: 'Compare candidates' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Search people')).toHaveFocus();
     expect(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' })).not.toBeChecked();
+  });
+
+  it('lets a manager pick a comparison job for mixed selections and restores both applications on return', async () => {
+    const u = userEvent.setup();
+    shell.value = { seat: 'manager' };
+    try {
+      renderAt('/candidates');
+      await screen.findByRole('table');
+      await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' }));
+      await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Saleh (Laravel Backend Engineer)' }));
+      const selected = screen.getByRole('group', { name: 'Compare candidates' });
+      const target = within(selected).getByRole('combobox', { name: 'Compare against' });
+      expect(within(selected).getByRole('button', { name: 'Compare 2 candidates' })).toBeDisabled();
+      expect(within(target).getByRole('option', { name: 'Laravel Backend Engineer' })).toHaveValue('v2');
+      await u.selectOptions(target, 'v1');
+      await u.click(within(selected).getByRole('link', { name: 'Compare 2 candidates' }));
+      await screen.findByRole('heading', { name: 'Compare on skills — HRIS Developer' });
+      expect(api.getApi).toHaveBeenCalledWith('/vacancies/v1/compare?candidateIds=c-a7,c-b2');
+      await u.click(screen.getByRole('link', { name: 'Back to Candidates' }));
+      await screen.findByRole('table');
+      expect(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Select Ahmed Saleh (Laravel Backend Engineer)' })).toBeChecked();
+    } finally {
+      shell.value = null;
+    }
   });
   it('filters + Bank tab (search to /candidates, no contact/pay)', async () => {
     const u = userEvent.setup();
@@ -247,7 +267,7 @@ describe('E24 Compare on skills', () => {
     await screen.findByRole('table');
     await u.click(screen.getByRole('checkbox', { name: 'Select Ahmed Embaby (HRIS Developer)' }));
     await u.click(screen.getByRole('checkbox', { name: 'Select Nourhan Sami (HRIS Developer)' }));
-    const compareBtn = screen.getByRole('link', { name: 'Compare 2 on skills' });
+    const compareBtn = screen.getByRole('link', { name: 'Compare 2 candidates' });
     const compareUrl = '/candidates/compare?job=v1&ids=c-a7,c-a4&search=HRIS&source=LinkedIn&stage=Interview';
     expect(compareBtn).toHaveAttribute('href', compareUrl);
     await u.click(compareBtn);

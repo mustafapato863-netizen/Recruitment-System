@@ -325,6 +325,7 @@ function CompareCandidatesStudio() {
   const fileReturn = buildCompareHref({
     job: selectedJobId,
     ids: selectedCandidateIds,
+    applicationIds: params.get('applications'),
     search: params.get('search'),
     source: params.get('source'),
     stage: params.get('stage'),
