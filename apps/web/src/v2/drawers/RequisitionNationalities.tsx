@@ -1,6 +1,6 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { ChevronDown, Globe2, Search } from 'lucide-react';
-import { nationalityTextKey } from '@recruitflow/validation';
+import { findWorldNationality, nationalityIdentity, nationalityTextKey, WORLD_NATIONALITIES } from '@recruitflow/validation';
 import { InputV2 } from '../../components/v2';
 
 interface RequisitionNationalitiesProps {
@@ -14,8 +14,29 @@ export function RequisitionNationalities({ options, selected, onToggle, readOnly
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const choices = useMemo(() => {
+    const existing = new Map<string, string>();
+    for (const name of options ?? []) {
+      const clean = name.trim();
+      if (clean && !existing.has(nationalityIdentity(clean))) existing.set(nationalityIdentity(clean), clean);
+    }
+    for (const name of selected) {
+      const clean = name.trim();
+      if (clean && !existing.has(nationalityIdentity(clean))) existing.set(nationalityIdentity(clean), clean);
+    }
+    const standard = WORLD_NATIONALITIES.map((option) => {
+      const value = existing.get(option.code) ?? option.value;
+      return { value, terms: [value, ...option.aliases] };
+    });
+    const custom = [...existing.values()]
+      .filter((name) => !findWorldNationality(name))
+      .map((name) => ({ value: name, terms: [name] }));
+    return [...standard, ...custom].sort((a, b) => a.value.localeCompare(b.value, 'en'));
+  }, [options, selected]);
   const query = nationalityTextKey(search);
-  const filtered = (options ?? []).filter((name) => nationalityTextKey(name).includes(query));
+  const filtered = query
+    ? choices.filter((choice) => choice.terms.some((term) => nationalityTextKey(term).includes(query)))
+    : choices;
 
   return (
     <fieldset className="rf2-req__nationalities">
@@ -26,7 +47,7 @@ export function RequisitionNationalities({ options, selected, onToggle, readOnly
           {selected.map((name) => <li key={name}>{name}</li>)}
         </ul>
       ) : null}
-      {readOnly ? (selected.length === 0 ? <p className="rf2-jtable__sub">None selected</p> : null) : options?.length ? (
+      {readOnly ? (selected.length === 0 ? <p className="rf2-jtable__sub">None selected</p> : null) : choices.length > 0 ? (
         <>
           <button type="button" className="rf2-req__nationalities-trigger" aria-expanded={open} aria-controls={open ? panelId : undefined}
             onClick={() => { setOpen(!open); setSearch(''); }}>
@@ -36,14 +57,14 @@ export function RequisitionNationalities({ options, selected, onToggle, readOnly
           </button>
           {open ? (
             <div className="rf2-req__nationalities-panel" id={panelId}>
-              <InputV2 label="Search nationalities" placeholder="Search the nationality list" type="search" leadingIcon={<Search />}
+              <InputV2 label="Search nationalities" placeholder="Search by country or nationality" type="search" leadingIcon={<Search />}
                 value={search} onChange={(event) => setSearch(event.target.value)} />
               {filtered.length > 0 ? (
                 <div className="rf2-req__nationalities-list">
-                  {filtered.map((name) => (
-                    <label key={name} className="rf2-req__nationality">
-                      <input type="checkbox" checked={selected.includes(name)} onChange={() => onToggle(name)} />
-                      <span>{name}</span>
+                  {filtered.map((choice) => (
+                    <label key={choice.value} className="rf2-req__nationality">
+                      <input type="checkbox" checked={selected.includes(choice.value)} onChange={() => onToggle(choice.value)} />
+                      <span>{choice.value}</span>
                     </label>
                   ))}
                 </div>
@@ -51,7 +72,7 @@ export function RequisitionNationalities({ options, selected, onToggle, readOnly
             </div>
           ) : null}
         </>
-      ) : <p className="rf2-jtable__sub">{options === undefined ? 'Loading nationalities…' : options === null ? 'Nationality options are unavailable.' : 'No nationalities are configured.'}</p>}
+      ) : <p className="rf2-jtable__sub">Loading nationalities…</p>}
     </fieldset>
   );
 }

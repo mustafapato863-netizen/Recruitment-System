@@ -4,23 +4,23 @@ import { AlertCircle, ArrowLeft, Briefcase, Building2, CalendarDays, CheckCircle
 import { ButtonV2, DiscardChangesDialog, InputV2, SelectV2, StatusChip, TabsV2, TextareaV2 } from '../../components/v2';
 import { RequisitionNationalities } from '../drawers/RequisitionNationalities';
 import {
-  deptOf, dueOf, EMPLOYMENT_TYPES, fetchGrades, fetchNationalities, fetchOpeningReasons, formatDue, isEditable, OPENING_TYPES, ownerIdOf, ownerOf, reqError, SALARY_CURRENCIES, SALARY_PERIODS, siteOf, STATUS_LABEL, STATUS_TONE, titleOf, updateRequisition,
-  type Grade, type Person, type ReqContext, type ReqFields, type ReqStatus, type Requisition,
+  deptOf, dueOf, EMPLOYMENT_TYPES, fetchNationalities, fetchOpeningReasons, formatDue, isEditable, OPENING_TYPES, openingTypeLabel, ownerIdOf, ownerOf, reqError, SALARY_CURRENCIES, SALARY_PERIODS, siteOf, STATUS_LABEL, STATUS_TONE, titleOf, updateRequisition,
+  type Person, type ReqContext, type ReqFields, type ReqStatus, type Requisition,
 } from '../api/requisitions';
 
-const FIELDS = ['Title', 'Site', 'Department', 'Grade', 'Seats', 'Due date & timing', 'Opening & nationality', 'Salary range', 'Requirements', 'Primary recruiter', 'Notes'] as const;
+const FIELDS = ['Title', 'Site', 'Department', 'Seats', 'Due date & timing', 'Opening & nationality', 'Salary range', 'Requirements', 'Primary recruiter', 'Notes'] as const;
 const STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-hire', 'Joined'] as const;
 const OWNERSHIP_WARNING = 'Editing primary recruiter on a requisition changes job ownership only. Open candidate application files remain with their current primary recruiter until reassigned in Team work (M04).';
 type DetailTab = 'overview' | 'progress' | 'ownership' | 'activity';
 type EditForm = {
   positionId: string; branchId: string; departmentId: string; gradeId: string;
   seats: string; dueDate: string; recruitmentTiming: 'After Approval' | 'Deferred'; plannedOpenDate: string; targetStartDate: string;
-  openingType: string; employmentType: string; reason: string; reasonNote: string; nationalityPreference: string[];
+  openingType: string; replacedEmployeeName: string; employmentType: string; reason: string; reasonNote: string; nationalityPreference: string[];
   budgetStatus: string; budgetMin: string; budgetMax: string; budgetCurrency: string; budgetPeriod: string;
   assignee: string; qualifications: string; notes: string;
 };
 type EditErrs = Partial<Record<
-  'positionId' | 'branchId' | 'departmentId' | 'gradeId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'openingType' | 'employmentType' | 'reason' | 'reasonNote' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'assignee' | 'qualifications' | 'notes' | 'form',
+  'positionId' | 'branchId' | 'departmentId' | 'gradeId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'openingType' | 'replacedEmployeeName' | 'employmentType' | 'reason' | 'reasonNote' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'assignee' | 'qualifications' | 'notes' | 'form',
   string
 >>;
 
@@ -52,6 +52,7 @@ function draftFrom(req: Requisition): EditForm {
     plannedOpenDate: req.plannedOpenDate ? req.plannedOpenDate.slice(0, 10) : '',
     targetStartDate: req.targetStartDate ? req.targetStartDate.slice(0, 10) : '',
     openingType: req.openingType ?? 'New position',
+    replacedEmployeeName: req.replacedEmployeeName ?? req.replacedEmployee?.name ?? '',
     employmentType: req.employmentType ?? '',
     reason: isOtherReason ? 'Other' : rawReason,
     reasonNote: isOtherReason ? rawReason.slice('Other:'.length).trim() : '',
@@ -105,12 +106,10 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
   const editable = isEditable(current.status);
   const [saved] = useState(() => draftFrom(current));
   const [f, setF] = useState(() => draftFrom(current));
-  const [grades, setGrades] = useState<Grade[] | null>(null);
   const [openingReasons, setOpeningReasons] = useState<string[] | null>(null);
   const [nationalities, setNationalities] = useState<string[] | null>();
   useEffect(() => {
     let live = true;
-    fetchGrades().then((g) => live && setGrades(g)).catch(() => undefined);
     fetchOpeningReasons().then((r) => live && setOpeningReasons(r?.length ? r : null)).catch(() => undefined);
     fetchNationalities().then((n) => live && setNationalities(n)).catch(() => live && setNationalities(null));
     return () => { live = false; };
@@ -214,7 +213,9 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
       plannedOpenDate: f.recruitmentTiming === 'Deferred' ? (f.plannedOpenDate || null) : null,
       targetStartDate: f.targetStartDate || null,
       openingType: f.openingType,
-      ...(f.openingType === 'New position' ? { replacedEmployeeId: null } : {}),
+      ...(f.openingType === 'New position'
+        ? { replacedEmployeeId: null, replacedEmployeeName: null }
+        : { replacedEmployeeName: f.replacedEmployeeName.trim() || null }),
       employmentType: f.employmentType || null,
       reason: f.reason || null,
       reasonNote: f.reason === 'Other' ? (f.reasonNote.trim() || null) : null,
@@ -305,20 +306,14 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
                 <InputV2 label="Seats" required type="number" min={1} value={f.seats} onChange={(event) => set('seats')(event.target.value)} error={errs.seats} />
                 <InputV2 label="Due date" type="date" min={cairoToday()} value={f.dueDate} onChange={(event) => set('dueDate')(event.target.value)} error={errs.dueDate} />
               </div>
-              <div className="rf2-req__row">
-                {ctx?.departments ? (
+              {ctx?.departments ? (
+                <div className="rf2-req__row">
                   <SelectV2 label="Department" value={f.departmentId} onChange={(event) => set('departmentId')(event.target.value)}>
                     <option value="">No department</option>
                     {ctx.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </SelectV2>
-                ) : null}
-                {grades ? (
-                  <SelectV2 label="Grade" value={f.gradeId} onChange={(event) => set('gradeId')(event.target.value)}>
-                    <option value="">No grade</option>
-                    {grades.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                  </SelectV2>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
               <div className="rf2-req__row">
                 <SelectV2 label="Recruitment timing" value={f.recruitmentTiming} onChange={(event) => setF((form) => ({ ...form, recruitmentTiming: event.target.value as 'After Approval' | 'Deferred', plannedOpenDate: event.target.value === 'Deferred' ? form.plannedOpenDate : '' }))}>
                   <option value="After Approval">Open immediately after approval</option>
@@ -332,13 +327,25 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
               </div>
               <div className="rf2-req__row">
                 <SelectV2 label="Opening type" value={f.openingType} onChange={(event) => set('openingType')(event.target.value)}>
-                  {OPENING_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  {OPENING_TYPES.map((t) => <option key={t} value={t}>{openingTypeLabel(t)}</option>)}
                 </SelectV2>
                 <SelectV2 label="Employment type" value={f.employmentType} onChange={(event) => set('employmentType')(event.target.value)}>
                   <option value="">Choose a type</option>
                   {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </SelectV2>
               </div>
+              {f.openingType === 'Replacement' ? (
+                <div className="rf2-req__row">
+                  <InputV2
+                    label="Replacement person name"
+                    value={f.replacedEmployeeName}
+                    onChange={(event) => set('replacedEmployeeName')(event.target.value)}
+                    error={errs.replacedEmployeeName}
+                    maxLength={160}
+                    placeholder="Enter the name of the person being replaced"
+                  />
+                </div>
+              ) : null}
               <div className="rf2-req__row">
                 {openingReasons ? (
                   <SelectV2 label="Opening reason" value={f.reason} onChange={(event) => set('reason')(event.target.value)}>
@@ -553,8 +560,10 @@ export function RequisitionDetailView({ current, ctx, people, me = null, go }: R
           <div><dt><Users aria-hidden="true" /> Primary recruiter</dt><dd>{ownerOf(current, people)}</dd></div>
           <div><dt><CheckCircle2 aria-hidden="true" /> Target</dt><dd>{targetLabel}</dd></div>
           {/* Meeting notes 2026-11-25 (items 1–2): approvers see the opening kind, hiring type, reason and preference. */}
-          <div><dt><Briefcase aria-hidden="true" /> Opening type</dt><dd>{current.openingType ?? 'New position'}</dd></div>
-          {current.openingType === 'Replacement' && current.replacedEmployee ? <div><dt><Users aria-hidden="true" /> Replaces</dt><dd>{current.replacedEmployee.name}</dd></div> : null}
+          <div><dt><Briefcase aria-hidden="true" /> Opening type</dt><dd>{openingTypeLabel(current.openingType)}</dd></div>
+          {current.openingType === 'Replacement' && (current.replacedEmployeeName?.trim() || current.replacedEmployee?.name) ? (
+            <div><dt><Users aria-hidden="true" /> Replacing</dt><dd>{current.replacedEmployeeName?.trim() || current.replacedEmployee?.name}</dd></div>
+          ) : null}
           <div><dt><Building2 aria-hidden="true" /> Employment type</dt><dd>{current.employmentType ?? '—'}</dd></div>
           <div><dt><ClipboardList aria-hidden="true" /> Opening reason</dt><dd>{current.reason ?? '—'}</dd></div>
           <div><dt><CircleDollarSign aria-hidden="true" /> Salary range</dt><dd>{formatSalaryRange(current)}</dd></div>

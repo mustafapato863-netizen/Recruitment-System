@@ -52,6 +52,12 @@ export class CreateVacancyRequestDto {
   @IsUUID()
   replacedEmployeeId?: string | null;
 
+  /** Free-text name of the person being replaced (Replacement only). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  replacedEmployeeName?: string | null;
+
   /** Meeting notes 2026-11-25: preferred nationalities — a soft signal, not a hard filter. */
   @IsOptional()
   @IsArray()
@@ -206,6 +212,12 @@ export class UpdateVacancyRequestDto {
   @IsOptional()
   @IsUUID()
   replacedEmployeeId?: string | null;
+
+  /** Free-text name of the person being replaced (Replacement only). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  replacedEmployeeName?: string | null;
 
   /** Meeting notes 2026-11-25: preferred nationalities — a soft signal, not a hard filter. */
   @IsOptional()

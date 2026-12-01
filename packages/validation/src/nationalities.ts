@@ -20,7 +20,7 @@ const COUNTRY_CODES = [
   'SN', 'SO', 'SR', 'SS', 'ST', 'SV', 'SX', 'SY', 'SZ', 'TC', 'TD', 'TF',
   'TG', 'TH', 'TJ', 'TK', 'TL', 'TM', 'TN', 'TO', 'TR', 'TT', 'TV', 'TW',
   'TZ', 'UA', 'UG', 'UM', 'US', 'UY', 'UZ', 'VA', 'VC', 'VE', 'VG', 'VI',
-  'VN', 'VU', 'WF', 'WS', 'YE', 'YT', 'ZA', 'ZM', 'ZW',
+  'VN', 'VU', 'WF', 'WS', 'XK', 'YE', 'YT', 'ZA', 'ZM', 'ZW',
 ];
 
 const LOCAL_LABELS: Readonly<Record<string, string>> = {
@@ -31,8 +31,12 @@ const LOCAL_LABELS: Readonly<Record<string, string>> = {
 };
 
 const EXTRA_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  AE: ['UAE'], GB: ['UK', 'British'], NP: ['Nepali'], SA: ['Saudi Arabian', 'KSA'],
-  US: ['USA', 'American'], FR: ['French'], DE: ['German'], BR: ['Brazilian'],
+  AE: ['UAE'], AU: ['Australian'], BH: ['Bahraini'], BR: ['Brazilian'], CA: ['Canadian'],
+  CN: ['Chinese'], DE: ['German'], DZ: ['Algerian'], ES: ['Spanish'], FR: ['French'],
+  GB: ['UK', 'British'], IQ: ['Iraqi'], IT: ['Italian'], JP: ['Japanese'], KR: ['Korean', 'South Korean'],
+  KW: ['Kuwaiti'], LY: ['Libyan'], NP: ['Nepali'], OM: ['Omani'], PS: ['Palestine', 'Palestinian'],
+  QA: ['Qatari'], SA: ['Saudi Arabian', 'KSA'], SO: ['Somali'], TR: ['Turkish', 'Türkiye'],
+  US: ['USA', 'American'], XK: ['Kosovan'],
 };
 
 export const nationalityTextKey = (value: string) =>

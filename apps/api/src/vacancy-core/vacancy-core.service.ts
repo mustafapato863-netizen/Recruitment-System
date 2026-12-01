@@ -22,6 +22,7 @@ import type {
   VacancyDetailView,
 } from '@recruitflow/contracts';
 import type { Prisma } from '@recruitflow/database';
+import { findWorldNationality } from '../../../../packages/validation/src/nationalities';
 import { HAS_VACANCY_OWNER } from '../common/schema-features';
 import type {
   CreateVacancyRequestDto,
@@ -581,6 +582,7 @@ export class VacancyCoreService {
     // Ticket 03: replacement requests do not require selecting a replaced employee.
     const replacedEmployeeId = openingType === 'Replacement' ? (input.replacedEmployeeId ?? null) : null;
     if (replacedEmployeeId) await this.assertReplacedEmployee(organizationId, replacedEmployeeId);
+    const replacedEmployeeName = openingType === 'Replacement' ? (input.replacedEmployeeName?.trim() || null) : null;
     const nationalityPreference = await this.resolveNationalityPreferences(organizationId, input.nationalityPreference);
     const payload: CreateVacancyRequestInput = {
       organizationId,
@@ -591,6 +593,7 @@ export class VacancyCoreService {
       employmentType: input.employmentType ?? null,
       openingType,
       replacedEmployeeId,
+      replacedEmployeeName,
       nationalityPreference,
       reason: input.reason ? await this.resolveOpeningReason(organizationId, input.reason, input.reasonNote) : null,
       budgetStatus: input.budgetStatus ?? null,
@@ -639,7 +642,13 @@ export class VacancyCoreService {
     const byKey = new Map(rows.map((r) => [r.name.trim().toLowerCase(), r.name.trim()]));
     const resolved: string[] = [];
     for (const item of deduped) {
-      const canonical = byKey.get(item.toLowerCase());
+      const direct = byKey.get(item.toLowerCase());
+      const world = direct ? null : findWorldNationality(item);
+      const canonical =
+        direct ??
+        (world
+          ? (byKey.get(world.value.toLowerCase()) ?? byKey.get(world.country.toLowerCase()) ?? world.value)
+          : undefined);
       if (!canonical) {
         throw new BadRequestException({
           code: 'NATIONALITY_NOT_IN_LIST',
@@ -781,6 +790,11 @@ export class VacancyCoreService {
       request.replacedEmployeeId = request.openingType === 'Replacement' ? input.replacedEmployeeId : null;
     } else if (input.openingType === 'New position') {
       request.replacedEmployeeId = null;
+    }
+    if (input.replacedEmployeeName !== undefined) {
+      request.replacedEmployeeName = request.openingType === 'Replacement' ? (input.replacedEmployeeName?.trim() || null) : null;
+    } else if (input.openingType === 'New position') {
+      request.replacedEmployeeName = null;
     }
     if (input.nationalityPreference !== undefined) {
       request.nationalityPreference = await this.resolveNationalityPreferences(organizationId, input.nationalityPreference);

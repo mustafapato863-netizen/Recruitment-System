@@ -67,6 +67,7 @@ export interface Requisition {
   openingType?: string | null;
   replacedEmployeeId?: string | null;
   replacedEmployee?: { id: string; name: string } | null;
+  replacedEmployeeName?: string | null;
   nationalityPreference?: string[] | null;
   reason?: string | null;
   /** Coming from Backend (CoS): server-filled names and department. Optional; client fill is the fallback. */
@@ -145,7 +146,7 @@ export interface ReqFields {
   targetStartDate?: string | null;
   qualifications?: string | null;
   /** Meeting notes 2026-11-25 (items 1–2). */
-  employmentType?: string | null; openingType?: string | null; replacedEmployeeId?: string | null;
+  employmentType?: string | null; openingType?: string | null; replacedEmployeeId?: string | null; replacedEmployeeName?: string | null;
   nationalityPreference?: string[] | null; reason?: string | null; reasonNote?: string | null;
 }
 
@@ -154,8 +155,15 @@ export const SALARY_PERIODS = ['Monthly', 'Annual'] as const;
 
 /** Meeting notes 2026-11-25 (item 1): fixed employment-type list. */
 export const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Contract', 'Temporary'] as const;
-/** Meeting notes 2026-11-25 (item 1): opening kinds. */
+/** Meeting notes 2026-11-25 (item 1): opening kinds (DB value 'New position' is presented as 'Additional'). */
 export const OPENING_TYPES = ['New position', 'Replacement'] as const;
+export const OPENING_TYPE_LABELS: Record<string, string> = {
+  'New position': 'Additional',
+  Additional: 'Additional',
+  Replacement: 'Replacement',
+};
+export const openingTypeLabel = (value?: string | null): string =>
+  OPENING_TYPE_LABELS[value ?? 'New position'] ?? (value?.trim() || 'Additional');
 
 /** Meeting notes 2026-11-25 (items 1–2): active names of a master-data catalog (null = unavailable). */
 async function fetchCatalogNames(category: string): Promise<string[] | null> {
@@ -253,11 +261,11 @@ const CODE_TEXT: Record<string, { field?: 'dueDate' | 'assignee' | 'reason' | 'g
   APPROVAL_MANAGER_MISSING: { text: 'No approving manager is assigned to your account. Ask an administrator to assign your reporting manager in Users & Access.' },
   APPROVAL_ALREADY_DECIDED: { text: 'This approval step has already been decided.' },
 };
-export type ReqField = 'positionId' | 'branchId' | 'seats' | 'dueDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod';
+export type ReqField = 'positionId' | 'branchId' | 'seats' | 'dueDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'replacedEmployeeName' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod';
 /** API body path → the drawer input that shows it (#23: 400 field/fields go inline). */
 const API_FIELD: Record<string, ReqField> = {
   positionId: 'positionId', branchId: 'branchId', requestedHeadcount: 'seats', dueDate: 'dueDate', targetFillDate: 'dueDate', gradeId: 'grade',
-  assignedEmployeeId: 'assignee', reason: 'reason', justification: 'notes', departmentId: 'departmentId',
+  assignedEmployeeId: 'assignee', reason: 'reason', justification: 'notes', departmentId: 'departmentId', replacedEmployeeName: 'replacedEmployeeName',
   budgetMin: 'budgetMin', budgetMax: 'budgetMax', budgetCurrency: 'budgetCurrency', budgetPeriod: 'budgetPeriod',
 };
 /** Codes first; then 400 field/fields inline (`inline`, the banner keeps the rest); otherwise the server's message. */

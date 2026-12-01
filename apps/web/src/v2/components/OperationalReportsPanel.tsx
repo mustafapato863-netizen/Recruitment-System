@@ -1,5 +1,6 @@
 import { TalentAcquisitionBreakdowns } from './TalentAcquisitionBreakdowns';
 import type { TalentAcquisitionMetrics } from '@recruitflow/contracts';
+import { openingTypeLabel } from '../api/requisitions';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -833,7 +834,7 @@ export function OperationalReportsPanel({
                       <td>{row.requestCode}{row.vacancyCode ? ` · ${row.vacancyCode}` : ''}</td>
                       <td>{row.positionTitle}</td>
                       <td>{[row.branchName, row.departmentName].filter(Boolean).join(' · ') || '—'}</td>
-                      <td>{row.openingType}</td>
+                      <td>{openingTypeLabel(row.openingType)}</td>
                       <td>{row.ownerName}</td>
                       <td><StatusChip tone={row.isOpen ? 'info' : 'neutral'} label={row.status} /></td>
                       <td className="rf2-num">{row.filledSeats} / {row.requestedSeats}</td>

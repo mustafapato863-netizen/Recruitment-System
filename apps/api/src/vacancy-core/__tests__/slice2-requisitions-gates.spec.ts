@@ -105,10 +105,10 @@ describe('Slice 2 — Requisition validation, nationality preference, and decisi
     const updated = await service.updateRequest(
       'req-1',
       ORG,
-      { nationalityPreference: ['Saudi'] },
+      { nationalityPreference: ['Saudi', 'France', 'Kosovo'] },
       { userId: 'emp-1', roleCodes: ['RECRUITER'] },
     );
-    expect(updated.nationalityPreference).toEqual(['Saudi']);
+    expect(updated.nationalityPreference).toEqual(['Saudi', 'France', 'Kosovo']);
   });
 
   it('allows Replacement opening type without replacedEmployeeId and clears compensation when set to null', async () => {

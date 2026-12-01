@@ -272,6 +272,7 @@ Table vacancy_requests {
   openingType String [not null, default: 'New position', note: 'Meeting notes 2026-11-25: structured opening kind. \'New position\' | \'Replacement\'.']
   replacedEmployeeId String [note: 'Meeting notes 2026-11-25: the employee being replaced (only when openingType is \'Replacement\').']
   replacedEmployee users
+  replacedEmployeeName String [note: 'Free-text name of the person being replaced when openingType is \'Replacement\'.']
   nationalityPreference String[] [not null, note: 'Meeting notes 2026-11-25: preferred nationalities for the role (soft signal, not a hard filter).']
   reason String
   budgetStatus String

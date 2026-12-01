@@ -124,9 +124,25 @@ describe('meeting notes item 1 — opening type and hiring details', () => {
   });
 
   it('switching an update back to a new position clears the replaced employee', async () => {
-    const { service } = serviceFor(request({ openingType: 'Replacement', replacedEmployeeId: 'user-replaced' }));
+    const { service } = serviceFor(request({ openingType: 'Replacement', replacedEmployeeId: 'user-replaced', replacedEmployeeName: 'Sara Ahmed' }));
     const updated = await service.updateRequest('request-1', 'org-1', { openingType: 'New position' });
     expect(updated.openingType).toBe('New position');
     expect(updated.replacedEmployeeId).toBeNull();
+    expect(updated.replacedEmployeeName).toBeNull();
+  });
+
+  it('stores trimmed replacedEmployeeName for a Replacement request and ignores it for Additional openings', async () => {
+    const { service } = serviceFor(request());
+    const replacement = await service.createRequest('org-1', 'user-1', {
+      ...baseInput, openingType: 'Replacement', replacedEmployeeName: '  Sara Ahmed  ',
+    });
+    expect(replacement.openingType).toBe('Replacement');
+    expect(replacement.replacedEmployeeName).toBe('Sara Ahmed');
+
+    const additional = await service.createRequest('org-1', 'user-1', {
+      ...baseInput, openingType: 'New position', replacedEmployeeName: 'Should Be Cleared',
+    });
+    expect(additional.openingType).toBe('New position');
+    expect(additional.replacedEmployeeName).toBeNull();
   });
 });

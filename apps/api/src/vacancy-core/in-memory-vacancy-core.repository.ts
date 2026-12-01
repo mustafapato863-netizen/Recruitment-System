@@ -83,6 +83,7 @@ export class InMemoryVacancyCoreRepository implements VacancyCoreRepository {
       employmentType: input.employmentType ?? null,
       openingType: input.openingType ?? 'New position',
       replacedEmployeeId: input.replacedEmployeeId ?? null,
+      replacedEmployeeName: input.replacedEmployeeName ?? null,
       nationalityPreference: input.nationalityPreference ?? [],
       reason: input.reason ?? null,
       budgetStatus: input.budgetStatus ?? null,

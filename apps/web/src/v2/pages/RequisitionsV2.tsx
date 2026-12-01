@@ -8,8 +8,8 @@ import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, SelectV2, 
 import { useMediaQuery } from '../../components/ui/useMediaQuery';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchGrades, fetchPeople, fetchRequisitions, formatDue, isEditable, mineOrTeam, STATUS_LABEL,
-  type Grade, type Person, type ReqContext, type ReqStatus, type Requisition,
+  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, mineOrTeam, STATUS_LABEL,
+  type Person, type ReqContext, type ReqStatus, type Requisition,
 } from '../api/requisitions';
 import { RequisitionDrawer, TargetDrawer } from '../drawers/RequisitionDrawers';
 import { useCachedResource } from '../api/useCachedResource';
@@ -20,7 +20,7 @@ import './requisitions.css';
 
 export { EditRequisitionView, RequisitionDetailView } from './RequisitionViews';
 
-type Data = { rows: Requisition[]; ctx: ReqContext | null; people: Person[] | null; grades: Grade[] | null };
+type Data = { rows: Requisition[]; ctx: ReqContext | null; people: Person[] | null };
 type StatusFilter = 'all' | 'Filled' | ReqStatus;
 type SortKey = 'due' | 'due-desc' | 'created' | 'title';
 type DrawerMode = 'target' | 'detail' | 'edit' | 'jd';
@@ -290,8 +290,8 @@ export function RequisitionsV2() {
     key: 'requisitions',
     attempt,
     userId: user?.id ?? null,
-    fetcher: () => Promise.all([fetchRequisitions(), fetchContext(), fetchPeople(), fetchGrades()])
-      .then(([rows, ctx, people, grades]) => ({ rows, ctx, people, grades })),
+    fetcher: () => Promise.all([fetchRequisitions(), fetchContext(), fetchPeople()])
+      .then(([rows, ctx, people]) => ({ rows, ctx, people })),
   });
 
   const state: { kind: 'loading' } | { kind: 'ready'; data: Data } | { kind: 'forbidden' } | { kind: 'error'; message: string } =
@@ -472,7 +472,7 @@ export function RequisitionsV2() {
               {/* Meeting notes 2026-11-25 (item 1): opening-type + employment-type filters. */}
               <SelectV2 label="Opening type" fieldClassName="rf2-sr-label" value={openingQ} onChange={(e) => setList({ opening: e.target.value })}>
                 <option value="">All opening types</option>
-                <option value="New position">New position</option>
+                <option value="New position">Additional</option>
                 <option value="Replacement">Replacement</option>
               </SelectV2>
               <SelectV2 label="Employment type" fieldClassName="rf2-sr-label" value={employmentQ} onChange={(e) => setList({ employment: e.target.value })}>
@@ -595,7 +595,7 @@ export function RequisitionsV2() {
             </div>
           </div>
           {outsideScope ? <p className="rf2-inline-note" role="status">That requisition is not in your team or organization.</p> : null}
-          {open === 'new' && canCreate ? <RequisitionDrawer req={null} ctx={data.ctx} people={data.people} grades={data.grades} canActivate={canActivate} canDecide={canDecide} meId={user?.id} initialExtract={params.get('extract') === '1'} onClose={() => go(null)} onDone={done} /> : null}
+          {open === 'new' && canCreate ? <RequisitionDrawer req={null} ctx={data.ctx} people={data.people} canActivate={canActivate} canDecide={canDecide} meId={user?.id} initialExtract={params.get('extract') === '1'} onClose={() => go(null)} onDone={done} /> : null}
           {showTarget && current ? <TargetDrawer req={current} people={data.people} canActivate={canActivate} meId={user?.id} onClose={() => go(null)} onDone={done} /> : null}
           {showJd && current ? (
             <JdReviewDrawer
@@ -609,7 +609,7 @@ export function RequisitionsV2() {
               }}
             />
           ) : null}
-          {current && !showTarget && !showJd && !showDetail && !showEdit ? <RequisitionDrawer key={current.id} req={current} ctx={data.ctx} people={data.people} grades={data.grades} canActivate={canActivate} canDecide={canDecide} meId={user?.id} onClose={() => go(null)} onDone={done} /> : null}
+          {current && !showTarget && !showJd && !showDetail && !showEdit ? <RequisitionDrawer key={current.id} req={current} ctx={data.ctx} people={data.people} canActivate={canActivate} canDecide={canDecide} meId={user?.id} onClose={() => go(null)} onDone={done} /> : null}
         </>
       ) : null}
     </div>

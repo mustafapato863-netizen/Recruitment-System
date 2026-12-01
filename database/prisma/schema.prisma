@@ -306,6 +306,8 @@ model VacancyRequest {
   /// Meeting notes 2026-11-25: the employee being replaced (only when openingType is 'Replacement').
   replacedEmployeeId   String?                  @db.Uuid
   replacedEmployee     User?                    @relation("ReplacedEmployee", fields: [replacedEmployeeId], references: [id], onDelete: SetNull)
+  /// Free-text name of the person being replaced when openingType is 'Replacement'.
+  replacedEmployeeName String?                  @db.VarChar(160)
   /// Meeting notes 2026-11-25: preferred nationalities for the role (soft signal, not a hard filter).
   nationalityPreference String[]                @default([]) @db.VarChar(60)
   reason             String?                  @db.VarChar(120)

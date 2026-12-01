@@ -9,6 +9,7 @@ import { fetchApi, getApi } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { PageState } from '../../components/ui/PageState';
 import { useSetBreadcrumbTitle } from '../../context/BreadcrumbContext';
+import { openingTypeLabel } from '../api/requisitions';
 import '../../pages/PageEnhancementsV2.css';
 
 interface InterviewerUser {
@@ -77,7 +78,7 @@ export function JobAnalyticsPage() {
   const locationText = vacancy?.location || vacancy?.branch?.name || '—';
   const employmentType = vacancy?.vacancyRequest?.employmentType || 'Full-time';
   // Meeting notes 2026-11-25 (items 1–2): opening kind + nationality preference from the requisition.
-  const openingType = vacancy?.vacancyRequest?.openingType || 'New position';
+  const openingType = openingTypeLabel(vacancy?.vacancyRequest?.openingType);
   const nationalityPreference = (vacancy?.vacancyRequest?.nationalityPreference ?? []).filter(Boolean);
   const openedDateStr = vacancy?.openedAt || vacancy?.createdAt
     ? new Date(vacancy.openedAt || vacancy.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })

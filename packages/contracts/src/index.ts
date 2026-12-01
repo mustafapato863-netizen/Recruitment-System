@@ -227,6 +227,8 @@ export interface VacancyRequest {
   /** Meeting notes 2026-11-25: the employee being replaced (Replacement only). */
   replacedEmployeeId?: string | null;
   replacedEmployee?: { id: string; name: string } | null;
+  /** Free-text name of the person being replaced (Replacement only). */
+  replacedEmployeeName?: string | null;
   /** Meeting notes 2026-11-25: preferred nationalities — a soft signal, not a hard filter. */
   nationalityPreference?: string[] | null;
   reason: string | null;
@@ -396,6 +398,8 @@ export interface CreateVacancyRequestInput {
   openingType?: string | null;
   /** Meeting notes 2026-11-25: the employee being replaced (Replacement only). */
   replacedEmployeeId?: string | null;
+  /** Free-text name of the person being replaced (Replacement only). */
+  replacedEmployeeName?: string | null;
   /** Meeting notes 2026-11-25: preferred nationalities — a soft signal, not a hard filter. */
   nationalityPreference?: string[] | null;
   reason?: string | null;
@@ -444,6 +448,8 @@ export interface UpdateVacancyRequestInput {
   openingType?: string | null;
   /** Meeting notes 2026-11-25: the employee being replaced (Replacement only). */
   replacedEmployeeId?: string | null;
+  /** Free-text name of the person being replaced (Replacement only). */
+  replacedEmployeeName?: string | null;
   /** Meeting notes 2026-11-25: preferred nationalities — a soft signal, not a hard filter. */
   nationalityPreference?: string[] | null;
   reason?: string | null;

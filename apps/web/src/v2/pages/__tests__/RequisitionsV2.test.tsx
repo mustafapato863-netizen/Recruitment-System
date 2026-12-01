@@ -242,6 +242,9 @@ describe('M03 requisition drawer', () => {
     expect(drawer.queryByRole('checkbox', { name: 'Saudi' })).not.toBeInTheDocument();
     await u.click(drawer.getByRole('checkbox', { name: 'Egyptian' }));
     await u.clear(search);
+    await u.type(search, 'kosov');
+    expect(drawer.getByRole('checkbox', { name: 'Kosovo' })).toBeInTheDocument();
+    await u.clear(search);
     await u.click(drawer.getByRole('checkbox', { name: 'Saudi' }));
     expect(drawer.getByRole('list', { name: 'Selected nationalities' })).toHaveTextContent('EgyptianSaudi');
     await u.selectOptions(drawer.getByLabelText(/^Title/), 'p-payroll');
@@ -261,8 +264,7 @@ describe('M03 requisition drawer', () => {
     expect(within(d).queryByRole('button', { name: /Submit for approval/ })).toBeNull();
     await u.selectOptions(within(d).getByLabelText(/^Title/), 'p-payroll');
     await u.selectOptions(within(d).getByLabelText(/^Site/), 'b-riyadh');
-    await u.selectOptions(within(d).getByLabelText(/^Grade/), 'g7');
-    expect(within(d).queryByRole('option', { name: 'Grade 9 (old)' })).toBeNull();
+    expect(within(d).queryByLabelText(/^Grade/)).toBeNull();
     await u.type(within(d).getByLabelText(/^Due date/), '2099-11-20');
     await u.selectOptions(within(d).getByLabelText(/^Primary recruiter/), 'u-youssef');
     expect(within(d).queryByRole('option', { name: /Old Recruiter/ })).toBeNull();
@@ -275,7 +277,7 @@ describe('M03 requisition drawer', () => {
     await u.click(within(d).getByRole('button', { name: 'Activate job' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/vacancy-requests/r-new/activate', { assignedEmployeeId: 'u-youssef' }));
     expect(api.postApi).toHaveBeenCalledWith('/vacancy-requests', expect.objectContaining({
-      positionId: 'p-payroll', branchId: 'b-riyadh', requestedHeadcount: 1, dueDate: '2099-11-20', gradeId: 'g7', assignedEmployeeId: 'u-youssef', justification: null, openingType: 'New position', employmentType: null, reason: null, reasonNote: null, nationalityPreference: [],
+      positionId: 'p-payroll', branchId: 'b-riyadh', requestedHeadcount: 1, dueDate: '2099-11-20', gradeId: null, assignedEmployeeId: 'u-youssef', justification: null, openingType: 'New position', employmentType: null, reason: null, reasonNote: null, nationalityPreference: [],
     }));
     expect(api.postApi).not.toHaveBeenCalledWith(expect.stringMatching(/\/submit$/), expect.anything());
     expect(await screen.findByRole('status')).toHaveTextContent('Job active — Payroll Systems Analyst is now in Youssef Ibrahim’s Open jobs.');
@@ -1095,9 +1097,18 @@ describe('Jobs and requisitions desk', () => {
       await u.click(await screen.findByRole('button', { name: 'New requisition' }));
       const drawer = await screen.findByRole('dialog', { name: 'New requisition' });
 
-      // Ticket 03: selecting Replacement does not render an Employee being replaced picker.
-      await u.selectOptions(within(drawer).getByLabelText(/^Opening type/), 'Replacement');
+      // Ticket 03: selecting Replacement does not render an Employee being replaced picker,
+      // and displays the Additional label for New position + Replacement person name input when Replacement is selected.
+      const openingSelect = within(drawer).getByLabelText(/^Opening type/);
+      expect(within(openingSelect).getByRole('option', { name: 'Additional' })).toHaveValue('New position');
+      expect(within(openingSelect).queryByRole('option', { name: 'New position' })).toBeNull();
+      expect(within(drawer).queryByLabelText(/Replacement person name/i)).toBeNull();
+
+      await u.selectOptions(openingSelect, 'Replacement');
       expect(within(drawer).queryByLabelText(/Employee being replaced/i)).toBeNull();
+      const replacementInput = within(drawer).getByLabelText(/Replacement person name/i);
+      await u.type(replacementInput, 'Sara Ahmed');
+      expect(replacementInput).toHaveValue('Sara Ahmed');
 
       // Ticket 06: dirty close opens in-app Discard unsaved changes? dialog with focus on Keep editing; Escape cancels.
       await u.click(within(drawer).getByRole('button', { name: 'Close' }));
@@ -1131,6 +1142,10 @@ describe('Jobs and requisitions desk', () => {
         throw new ApiError(409, 'No eligible approving manager is assigned to your account.', { code: 'APPROVAL_MANAGER_MISSING', message: 'No eligible approving manager is assigned to your account.' }, { code: 'APPROVAL_MANAGER_MISSING' });
       });
       await u.click(within(drawer).getByRole('button', { name: 'Submit for approval' }));
+      await waitFor(() => expect(api.postApi).toHaveBeenCalledWith(
+        '/vacancy-requests',
+        expect.objectContaining({ openingType: 'Replacement', replacedEmployeeName: 'Sara Ahmed' }),
+      ));
       expect(await within(drawer).findByRole('link', { name: /Users & Access/i })).toHaveAttribute('href', '/users');
     } finally {
       confirmSpy.mockRestore();

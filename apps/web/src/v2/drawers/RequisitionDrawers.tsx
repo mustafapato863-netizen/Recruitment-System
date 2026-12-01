@@ -8,16 +8,16 @@ import { domainError } from '../api/gates';
 import { RequisitionNationalities } from './RequisitionNationalities';
 import { jobReasons, OTHER_REASON } from '../api/jobs';
 import {
-  activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, fetchOpeningReasons, formatDue, isEditable, reqError, requestRequisitionChanges, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
-  TARGET_UPDATE_LIVE, titleOf, updateRequisition, updateTarget, uploadRequisitionJd, EMPLOYMENT_TYPES, OPENING_TYPES, type CancellationImpact, type Grade, type Person, type ReqContext, type ReqFields, type Requisition,
+  activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, fetchOpeningReasons, formatDue, isEditable, openingTypeLabel, reqError, requestRequisitionChanges, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
+  TARGET_UPDATE_LIVE, titleOf, updateRequisition, updateTarget, uploadRequisitionJd, EMPLOYMENT_TYPES, OPENING_TYPES, type CancellationImpact, type Person, type ReqContext, type ReqFields, type Requisition,
 } from '../api/requisitions';
 
-type Errs = Partial<Record<'positionId' | 'branchId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'form' | 'openingType' | 'employmentType' | 'openingReason' | 'reasonNote' | 'budgetStatus' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod' | 'qualifications' | 'approvalManagerMissing', string>>;
+type Errs = Partial<Record<'positionId' | 'branchId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'form' | 'openingType' | 'replacedEmployeeName' | 'employmentType' | 'openingReason' | 'reasonNote' | 'budgetStatus' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod' | 'qualifications' | 'approvalManagerMissing', string>>;
 /** reqError → drawer errors: inline field messages (#23) plus whatever the banner keeps. */
 type ReqForm = {
   positionId: string; branchId: string; seats: string; dueDate: string; recruitmentTiming: 'After Approval' | 'Deferred'; plannedOpenDate: string; targetStartDate: string;
   departmentId: string; gradeId: string; assignee: string; notes: string; qualifications: string;
-  openingType: string; employmentType: string; reason: string; reasonNote: string; nationalityPreference: string[];
+  openingType: string; replacedEmployeeName: string; employmentType: string; reason: string; reasonNote: string; nationalityPreference: string[];
   budgetStatus: string; budgetMin: string; budgetMax: string; budgetCurrency: string; budgetPeriod: string;
 };
 const formFromJson = (raw: string): ReqForm => {
@@ -30,7 +30,7 @@ const formFromJson = (raw: string): ReqForm => {
     plannedOpenDate: text('plannedOpenDate'), targetStartDate: text('targetStartDate'),
     departmentId: text('departmentId'), gradeId: text('gradeId'), assignee: text('assignee'), notes: text('notes'),
     qualifications: text('qualifications'),
-    openingType: text('openingType') || 'New position', employmentType: text('employmentType'), reason: text('reason'), reasonNote: text('reasonNote'),
+    openingType: text('openingType') || 'New position', replacedEmployeeName: text('replacedEmployeeName'), employmentType: text('employmentType'), reason: text('reason'), reasonNote: text('reasonNote'),
     nationalityPreference: Array.isArray(record.nationalityPreference) ? (record.nationalityPreference as unknown[]).filter((v): v is string => typeof v === 'string') : [],
     budgetStatus: text('budgetStatus') || 'Budgeted',
     budgetMin: text('budgetMin'), budgetMax: text('budgetMax'), budgetCurrency: text('budgetCurrency') || 'EGP', budgetPeriod: text('budgetPeriod') || 'Monthly',
@@ -53,7 +53,6 @@ export interface ReqDrawerProps {
   req: Requisition | null;
   ctx: ReqContext | null;
   people: Person[] | null;
-  grades: Grade[] | null;
   canActivate: boolean;
   /** VACANCY_REQUEST_APPROVE: decide a pending requisition. */
   canDecide?: boolean;
@@ -75,7 +74,7 @@ function PersonSelect({ people, value, onChange, error, disabled, label = 'Prima
 }
 
 /** Requisition: draft activation, resubmit after changes, approval decision, and cancellation once commitments are resolved. */
-export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDecide = false, meId, onClose, onDone, initialExtract = false }: ReqDrawerProps) {
+export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = false, meId, onClose, onDone, initialExtract = false }: ReqDrawerProps) {
   const editable = !req || isEditable(req.status);
   const [f, setF] = useState<ReqForm>({
     positionId: req?.positionId ?? '', branchId: req?.branchId ?? '', seats: String(req?.requestedHeadcount ?? 1),
@@ -85,8 +84,8 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
     targetStartDate: req?.targetStartDate ? req.targetStartDate.slice(0, 10) : '',
     departmentId: req?.departmentId ?? '', gradeId: req?.gradeId ?? '', assignee: req?.assignedEmployeeId ?? req?.primaryRecruiter?.id ?? '', notes: req?.justification ?? '',
     qualifications: req?.qualifications ?? '',
-    // Tickets 01–03: opening kind (no replaced employee picker), hiring type, reason, optional nationality preference, salary range.
-    openingType: req?.openingType ?? 'New position', employmentType: req?.employmentType ?? '',
+    // Tickets 01–03: opening kind, replacement person name, hiring type, reason, optional nationality preference, salary range.
+    openingType: req?.openingType ?? 'New position', replacedEmployeeName: req?.replacedEmployeeName ?? req?.replacedEmployee?.name ?? '', employmentType: req?.employmentType ?? '',
     reason: req?.reason ?? '', reasonNote: '', nationalityPreference: req?.nationalityPreference ?? [],
     budgetStatus: req?.budgetStatus ?? 'Budgeted',
     budgetMin: req?.budgetMin != null ? String(req.budgetMin) : '',
@@ -324,7 +323,9 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
       employmentType: f.employmentType || null,
       openingType: f.openingType,
       // Ticket 03: omit replacedEmployeeId for Replacement so existing historical values stay intact on edit.
-      ...(f.openingType === 'New position' ? { replacedEmployeeId: null } : {}),
+      ...(f.openingType === 'New position'
+        ? { replacedEmployeeId: null, replacedEmployeeName: null }
+        : { replacedEmployeeName: f.replacedEmployeeName.trim() || null }),
       nationalityPreference: f.nationalityPreference,
       reason: f.reason || null,
       reasonNote: f.reason === OTHER_REASON ? f.reasonNote.trim() || null : null,
@@ -706,10 +707,6 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </SelectV2>
           ) : req && deptOf(req, ctx) ? <p className="rf2-jtable__sub">Department: {deptOf(req, ctx)}</p> : null}
-          <SelectV2 label="Grade" value={f.gradeId} onChange={(e) => set('gradeId')(e.target.value)} disabled={ro || !grades} error={errs.grade} hint={grades ? undefined : 'Grades list not available.'}>
-            <option value="">No grade</option>
-            {(grades ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </SelectV2>
         </div>
         <div className="rf2-req__section-title">Headcount, Seats &amp; Timing</div>
         <div className="rf2-req__row">
@@ -729,18 +726,31 @@ export function RequisitionDrawer({ req, ctx, people, grades, canActivate, canDe
           )}
         </div>
         <span id="req-due-why" className="rf2-sr-only">Activation is disabled until a due date is set.</span>
-        {/* Tickets 01–03: opening type (no replaced employee picker), employment type, reason, optional nationality preference. */}
+        {/* Opening type, optional replacement person name, employment type, reason, optional nationality preference. */}
         <div className="rf2-req__section-title">Opening type &amp; hiring details</div>
         <div className="rf2-req__row">
           <SelectV2 label="Opening type" value={f.openingType} onChange={(e) => set('openingType')(e.target.value)} error={errs.openingType} disabled={ro}
             hint="A replacement follows the same approval path and does not increase headcount.">
-            {OPENING_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+            {OPENING_TYPES.map((t) => <option key={t} value={t}>{openingTypeLabel(t)}</option>)}
           </SelectV2>
           <SelectV2 label="Employment type" value={f.employmentType} onChange={(e) => set('employmentType')(e.target.value)} error={errs.employmentType} disabled={ro}>
             <option value="">Choose a type</option>
             {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
           </SelectV2>
         </div>
+        {f.openingType === 'Replacement' ? (
+          <div className="rf2-req__row">
+            <InputV2
+              label="Replacement person name"
+              value={f.replacedEmployeeName}
+              onChange={(e) => set('replacedEmployeeName')(e.target.value)}
+              error={errs.replacedEmployeeName}
+              disabled={ro}
+              maxLength={160}
+              placeholder="Enter the name of the person being replaced"
+            />
+          </div>
+        ) : null}
         <div className="rf2-req__row">
           {openingReasons ? (
             <SelectV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro}>

@@ -50,10 +50,47 @@ const REASON_LISTS = {
   'opening-reasons': [['NEW_PROJECT', 'New project'], ['TEAM_EXPANSION', 'Team expansion'], ['INCREASED_WORKLOAD', 'Increased workload'], ['REPLACEMENT', 'Replacement'], ['SEASONAL', 'Seasonal need'], ['OTHER', 'Other']],
 };
 /**
- * Meeting notes 2026-11-25: candidate nationalities (master-data list, editable by admins).
- * Same upsert pattern as REASON_LISTS; seeded for every org by seedReasonLists.
+ * Meeting notes 2026-11-25 + World countries expansion: candidate nationalities (master-data list, editable by admins).
+ * Preserves the original 18 seeded codes/names and seeds all remaining ISO-3166-1 + XK world countries/nationalities.
  */
-const NATIONALITIES = [['EGYPTIAN', 'Egyptian'], ['SAUDI', 'Saudi'], ['INDIAN', 'Indian'], ['FILIPINO', 'Filipino'], ['PAKISTANI', 'Pakistani'], ['BANGLADESHI', 'Bangladeshi'], ['JORDANIAN', 'Jordanian'], ['SUDANESE', 'Sudanese'], ['SYRIAN', 'Syrian'], ['LEBANESE', 'Lebanese'], ['YEMENI', 'Yemeni'], ['NIGERIAN', 'Nigerian'], ['KENYAN', 'Kenyan'], ['ETHIOPIAN', 'Ethiopian'], ['MOROCCAN', 'Moroccan'], ['TUNISIAN', 'Tunisian'], ['SRI_LANKAN', 'Sri Lankan'], ['NEPALESE', 'Nepalese']];
+const LEGACY_NATIONALITIES = [
+  ['EGYPTIAN', 'Egyptian', 'EG'], ['SAUDI', 'Saudi', 'SA'], ['INDIAN', 'Indian', 'IN'], ['FILIPINO', 'Filipino', 'PH'],
+  ['PAKISTANI', 'Pakistani', 'PK'], ['BANGLADESHI', 'Bangladeshi', 'BD'], ['JORDANIAN', 'Jordanian', 'JO'], ['SUDANESE', 'Sudanese', 'SD'],
+  ['SYRIAN', 'Syrian', 'SY'], ['LEBANESE', 'Lebanese', 'LB'], ['YEMENI', 'Yemeni', 'YE'], ['NIGERIAN', 'Nigerian', 'NG'],
+  ['KENYAN', 'Kenyan', 'KE'], ['ETHIOPIAN', 'Ethiopian', 'ET'], ['MOROCCAN', 'Moroccan', 'MA'], ['TUNISIAN', 'Tunisian', 'TN'],
+  ['SRI_LANKAN', 'Sri Lankan', 'LK'], ['NEPALESE', 'Nepalese', 'NP'],
+];
+const WORLD_COUNTRY_CODES = [
+  'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AO', 'AQ', 'AR', 'AS', 'AT',
+  'AU', 'AW', 'AX', 'AZ', 'BA', 'BB', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI',
+  'BJ', 'BL', 'BM', 'BN', 'BO', 'BQ', 'BR', 'BS', 'BT', 'BV', 'BW', 'BY',
+  'BZ', 'CA', 'CC', 'CD', 'CF', 'CG', 'CH', 'CI', 'CK', 'CL', 'CM', 'CN',
+  'CO', 'CR', 'CU', 'CV', 'CW', 'CX', 'CY', 'CZ', 'DE', 'DJ', 'DK', 'DM',
+  'DO', 'DZ', 'EC', 'EE', 'EG', 'EH', 'ER', 'ES', 'ET', 'FI', 'FJ', 'FK',
+  'FM', 'FO', 'FR', 'GA', 'GB', 'GD', 'GE', 'GF', 'GG', 'GH', 'GI', 'GL',
+  'GM', 'GN', 'GP', 'GQ', 'GR', 'GS', 'GT', 'GU', 'GW', 'GY', 'HK', 'HM',
+  'HN', 'HR', 'HT', 'HU', 'ID', 'IE', 'IL', 'IM', 'IN', 'IO', 'IQ', 'IR',
+  'IS', 'IT', 'JE', 'JM', 'JO', 'JP', 'KE', 'KG', 'KH', 'KI', 'KM', 'KN',
+  'KP', 'KR', 'KW', 'KY', 'KZ', 'LA', 'LB', 'LC', 'LI', 'LK', 'LR', 'LS',
+  'LT', 'LU', 'LV', 'LY', 'MA', 'MC', 'MD', 'ME', 'MF', 'MG', 'MH', 'MK',
+  'ML', 'MM', 'MN', 'MO', 'MP', 'MQ', 'MR', 'MS', 'MT', 'MU', 'MV', 'MW',
+  'MX', 'MY', 'MZ', 'NA', 'NC', 'NE', 'NF', 'NG', 'NI', 'NL', 'NO', 'NP',
+  'NR', 'NU', 'NZ', 'OM', 'PA', 'PE', 'PF', 'PG', 'PH', 'PK', 'PL', 'PM',
+  'PN', 'PR', 'PS', 'PT', 'PW', 'PY', 'QA', 'RE', 'RO', 'RS', 'RU', 'RW',
+  'SA', 'SB', 'SC', 'SD', 'SE', 'SG', 'SH', 'SI', 'SJ', 'SK', 'SL', 'SM',
+  'SN', 'SO', 'SR', 'SS', 'ST', 'SV', 'SX', 'SY', 'SZ', 'TC', 'TD', 'TF',
+  'TG', 'TH', 'TJ', 'TK', 'TL', 'TM', 'TN', 'TO', 'TR', 'TT', 'TV', 'TW',
+  'TZ', 'UA', 'UG', 'UM', 'US', 'UY', 'UZ', 'VA', 'VC', 'VE', 'VG', 'VI',
+  'VN', 'VU', 'WF', 'WS', 'XK', 'YE', 'YT', 'ZA', 'ZM', 'ZW',
+];
+const WORLD_DISPLAY_NAMES = new Intl.DisplayNames('en', { type: 'region' });
+const LEGACY_BY_ISO = new Map(LEGACY_NATIONALITIES.map(([code, name, iso]) => [iso, [code, name]]));
+const NATIONALITIES = WORLD_COUNTRY_CODES.map((iso) => {
+  const legacy = LEGACY_BY_ISO.get(iso);
+  if (legacy) return legacy;
+  if (iso === 'AE') return ['AE', 'Emirati'];
+  return [iso, WORLD_DISPLAY_NAMES.of(iso) ?? iso];
+});
 /** Meeting notes 2026-11-25: interview-type catalog values (incl. the new 'Assessment' type). */
 const INTERVIEW_TYPES = [['SCREENING', 'Screening'], ['TECHNICAL', 'Technical'], ['BEHAVIORAL', 'Behavioral'], ['MANAGERIAL', 'Managerial'], ['ASSESSMENT', 'Assessment']];
 const CANDIDATE_SOURCES = [['LINKEDIN', 'LinkedIn'], ['REFERRAL', 'Referral'], ['JOB_BOARD', 'Job Board'], ['DIRECT', 'Direct Application'], ['AGENCY', 'Agency'], ['INTERNAL', 'Internal']];
@@ -92,14 +129,11 @@ async function seedReasonLists(organizationId) {
       });
     }
   }
-  // Meeting notes 2026-11-25: nationalities + interview types use the same idempotent upsert.
-  for (const [code, name] of NATIONALITIES) {
-    await prisma.masterDataValue.upsert({
-      where: { organizationId_category_name: { organizationId, category: 'nationalities', name } },
-      create: { organizationId, category: 'nationalities', name, code },
-      update: {},
-    });
-  }
+  // Meeting notes 2026-11-25 + world countries: bulk idempotent createMany avoids 250 sequential round-trips.
+  await prisma.masterDataValue.createMany({
+    data: NATIONALITIES.map(([code, name]) => ({ organizationId, category: 'nationalities', name, code })),
+    skipDuplicates: true,
+  });
   for (const [code, name] of INTERVIEW_TYPES) {
     await prisma.masterDataValue.upsert({
       where: { organizationId_category_name: { organizationId, category: 'interview-types', name } },

@@ -93,7 +93,7 @@ export function OfferDecisionDrawer({ offerId, ownerName, showPay, onClose, onDo
           </div>
           <dl className="rf2-decide__facts">
             <div><dt><Briefcase aria-hidden="true" /> Job</dt><dd>{[offer.positionTitle, offer.location].filter(Boolean).join(' · ') || '—'}</dd></div>
-            <div><dt><Award aria-hidden="true" /> Grade</dt><dd>{offer.grade?.name ?? 'No grade'}</dd></div>
+            {offer.grade?.name ? <div><dt><Award aria-hidden="true" /> Grade</dt><dd>{offer.grade.name}</dd></div> : null}
             <div><dt><CalendarDays aria-hidden="true" /> Start date</dt><dd>{fmtDay(v.proposedJoiningDate)}</dd></div>
             <div><dt><FileText aria-hidden="true" /> Contract</dt><dd>{v.contractType ?? '—'}</dd></div>
             <div><dt><Clock aria-hidden="true" /> Probation</dt><dd>{v.probationPeriod ?? '—'}</dd></div>

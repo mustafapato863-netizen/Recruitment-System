@@ -16,7 +16,7 @@ import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
 import { cairoToday, jobActions, type JobAction } from '../api/jobs';
 import { getInitials } from '../userIdentity';
 import {
-  approveRequisition, declineRequisition, deptOf, dueOf, fetchApproverInbox, fetchContext, fetchRequisitions, formatDue, mineOrTeam, ownerOf, reqError, requestRequisitionChanges, siteOf, titleOf,
+  approveRequisition, declineRequisition, deptOf, dueOf, fetchApproverInbox, fetchContext, fetchRequisitions, formatDue, mineOrTeam, openingTypeLabel, ownerOf, reqError, requestRequisitionChanges, siteOf, titleOf,
   type ReqContext, type Requisition,
 } from '../api/requisitions';
 import { WorkflowShortcutsV2 } from './WorkflowShortcutsV2';
@@ -1399,7 +1399,10 @@ function ApprovalDecision({ approvalId, reqBox, people, onBack, onDone }: {
               <div><dt><Users aria-hidden="true" /> Requested seats</dt><dd>{match.requestedHeadcount}</dd></div>
               <div><dt><Users aria-hidden="true" /> Primary recruiter</dt><dd>{ownerOf(match, people)}</dd></div>
               <div><dt><CalendarDays aria-hidden="true" /> Due date</dt><dd>{formatDue(dueOf(match))}</dd></div>
-              <div><dt><FileSignature aria-hidden="true" /> Opening type</dt><dd>{match.openingType ?? 'New position'}{match.employmentType ? ` · ${match.employmentType}` : ''}</dd></div>
+              <div><dt><FileSignature aria-hidden="true" /> Opening type</dt><dd>{openingTypeLabel(match.openingType)}{match.employmentType ? ` · ${match.employmentType}` : ''}</dd></div>
+              {match.openingType === 'Replacement' && (match.replacedEmployeeName?.trim() || match.replacedEmployee?.name) ? (
+                <div><dt><Users aria-hidden="true" /> Replacing</dt><dd>{match.replacedEmployeeName?.trim() || match.replacedEmployee?.name}</dd></div>
+              ) : null}
               <div className="rf2-decide__fact-wide"><dt><Info aria-hidden="true" /> Justification</dt><dd>{match.justification?.trim() || '—'}</dd></div>
             </dl>
             <p className="rf2-jtable__sub">Draft → Submitted → Pending Approval</p>
