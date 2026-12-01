@@ -125,12 +125,17 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
   it('renders live backend candidates, never shows hardcoded sample names, and marks missing fields as Not recorded', async () => {
     renderCompare();
 
-    expect(await screen.findByRole('button', { name: 'Select Heba Salem for the pipeline' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Select Tariq Mansour for the pipeline' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Add Heba Salem to Applied' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Tariq Mansour to Applied' })).toBeInTheDocument();
     expect(screen.queryByText(/Nabil Ahmed|Sara Ahmed|Mariam Fathy|Omar Ali/)).toBeNull();
     expect(screen.getByText('100% (1/1 evidenced)')).toBeInTheDocument();
     expect(screen.getByText('0% (0/1 evidenced)')).toBeInTheDocument();
-    expect(screen.getByText('BLS, ACLS')).toBeInTheDocument();
+    const certifications = screen.getByRole('rowheader', { name: 'Certifications' }).closest('tr')!;
+    expect(within(certifications).getByText('BLS')).toBeInTheDocument();
+    expect(within(certifications).getByText('ACLS')).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Skills & qualifications' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Experience & profile' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Availability & screening' })).toBeInTheDocument();
     expect(screen.getAllByText(/Not recorded/i).length).toBeGreaterThan(0);
   });
 
@@ -185,7 +190,9 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     });
 
     renderCompare();
-    expect(await screen.findAllByText('Requirements needed')).not.toHaveLength(0);
+    expect(await screen.findByRole('note')).toHaveTextContent('Required skills aren’t set for this job');
+    expect(screen.getByRole('link', { name: 'View job' })).toHaveAttribute('href', expect.stringContaining(`/vacancies/${JOB_ID}`));
+    expect(screen.queryByRole('rowheader', { name: 'Required skill coverage' })).toBeNull();
     expect(screen.queryByText('0% (0/0 evidenced)')).toBeNull();
   });
 
@@ -198,12 +205,9 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     expect(screen.queryByText(/Nabil Ahmed|Sara Ahmed|Registered Nurse/)).toBeNull();
   });
 
-  it('requires an explicit selection and saves the application at Applied', async () => {
+  it('adds the named candidate directly at Applied without a second selection panel', async () => {
     renderCompare();
-    const shortlistBtn = await screen.findByRole('button', { name: 'Add selected to Applied' });
-    expect(shortlistBtn).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Select Heba Salem for the pipeline' }));
-    fireEvent.click(shortlistBtn);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Heba Salem to Applied' }));
 
     expect(api.postApi).toHaveBeenCalledWith('/applications', {
       vacancyId: JOB_ID,
@@ -212,14 +216,13 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     });
     expect(await screen.findByRole('status')).toHaveTextContent('Heba Salem added to Applied for ICU Nurse (VAC-2026-010).');
 
-    const tariqCard = screen.getByRole('button', { name: 'Select Tariq Mansour for the pipeline' });
-    fireEvent.click(tariqCard);
-    expect(within(screen.getByText('Selected:').closest('p')!).getByText('Tariq Mansour')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Add Tariq Mansour to Applied' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Add Heba Salem to Applied' })).toBeNull();
   });
 
   it('has a single Add candidate picker pill in the selection strip with no redundant blue Add candidates button', async () => {
     renderCompare();
-    await screen.findByRole('button', { name: 'Select Heba Salem for the pipeline' });
+    await screen.findByRole('button', { name: 'Add Heba Salem to Applied' });
 
     expect(screen.queryByRole('button', { name: /add candidates/i })).toBeNull();
     const addButtons = screen.getAllByRole('button', { name: /add candidate/i });
