@@ -43,13 +43,26 @@
   background: var(--color-menu-surface);
 }
 
-[data-ui='v2'] .rf2-cand__compare { min-width: 0; }
+[data-ui='v2'] .rf2-cand__compare {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--rf2-space-1) var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cand__compare .rf2-field {
+  flex: 0 1 24rem;
+  min-width: 0;
+  max-width: 100%;
+}
 
 [data-ui='v2'] .rf2-cand__compare > p {
   display: flex;
   align-items: center;
   gap: var(--rf2-space-1);
-  margin: var(--rf2-space-1) 0;
+  margin: 0;
   color: var(--rf2-ink);
   font-size: var(--rf2-text-body);
   line-height: var(--rf2-leading-body);

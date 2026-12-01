@@ -82,6 +82,7 @@ export function CandidatesV2() {
   const searchRef = useRef<HTMLInputElement>(null);
   const seededIdsRef = useRef<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const [comparisonJob, setComparisonJob] = useState('');
   const [attempt, setAttempt] = useState(0);
   const viewMode: 'list' | 'cards' = params.get('view') === 'cards' ? 'cards' : 'list';
   const urlPage = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
@@ -252,22 +253,28 @@ export function CandidatesV2() {
     : `/candidates/upload-cv${cvBankParams.toString() ? `?${cvBankParams.toString()}` : ''}`;
   const cvBankHref = withReturnTo(uploadCvTarget, returnTo);
 
-  const sameJob = pickedRows.length > 0 && pickedRows.every((row) => row.vacancyId === pickedRows[0].vacancyId);
-  const canCompare = pickedRows.length >= 2 && pickedRows.length <= 4 && sameJob;
-  const compareHref = canCompare
-    ? buildCompareHref({
-      job: pickedRows[0].vacancyId,
-      ids: pickedRows.map((row) => row.candidateId),
-      search: q,
-      source,
-      stage,
-    })
-    : null;
-  const compareHint = !sameJob
-    ? 'Select candidates from the same job to compare them.'
+  const pickedCandidateIds = [...new Set(pickedRows.map((row) => row.candidateId))];
+  const pickedJobs = new Map(pickedRows.map((row) => [row.vacancyId, row.job]));
+  const mixedJobs = pickedJobs.size > 1;
+  const compareJob = mixedJobs
+    ? (pickedJobs.has(comparisonJob) ? comparisonJob : '')
+    : (pickedRows[0]?.vacancyId ?? '');
+  const compareHref = pickedRows.length <= 4 ? buildCompareHref({
+    job: compareJob,
+    ids: pickedCandidateIds,
+    search: q,
+    source,
+    stage,
+    ...(mixedJobs ? { applicationIds: pickedRows.map((row) => row.applicationId) } : {}),
+  }) : null;
+  const compareHint = pickedCandidateIds.length < 2
+    ? 'Select at least two different candidates.'
     : pickedRows.length > 4
-      ? 'Remove candidates until four or fewer are selected.'
-      : 'Select one more candidate from this job to compare.';
+      ? 'Select up to four applications to compare.'
+      : null;
+  const compareLabel = pickedCandidateIds.length >= 2 && pickedRows.length <= 4
+    ? `Compare ${pickedCandidateIds.length} candidates`
+    : 'Compare candidates';
   const toggle = (id: string) => setPicked((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   const cur = tab === 'active' ? effectiveActive : bank;
   const truncated = tab === 'active'
@@ -342,15 +349,22 @@ export function CandidatesV2() {
         {tab === 'active' && pickedRows.length > 0 ? (
           <div className="rf2-cand__selection" role="group" aria-label="Compare candidates">
             <div className="rf2-cand__compare">
+              {mixedJobs && !compareHint ? (
+                <SelectV2 label="Compare against" value={compareJob} onChange={(event) => setComparisonJob(event.target.value)}>
+                  <option value="">Choose a job</option>
+                  {[...pickedJobs].map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+                </SelectV2>
+              ) : null}
               {compareHref ? (
-                <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={compareHref}>
-                  <Scale aria-hidden="true" /> Compare {pickedRows.length} on skills
+                <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={compareHref}>
+                  <Scale aria-hidden="true" /> {compareLabel}
                 </Link>
               ) : (
-                <p role="status"><Scale aria-hidden="true" />{compareHint}</p>
+                <ButtonV2 icon={<Scale />} disabled>{compareLabel}</ButtonV2>
               )}
+              {compareHint ? <p role="status">{compareHint}</p> : null}
             </div>
-            <ButtonV2 kind="tertiary" onClick={() => { setPicked([]); searchRef.current?.focus(); }}>
+            <ButtonV2 kind="tertiary" onClick={() => { setPicked([]); setComparisonJob(''); searchRef.current?.focus(); }}>
               Clear selection
             </ButtonV2>
           </div>
