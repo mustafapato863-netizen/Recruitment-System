@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Briefcase, Building2, CalendarDays, CheckCircle2, CircleDollarSign, ClipboardList, Clock, Copy, FileText, Globe2, MapPin, ShieldCheck, Target, Users } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Briefcase, Building2, CalendarDays, CheckCircle2, CircleDollarSign, ClipboardList, Clock, Copy, FileText, Globe2, MapPin, ShieldCheck, Target, Users, XCircle } from 'lucide-react';
 import { ButtonV2, DiscardChangesDialog, InputV2, SelectV2, StatusChip, TabsV2, TextareaV2 } from '../../components/v2';
 import { RequisitionNationalities } from '../drawers/RequisitionNationalities';
 import {
@@ -499,14 +499,16 @@ export function RequisitionDetailView({ current, ctx, people, me = null, go }: R
 
   return (
     <section className="rf2-req__view" aria-label={`Requisition ${current.requestCode}`}>
-      <p className="rf2-crumbs">
-        <button type="button" className="rf2-link" onClick={() => go(null)}>Requisitions</button>
-        {' / '}
-        <span aria-current="page">{current.requestCode}</span>
-      </p>
-      <ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => go(null)}>Back to requisitions</ButtonV2>
+      <div className="rf2-req__nav">
+        <p className="rf2-crumbs">
+          <button type="button" className="rf2-link" onClick={() => go(null)}>Requisitions</button>
+          {' / '}
+          <span aria-current="page">{current.requestCode}</span>
+        </p>
+        <ButtonV2 kind="secondary" size="sm" icon={<ArrowLeft />} onClick={() => go(null)}>Back to requisitions</ButtonV2>
+      </div>
       <div className="rf2-req__hero">
-        <div className="rf2-req__who">
+        <div className="rf2-req__hero-top">
           <div className="rf2-req__hero-title">
             <span className="rf2-reqs__tile" data-tone="info" aria-hidden="true"><ClipboardList /></span>
             <div>
@@ -515,48 +517,66 @@ export function RequisitionDetailView({ current, ctx, people, me = null, go }: R
             </div>
             <StatusChip tone={STATUS_TONE[current.status]} label={statusText(current.status)} />
           </div>
-          <ol className="rf2-decide__steps rf2-decide__steps--4" aria-label="Requisition lifecycle">
-            <li data-state={current.status === 'Draft' ? 'current' : 'done'}><FileText aria-hidden="true" /> 1. Draft</li>
-            <li data-state={current.status === 'Pending Approval' ? 'current' : current.status === 'Draft' || current.status === 'Changes Requested' ? 'later' : 'done'}><Clock aria-hidden="true" /> 2. Approval</li>
-            <li data-state={current.status === 'Approved' || current.status === 'Converted to Vacancy' ? 'done' : 'later'}><ShieldCheck aria-hidden="true" /> 3. Approved</li>
-            <li data-state={current.status === 'Converted to Vacancy' ? 'done' : 'later'}><CheckCircle2 aria-hidden="true" /> 4. Live job</li>
-          </ol>
-          <dl className="rf2-req__facts">
-            <div><dt><FileText aria-hidden="true" /> ID</dt><dd>{current.requestCode}</dd></div>
-            <div><dt><MapPin aria-hidden="true" /> Site</dt><dd>{siteOf(current, ctx)}</dd></div>
-            <div><dt><Users aria-hidden="true" /> Requested seats</dt><dd>{total} requested seats</dd></div>
-            <div><dt><Target aria-hidden="true" /> Fill progress</dt><dd>{fillLabel}</dd></div>
-            <div><dt><CalendarDays aria-hidden="true" /> Due</dt><dd>{formatDue(due)}</dd></div>
-            <div><dt><Users aria-hidden="true" /> Primary recruiter</dt><dd>{ownerOf(current, people)}</dd></div>
-            <div><dt><CheckCircle2 aria-hidden="true" /> Target</dt><dd>{targetLabel}</dd></div>
-            {/* Meeting notes 2026-11-25 (items 1–2): approvers see the opening kind, hiring type, reason and preference. */}
-            <div><dt><Briefcase aria-hidden="true" /> Opening type</dt><dd>{current.openingType ?? 'New position'}</dd></div>
-            {current.openingType === 'Replacement' && current.replacedEmployee ? <div><dt><Users aria-hidden="true" /> Replaces</dt><dd>{current.replacedEmployee.name}</dd></div> : null}
-            <div><dt><Building2 aria-hidden="true" /> Employment type</dt><dd>{current.employmentType ?? '—'}</dd></div>
-            <div><dt><ClipboardList aria-hidden="true" /> Opening reason</dt><dd>{current.reason ?? '—'}</dd></div>
-            <div><dt><CircleDollarSign aria-hidden="true" /> Salary range</dt><dd>{formatSalaryRange(current)}</dd></div>
-            <div><dt><Globe2 aria-hidden="true" /> Nationality preference</dt><dd>{(current.nationalityPreference ?? []).length ? current.nationalityPreference!.join(', ') : 'None — soft preference only'}</dd></div>
-          </dl>
+          <div className="rf2-req__actions">
+            {current.status === 'Pending Approval' && (!me || (current.requesterId !== me.id && current.submittedById !== me.id)) ? (
+              <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={`/my-work?tab=waiting&approval=${encodeURIComponent(current.id)}`}>Review approval</Link>
+            ) : null}
+            <ButtonV2 kind="secondary" onClick={() => go(current.id, 'edit')}>Edit requisition</ButtonV2>
+            <ButtonV2 kind="secondary" onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2>
+            <ButtonV2 kind="tertiary" icon={<Copy />} onClick={() => void copyLink()}>Copy link</ButtonV2>
+            {canClose ? <ButtonV2 kind="danger-outline" onClick={() => go(current.id)}>Close / cancel requisition</ButtonV2> : null}
+          </div>
         </div>
-        <div className="rf2-req__actions">
-          {current.status === 'Pending Approval' && (!me || (current.requesterId !== me.id && current.submittedById !== me.id)) ? (
-            <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={`/my-work?tab=waiting&approval=${encodeURIComponent(current.id)}`}>Review approval</Link>
-          ) : null}
-          <ButtonV2 kind="secondary" onClick={() => go(current.id, 'edit')}>Edit requisition</ButtonV2>
-          <ButtonV2 kind="secondary" onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2>
-          <ButtonV2 kind="tertiary" icon={<Copy />} onClick={() => void copyLink()}>Copy link</ButtonV2>
-          {canClose ? <ButtonV2 kind="danger-outline" onClick={() => go(current.id)}>Close / cancel requisition</ButtonV2> : null}
-        </div>
+        <ol className="rf2-decide__steps rf2-decide__steps--4 rf2-req__stepper" aria-label="Requisition lifecycle">
+          <li data-state={current.status === 'Draft' ? 'current' : 'done'}><FileText aria-hidden="true" /> 1. Draft</li>
+          <li
+            data-state={
+              current.status === 'Pending Approval' ? 'current'
+                : current.status === 'Rejected' ? 'danger'
+                : current.status === 'Changes Requested' ? 'warning'
+                : current.status === 'Draft' ? 'later'
+                : 'done'
+            }
+          >
+            {current.status === 'Rejected' ? <XCircle aria-hidden="true" /> : current.status === 'Changes Requested' ? <AlertCircle aria-hidden="true" /> : <Clock aria-hidden="true" />}
+            {current.status === 'Rejected' ? '2. Declined' : current.status === 'Changes Requested' ? '2. Changes requested' : '2. Approval'}
+          </li>
+          <li data-state={current.status === 'Approved' || current.status === 'Converted to Vacancy' ? 'done' : 'later'}><ShieldCheck aria-hidden="true" /> 3. Approved</li>
+          <li data-state={current.status === 'Converted to Vacancy' ? 'done' : 'later'}><CheckCircle2 aria-hidden="true" /> 4. Live job</li>
+        </ol>
+        <dl className="rf2-req__facts">
+          <div><dt><FileText aria-hidden="true" /> ID</dt><dd>{current.requestCode}</dd></div>
+          <div><dt><MapPin aria-hidden="true" /> Site</dt><dd>{siteOf(current, ctx)}</dd></div>
+          <div><dt><Users aria-hidden="true" /> Requested seats</dt><dd>{total} requested seats</dd></div>
+          <div><dt><Target aria-hidden="true" /> Fill progress</dt><dd>{fillLabel}</dd></div>
+          <div><dt><CalendarDays aria-hidden="true" /> Due</dt><dd>{formatDue(due)}</dd></div>
+          <div><dt><Users aria-hidden="true" /> Primary recruiter</dt><dd>{ownerOf(current, people)}</dd></div>
+          <div><dt><CheckCircle2 aria-hidden="true" /> Target</dt><dd>{targetLabel}</dd></div>
+          {/* Meeting notes 2026-11-25 (items 1–2): approvers see the opening kind, hiring type, reason and preference. */}
+          <div><dt><Briefcase aria-hidden="true" /> Opening type</dt><dd>{current.openingType ?? 'New position'}</dd></div>
+          {current.openingType === 'Replacement' && current.replacedEmployee ? <div><dt><Users aria-hidden="true" /> Replaces</dt><dd>{current.replacedEmployee.name}</dd></div> : null}
+          <div><dt><Building2 aria-hidden="true" /> Employment type</dt><dd>{current.employmentType ?? '—'}</dd></div>
+          <div><dt><ClipboardList aria-hidden="true" /> Opening reason</dt><dd>{current.reason ?? '—'}</dd></div>
+          <div><dt><CircleDollarSign aria-hidden="true" /> Salary range</dt><dd>{formatSalaryRange(current)}</dd></div>
+          <div><dt><Globe2 aria-hidden="true" /> Nationality preference</dt><dd>{(current.nationalityPreference ?? []).length ? current.nationalityPreference!.join(', ') : 'None — soft preference only'}</dd></div>
+        </dl>
       </div>
       {copyNote ? <p className="rf2-jtable__sub" role="status">{copyNote}</p> : null}
       {(current.status === 'Changes Requested' || current.status === 'Rejected') ? (
-        <div className="rf2-inline-note" data-tone={current.status === 'Rejected' ? 'danger' : 'warning'} role="status">
-          <div>
-            <strong>{current.status === 'Changes Requested' ? 'Changes requested by approver' : 'Requisition declined by approver'}</strong>
-            {latestDecision?.comment ? `: ${latestDecision.comment}` : '.'}{' '}
-            {current.status === 'Changes Requested'
-              ? 'Next action: update the requisition fields and resubmit for approval.'
-              : 'Next action: review the reason and create a new requisition if needed.'}
+        <div className="rf2-req__callout" data-tone={current.status === 'Rejected' ? 'danger' : 'warning'} role="status">
+          <span className="rf2-req__callout-icon" aria-hidden="true">
+            {current.status === 'Rejected' ? <XCircle /> : <AlertCircle />}
+          </span>
+          <div className="rf2-req__callout-body">
+            <p className="rf2-req__callout-title">
+              <strong>{current.status === 'Changes Requested' ? 'Changes requested by approver' : 'Requisition declined by approver'}</strong>
+              {latestDecision?.comment ? `: ${latestDecision.comment}` : ''}
+            </p>
+            <p className="rf2-req__callout-next">
+              {current.status === 'Changes Requested'
+                ? 'Next action: update the requisition fields and resubmit for approval.'
+                : 'Next action: review the reason and create a new requisition if needed.'}
+            </p>
           </div>
         </div>
       ) : null}
@@ -576,7 +596,7 @@ export function RequisitionDetailView({ current, ctx, people, me = null, go }: R
           <div className="rf2-req__split">
             <section className="rf2-req__panel" aria-labelledby="req-details-h">
               <h3 id="req-details-h">Details</h3>
-              <dl className="rf2-req__facts">
+              <dl className="rf2-req__facts rf2-req__facts--compact">
                 <div><dt>Title</dt><dd>{title}</dd></div>
                 <div><dt>ID</dt><dd>{current.requestCode}</dd></div>
                 <div><dt>Site</dt><dd>{siteOf(current, ctx)}</dd></div>
@@ -585,18 +605,23 @@ export function RequisitionDetailView({ current, ctx, people, me = null, go }: R
                 <div><dt>Due</dt><dd>{formatDue(due)}</dd></div>
                 <div><dt>Status</dt><dd>{statusText(current.status)}</dd></div>
                 <div><dt>Primary recruiter</dt><dd>{ownerOf(current, people)}</dd></div>
-                <div><dt>Notes</dt><dd>{current.justification?.trim() || '—'}</dd></div>
+                <div className="rf2-req__fact--wide"><dt>Notes</dt><dd>{current.justification?.trim() || '—'}</dd></div>
               </dl>
             </section>
-            <section className="rf2-req__panel" aria-labelledby="req-target-h">
-              <h3 id="req-target-h">Target</h3>
-              <p>Current target: {due ? `${filled} of ${total} by ${formatDue(due)}` : 'Not set'}</p>
-              <p id="req-fill-label">{fillLabel}</p>
+            <section className="rf2-req__panel rf2-req__target-panel" aria-labelledby="req-target-h">
+              <div className="rf2-req__target-head">
+                <h3 id="req-target-h">Target</h3>
+                <StatusChip tone={due ? 'info' : 'neutral'} label={due ? formatDue(due) : 'Not set'} />
+              </div>
+              <p className="rf2-req__target-line">Current target: <strong>{due ? `${filled} of ${total} by ${formatDue(due)}` : 'Not set'}</strong></p>
+              <p id="req-fill-label" className="rf2-req__target-meta">{fillLabel}</p>
               <div className="rf2-req__meter" role="meter" aria-valuemin={0} aria-valuemax={meterMax} aria-valuenow={meterNow} aria-labelledby="req-fill-label">
                 <span aria-hidden="true" style={{ width: `${fillWidth}%` }} />
               </div>
-              <p>{milestone}</p>
-              <ButtonV2 kind="secondary" onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2>
+              <p className="rf2-req__target-meta">{milestone}</p>
+              <div className="rf2-req__target-act">
+                <ButtonV2 kind="secondary" size="sm" icon={<Target />} onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2>
+              </div>
             </section>
           </div>
         ) : null}
