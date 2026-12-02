@@ -94,6 +94,19 @@ describe('RecruitFlowCandidateMapper', () => {
     expect(result.parsingQuality).toBe('high');
   });
 
+  it('uses source context to keep supported skills and discard provider fragments', () => {
+    const result = mapper.map({
+      data: {
+        person: { name: { given: 'Nour', family: 'Candidate' } },
+        skills: ['Python (FastAPI', 'Django)', 'Administration', 'Queries', 'Joins', 'K8s', 'NodeJS', 'PHP', 'Data Visualization)'],
+      },
+      meta: {
+        rawText: 'Technical Skills: Python (FastAPI, Django), Node.js (NestJS), Data Visualization\nExperience\nNo experience with Kubernetes.\nEducation\nTraining planned: PHP',
+      },
+    });
+    expect(result.skills).toEqual(['Python', 'FastAPI', 'Django', 'Node.js', 'NestJS', 'Data Visualization']);
+  });
+
   it('correctly falls back to splitting raw name when given/family are absent', () => {
     const affindaResponse = {
       data: {
