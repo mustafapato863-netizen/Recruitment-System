@@ -138,6 +138,11 @@ export async function extractRawTextFromFile(file: File): Promise<string> {
 /**
  * Helper to clean extracted text lines
  */
+export function hasRequirementText(value: string): boolean {
+  const content = value.trim().replace(/^[\s:–—-]+|[\s.:–—-]+$/g, '');
+  return /[\p{L}\p{N}]/u.test(content) && !/^(?:n\s*[./]?\s*a|none|nil|not applicable|not required|لا يوجد|غير مطلوب)$/i.test(content);
+}
+
 function cleanLine(line: string): string {
   return line.trim().replace(/^(?:[•*–-]\s*|\d+[.)]\s+)/, '').trim();
 }
@@ -257,7 +262,7 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
     const rawSkillsLines = skillsMatch[1]
       .split(/[\n;,]+/)
       .map((s) => cleanLine(s).replace(/\.$/, ''))
-      .filter((s) => s.length > 1 && s.length < 80);
+      .filter((s) => s.length > 1 && s.length < 80 && hasRequirementText(s));
 
     for (const item of rawSkillsLines) {
       // Avoid generic phrases or boilerplate
@@ -316,7 +321,7 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
   const requiredCertifications = new Map<string, string>();
   const addCertification = (value: string) => {
     const name = cleanLine(value).replace(/\.$/, '').replace(/^valid\s+/i, '');
-    if (name.length > 1 && name.length <= 120 && !/^(?:n\/?a|none|not required|[-–]+)$/i.test(name) && !/\b(?:preferred|desirable|optional)\b/i.test(name)) {
+    if (name.length > 1 && name.length <= 120 && hasRequirementText(name) && !/\b(?:preferred|desirable|optional)\b/i.test(name)) {
       requiredCertifications.set(name.toLowerCase(), name);
     }
   };
@@ -327,7 +332,7 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
     if (heading) {
       inCertifications = true;
       heading[1].split(/[;,]/).forEach(addCertification);
-    } else if (/^\s*(?:preferred|optional|nice to have|education|experience|skills|languages|responsibilities|job summary|department|location|benefits|equipment|personality|travel|organizational approval)(?:\b|:)/i.test(line)) {
+    } else if (/^\s*(?:(?:preferred|optional|nice to have|education|qualifications|academic requirements|professional training|experience|skills|languages|responsibilities|job summary|department|location|benefits|equipment|personality|travel|organizational approval)\b|(?:المؤهلات|الخبرة|المهارات|اللغات|المسؤوليات)(?=\s|:|$))/i.test(line)) {
       inCertifications = false;
     } else if (inCertifications && line.trim()) {
       line.split(/[;,]/).forEach(addCertification);

@@ -692,6 +692,8 @@ describe('M05–M09 requisition cluster', () => {
     await u.click(await screen.findByRole('button', { name: 'New requisition' }));
     const d = await screen.findByRole('region', { name: 'New requisition' });
     const progress = within(d).getByRole('region', { name: 'Requisition progress' });
+    const meter = within(progress).getByRole('progressbar', { name: 'Requisition requirements completed' });
+    expect(meter).toHaveAttribute('value', '1');
     await u.click(within(progress).getByText('Requisition checklist'));
     expect(progress).toHaveTextContent('Needed — Title selected');
     expect(progress).toHaveTextContent('Done — Seats >= 1');
@@ -699,6 +701,7 @@ describe('M05–M09 requisition cluster', () => {
     expect(within(d).queryByRole('button', { name: /Submit for approval/ })).toBeNull();
     await u.selectOptions(within(d).getByLabelText(/^Title/), 'p-payroll');
     expect(progress).toHaveTextContent('Done — Title selected');
+    expect(meter).toHaveAttribute('value', '2');
     await u.click(within(d).getByRole('button', { name: 'Reset form' }));
     expect(within(d).getByLabelText(/^Title/)).toHaveValue('');
     expect(within(d).queryByRole('button', { name: 'Reset form' })).toBeNull();
@@ -1015,7 +1018,7 @@ describe('Jobs and requisitions desk', () => {
       location: 'SGH Riyadh',
       minExperienceYears: 4,
       requiredSkills: ['SQL Database Development', 'Power Platform', 'Full-Stack Web Development'],
-      requiredCertifications: ['Microsoft PL-900'],
+      requiredCertifications: ['Microsoft PL-900', ': -'],
       qualifications: "Bachelor's degree in Computer Science or IT",
       responsibilities: 'Build HR workflows and reports',
       jobSummary: 'Develop and maintain HR systems and digital solutions.',
@@ -1052,6 +1055,7 @@ describe('Jobs and requisitions desk', () => {
     expect(within(drawer).getByLabelText('Qualifications / education')).toHaveValue("Bachelor's degree in Computer Science or IT");
     expect(within(drawer).getByLabelText('Minimum experience (years)')).toHaveValue(4);
     expect(within(drawer).getByLabelText('Job summary')).toHaveValue('Develop and maintain HR systems and digital solutions.');
+    expect(within(drawer).queryByRole('button', { name: 'Remove certification : -' })).not.toBeInTheDocument();
     await u.click(within(drawer).getByRole('button', { name: 'Remove certification Microsoft PL-900' }));
     await u.type(within(drawer).getByRole('textbox', { name: 'Add certification' }), 'Microsoft PL-400{Enter}');
     expect(within(drawer).queryByText('Microsoft PL-900')).not.toBeInTheDocument();

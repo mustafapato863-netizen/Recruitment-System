@@ -86,7 +86,7 @@
 [data-ui='v2'] .rf2-department-report__scroll td[data-needs-applications] { color: var(--rf2-warning); font-weight: 700; }
 [data-ui='v2'] .rf2-department-report__scroll tbody :is(th, td) { padding: 10px 14px; vertical-align: middle; }
 [data-ui='v2'] .rf2-department-report__scroll tr[data-selected] { background: var(--rf2-info-tint); }
-[data-ui='v2'] .rf2-department-report__toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 0; color: var(--rf2-action); font-weight: 700; text-align: start; }
+[data-ui='v2'] .rf2-department-report__toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 0; color: var(--rf2-action-hover); font-weight: 700; text-align: start; }
 [data-ui='v2'] .rf2-department-report__toggle svg { width: 14px; height: 14px; flex: none; }
 [data-ui='v2'] .rf2-department-report__toggle[aria-expanded='true'] svg { rotate: 180deg; }
 [data-ui='v2'] .rf2-department-report__toggle:hover { text-decoration: underline; }
