@@ -112,6 +112,23 @@ Monitor vital signs, administer intensive medications, and coordinate multidisci
     expect(parsed.qualifications).toContain('Bachelor of Science in Nursing');
   });
 
+  it('separates required certifications from skills and leaves missing fields empty', () => {
+    const parsed = parseJobDescriptionText(`Job Title: Integration Developer
+Required Skills: Node.js, .NET, TypeScript
+Required Certifications:
+- Microsoft AZ-204
+- AWS Developer Associate
+Preferred Certifications: ITIL
+Qualifications: Bachelor’s degree
+Responsibilities: Maintain service integrations`);
+    expect(parsed.requiredSkills).toEqual(['Node.js', '.NET', 'TypeScript']);
+    expect(parsed.requiredCertifications).toEqual(['Microsoft AZ-204', 'AWS Developer Associate']);
+    expect(parsed.qualifications).toBe('Bachelor’s degree');
+    expect(parsed.minExperienceYears).toBeNull();
+    expect(parsed.location).toBe('');
+    expect(parsed.department).toBe('');
+  });
+
   it('extracts and parses directly from a .docx binary file using JSZip', async () => {
     const JSZip = (await import('jszip')).default;
     const zip = new JSZip();

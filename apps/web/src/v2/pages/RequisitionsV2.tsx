@@ -23,7 +23,7 @@ export { EditRequisitionView, RequisitionDetailView } from './RequisitionViews';
 type Data = { rows: Requisition[]; ctx: ReqContext | null; people: Person[] | null };
 type StatusFilter = 'all' | 'Filled' | ReqStatus;
 type SortKey = 'due' | 'due-desc' | 'created' | 'title';
-type DrawerMode = 'target' | 'detail' | 'edit' | 'jd';
+type DrawerMode = 'target' | 'detail' | 'edit' | 'jd' | 'requirements';
 
 const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'all', label: 'All statuses' },
@@ -369,6 +369,7 @@ export function RequisitionsV2() {
   const modeParam = params.get('mode');
   const showTarget = Boolean(current && drawer === 'target');
   const showJd = Boolean(current && drawer === 'jd');
+  const showRequirements = Boolean(current && isEditable(current.status) && drawer === 'requirements');
   const showEdit = Boolean(current && !showTarget && !showJd && (drawer === 'edit' || (modeParam === 'edit' && drawer !== 'detail')));
   const showDetail = Boolean(current && !showTarget && !showJd && !showEdit && (drawer === 'detail' || viewParam === 'detail'));
   const filtersActive = Boolean(q || status !== 'all' || siteQ || ownerQ || openingQ || employmentQ || sort !== 'due' || params.get('due') || params.get('desk'));
@@ -416,6 +417,24 @@ export function RequisitionsV2() {
     if (event.key === 'Home') { event.preventDefault(); items[0]?.focus(); }
     if (event.key === 'End') { event.preventDefault(); items[items.length - 1]?.focus(); }
   };
+
+  if (data && ((open === 'new' && canCreate) || showRequirements)) {
+    return (
+      <div className="rf2-jobs rf2-reqs">
+        <RequisitionDrawer key={current?.id ?? 'new'} presentation="page" req={current} ctx={data.ctx} people={data.people}
+          canActivate={canActivate} canDecide={canDecide} meId={user?.id} initialExtract={params.get('extract') === '1'}
+          onClose={() => go(current?.id ?? null, current ? 'edit' : undefined)} onDone={done} />
+      </div>
+    );
+  }
+  if (data && current && showJd) {
+    return (
+      <div className="rf2-jobs rf2-reqs">
+        <JdReviewDrawer presentation="page" closeLabel="Back to requisitions" vacancyRequestId={current.id} title={title(current)}
+          onClose={() => go(null)} onLocked={() => done('JD criteria locked and calibrated for ATS.')} />
+      </div>
+    );
+  }
 
   return (
     <div className="rf2-jobs rf2-reqs">
@@ -595,20 +614,7 @@ export function RequisitionsV2() {
             </div>
           </div>
           {outsideScope ? <p className="rf2-inline-note" role="status">That requisition is not in your team or organization.</p> : null}
-          {open === 'new' && canCreate ? <RequisitionDrawer req={null} ctx={data.ctx} people={data.people} canActivate={canActivate} canDecide={canDecide} meId={user?.id} initialExtract={params.get('extract') === '1'} onClose={() => go(null)} onDone={done} /> : null}
           {showTarget && current ? <TargetDrawer req={current} people={data.people} canActivate={canActivate} meId={user?.id} onClose={() => go(null)} onDone={done} /> : null}
-          {showJd && current ? (
-            <JdReviewDrawer
-              isOpen={true}
-              onClose={() => go(null)}
-              vacancyRequestId={current.id}
-              title={title(current)}
-              onLocked={() => {
-                setToast('JD criteria locked & calibrated for ATS.');
-                go(null);
-              }}
-            />
-          ) : null}
           {current && !showTarget && !showJd && !showDetail && !showEdit ? <RequisitionDrawer key={current.id} req={current} ctx={data.ctx} people={data.people} canActivate={canActivate} canDecide={canDecide} meId={user?.id} onClose={() => go(null)} onDone={done} /> : null}
         </>
       ) : null}

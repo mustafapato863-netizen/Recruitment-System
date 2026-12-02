@@ -97,13 +97,13 @@ describe.skipIf(!url)('B5 application file: gates, scorecards, offers, interview
     expect(e).toBe(400);
   });
 
-  it('room URL enforced on create and update; physical room accepted', async () => {
+  it('validates supplied meeting links and allows interviews without a room', async () => {
     const app = await newApplication('Screening');
     expect(await codeOf(scheduled(app.id, { locationUrl: 'http://meet.google.com/x' }))).toBe('ROOM_URL_NOT_HTTPS');
     expect(await codeOf(scheduled(app.id, { locationUrl: 'https://evil.example/x' }))).toBe('ROOM_URL_HOST_NOT_ALLOWED');
-    expect(await codeOf(scheduled(app.id, { locationUrl: null }))).toBe('ROOM_REQUIRED');
-    const iv = await scheduled(app.id, { locationUrl: null, roomName: 'HR 2.14' });
-    expect(iv).toMatchObject({ roomName: 'HR 2.14', locationUrl: null, interviewerName: `B5 iv ${tag}` });
+    const iv = await scheduled(app.id, { locationUrl: null, roomName: null });
+    expect(iv).toMatchObject({ roomName: null, locationUrl: null, interviewerName: `B5 iv ${tag}` });
+    await expect(interviews.updateInterview(ORG, iv.id, { roomName: 'HR 2.14' })).resolves.toMatchObject({ roomName: 'HR 2.14', locationUrl: null });
     expect(await codeOf(interviews.updateInterview(ORG, iv.id, { locationUrl: 'https://bad.example/x' } as never))).toBe('ROOM_URL_HOST_NOT_ALLOWED');
   });
 
@@ -123,7 +123,7 @@ describe.skipIf(!url)('B5 application file: gates, scorecards, offers, interview
     expect(await codeOf(offers.updateOfferStatus(user(ids.rec!), offer.id, { status: 'Sent' } as never))).toBe('OFFER_SEND_REQUIRES_TEMPLATE');
     await prisma.candidate.update({ where: { id: app.candidateId }, data: { email: `c-${app.id.slice(0, 8)}@b5.test` } });
     const tpl = await prisma.emailTemplate.create({ data: { organizationId: ORG, name: `Offer ${tag} ${app.id.slice(0, 4)}`, subject: 'Offer {{offerCode}}', bodyTemplate: 'Dear {{candidateName}}' } });
-    await offers.sendOffer(user(ids.rec!), offer.id, { channel: 'email', templateId: tpl.id });
+    await offers.sendOffer(user(ids.rec!), offer.id, { channel: 'email', templateId: tpl.id, proposedJoiningDate: '2030-02-01' });
     expect((await prisma.offerVersion.findUniqueOrThrow({ where: { id: version.id } })).status).toBe('Sent');
     await offers.updateOfferStatus(user(ids.rec!), offer.id, { status: 'Accepted' } as never);
     expect((await prisma.offerVersion.findUniqueOrThrow({ where: { id: version.id } })).status).toBe('Accepted');

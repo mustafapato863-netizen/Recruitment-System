@@ -30,6 +30,13 @@ describe.skipIf(!url)('B1 search scope (scratch Postgres)', () => {
       await prisma.user.create({ data: { id, organizationId: ORG, email: `s-${name}-${tag}@b1.test`, emailNormalized: `s-${name}-${tag}@b1.test`, displayName: `S ${name}`, passwordHash: 'x', status: 'Active', userRoles: { create: { roleId: roles[role]! } } } });
     }
     jobA = await privateVacancy(prisma, ORG, 'SrA'); jobB = await privateVacancy(prisma, ORG, 'SrB'); // private: no cross-suite re-owning
+    // Other suites copy the seeded job titles. Give this fixture its own searchable title.
+    const job = await prisma.vacancy.findUniqueOrThrow({ where: { id: jobA }, select: { vacancyRequestId: true } });
+    const position = await prisma.position.create({ data: { organizationId: ORG, code: `B1-SR-${tag}`, title: `Search fixture ${tag}` } });
+    await prisma.$transaction([
+      prisma.vacancyRequest.update({ where: { id: job.vacancyRequestId }, data: { positionId: position.id } }),
+      prisma.vacancy.update({ where: { id: jobA }, data: { positionId: position.id } }),
+    ]);
     for (const [job, owner] of [[jobA, ids.owner], [jobB, ids.other]] as const) {
       // Same shape the API writes (one active PRIMARY mirrored in primaryRecruiterId) so the B1 backfill invariant holds.
       // One transaction: other suites check the "single active PRIMARY = primaryRecruiterId" invariant concurrently.

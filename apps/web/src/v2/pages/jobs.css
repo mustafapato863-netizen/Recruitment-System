@@ -436,6 +436,17 @@
 [data-ui='v2'] .rf2-pipeline .rf2-jobhead__actions { margin-inline-start: auto; }
 [data-ui='v2'] .rf2-pipeline .rf2-jobhead .rf2-btn--tertiary:not(:disabled),
 [data-ui='v2'] .rf2-jobissue .rf2-field:focus-within .rf2-field__label { color: var(--color-link); }
+[data-ui='v2'] .rf2-pipeline .rf2-jobhead__lifecycle { display: flex; gap: var(--rf2-space-1); }
+[data-ui='v2'] .rf2-pipeline .rf2-jobhead__icon-button {
+  width: 44px; min-width: 44px; min-height: 44px; padding: 0; gap: 0; justify-content: center;
+}
+[data-ui='v2'] .rf2-pipeline .rf2-jobhead__icon-button[data-operation='pause'] { background: var(--rf2-warning-tint); color: var(--rf2-warning-ink); }
+[data-ui='v2'] .rf2-pipeline .rf2-jobhead__icon-button[data-operation='resume'] { background: var(--rf2-success-tint); color: var(--rf2-success); }
+[data-ui='v2'] .rf2-pipeline .rf2-jobhead__icon-button[data-operation]:hover:not([aria-disabled='true']) { box-shadow: var(--rf2-btn-shadow-hover); }
+[data-ui='v2'] .rf2-jobhead__follow-up > summary {
+  width: fit-content; padding: var(--rf2-space-0-5) 0; color: var(--color-link); cursor: pointer; font-size: var(--rf2-text-label); font-weight: 600;
+}
+[data-ui='v2'] .rf2-jobhead__follow-up[open] > summary { margin-bottom: var(--rf2-space-1); }
 [data-ui='v2'] .rf2-pipeline .rf2-jobhead__admin {
   flex: 1 1 auto; margin: 0; color: var(--rf2-ink-2); font-size: var(--rf2-text-label); line-height: var(--rf2-leading-label);
 }

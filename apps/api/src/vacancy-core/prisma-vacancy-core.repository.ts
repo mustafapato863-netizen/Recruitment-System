@@ -5,6 +5,7 @@ import type { Prisma } from '@recruitflow/database';
 import { PrismaService } from '../database/prisma.service';
 import type {
   CreateVacancyRequestInput,
+  JdCriteriaDefinition,
   Vacancy,
   VacancyAssignment,
   VacancyCoreContext,
@@ -25,11 +26,11 @@ const replacedEmployeeInclude = { replacedEmployee: { select: { id: true, displa
 const chipRequestSelect = { select: { requestedHeadcount: true, targetFillDate: true } } as const;
 
 const holdHistoryInclude = {
-  where: { toStatus: 'On Hold' },
+  where: { toStatus: 'On Hold', OR: [{ fromStatus: null }, { fromStatus: { not: 'On Hold' } }] },
   orderBy: { createdAt: 'desc' },
   take: 1,
   select: { createdAt: true },
-} as const;
+} satisfies Prisma.VacancyStatusHistoryFindManyArgs;
 
 type VacancyWithAssignments = Prisma.VacancyGetPayload<{
   include: {
@@ -129,7 +130,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
     return request && request.organizationId === organizationId ? this.toVacancyRequest(request) : null;
   }
 
-  async saveRequest(request: VacancyRequest, pendingApprovalId?: string): Promise<VacancyRequest> {
+  async saveRequest(request: VacancyRequest, pendingApprovalId?: string, reviewedCriteria?: JdCriteriaDefinition): Promise<VacancyRequest> {
     await this.assertRequestReferences(request);
     return this.prisma.$transaction(async (transaction) => {
       if (pendingApprovalId) {
@@ -142,7 +143,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
           throw new ConflictException({ code: 'APPROVAL_ALREADY_DECIDED', message: 'This approval has already been decided.' });
         }
       }
-      return this.saveRequestInTransaction(transaction, request);
+      return this.saveRequestInTransaction(transaction, request, reviewedCriteria);
     });
   }
 
@@ -216,6 +217,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         description: input.description ?? null,
         responsibilities: input.responsibilities ?? null,
         qualifications: input.qualifications ?? null,
+        ...(input.jdCriteria ? { jdCriteria: input.jdCriteria as unknown as Prisma.InputJsonValue } : {}),
         benefits: input.benefits ?? null,
         gradeId: input.gradeId ?? null,
         departmentId: input.departmentId ?? null,
@@ -366,6 +368,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         branch: true,
         position: true,
         blockerOwner: { select: { displayName: true } },
+        statusHistory: holdHistoryInclude,
       },
     });
 
@@ -392,6 +395,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   private async saveRequestInTransaction(
     transaction: Prisma.TransactionClient,
     request: VacancyRequest,
+    reviewedCriteria?: JdCriteriaDefinition,
   ): Promise<VacancyRequest> {
     await transaction.vacancyRequest.update({
       where: { id: request.id },
@@ -424,6 +428,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         description: request.description,
         responsibilities: request.responsibilities,
         qualifications: request.qualifications,
+        ...(reviewedCriteria ? { jdCriteria: reviewedCriteria as unknown as Prisma.InputJsonValue } : {}),
         benefits: request.benefits,
         ...(request.gradeId !== undefined ? { gradeId: request.gradeId } : {}),
         ...(request.departmentId !== undefined ? { departmentId: request.departmentId } : {}),
@@ -589,6 +594,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       description: request.description,
       responsibilities: request.responsibilities,
       qualifications: request.qualifications,
+      ...(request.jdCriteria ? { jdCriteria: request.jdCriteria as unknown as JdCriteriaDefinition } : {}),
       benefits: request.benefits,
       dueDate: toDateOnlyString(request.targetFillDate),
       gradeId: request.gradeId,

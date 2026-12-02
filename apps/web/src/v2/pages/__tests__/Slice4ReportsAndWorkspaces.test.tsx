@@ -295,6 +295,7 @@ describe('Slice 4 — Monthly Manager Report & Role Workspaces', () => {
       </MemoryRouter>,
     );
 
+    await user.click(await screen.findByText('Follow-up notes'));
     const issuePanel = await screen.findByRole('region', { name: 'Hiring issue' });
     expect(issuePanel).toHaveTextContent('Awaiting budget sign-off');
     expect(screen.getByText('Missing next steps').nextElementSibling).toHaveTextContent('0');

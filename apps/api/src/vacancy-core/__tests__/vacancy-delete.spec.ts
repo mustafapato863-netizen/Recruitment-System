@@ -9,7 +9,7 @@ import type { AuthUser } from '@recruitflow/contracts';
 // B2 (v2 §3): DELETE /vacancies/:id deactivates; nothing is removed.
 function createService(status = 'Open') {
   const transaction = {
-    vacancy: { update: vi.fn().mockResolvedValue({}), delete: vi.fn() },
+    vacancy: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), delete: vi.fn() },
     vacancyRequest: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), delete: vi.fn() },
     vacancyAssignment: { deleteMany: vi.fn() },
     vacancyRequestApproval: { deleteMany: vi.fn() },
@@ -32,10 +32,10 @@ describe('VacancyCoreService DELETE deactivates (B2)', () => {
   it('closes the job (never Cancelled), cancels its open requisition, and deletes nothing', async () => {
     const { service, transaction } = createService();
     await expect(service.deleteVacancy('vacancy-1', 'org-1', undefined, R)).resolves.toEqual({ id: 'vacancy-1', deactivated: true, status: 'Closed' });
-    expect(transaction.vacancy.update).toHaveBeenCalledWith({ where: { id: 'vacancy-1' }, data: expect.objectContaining({ status: 'Closed' }) });
+    expect(transaction.vacancy.updateMany).toHaveBeenCalledWith({ where: { id: 'vacancy-1', status: 'Open' }, data: expect.objectContaining({ status: 'Closed' }) });
     expect(transaction.vacancyStatusHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ toStatus: 'Closed', reason: 'Position no longer needed' }) });
     expect(transaction.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'VACANCY_CLOSE', entityId: 'vacancy-1', reason: 'Position no longer needed' }) });
-    expect(JSON.stringify(transaction.vacancy.update.mock.calls)).not.toContain('Cancelled');
+    expect(JSON.stringify(transaction.vacancy.updateMany.mock.calls)).not.toContain('Cancelled');
     expect(transaction.vacancyRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'Cancelled' } }));
     for (const fn of [transaction.vacancy.delete, transaction.vacancyRequest.delete, transaction.vacancyAssignment.deleteMany, transaction.vacancyRequestApproval.deleteMany]) {
       expect(fn).not.toHaveBeenCalled();

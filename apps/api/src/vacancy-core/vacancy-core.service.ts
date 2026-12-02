@@ -13,6 +13,7 @@ import * as XLSX from 'xlsx';
 import type {
   ApplicationStage,
   CreateVacancyRequestInput,
+  JdCriteriaDefinition,
   JobWorkQueueItem,
   PaginatedResult,
   RedactedVacancy,
@@ -29,6 +30,7 @@ import type {
   VacancyRequestActionDto,
   UpdateVacancyRequestDto,
   UpdateVacancyDto,
+  ReviewedJobRequirementsDto,
   AssignTeamMemberDto,
   VacancyWorkQueueQueryDto,
 } from './vacancy-core.dto';
@@ -485,7 +487,7 @@ export class VacancyCoreService {
           },
           applications: { select: { stage: true, updatedAt: true } },
           vacancyRequest: { select: { targetFillDate: true } },
-          statusHistory: { where: { toStatus: 'On Hold' }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
+          statusHistory: { where: { toStatus: 'On Hold', OR: [{ fromStatus: null }, { fromStatus: { not: 'On Hold' } }] }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
         },
       }),
     ]);
@@ -611,6 +613,7 @@ export class VacancyCoreService {
       description: input.description ?? null,
       responsibilities: input.responsibilities ?? null,
       qualifications: input.qualifications ?? null,
+      ...(input.reviewedRequirements ? { jdCriteria: reviewedJobCriteria(input.reviewedRequirements) } : {}),
       benefits: input.benefits ?? null,
       gradeId: input.gradeId ?? null,
       departmentId: input.departmentId ?? null,
@@ -827,7 +830,9 @@ export class VacancyCoreService {
     if (input.assignedEmployeeId) await this.assertAssigneeInTree(organizationId, request.requesterId, input.assignedEmployeeId);
     request.updatedAt = new Date().toISOString();
 
-    return this.repository.saveRequest(request);
+    const reviewedCriteria = input.reviewedRequirements ? reviewedJobCriteria(input.reviewedRequirements, request.jdCriteria) : undefined;
+    if (reviewedCriteria) request.jdCriteria = reviewedCriteria;
+    return this.repository.saveRequest(request, undefined, reviewedCriteria);
   }
 
   async submitRequest(
@@ -1139,6 +1144,12 @@ export class VacancyCoreService {
     await assertEligibleAssignee(this.prisma, organizationId, assigneeId); // eligibility errors first
     await this.assertAssigneeInTree(organizationId, request.requesterId, assigneeId);
 
+    const requirements = request.jdCriteria;
+    const jobCriteria = requirements ? {
+      jdCriteria: requirements as unknown as Prisma.InputJsonValue,
+      requiredSkills: (requirements.mustHaveSkills ?? []).map((item) => item.name),
+      minExperienceYears: requirements.minExperienceYears ?? null,
+    } : {};
     const deferred = request.recruitmentTiming === 'Deferred';
     const vacancyCode = existingVacancy ? null : await this.repository.nextVacancyCode();
     const vacancyId = await this.prisma.$transaction(async (tx) => {
@@ -1148,7 +1159,7 @@ export class VacancyCoreService {
       if (existingVacancy) {
         // Placeholder kept by the B3 migration (was Pending Activation): reuse it.
         jobId = existingVacancy.id;
-        await tx.vacancy.update({ where: { id: jobId }, data: { status: deferred ? 'On Hold' : 'Open', openedAt: now, nationalityPreference: request.nationalityPreference ?? [] } });
+        await tx.vacancy.update({ where: { id: jobId }, data: { status: deferred ? 'On Hold' : 'Open', openedAt: now, nationalityPreference: request.nationalityPreference ?? [], ...jobCriteria } });
         await tx.vacancyStatusHistory.create({
           data: { vacancyId: jobId, fromStatus: existingVacancy.status, toStatus: deferred ? 'On Hold' : 'Open', reason: 'Requisition activated', changedById: actorUserId },
         });
@@ -1173,6 +1184,7 @@ export class VacancyCoreService {
             description: request.description,
             responsibilities: request.responsibilities,
             qualifications: request.qualifications,
+            ...jobCriteria,
             benefits: request.benefits,
           },
         });
@@ -1430,6 +1442,10 @@ export class VacancyCoreService {
     return this.changeJobStatus(id, organizationId, user, 'hold', reason, () => 'On Hold', { note: opts.note, holdUntil });
   }
 
+  async pauseVacancy(id: string, organizationId: string, user: AuthUser): Promise<Vacancy> {
+    return this.changeJobStatus(id, organizationId, user, 'hold', 'Paused from the job pipeline', () => 'On Hold', { quickPause: true });
+  }
+
   async reopenVacancy(id: string, organizationId: string, reason: string | null | undefined, user?: AuthUser): Promise<Vacancy> {
     return this.changeJobStatus(id, organizationId, user, 'reopen', reason, (job) => {
       if (job.status !== 'On Hold') {
@@ -1465,7 +1481,7 @@ export class VacancyCoreService {
     action: 'hold' | 'reopen' | 'close',
     reason: string | null | undefined,
     target: (job: { status: string; joinedHeadcount: number; approvedHeadcount: number }) => JobStatus,
-    opts: { note?: string | null | undefined; holdUntil?: Date | null | undefined; adminOverride?: boolean } = {},
+    opts: { note?: string | null | undefined; holdUntil?: Date | null | undefined; adminOverride?: boolean; quickPause?: boolean } = {},
   ): Promise<Vacancy> {
     // B2R-3 precedence: 404 (no such job in the org) -> 403 ADMIN_CANNOT_CHANGE_JOB_STATUS / JOB_NOT_OWNED -> 400 reason.
     // B2F-4: the audited admin override (POST /admin/overrides) skips the owner check; nothing else does.
@@ -1481,9 +1497,8 @@ export class VacancyCoreService {
       });
       if (!job) throw new NotFoundException(`Vacancy ${id} was not found.`);
       if (!override) await assertJobOwnerOrManager(tx, organizationId, id, user.userId);
-      // B3: hold and close reasons come from master data ('hold-reasons' / 'close-reasons');
-      // "Other" needs a free-text note. Reopen keeps a free-text reason. Checked after authorization.
-      if (action === 'hold' || action === 'close') {
+      // The pipeline shortcut supplies a server-owned audit reason. Formal hold and close use the configured lists.
+      if ((action === 'hold' && !opts.quickPause) || action === 'close') {
         text = await resolveJobStatusReason(tx, organizationId, action === 'hold' ? 'hold-reasons' : 'close-reasons', text, opts.note);
       }
       const to = target(job);
@@ -1864,6 +1879,34 @@ export class VacancyCoreService {
     const full = await this.prisma.vacancy.findFirst({ where: { AND: [{ id }, fullWhere] }, select: { id: true } });
     return full ? 'full' : 'redacted';
   }
+}
+
+function reviewedJobCriteria(input: ReviewedJobRequirementsDto, current?: JdCriteriaDefinition): JdCriteriaDefinition {
+  const unique = (values: string[]) => [...new Map(values.map((name) => name.trim()).filter(Boolean)
+    .map((name) => [name.toLowerCase(), name])).values()];
+  const skills = unique(input.requiredSkills);
+  const requiredNames = new Set(skills.map((name) => name.toLowerCase()));
+  const minExperienceYears = input.minExperienceYears ?? null;
+
+  return {
+    ...current,
+    version: (current?.version ?? 0) + 1,
+    isLocked: false,
+    lockedAt: null,
+    lockedById: null,
+    lockedByName: null,
+    reviewedOnRequisition: true,
+    minExperienceYears,
+    languages: unique(input.languages).map((language) => current?.languages?.find((item) => item.language.toLowerCase() === language.toLowerCase()) ?? { language }),
+    requiredCertifications: unique(input.requiredCertifications),
+    mustHaveSkills: skills.map((name, index) => current?.mustHaveSkills?.find((item) => item.name.toLowerCase() === name.toLowerCase()) ?? { id: `required-${index}-${name}`, name }),
+    niceToHaveSkills: (current?.niceToHaveSkills ?? []).filter((item) => !requiredNames.has(item.name.toLowerCase())),
+    knockoutRules: [
+      ...(current?.knockoutRules ?? []).filter((rule) => rule.field !== 'experienceYears'),
+      ...(minExperienceYears ? [{ id: 'ko-exp', field: 'experienceYears' as const, operator: 'GTE' as const, value: minExperienceYears }] : []),
+    ],
+    weights: current?.weights ?? { skills: 50, experience: 30, education: 10, languages: 10 },
+  };
 }
 
 /** B2: jobs in these states are deactivated (hidden from default lists). */

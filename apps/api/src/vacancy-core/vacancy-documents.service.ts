@@ -157,7 +157,7 @@ export class VacancyDocumentsService {
   ): Promise<{ document: VacancyDocumentItem; criteria: JdCriteriaDefinition }> {
     const req = await this.prisma.vacancyRequest.findFirst({
       where: { id: vacancyRequestId, organizationId },
-      select: { id: true, requestCode: true, status: true },
+      select: { id: true, requestCode: true, status: true, jdCriteria: true, updatedAt: true },
     });
     if (!req) throw new NotFoundException('Requisition not found.');
 
@@ -210,12 +210,13 @@ export class VacancyDocumentsService {
       include: { uploadedBy: { select: { displayName: true } } },
     });
 
-    await this.prisma.vacancyRequest.update({
-      where: { id: vacancyRequestId },
-      data: {
-        jdCriteria: parsedCriteria as unknown as object,
-      },
-    });
+    const reviewedCriteria = req.jdCriteria as unknown as JdCriteriaDefinition | null;
+    if (!reviewedCriteria?.reviewedOnRequisition && parserStatus === 'Completed' && extractionText.trim()) {
+      await this.prisma.vacancyRequest.updateMany({
+        where: { id: vacancyRequestId, organizationId, updatedAt: req.updatedAt },
+        data: { jdCriteria: parsedCriteria as unknown as object },
+      });
+    }
 
     return {
       document: {
@@ -230,7 +231,7 @@ export class VacancyDocumentsService {
         uploadedByName: doc.uploadedBy?.displayName || null,
         createdAt: doc.createdAt.toISOString(),
       },
-      criteria: parsedCriteria,
+      criteria: reviewedCriteria?.reviewedOnRequisition ? reviewedCriteria : parsedCriteria,
     };
   }
 
@@ -271,12 +272,17 @@ export class VacancyDocumentsService {
     }
 
     if (vacancy) {
-      const doc = vacancy.documents[0] ?? null;
+      const doc = vacancy.documents[0] ?? (vacancy.vacancyRequestId ? await this.prisma.vacancyDocument.findFirst({
+        where: { organizationId, vacancyRequestId: vacancy.vacancyRequestId, documentType: 'JOB_DESCRIPTION' },
+        orderBy: { createdAt: 'desc' },
+        include: { uploadedBy: { select: { displayName: true } } },
+      }) : null);
       return {
         document: doc
           ? {
               id: doc.id,
-              vacancyId: doc.vacancyId,
+              vacancyId: vacancy.id,
+              vacancyRequestId: doc.vacancyRequestId,
               documentType: doc.documentType,
               fileName: doc.fileName,
               fileSize: doc.fileSize,

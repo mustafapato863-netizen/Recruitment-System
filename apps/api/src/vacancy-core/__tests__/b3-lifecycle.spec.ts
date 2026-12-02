@@ -97,13 +97,13 @@ describe('B3 helpers', () => {
       vacancyStatusHistory: { create: vi.fn() },
     };
     await recordJoin(tx as never, { id: 'v', status: 'Open', joinedHeadcount: 0, approvedHeadcount: 2 }, 'u');
-    expect(tx.vacancy.updateMany).toHaveBeenLastCalledWith({ where: { id: 'v', joinedHeadcount: { lt: 2 } }, data: { joinedHeadcount: { increment: 1 } } });
-    expect(tx.vacancy.update).toHaveBeenLastCalledWith({ where: { id: 'v' }, data: { status: 'Partially Filled' } });
+    expect(tx.vacancy.updateMany).toHaveBeenNthCalledWith(1, { where: { id: 'v', joinedHeadcount: { lt: 2 } }, data: { joinedHeadcount: { increment: 1 } } });
+    expect(tx.vacancy.updateMany).toHaveBeenLastCalledWith({ where: { id: 'v', status: 'Open', joinedHeadcount: 1, approvedHeadcount: 2 }, data: { status: 'Partially Filled' } });
     expect(tx.vacancyStatusHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ fromStatus: 'Open', toStatus: 'Partially Filled', reason: 'Seat filled (Joined)' }) });
     await recordJoin(tx as never, { id: 'v', status: 'On Hold', joinedHeadcount: 0, approvedHeadcount: 2 }, 'u');
-    expect(tx.vacancy.update).toHaveBeenCalledTimes(1);
+    expect(tx.vacancyStatusHistory.create).toHaveBeenCalledTimes(1);
     await recordJoin(tx as never, { id: 'v', status: 'On Hold', joinedHeadcount: 1, approvedHeadcount: 2 }, 'u');
-    expect(tx.vacancy.update).toHaveBeenLastCalledWith({ where: { id: 'v' }, data: { status: 'Filled' } });
+    expect(tx.vacancy.updateMany).toHaveBeenLastCalledWith({ where: { id: 'v', status: 'On Hold', joinedHeadcount: 2, approvedHeadcount: 2 }, data: { status: 'Filled' } });
   });
   it('a full job refuses another join', async () => {
     const tx = { vacancy: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), findUnique: vi.fn(), update: vi.fn() }, vacancyStatusHistory: { create: vi.fn() } };

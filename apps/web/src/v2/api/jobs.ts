@@ -416,6 +416,7 @@ export const changeJobStatus = (id: string, action: JobAction, body: JobStatusBo
   if (action === 'hold' && body.holdUntil) out.holdUntil = body.holdUntil;
   return postApi<JobDetail>(`/vacancies/${enc(id)}/${action}`, out).then((v) => stripPay(v));
 };
+export const pauseJob = (id: string) => postApi<JobDetail>(`/vacancies/${enc(id)}/pause`, {}).then((job) => stripPay(job));
 export const jobStatusHistory = (id: string) => getApi<JobStatusHistoryItem[]>(`/vacancies/${enc(id)}/status-history`);
 export const updateJobBlocker = (
   id: string,

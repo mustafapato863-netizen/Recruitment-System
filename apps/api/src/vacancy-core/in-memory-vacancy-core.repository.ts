@@ -101,6 +101,7 @@ export class InMemoryVacancyCoreRepository implements VacancyCoreRepository {
       description: input.description ?? null,
       responsibilities: input.responsibilities ?? null,
       qualifications: input.qualifications ?? null,
+      ...(input.jdCriteria ? { jdCriteria: input.jdCriteria } : {}),
       benefits: input.benefits ?? null,
       submittedAt: null,
       submittedById: null,

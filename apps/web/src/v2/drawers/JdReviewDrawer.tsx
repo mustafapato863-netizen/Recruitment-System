@@ -19,6 +19,7 @@ import { parseJobDescriptionText } from '../../utils/jdParser';
 
 export interface JdReviewDrawerProps {
   presentation?: 'drawer' | 'page';
+  closeLabel?: string;
   vacancyId?: string;
   vacancyRequestId?: string;
   vacancyTitle?: string;
@@ -32,6 +33,7 @@ export interface JdReviewDrawerProps {
 
 export function JdReviewDrawer({
   presentation = 'drawer',
+  closeLabel,
   vacancyId,
   vacancyRequestId,
   vacancyTitle,
@@ -257,7 +259,7 @@ export function JdReviewDrawer({
     <DrawerV2
       open={isDrawerOpen}
       presentation={presentation}
-      closeLabel={presentation === 'page' ? 'Back to open jobs' : undefined}
+      closeLabel={closeLabel ?? (presentation === 'page' ? 'Back to open jobs' : undefined)}
       onClose={onClose}
       title="Job Description & ATS Calibration"
       subtitle={displayTitle}

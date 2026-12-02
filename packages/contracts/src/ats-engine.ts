@@ -11,6 +11,13 @@ export interface JdKnockoutRule {
   failureMessage?: string;
 }
 
+export interface ReviewedJobRequirements {
+  requiredSkills: string[];
+  requiredCertifications: string[];
+  minExperienceYears: number | null;
+  languages: string[];
+}
+
 export interface JdCriteriaDefinition {
   version: number;
   isLocked: boolean;
@@ -24,6 +31,7 @@ export interface JdCriteriaDefinition {
   mustHaveSkills: Array<{ id: string; name: string; masterSkillId?: string | null }>;
   niceToHaveSkills: Array<{ id: string; name: string; masterSkillId?: string | null }>;
   requiredCertifications?: string[];
+  reviewedOnRequisition?: boolean;
   knockoutRules: JdKnockoutRule[];
   weights: {
     skills: number; // default 50

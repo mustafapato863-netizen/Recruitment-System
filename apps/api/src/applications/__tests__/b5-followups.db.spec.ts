@@ -100,7 +100,7 @@ describe.skipIf(!url)('B5 follow-ups: offer Draft/submit/send, approver note + g
   });
 
   it('item 4: send validates channel and template (exists, active, same channel); email uses the outbox', async () => {
-    const send = (channel: string, templateId: string) => offers.sendOffer(user(ids.owner!), ids.offer!, { channel, templateId });
+    const send = (channel: string, templateId: string) => offers.sendOffer(user(ids.owner!), ids.offer!, { channel, templateId, proposedJoiningDate: '2030-02-01' });
     expect((await err(send('sms', ids.email!))).code).toBe('OFFER_CHANNEL_INVALID');
     expect((await err(send('email', randomUUID()))).code).toBe('OFFER_TEMPLATE_INVALID');
     expect((await err(send('email', ids.emailOff!))).code).toBe('OFFER_TEMPLATE_INVALID');
@@ -123,7 +123,7 @@ describe.skipIf(!url)('B5 follow-ups: offer Draft/submit/send, approver note + g
     const approval = await prisma.offerApproval.findFirstOrThrow({ where: { offerVersion: { offerId } } });
     await offers.submitDecision(user(ids.approver!, ['OFFER_APPROVER']), approval.id, { decision: 'Approve' } as never);
     queued.length = 0;
-    const res = await offers.sendOffer(user(ids.owner!), offerId, { channel: 'whatsapp', templateId: ids.wa! }) as { waLink: string; message: string };
+    const res = await offers.sendOffer(user(ids.owner!), offerId, { channel: 'whatsapp', templateId: ids.wa!, proposedJoiningDate: '2030-02-01' }) as { waLink: string; message: string };
     expect(res.message).toMatch(/^Hi Lina Haddad, offer OFF-/);
     expect(res.waLink).toMatch(/^https:\/\/wa\.me\/971501112233\?text=Hi%20Lina/);
     expect(queued).toHaveLength(0);

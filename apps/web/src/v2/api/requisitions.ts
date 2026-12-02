@@ -31,6 +31,8 @@ import { bannerError, serverFormErrors } from '../forms/serverErrors';
 import { splitPersonIdentity } from '../userIdentity';
 
 const enc = encodeURIComponent;
+import type { JdCriteriaDefinition, ReviewedJobRequirements } from '@recruitflow/contracts';
+
 export type ReqStatus = 'Draft' | 'Pending Approval' | 'Changes Requested' | 'Approved' | 'Rejected' | 'Cancelled' | 'Converted to Vacancy';
 export interface TargetChip { title: string; filled: number; target: number; label: string; dueDate: string | null }
 export interface Requisition {
@@ -49,6 +51,9 @@ export interface Requisition {
   recruitmentTiming?: 'After Approval' | 'Deferred' | null;
   plannedOpenDate?: string | null;
   targetStartDate?: string | null;
+  jobSummary?: string | null;
+  responsibilities?: string | null;
+  jdCriteria?: JdCriteriaDefinition;
   qualifications?: string | null;
   approvalRevision?: number;
   approvals?: Array<{
@@ -144,6 +149,9 @@ export interface ReqFields {
   recruitmentTiming?: 'After Approval' | 'Deferred' | null;
   plannedOpenDate?: string | null;
   targetStartDate?: string | null;
+  jobSummary?: string | null;
+  responsibilities?: string | null;
+  reviewedRequirements?: ReviewedJobRequirements;
   qualifications?: string | null;
   /** Meeting notes 2026-11-25 (items 1–2). */
   employmentType?: string | null; openingType?: string | null; replacedEmployeeId?: string | null; replacedEmployeeName?: string | null;

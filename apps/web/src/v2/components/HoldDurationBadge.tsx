@@ -20,12 +20,12 @@ export function HoldDurationBadge({ heldAt }: { heldAt?: string | null }) {
   const label = formatHoldDuration(heldAt, nowMs);
   if (!label) return null;
 
-  const sinceTitle = heldAt ? `Paused since ${new Date(heldAt).toLocaleString()}` : undefined;
+  const sinceTitle = heldAt ? `Paused since ${new Date(heldAt).toLocaleString('en-GB', { timeZone: 'Africa/Cairo' })}` : undefined;
 
   return (
     <span className="rf2-hold-timer" title={sinceTitle} aria-label={`Paused for ${label}`}>
       <Clock aria-hidden="true" />
-      <span>Paused · {label}</span>
+      <time dateTime={heldAt ?? undefined}>Paused · {label}</time>
     </span>
   );
 }

@@ -397,7 +397,7 @@ describe('E09 Job pipeline', () => {
     const heldAt = new Date(Date.now() - 125_000).toISOString();
     serve({ '/vacancies/v1': { ...fx.jobDetail('On Hold'), heldAt } });
     renderAt('/vacancies/v1');
-    expect(await screen.findByRole('button', { name: 'Reactivate vacancy' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Resume job' })).toBeInTheDocument();
     expect(screen.getByText(/Paused · 2m/)).toBeInTheDocument();
     const imp = screen.getByRole('button', { name: 'Import CVs' });
     expect(imp).toBeDisabled();
@@ -523,12 +523,40 @@ describe('E09 Job pipeline', () => {
   });
 });
 
+it('pauses and resumes in one click, displays the persisted pause time, and returns to open jobs', async () => {
+  const u = userEvent.setup();
+  const pausedAt = new Date(Date.now() - 125_000).toISOString();
+  api.postApi.mockImplementation(async (path: string) => {
+    const status = path.endsWith('/pause') ? 'On Hold' : 'Open';
+    const job = { ...fx.jobDetail(status), heldAt: status === 'On Hold' ? pausedAt : null };
+    serve({ '/vacancies/v1': job });
+    return job;
+  });
+  renderAt('/vacancies/v1?returnTo=%2Fvacancies%3Fstatus%3Dhold%26view%3Dlist');
+  const pause = await screen.findByRole('button', { name: 'Pause job' });
+  expect(pause).toHaveTextContent('');
+  pause.focus();
+  await u.keyboard('{Enter}');
+  expect(api.postApi).toHaveBeenCalledWith('/vacancies/v1/pause', {});
+  expect(await screen.findByRole('button', { name: 'Resume job' })).toBeInTheDocument();
+  expect(await screen.findByText(/Paused · 2m/)).toHaveAttribute('datetime', pausedAt);
+  expect(screen.getByRole('button', { name: 'Import CVs' })).toBeDisabled();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+  await u.click(screen.getByRole('button', { name: 'Resume job' }));
+  expect(await screen.findByText('Job resumed and available in Open jobs.')).toBeInTheDocument();
+  expect(api.postApi).toHaveBeenLastCalledWith('/vacancies/v1/reopen', { reason: 'Resumed from the job pipeline' });
+  expect(screen.getByRole('button', { name: 'Import CVs' })).toBeEnabled();
+  expect(screen.getByRole('link', { name: 'Open jobs' })).toHaveAttribute('href', '/vacancies?view=list');
+  expect(screen.queryByText(/Paused ·/)).not.toBeInTheDocument();
+});
+
 describe('E12 Hold / Reopen / Close (B3 reason lists + holdUntil)', () => {
   it('hold: one primary; reasons from hold-reasons (active only); reason required; holdUntil; posts; reloads; history', async () => {
     const u = userEvent.setup();
     api.postApi.mockResolvedValue(fx.jobDetail('On Hold'));
     renderAt('/vacancies/v1');
-    await u.click(await screen.findByRole('button', { name: 'Pause vacancy' }));
+    await u.click(await screen.findByRole('button', { name: 'Job status and history' }));
     const d = await screen.findByRole('dialog', { name: 'Hold or close this job' });
     expect(screen.getByTestId('loc')).toHaveTextContent('/vacancies/v1?drawer=status');
     expect(d.querySelectorAll('.rf2-btn--primary')).toHaveLength(1);
