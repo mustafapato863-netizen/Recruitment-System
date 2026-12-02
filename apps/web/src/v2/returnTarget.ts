@@ -3,7 +3,7 @@ import { canOpenRoute, v2Redirect, type RoutePolicy } from './destinations';
 
 export type ReturnDest = {
   href: string;
-  kind: 'candidates' | 'compare' | 'my-work' | 'team-work' | 'vacancy' | 'notifications' | 'search' | 'cv-bank' | 'import' | 'reports' | 'my-result' | 'admin';
+  kind: 'candidates' | 'compare' | 'my-work' | 'team-work' | 'vacancy' | 'notifications' | 'search' | 'cv-bank' | 'import' | 'reports' | 'offers' | 'my-result' | 'admin';
   vacancyId?: string;
 };
 
@@ -186,7 +186,7 @@ function sanitizeGeneralQuery(queryParams: URLSearchParams): string {
 
 const OPEN_JOBS_STATUSES = new Set(['open', 'hold', 'done', 'all']);
 const TEAM_WORK_QUERY_KEYS = new Set(['tab', 'branch', 'job', 'status', 'page', 'person', 'recruiter', 'rtab', 'rq', 'rstage', 'workload', 'reassign', 'file', 'handoff', 'reassignJob', 'approval', 'offer', 'kind']);
-const REPORT_QUERY_KEYS = new Set(['tab', 'month', 'period', 'week', 'site', 'job', 'stage', 'source', 'kind', 'measure', 'report', 'override']);
+const REPORT_QUERY_KEYS = new Set(['tab', 'month', 'period', 'metric', 'drillJob', 'date', 'week', 'site', 'job', 'stage', 'source', 'kind', 'measure', 'report', 'override']);
 const ADMIN_RETURN_PATHS = new Set(['/users', '/roles', '/pipeline-settings', '/master-data', '/whatsapp-templates', '/audit-log', '/integrations']);
 const ADMIN_QUERY_KEYS = new Set(['user', 'drawer', 'focus', 'q', 'seat', 'role', 'section', 'tab', 'period', 'who', 'area', 'page', 'kind']);
 
@@ -208,6 +208,8 @@ function sanitizeReportsQuery(queryParams: URLSearchParams): string {
     if (!REPORT_QUERY_KEYS.has(key) || out.has(key)) continue;
     const val = rawVal.trim();
     if (!val || hasUnsafeQueryValue(val)) continue;
+    if (key === 'metric' && !['newCandidates', 'interviewsScheduled', 'offersSent', 'hires'].includes(val)) continue;
+    if (key === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(val)) continue;
     out.set(key, val);
   }
   const str = out.toString();
@@ -313,6 +315,16 @@ export function fileReturnTo(raw: string | null | undefined): ReturnDest | null 
   }
   if (path === '/my-work') return { href: `/my-work${sanitizeGeneralQuery(queryParams)}`, kind: 'my-work' };
   if (path === '/team-work') return { href: sanitizeTeamWorkQuery(queryParams), kind: 'team-work' };
+  if (path === '/offers') {
+    const params = new URLSearchParams();
+    const q = queryParams.get('q')?.trim();
+    const status = queryParams.get('status')?.trim();
+    const vacancyId = queryParams.get('vacancyId')?.trim();
+    if (q) params.set('q', q);
+    if (status && /^[A-Za-z ]+$/.test(status)) params.set('status', status);
+    if (vacancyId && TOKEN.test(vacancyId)) params.set('vacancyId', vacancyId);
+    return { href: params.size ? `/offers?${params}` : '/offers', kind: 'offers' };
+  }
   if (path === '/reports') return { href: `/reports${sanitizeReportsQuery(queryParams)}`, kind: 'reports' };
   if (path === '/my-result') return { href: `/my-result${sanitizeReportsQuery(queryParams)}`, kind: 'my-result' };
   if (path === '/notifications') return { href: `/notifications${sanitizeGeneralQuery(queryParams)}`, kind: 'notifications' };

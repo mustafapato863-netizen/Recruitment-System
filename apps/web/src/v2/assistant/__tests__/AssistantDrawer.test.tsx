@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -95,7 +95,7 @@ describe('AssistantDrawer', () => {
       }),
     );
 
-    await u.click(screen.getByRole('button', { name: 'Open My Work' }));
+    await u.click(screen.getByRole('link', { name: 'Open My Work' }));
     expect(onClose).toHaveBeenCalled();
     expect(screen.getByText('navigated to my work')).toBeInTheDocument();
   });
@@ -125,6 +125,27 @@ describe('AssistantDrawer', () => {
 
     await u.click(screen.getByRole('button', { name: 'Retry question' }));
     expect(await screen.findByText('/vacancy-requests')).toBeInTheDocument();
+    expect(screen.getAllByText('Why does DUE_DATE_REQUIRED happen?')).toHaveLength(1);
+    expect(postApi).toHaveBeenLastCalledWith('/assistant/ask', expect.objectContaining({ history: [] }));
+  });
+
+  it('renders mixed fact lists and numbered RTL workflow guidance', async () => {
+    getApi.mockResolvedValue({ prompts: ['إزاي أبعت الأوفر بعد الموافقة؟'] });
+    postApi.mockResolvedValue({
+      answer: 'العرض جاهز بعد الموافقة.\n\n### الخطوات\n١. افتح العرض.\n\n٢. راجع تاريخ البداية.\n\nالمطلوب\n- القالب\n- التاريخ',
+      mode: 'grounded-fallback', citations: [],
+      suggestedActions: [{ label: 'افتح العروض الجاهزة', route: '/offers?status=Approved' }],
+      followUpQuestions: ['إزاي أسجل الرد؟'],
+    });
+    const user = userEvent.setup();
+    renderDrawer();
+    await user.click(await screen.findByRole('button', { name: /إزاي أبعت/ }));
+    const list = screen.getAllByRole('list')[0]!;
+    expect(list.tagName).toBe('OL');
+    expect(list.closest('[dir="auto"]')).toBeInTheDocument();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'افتح العروض الجاهزة' })).toHaveAttribute('href', '/offers?status=Approved');
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 
   it('closes on Escape and keeps help in the assistant', async () => {

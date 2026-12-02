@@ -322,3 +322,36 @@
     width: 100%;
   }
 }
+
+
+[data-ui='v2'] .rf2-ops-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-ops-jump a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: var(--rf2-space-1-5);
+  border: 1px solid var(--rf2-border);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-drawer-surface);
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-ops-panel details.rf2-ops-note {
+  display: block;
+}
+
+[data-ui='v2'] .rf2-ops-panel summary {
+  min-height: 32px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-ops-section__title[id] {
+  scroll-margin-block-start: 88px;
+}

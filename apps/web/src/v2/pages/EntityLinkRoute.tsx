@@ -10,9 +10,9 @@ type Kind = 'offer' | 'hire';
 const PATH: Record<Kind, string> = { offer: '/offers', hire: '/hiring' };
 
 /** Where an offer/hire deep link goes: its file; the Manager gets the offer decision open over it (?decide=). */
-export function entityTarget(kind: Kind, id: string, appId: string, seat: string | undefined): string {
+export function entityTarget(kind: Kind, id: string, appId: string, seat: string | undefined, offerStatus?: string): string {
   const file = `/applications/${encodeURIComponent(appId)}`;
-  return kind === 'offer' && seat === 'manager' ? `${file}?decide=${encodeURIComponent(id)}` : file;
+  return kind === 'offer' && seat === 'manager' && (!offerStatus || offerStatus === 'Pending Approval') ? `${file}?decide=${encodeURIComponent(id)}` : file;
 }
 
 /**
@@ -37,10 +37,10 @@ export function EntityLinkRoute({ kind }: { kind: Kind }) {
       return undefined;
     }
     let live = true;
-    getApi<{ applicationId?: string; application?: { id?: string } }>(`${PATH[kind]}/${encodeURIComponent(id)}`)
+    getApi<{ applicationId?: string; application?: { id?: string }; status?: string }>(`${PATH[kind]}/${encodeURIComponent(id)}`)
       .then((r) => {
         const app = r?.applicationId ?? r?.application?.id;
-        if (live) setTo(app ? withReturnTo(entityTarget(kind, id, app, seat), back) : fallback);
+        if (live) setTo(app ? withReturnTo(entityTarget(kind, id, app, seat, r.status), back) : fallback);
       })
       .catch(() => { if (live) setTo(fallback); });
     return () => { live = false; };

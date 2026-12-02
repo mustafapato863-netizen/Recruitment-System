@@ -34,6 +34,14 @@ describe('PR33-1 offer/hire deep links open the file', () => {
     at('/offers/o1');
     expect(await screen.findByLabelText('where')).toHaveTextContent('/applications/a1?decide=o1');
   });
+  it('an approved offer opens without an approval dialog and keeps the filtered offer queue', async () => {
+    shell.value = { seat: 'manager' };
+    auth.user = { roles: [{ code: 'HIRING_MANAGER' }], permissions: ['APPLICATION_VIEW'] };
+    api.getApi.mockResolvedValue({ id: 'o1', applicationId: 'a1', status: 'Approved' });
+    const back = '/offers?status=Approved&vacancyId=v1';
+    at(`/offers/o1?returnTo=${encodeURIComponent(back)}`);
+    expect(await where()).toBe(`/applications/a1?returnTo=${encodeURIComponent(back)}`);
+  });
   it('/hires/:id → the hiring case’s file; an unknown id → My Work', async () => {
     shell.value = { seat: 'employee' }; api.getApi.mockResolvedValueOnce({ id: 'h1', application: { id: 'a7' } });
     at('/hires/h1');

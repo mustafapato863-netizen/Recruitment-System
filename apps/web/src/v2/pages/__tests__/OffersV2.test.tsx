@@ -34,8 +34,8 @@ describe('OffersV2', () => {
   it('loads persisted offers without exposing compensation and keeps offer-to-file deep links', async () => {
     getOffers.mockResolvedValue({ data: rows });
     show();
-    expect(await screen.findByRole('link', { name: 'OFF-001' })).toHaveAttribute('href', '/offers/offer-1');
-    expect(screen.getByRole('link', { name: 'OFF-002' })).toHaveAttribute('href', '/offers/offer-2');
+    expect(await screen.findByRole('link', { name: /^OFF-001/ })).toHaveAttribute('href', '/offers/offer-1?returnTo=%2Foffers');
+    expect(screen.getByRole('link', { name: /^OFF-002/ })).toHaveAttribute('href', '/offers/offer-2?returnTo=%2Foffers');
     expect(within(screen.getByRole('table', { name: 'Offers' })).getAllByRole('row')).toHaveLength(3);
     expect(screen.queryByText('99999')).not.toBeInTheDocument();
     expect(getOffers).toHaveBeenCalledExactlyOnceWith('/offers');
@@ -45,14 +45,34 @@ describe('OffersV2', () => {
     const user = userEvent.setup();
     getOffers.mockResolvedValue(rows);
     show('/offers?vacancyId=vac-1');
-    expect(await screen.findByRole('link', { name: 'OFF-001' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'OFF-002' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Accepted/ }));
+    expect(await screen.findByRole('link', { name: /^OFF-001/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^OFF-002/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Accepted offers/ }));
     expect(screen.getByText('No offers found')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /All offers/ }));
-    expect(screen.getByRole('link', { name: 'OFF-001' })).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Offer status' }), 'all');
+    expect(screen.getByRole('link', { name: /^OFF-001/ })).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Search offers' }), 'missing');
     expect(screen.getByText('No offers found')).toBeInTheDocument();
+  });
+
+  it('finds offers awaiting a response and shows only the non-pay deadline and next step', async () => {
+    const user = userEvent.setup();
+    getOffers.mockResolvedValue([...rows, {
+      ...rows[0],
+      id: 'offer-3',
+      offerCode: 'OFF-003',
+      status: 'Sent',
+      currentVersion: { offerExpiry: '2025-06-15T00:00:00.000Z', monthlyPackage: 99999 },
+    }]);
+    show();
+    await user.click(await screen.findByRole('button', { name: /Awaiting response/ }));
+    const row = within(screen.getByRole('row', { name: /OFF-003/ }));
+    expect(row.getByText('Awaiting candidate response')).toBeInTheDocument();
+    expect(row.getByText('Response deadline passed · 15 Jun 2025')).toBeInTheDocument();
+    expect(row.getByRole('link')).toHaveAttribute('href', '/offers/offer-3?returnTo=%2Foffers%3Fstatus%3DSent');
+    expect(screen.queryByText('99999')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('link', { name: /^OFF-001/ })).toBeInTheDocument();
   });
 
   it('fails visibly and offers a retry rather than silently showing an empty list', async () => {
@@ -61,6 +81,6 @@ describe('OffersV2', () => {
     show();
     expect(await screen.findByRole('alert')).toHaveTextContent('Offers service unavailable');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.getByRole('link', { name: 'OFF-001' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('link', { name: /^OFF-001/ })).toBeInTheDocument());
   });
 });

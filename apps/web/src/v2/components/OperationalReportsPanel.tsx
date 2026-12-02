@@ -16,7 +16,6 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
-  Info,
   PauseCircle,
   PhoneCall,
   RotateCw,
@@ -320,6 +319,15 @@ export function buildOperationalReportQuery(filters: OperationalReportsFilter): 
   return str ? `?${str}` : '';
 }
 
+const MONTHLY_SECTIONS = [
+  ['mm-vt-heading', 'Vacancy tracker'],
+  ['mm-ca-heading', 'Candidate activity'],
+  ['mm-funnel-heading', 'Hiring funnel'],
+  ['mm-jf-heading', 'Joining forecast'],
+  ['mm-fu-heading', 'Follow-ups'],
+] as const;
+const PERIOD_DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Africa/Cairo' });
+
 export function OperationalReportsPanel({
   filters,
   defaultOpen = true,
@@ -342,12 +350,15 @@ export function OperationalReportsPanel({
   const [activityData, setActivityData] = useState<CandidateActivityResponse | null>(null);
   const [loading, setLoading] = useState(defaultOpen);
   const [error, setError] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const tab = activeTab ?? localTab;
   const queryStr = buildOperationalReportQuery(tab === 'monthly' ? filters : { ...filters, country: null });
+  const loadKey = `${tab}:${queryStr}:${attempt}`;
+  const isLoading = loading || loadedKey !== loadKey;
 
   const selectTab = (nextTab: 'monthly' | 'vacancy' | 'activity', nextOpen = true) => {
     if (activeTab === undefined) setTab(nextTab);
@@ -371,23 +382,28 @@ export function OperationalReportsPanel({
         if (!alive) return;
         if (tab === 'monthly') {
           const mr = res as MonthlyManagerReportResponse;
-          setMonthlyData(mr && mr.vacancyTracker && mr.candidateActivity ? mr : null);
+          if (!mr?.vacancyTracker || !mr.candidateActivity) throw new Error('The monthly report is unavailable.');
+          setMonthlyData(mr);
         } else if (tab === 'vacancy') {
           const vt = res as VacancyTrackerResponse;
-          setVacancyData(vt && vt.summary && Array.isArray(vt.rows) ? vt : null);
+          if (!vt?.summary || !Array.isArray(vt.rows)) throw new Error('The vacancy tracker is unavailable.');
+          setVacancyData(vt);
         } else {
           const ca = res as CandidateActivityResponse;
-          setActivityData(ca && ca.totals && Array.isArray(ca.rows) ? ca : null);
+          if (!ca?.totals || !Array.isArray(ca.rows)) throw new Error('Candidate activity is unavailable.');
+          setActivityData(ca);
         }
+        setLoadedKey(loadKey);
         setLoading(false);
       })
       .catch((e: unknown) => {
         if (!alive) return;
         setError(e instanceof ApiError || e instanceof Error ? e.message : 'Could not load operational report.');
+        setLoadedKey(loadKey);
         setLoading(false);
       });
     return () => { alive = false; };
-  }, [open, tab, queryStr, attempt]);
+  }, [open, tab, queryStr, loadKey]);
 
   const handleExport = async () => {
     if (exportBusy) return;
@@ -430,7 +446,7 @@ export function OperationalReportsPanel({
           <div className="rf2-ops-panel__copy">
             <h2 id="ops-reports-heading">Operational Reports</h2>
             <p>
-              Vacancy Tracker and Candidate Activity scoped to your role and active report filters.
+              Review vacancy coverage, candidate activity, and expected joining dates.
             </p>
           </div>
         </div>
@@ -466,7 +482,7 @@ export function OperationalReportsPanel({
                   Candidate Activity
                 </button>
               </div> : null}
-              <ButtonV2 kind="secondary" size="sm" icon={<Download />} loading={exportBusy} onClick={() => void handleExport()}>
+              <ButtonV2 kind="secondary" size="sm" icon={<Download />} loading={exportBusy} disabled={isLoading || Boolean(error)} onClick={() => void handleExport()}>
                 Export Excel (.xlsx)
               </ButtonV2>
               {!defaultOpen ? (
@@ -493,9 +509,9 @@ export function OperationalReportsPanel({
         <div className="rf2-ops-body">
           {exportError ? <p className="rf2-form-error" role="alert">{exportError}</p> : null}
 
-          {loading ? <SkeletonV2 lines={5} label="Loading operational report…" /> : null}
+          {isLoading ? <SkeletonV2 lines={5} label="Loading operational report…" /> : null}
 
-      {!loading && error ? (
+      {!isLoading && error ? (
         <div role="alert">
           <EmptyStateV2
             headingLevel={3}
@@ -506,20 +522,25 @@ export function OperationalReportsPanel({
         </div>
       ) : null}
 
-      {!loading && !error && tab === 'monthly' && monthlyData ? (
+      {!isLoading && !error && tab === 'monthly' && monthlyData ? (
         <div data-testid="monthly-manager-report" className="rf2-ops-body">
           <p className="rf2-ops-period">
-            Period {monthlyData.range.month || [filters.from, filters.to].filter(Boolean).join(' to ')}
+            {monthlyData.range.month || (filters.from && filters.to
+              ? `${filters.from} to ${filters.to}`
+              : `${PERIOD_DATE.format(new Date(monthlyData.range.from))} to ${PERIOD_DATE.format(new Date(new Date(monthlyData.range.to).getTime() - 1))}`)}
             {filters.country ? ` · ${filters.country === 'ARE' ? 'UAE' : filters.country}` : ''}
           </p>
-          <div className="rf2-ops-note" role="note">
-            <Info aria-hidden="true" />
+          <nav className="rf2-ops-jump" aria-label="Monthly report sections">
+            {MONTHLY_SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+          </nav>
+          <details className="rf2-ops-note">
+            <summary>How these numbers are counted</summary>
             <div className="rf2-ops-note__copy">
-              <p><strong>Definitions:</strong> {monthlyData.definitions.hiredVsAccepted}</p>
+              <p>{monthlyData.definitions.hiredVsAccepted}</p>
               <p>{monthlyData.definitions.sourcedInvited}</p>
               <p>{monthlyData.definitions.cohortVsActivity}</p>
             </div>
-          </div>
+          </details>
 
           <section className="rf2-ops-section" aria-labelledby="mm-vt-heading">
             <div className="rf2-ops-section__head">
@@ -801,7 +822,7 @@ export function OperationalReportsPanel({
         </div>
       ) : null}
 
-      {!loading && !error && tab === 'vacancy' && vacancyData ? (
+      {!isLoading && !error && tab === 'vacancy' && vacancyData ? (
         <section className="rf2-ops-section" aria-label="Vacancy Tracker">
           <ul className="rf2-ops-kpis" data-cols="4" aria-label="Vacancy Tracker summary">
             <OpsKpiCard icon={<BarChart3 />} tone="info" value={vacancyData.summary.openRequestsCount} label="Open requests" testId="vt-open-requests" />
@@ -849,7 +870,7 @@ export function OperationalReportsPanel({
         </section>
       ) : null}
 
-      {!loading && !error && tab === 'activity' && activityData ? (
+      {!isLoading && !error && tab === 'activity' && activityData ? (
         <section className="rf2-ops-section" aria-label="Candidate Activity">
           <ul className="rf2-ops-kpis" data-cols="4" aria-label="Candidate Activity summary">
             <OpsKpiCard icon={<FileText />} tone="info" value={activityData.totals.applied} label="Applied" testId="ca-applied" />

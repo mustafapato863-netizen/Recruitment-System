@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Download, RotateCw, X } from 'lucide-react';
+import { BarChart3, CalendarClock, Download, RotateCw, Send, UserCheck, Users, X } from 'lucide-react';
 import type {
   EntityReport,
   ReportFunnelRecord,
@@ -31,7 +31,14 @@ import './jobs.css';
 import './reports-v2.css';
 
 export type PeriodPreset = '30d' | '7d' | '90d' | 'month';
-export type MetricDrillKey = 'newCandidates' | 'interviewsScheduled' | 'offersSent' | 'hires';
+const SUMMARY_CARDS = [
+  { key: 'newCandidates', label: 'New candidates', icon: Users, tone: 'info' },
+  { key: 'interviewsScheduled', label: 'Interviews scheduled', icon: CalendarClock, tone: 'info' },
+  { key: 'offersSent', label: 'Offers sent', icon: Send, tone: 'warning' },
+  { key: 'hires', label: 'Hires', icon: UserCheck, tone: 'success' },
+] as const;
+export type MetricDrillKey = (typeof SUMMARY_CARDS)[number]['key'];
+const ACTIVITY_DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Africa/Cairo' });
 
 /** Meeting notes 2026-11-25 (item 5): per-entity (per-branch) report load state. */
 export type EntityReportState =
@@ -310,7 +317,7 @@ export function RecruiterReportsV2() {
   const sourceFilter = params.get('source')?.trim() || '';
   const drillJob = params.get('drillJob')?.trim() || '';
   const dateFilter = params.get('date')?.trim() || '';
-  const metricFilter = (params.get('metric')?.trim() || '') as MetricDrillKey | '';
+  const metricFilter = SUMMARY_CARDS.find((card) => card.key === params.get('metric'))?.key ?? '';
 
   const [attempt, setAttempt] = useState(0);
   const [hoveredTrendIdx, setHoveredTrendIdx] = useState<number | null>(null);
@@ -331,6 +338,9 @@ export function RecruiterReportsV2() {
     >,
   ) => {
     const next = new URLSearchParams(params);
+    if ('period' in patch || 'month' in patch || 'job' in patch) {
+      for (const key of ['stage', 'source', 'drillJob', 'date', 'metric']) next.delete(key);
+    }
     for (const [k, v] of Object.entries(patch)) {
       if (v) next.set(k, v);
       else next.delete(k);
@@ -403,7 +413,8 @@ export function RecruiterReportsV2() {
     <div className="rf2-rep-page">
       <WorkspaceHeaderV2
         title="Reports"
-        description="Track applications, interviews, offers, and hires by job or department."
+        icon={<BarChart3 />}
+        description="Review hiring activity and see which applications reached each stage."
       >
         <div className="rf2-rep-header__filters" role="group" aria-label="Report filters">
           <label className="rf2-rep-filter">
@@ -437,6 +448,7 @@ export function RecruiterReportsV2() {
               onChange={(e) => updateParams({ job: e.target.value === 'all' ? null : e.target.value })}
             >
               <option value="all">All jobs</option>
+              {jobFilter && !jobOptions.some((option) => option.id === jobFilter) ? <option value={jobFilter}>{selectedJobLabel}</option> : null}
               {jobOptions.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.label}
@@ -463,73 +475,81 @@ export function RecruiterReportsV2() {
         </div>
       ) : null}
 
-      {state.kind === 'ready' ? (
-        <DashboardContent
-          overview={state.data}
-          entityState={entityState}
-          periodLabel={periodDisplayLabel}
-          selectedJobLabel={selectedJobLabel}
-          stageFilter={stageFilter}
-          sourceFilter={sourceFilter}
-          drillJob={drillJob}
-          dateFilter={dateFilter}
-          metricFilter={metricFilter}
-          hoveredTrendIdx={hoveredTrendIdx}
-          setHoveredTrendIdx={setHoveredTrendIdx}
-          onSelectMetric={(m) =>
-            updateParams({
-              metric: metricFilter === m ? null : m,
-              stage: null,
-              source: null,
-              drillJob: null,
-              date: null,
-            })
-          }
-          onSelectStage={(s) =>
-            updateParams({
-              stage: stageFilter === s ? null : s,
-              source: null,
-              drillJob: null,
-              date: null,
-              metric: null,
-            })
-          }
-          onSelectSource={(src) =>
-            updateParams({
-              source: sourceFilter === src ? null : src,
-              stage: null,
-              drillJob: null,
-              date: null,
-              metric: null,
-            })
-          }
-          onSelectTopJob={(jobTitle) =>
-            updateParams({
-              drillJob: drillJob === jobTitle ? null : jobTitle,
-              stage: null,
-              source: null,
-              date: null,
-              metric: null,
-            })
-          }
-          onSelectDate={(isoDate) =>
-            updateParams({
-              date: dateFilter === isoDate ? null : isoDate,
-              stage: null,
-              source: null,
-              drillJob: null,
-              metric: null,
-            })
-          }
-          onClearDrilldown={clearDrilldown}
-          returnHref={returnHref}
-        />
+      {state.kind === 'ready' && state.filters === reportFilters ? (
+        <>
+          <nav className="rf2-rep-jump" aria-label="Report sections">
+            <a href="#rep-overview">Overview</a>
+            <a href="#rep-by-entity-heading">Branches</a>
+            <a href="#rep-departments">Departments</a>
+            <a href="#rep-operational">Operational reports</a>
+          </nav>
+          <DashboardContent
+            overview={state.data}
+            entityState={entityState}
+            periodLabel={periodDisplayLabel}
+            selectedJobLabel={selectedJobLabel}
+            stageFilter={stageFilter}
+            sourceFilter={sourceFilter}
+            drillJob={drillJob}
+            dateFilter={dateFilter}
+            metricFilter={metricFilter}
+            hoveredTrendIdx={hoveredTrendIdx}
+            setHoveredTrendIdx={setHoveredTrendIdx}
+            onSelectMetric={(m) =>
+              updateParams({
+                metric: metricFilter === m ? null : m,
+                stage: null,
+                source: null,
+                drillJob: null,
+                date: null,
+              })
+            }
+            onSelectStage={(s) =>
+              updateParams({
+                stage: stageFilter === s ? null : s,
+                source: null,
+                drillJob: null,
+                date: null,
+                metric: null,
+              })
+            }
+            onSelectSource={(src) =>
+              updateParams({
+                source: sourceFilter === src ? null : src,
+                stage: null,
+                drillJob: null,
+                date: null,
+                metric: null,
+              })
+            }
+            onSelectTopJob={(jobId) =>
+              updateParams({
+                drillJob: drillJob === jobId ? null : jobId,
+                stage: null,
+                source: null,
+                date: null,
+                metric: null,
+              })
+            }
+            onSelectDate={(isoDate) =>
+              updateParams({
+                date: dateFilter === isoDate ? null : isoDate,
+                stage: null,
+                source: null,
+                drillJob: null,
+                metric: null,
+              })
+            }
+            onClearDrilldown={clearDrilldown}
+            returnHref={returnHref}
+          />
+        </>
       ) : null}
 
       {state.kind === 'ready' && state.filters === reportFilters ? (
         <>
-          <DepartmentHiringReport filters={reportFilters} refresh={attempt} />
-          <OperationalReportsPanel defaultOpen={false} filters={reportFilters} />
+          <div id="rep-departments"><DepartmentHiringReport filters={reportFilters} refresh={attempt} /></div>
+          <div id="rep-operational"><OperationalReportsPanel defaultOpen={false} filters={reportFilters} /></div>
         </>
       ) : null}
     </div>
@@ -600,7 +620,7 @@ function DashboardContent({
   onSelectMetric: (m: MetricDrillKey) => void;
   onSelectStage: (stage: string) => void;
   onSelectSource: (source: string) => void;
-  onSelectTopJob: (jobTitle: string) => void;
+  onSelectTopJob: (jobId: string) => void;
   onSelectDate: (isoDate: string) => void;
   onClearDrilldown: () => void;
   returnHref: string;
@@ -704,8 +724,23 @@ function DashboardContent({
 
   // 5. On-page detail drilldown records
   const hasActiveDrilldown = Boolean(
-    stageFilter || sourceFilter || drillJob || dateFilter || metricFilter,
+    stageFilter || sourceFilter || drillJob || dateFilter || metricFilter === 'newCandidates',
   );
+  const activity = metricFilter && metricFilter !== 'newCandidates' ? overview.summaryActivity?.[metricFilter] : undefined;
+  const activityTitle = SUMMARY_CARDS.find((card) => card.key === metricFilter)?.label;
+  const detailsHeading = useRef<HTMLHeadingElement>(null);
+  const detailsTrigger = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!hasActiveDrilldown && !activity) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement && !active.closest('.rf2-rep-details')) detailsTrigger.current = active;
+    detailsHeading.current?.focus();
+  }, [hasActiveDrilldown, activity, stageFilter, sourceFilter, drillJob, dateFilter, metricFilter]);
+
+  const closeDetails = () => {
+    onClearDrilldown();
+    if (detailsTrigger.current?.isConnected) detailsTrigger.current.focus();
+  };
 
   const sourceByAppId = useMemo(
     () => new Map(sourcePerf.records.map((r) => [r.applicationId, r.source])),
@@ -737,31 +772,18 @@ function DashboardContent({
       );
       records = funnel.records.filter((r) => matchingIds.has(r.applicationId));
     } else if (drillJob) {
-      title = `Top job: ${drillJob}`;
-      records = funnel.records.filter((r) => r.jobTitle === drillJob || r.vacancyId === drillJob);
+      const selected = topJobs.find((job) => job.vacancyId === drillJob);
+      title = `Top job: ${selected?.jobTitle ?? drillJob}`;
+      records = funnel.records.filter((r) => r.vacancyId === drillJob || (!selected && r.jobTitle === drillJob));
     } else if (dateFilter) {
       title = `Applications on ${formatFullDate(dateFilter)}`;
       records = funnel.records.filter((r) => r.appliedAt.slice(0, 10) === dateFilter);
-    } else if (metricFilter) {
-      if (metricFilter === 'newCandidates') {
-        title = 'New candidates in period';
-        records = funnel.records;
-      } else if (metricFilter === 'interviewsScheduled') {
-        title = 'Candidates reaching interview';
-        records = funnel.records.filter((r) => r.reachedStages.includes('Interview'));
-      } else if (metricFilter === 'offersSent') {
-        title = 'Candidates reaching offer';
-        records = funnel.records.filter((r) => r.reachedStages.includes('Offer'));
-      } else if (metricFilter === 'hires') {
-        title = 'Hires in period';
-        records = funnel.records.filter(
-          (r) => r.reachedStages.includes('Joined') || r.outcome === 'JOINED',
-        );
-      }
+    } else if (metricFilter === 'newCandidates') {
+      title = 'New candidates in period';
     }
 
     return { title, records };
-  }, [hasActiveDrilldown, stageFilter, sourceFilter, drillJob, dateFilter, metricFilter, funnel.records, sourcePerf.records]);
+  }, [hasActiveDrilldown, stageFilter, sourceFilter, drillJob, dateFilter, metricFilter, funnel.records, sourcePerf.records, topJobs]);
 
   const handleExportDrilldownCsv = () => {
     if (!drilldownInfo) return;
@@ -785,60 +807,60 @@ function DashboardContent({
 
   return (
     <>
-      {/* 4 Summary Cards */}
-      <section className="rf2-rep-kpis" aria-label="Recruitment summary">
-        <button
-          type="button"
-          className="rf2-rep-kpi"
-          aria-pressed={metricFilter === 'newCandidates'}
-          onClick={() => onSelectMetric('newCandidates')}
-        >
-          <span className="rf2-rep-kpi__lbl">New candidates</span>
-          <span className="rf2-rep-kpi__val" data-testid="kpi-new-candidates">
-            {summaryCards.newCandidates.count}
-          </span>
-          <SummaryMetricDelta metric={summaryCards.newCandidates} />
-        </button>
-
-        <button
-          type="button"
-          className="rf2-rep-kpi"
-          aria-pressed={metricFilter === 'interviewsScheduled'}
-          onClick={() => onSelectMetric('interviewsScheduled')}
-        >
-          <span className="rf2-rep-kpi__lbl">Interviews scheduled</span>
-          <span className="rf2-rep-kpi__val" data-testid="kpi-interviews-scheduled">
-            {summaryCards.interviewsScheduled.count}
-          </span>
-          <SummaryMetricDelta metric={summaryCards.interviewsScheduled} />
-        </button>
-
-        <button
-          type="button"
-          className="rf2-rep-kpi"
-          aria-pressed={metricFilter === 'offersSent'}
-          onClick={() => onSelectMetric('offersSent')}
-        >
-          <span className="rf2-rep-kpi__lbl">Offers sent</span>
-          <span className="rf2-rep-kpi__val" data-testid="kpi-offers-sent">
-            {summaryCards.offersSent.count}
-          </span>
-          <SummaryMetricDelta metric={summaryCards.offersSent} />
-        </button>
-
-        <button
-          type="button"
-          className="rf2-rep-kpi"
-          aria-pressed={metricFilter === 'hires'}
-          onClick={() => onSelectMetric('hires')}
-        >
-          <span className="rf2-rep-kpi__lbl">Hires</span>
-          <span className="rf2-rep-kpi__val" data-testid="kpi-hires">
-            {summaryCards.hires.count}
-          </span>
-          <SummaryMetricDelta metric={summaryCards.hires} />
-        </button>
+      <section id="rep-overview" className="rf2-rep-kpis" aria-label="Recruitment summary">
+        {SUMMARY_CARDS.map(({ key, label, icon: Icon, tone }) => {
+          const metric = summaryCards[key];
+          const content = <>
+            <span className="rf2-rep-kpi__icon" data-tone={tone}><Icon aria-hidden="true" /></span>
+            <span className="rf2-rep-kpi__lbl">{label}</span>
+            <span className="rf2-rep-kpi__val" data-testid={`kpi-${key.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`)}`}>{metric.count}</span>
+            <SummaryMetricDelta metric={metric} />
+          </>;
+          return key === 'newCandidates' || overview.summaryActivity?.[key] ? (
+            <button key={key} type="button" className="rf2-rep-kpi" aria-pressed={metricFilter === key} onClick={() => onSelectMetric(key)}>
+              {content}
+            </button>
+          ) : <div key={key} className="rf2-rep-kpi">{content}</div>;
+        })}
       </section>
+
+      {activity && activityTitle ? (
+        <section className="rf2-rep-details" aria-label="Selected report details">
+          <div className="rf2-rep-details__head">
+            <div>
+              <h2 className="rf2-rep-details__title" ref={detailsHeading} tabIndex={-1}>{activityTitle}</h2>
+              <p className="rf2-rep-details__sub">{activity.length} recorded · {periodLabel} · {selectedJobLabel}</p>
+            </div>
+            <div className="rf2-rep-details__actions">
+              {activity.length ? (
+                <ButtonV2 kind="secondary" size="sm" icon={<Download />} onClick={() => triggerCsvDownload('report-activity.csv', [
+                  ['Report', activityTitle],
+                  ['Period', periodLabel],
+                  ['Job filter', selectedJobLabel],
+                  [],
+                  ['Date', 'Candidate', 'Job'],
+                  ...activity.map((item) => [ACTIVITY_DATE.format(new Date(item.occurredAt)), item.candidateName, item.jobTitle]),
+                ])}>Export CSV</ButtonV2>
+              ) : null}
+              <ButtonV2 kind="secondary" size="sm" icon={<X />} onClick={closeDetails}>Close details</ButtonV2>
+            </div>
+          </div>
+          {activity.length ? (
+            <div className="rf2-rep-details__table-wrap" role="region" aria-label="Scrollable activity" tabIndex={0}>
+              <table className="rf2-jtable" aria-label={activityTitle}>
+                <thead><tr><th scope="col">Date</th><th scope="col">Candidate</th><th scope="col">Job</th></tr></thead>
+                <tbody>{[...activity].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).map((item) => (
+                  <tr key={item.id}>
+                    <td><time dateTime={item.occurredAt}>{ACTIVITY_DATE.format(new Date(item.occurredAt))}</time></td>
+                    <td><Link className="rf2-link" to={withReturnTo(`/applications/${encodeURIComponent(item.applicationId)}`, returnHref)}>{item.candidateName}</Link></td>
+                    <td>{item.jobTitle}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : <EmptyStateV2 headingLevel={3} title="No activity recorded" body="Try a different period or job." />}
+        </section>
+      ) : null}
 
       {/* Balanced 2x2 Grid */}
       <div className="rf2-rep-grid">
@@ -1036,7 +1058,7 @@ function DashboardContent({
                   job.applicationsCount === 0
                     ? 0
                     : Math.min(100, Math.round((job.applicationsCount / maxTopJobApps) * 100));
-                const active = drillJob === job.jobTitle;
+                const active = drillJob === (job.vacancyId || job.jobTitle);
                 return (
                   <li key={job.vacancyId || job.jobTitle}>
                     <button
@@ -1044,7 +1066,7 @@ function DashboardContent({
                       className="rf2-rep-hbar-btn"
                       aria-pressed={active}
                       aria-label={`${job.jobTitle}: ${job.applicationsCount} applications`}
-                      onClick={() => onSelectTopJob(job.jobTitle)}
+                      onClick={() => onSelectTopJob(job.vacancyId || job.jobTitle)}
                     >
                       <span className="rf2-rep-hbar-lbl">{job.jobTitle}</span>
                       <span className="rf2-rep-hbar-track" aria-hidden="true">
@@ -1077,6 +1099,8 @@ function DashboardContent({
               </span>
             ) : null}
           </div>
+
+          <p className="rf2-rep-panel__sub">Of the applications received in this period, how many reached each stage?</p>
 
           <ul className="rf2-rep-hbars" aria-label="Stage conversion">
             {conversionStages.map((st) => {
@@ -1171,7 +1195,7 @@ function DashboardContent({
         <section className="rf2-rep-details" aria-label="Selected report details">
           <div className="rf2-rep-details__head">
             <div>
-              <h2 className="rf2-rep-details__title">{drilldownInfo.title}</h2>
+              <h2 className="rf2-rep-details__title" ref={detailsHeading} tabIndex={-1}>{drilldownInfo.title}</h2>
               <p className="rf2-rep-details__sub">
                 {drilldownInfo.records.length}{' '}
                 {drilldownInfo.records.length === 1 ? 'application' : 'applications'} · {periodLabel} ·{' '}
@@ -1196,7 +1220,7 @@ function DashboardContent({
                 kind="secondary"
                 size="sm"
                 icon={<X />}
-                onClick={onClearDrilldown}
+                onClick={closeDetails}
                 aria-label="Close details"
               >
                 Close details
