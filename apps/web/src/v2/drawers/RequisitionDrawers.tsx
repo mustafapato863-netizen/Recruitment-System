@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Briefcase, CircleCheck, Clock, FileSearch, FileText, Info, Play, Plus, Save, Target, Upload, X } from 'lucide-react';
+import { Briefcase, CircleCheck, Clock, FileSearch, Info, Play, Plus, Save, Target, Upload, X } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, InputV2, SelectV2, StatusChip, TextareaV2 } from '../../components/v2';
 import { getApi, postApi } from '../../api/client';
 import { parseJobDescriptionFile } from '../../utils/jdParser';
@@ -12,11 +12,12 @@ import {
   TARGET_UPDATE_LIVE, titleOf, updateRequisition, updateTarget, uploadRequisitionJd, EMPLOYMENT_TYPES, OPENING_TYPES, type CancellationImpact, type Person, type ReqContext, type ReqFields, type Requisition,
 } from '../api/requisitions';
 
-type Errs = Partial<Record<'positionId' | 'branchId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'form' | 'openingType' | 'replacedEmployeeName' | 'employmentType' | 'openingReason' | 'reasonNote' | 'budgetStatus' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod' | 'qualifications' | 'approvalManagerMissing', string>>;
+type Errs = Partial<Record<'positionId' | 'branchId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'form' | 'openingType' | 'replacedEmployeeName' | 'employmentType' | 'openingReason' | 'reasonNote' | 'budgetStatus' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod' | 'qualifications' | 'minExperience' | 'approvalManagerMissing', string>>;
 /** reqError → drawer errors: inline field messages (#23) plus whatever the banner keeps. */
 type ReqForm = {
   positionId: string; branchId: string; seats: string; dueDate: string; recruitmentTiming: 'After Approval' | 'Deferred'; plannedOpenDate: string; targetStartDate: string;
-  departmentId: string; gradeId: string; assignee: string; notes: string; qualifications: string;
+  departmentId: string; gradeId: string; assignee: string; notes: string; qualifications: string; jobSummary: string; responsibilities: string;
+  requiredSkills: string[]; requiredCertifications: string[]; minExperience: string; jdLanguages: string;
   openingType: string; replacedEmployeeName: string; employmentType: string; reason: string; reasonNote: string; nationalityPreference: string[];
   budgetStatus: string; budgetMin: string; budgetMax: string; budgetCurrency: string; budgetPeriod: string;
 };
@@ -24,14 +25,16 @@ const formFromJson = (raw: string): ReqForm => {
   const value: unknown = JSON.parse(raw);
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const text = (key: keyof ReqForm) => typeof record[key] === 'string' ? record[key] : '';
+  const list = (key: keyof ReqForm) => Array.isArray(record[key]) ? (record[key] as unknown[]).filter((v): v is string => typeof v === 'string') : [];
   return {
     positionId: text('positionId'), branchId: text('branchId'), seats: text('seats'), dueDate: text('dueDate'),
     recruitmentTiming: record.recruitmentTiming === 'Deferred' ? 'Deferred' : 'After Approval',
     plannedOpenDate: text('plannedOpenDate'), targetStartDate: text('targetStartDate'),
     departmentId: text('departmentId'), gradeId: text('gradeId'), assignee: text('assignee'), notes: text('notes'),
-    qualifications: text('qualifications'),
+    qualifications: text('qualifications'), jobSummary: text('jobSummary'), responsibilities: text('responsibilities'),
+    requiredSkills: list('requiredSkills'), requiredCertifications: list('requiredCertifications'), minExperience: text('minExperience'), jdLanguages: text('jdLanguages'),
     openingType: text('openingType') || 'New position', replacedEmployeeName: text('replacedEmployeeName'), employmentType: text('employmentType'), reason: text('reason'), reasonNote: text('reasonNote'),
-    nationalityPreference: Array.isArray(record.nationalityPreference) ? (record.nationalityPreference as unknown[]).filter((v): v is string => typeof v === 'string') : [],
+    nationalityPreference: list('nationalityPreference'),
     budgetStatus: text('budgetStatus') || 'Budgeted',
     budgetMin: text('budgetMin'), budgetMax: text('budgetMax'), budgetCurrency: text('budgetCurrency') || 'EGP', budgetPeriod: text('budgetPeriod') || 'Monthly',
   };
@@ -61,6 +64,7 @@ export interface ReqDrawerProps {
   onClose: () => void;
   onDone: (message: string) => void;
   initialExtract?: boolean;
+  presentation?: 'page' | 'drawer';
 }
 
 function PersonSelect({ people, value, onChange, error, disabled, label = 'Primary recruiter', hint }: { people: Person[] | null; value: string; onChange: (v: string) => void; error?: string; disabled?: boolean; label?: string; hint?: string }) {
@@ -73,8 +77,43 @@ function PersonSelect({ people, value, onChange, error, disabled, label = 'Prima
   );
 }
 
+function uniqueRequirements(values: string[]) {
+  const clean = values.map((value) => value.trim()).filter(Boolean);
+  return [...new Map(clean.map((name) => [name.toLowerCase(), name])).values()];
+}
+
+function RequirementTags({ type, values, onChange, disabled }: { type: 'skill' | 'certification'; values: string[]; onChange: (values: string[]) => void; disabled: boolean }) {
+  const [entry, setEntry] = useState('');
+  const add = () => {
+    const value = entry.trim();
+    if (!value || values.length >= 100) return;
+    onChange(uniqueRequirements([...values, value]));
+    setEntry('');
+  };
+  const label = type === 'skill' ? 'Required skills' : 'Required certifications and licences';
+  return (
+    <fieldset className="rf2-req__extract-skills-block">
+      <legend className="rf2-req__extract-skills-label">{label}</legend>
+      {values.length ? <ul className="rf2-req__extract-skills-list" aria-label={label}>
+        {values.map((value) => (
+          <li key={value} className="rf2-req__extract-chip">
+            {value}
+            {!disabled ? <button type="button" className="rf2-req__extract-chip-del" aria-label={`Remove ${type} ${value}`} onClick={() => onChange(values.filter((item) => item !== value))}><X size={14} aria-hidden="true" /></button> : null}
+          </li>
+        ))}
+      </ul> : <p className="rf2-jtable__sub">None listed.</p>}
+      {!disabled ? <div className="rf2-req__extract-add-row">
+        <input className="rf2-req__extract-add-input" aria-label={`Add ${type}`} placeholder={`Add ${type}…`} maxLength={120} value={entry} onChange={(event) => setEntry(event.target.value)} onKeyDown={(event) => {
+          if (event.key === 'Enter') { event.preventDefault(); add(); }
+        }} />
+        <ButtonV2 kind="secondary" size="sm" icon={<Plus size={14} />} disabled={!entry.trim() || values.length >= 100} onClick={add}>Add {type}</ButtonV2>
+      </div> : null}
+    </fieldset>
+  );
+}
+
 /** Requisition: draft activation, resubmit after changes, approval decision, and cancellation once commitments are resolved. */
-export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = false, meId, onClose, onDone, initialExtract = false }: ReqDrawerProps) {
+export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = false, meId, onClose, onDone, initialExtract = false, presentation = 'drawer' }: ReqDrawerProps) {
   const editable = !req || isEditable(req.status);
   const [f, setF] = useState<ReqForm>({
     positionId: req?.positionId ?? '', branchId: req?.branchId ?? '', seats: String(req?.requestedHeadcount ?? 1),
@@ -84,7 +123,11 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     targetStartDate: req?.targetStartDate ? req.targetStartDate.slice(0, 10) : '',
     departmentId: req?.departmentId ?? '', gradeId: req?.gradeId ?? '', assignee: req?.assignedEmployeeId ?? req?.primaryRecruiter?.id ?? '', notes: req?.justification ?? '',
     qualifications: req?.qualifications ?? '',
-    // Tickets 01–03: opening kind, replacement person name, hiring type, reason, optional nationality preference, salary range.
+    jobSummary: req?.jobSummary ?? '', responsibilities: req?.responsibilities ?? '',
+    requiredSkills: req?.jdCriteria?.mustHaveSkills?.map((item) => item.name) ?? [],
+    requiredCertifications: req?.jdCriteria?.requiredCertifications ?? [],
+    minExperience: req?.jdCriteria?.minExperienceYears != null ? String(req.jdCriteria.minExperienceYears) : '',
+    jdLanguages: req?.jdCriteria?.languages?.map((item) => item.language).join(', ') ?? '',
     openingType: req?.openingType ?? 'New position', replacedEmployeeName: req?.replacedEmployeeName ?? req?.replacedEmployee?.name ?? '', employmentType: req?.employmentType ?? '',
     reason: req?.reason ?? '', reasonNote: '', nationalityPreference: req?.nationalityPreference ?? [],
     budgetStatus: req?.budgetStatus ?? 'Budgeted',
@@ -111,16 +154,11 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [uploadedJdFile, setUploadedJdFile] = useState<File | null>(null);
-  const [extractedSkills, setExtractedSkills] = useState<string[]>([]);
-  const [extractedMeta, setExtractedMeta] = useState<{
-    title?: string;
-    department?: string;
-    location?: string;
-    minExp?: number;
-    languages?: string[];
-  } | null>(null);
-  const [newSkillText, setNewSkillText] = useState('');
-  const [syncSkillsToMasterData, setSyncSkillsToMasterData] = useState(true);
+  const [reviewingJd, setReviewingJd] = useState(Boolean(req?.jdCriteria || req?.qualifications || req?.jobSummary || req?.responsibilities));
+  const [extractedTitle, setExtractedTitle] = useState('');
+  const [syncSkillsToMasterData, setSyncSkillsToMasterData] = useState(false);
+  const draftIdRef = useRef(req?.id);
+  const attachedFileRef = useRef<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -147,111 +185,66 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
   }, [req]);
   const cancelOther = !!closeReasons && reason === OTHER_REASON;
   const openingOther = !!openingReasons && f.reason === OTHER_REASON;
-  const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setErrs((e) => ({ ...e, [k === 'seats' ? 'seats' : k === 'assignee' ? 'assignee' : k === 'gradeId' ? 'grade' : k === 'reason' ? 'openingReason' : k]: undefined, form: undefined })); };
+  const set = (k: Exclude<keyof ReqForm, 'nationalityPreference' | 'requiredSkills' | 'requiredCertifications'>) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setErrs((e) => ({ ...e, [k === 'seats' ? 'seats' : k === 'assignee' ? 'assignee' : k === 'gradeId' ? 'grade' : k === 'reason' ? 'openingReason' : k]: undefined, form: undefined })); };
   /** Meeting notes 2026-11-25 (item 2): toggle one preferred nationality. */
   const toggleNationality = (name: string) => {
     setF((x) => ({ ...x, nationalityPreference: x.nationalityPreference.includes(name) ? x.nationalityPreference.filter((n) => n !== name) : [...x.nationalityPreference, name] }));
   };
   const title = req ? titleOf(req, ctx) : ctx?.positions.find((p) => p.id === f.positionId)?.title ?? 'New requisition';
+  const heading = presentation === 'page' ? req ? 'Edit job requirements' : 'New requisition' : title;
+  const SectionHeading = presentation === 'page' ? 'h2' : 'h3';
   const departments = ctx?.departments;
   const seats = Number(f.seats);
 
   const processJdFile = async (file: File) => {
-    setUploadedJdFile(file);
     setExtracting(true);
     setExtractError(null);
     try {
+      if (file.size > 10 * 1024 * 1024) throw new Error('Choose a document up to 10 MB.');
       const parsed = await parseJobDescriptionFile(file);
-      const skills = parsed.requiredSkills ?? [];
-      setExtractedSkills(skills);
-      setExtractedMeta({
-        title: parsed.title,
-        department: parsed.department,
-        location: parsed.location,
-        minExp: parsed.minExperienceYears,
-        languages: parsed.languages?.length ? parsed.languages : ['English', 'Arabic'],
-      });
-
-      // 1. Position Title matching
-      if (ctx?.positions) {
-        const normTitle = parsed.title.trim().toLowerCase();
-        const matched = ctx.positions.find((p) => {
-          const t = p.title.toLowerCase();
-          return t === normTitle || t.includes(normTitle) || normTitle.includes(t);
+      const match = <T extends { id: string },>(items: T[] | undefined, value: string, label: (item: T) => string) => {
+        const term = value.trim().toLowerCase();
+        if (!term || !items) return '';
+        const exact = items.find((item) => label(item).toLowerCase() === term);
+        if (exact) return exact.id;
+        const partial = items.filter((item) => {
+          const name = label(item).toLowerCase();
+          return term.includes(name) || name.includes(term);
         });
-        if (matched) {
-          set('positionId')(matched.id);
-        }
-      }
-
-      // 2. Branch / Site matching
-      if (ctx?.branches) {
-        const normLoc = parsed.location.trim().toLowerCase();
-        const matchedBranch = ctx.branches.find((b) => {
-          const name = b.name.toLowerCase();
-          return normLoc.includes(name) || name.includes(normLoc);
-        });
-        if (matchedBranch) {
-          set('branchId')(matchedBranch.id);
-        }
-      }
-
-      // 3. Department matching
-      if (departments) {
-        const normDept = parsed.department.trim().toLowerCase();
-        const matchedDept = departments.find((d) => {
-          const name = d.name.toLowerCase();
-          return normDept.includes(name) || name.includes(normDept);
-        });
-        if (matchedDept) {
-          set('departmentId')(matchedDept.id);
-        }
-      }
-
-      // 4. Notes / Justification
-      const noteSections: string[] = [];
-      if (parsed.jobSummary?.trim()) {
-        noteSections.push(`Summary: ${parsed.jobSummary.trim()}`);
-      }
-      if (parsed.responsibilities?.trim()) {
-        noteSections.push(`Responsibilities:\n${parsed.responsibilities.trim()}`);
-      }
-      if (parsed.qualifications?.trim()) {
-        noteSections.push(`Qualifications:\n${parsed.qualifications.trim()}`);
-      }
-      if (skills.length > 0) {
-        noteSections.push(`Key Skills: ${skills.join(', ')}`);
-      }
-      if (noteSections.length > 0) {
-        set('notes')(noteSections.join('\n\n').slice(0, 4800));
-      }
+        return partial.length === 1 ? partial[0].id : '';
+      };
+      setF((previous) => ({
+        ...previous,
+        positionId: previous.positionId || match(ctx?.positions, parsed.title, (item) => item.title),
+        branchId: previous.branchId || match(ctx?.branches, parsed.location, (item) => item.name),
+        departmentId: previous.departmentId || match(departments, parsed.department, (item) => item.name),
+        jobSummary: previous.jobSummary || parsed.jobSummary.trim().slice(0, 500),
+        responsibilities: previous.responsibilities || parsed.responsibilities.trim().slice(0, 5000),
+        qualifications: previous.qualifications || parsed.qualifications.trim().slice(0, 5000),
+        requiredSkills: uniqueRequirements([...previous.requiredSkills, ...parsed.requiredSkills]).slice(0, 100),
+        requiredCertifications: uniqueRequirements([...previous.requiredCertifications, ...parsed.requiredCertifications]).slice(0, 100),
+        minExperience: previous.minExperience || (parsed.minExperienceYears != null ? String(parsed.minExperienceYears) : ''),
+        jdLanguages: previous.jdLanguages || parsed.languages.join(', '),
+      }));
+      setUploadedJdFile(file);
+      setExtractedTitle(parsed.title);
+      setReviewingJd(true);
     } catch (err: unknown) {
-      setExtractError(err instanceof Error ? err.message : 'Could not parse JD file. Please check file format.');
+      setExtractError(err instanceof Error ? err.message : 'Could not read the job description.');
     } finally {
       setExtracting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
-  };
-
-  const removeSkill = (skillToRemove: string) => {
-    setExtractedSkills((prev) => prev.filter((s) => s !== skillToRemove));
-  };
-  const addSkill = () => {
-    const s = newSkillText.trim();
-    if (!s) return;
-    if (!extractedSkills.some((existing) => existing.toLowerCase() === s.toLowerCase())) {
-      setExtractedSkills((prev) => [...prev, s]);
-    }
-    setNewSkillText('');
   };
 
   const syncSkillsIfRequested = async () => {
-    if (syncSkillsToMasterData && extractedSkills.length > 0) {
+    if (syncSkillsToMasterData && f.requiredSkills.length > 0) {
       try {
         const existingRes = await getApi<Array<{ name: string }>>('/master-data/catalog/skills');
         const existingNames = new Set(
           Array.isArray(existingRes) ? existingRes.map((i) => i.name.toLowerCase()) : [],
         );
-        const newSkills = extractedSkills.filter((s) => !existingNames.has(s.toLowerCase()));
+        const newSkills = f.requiredSkills.filter((s) => !existingNames.has(s.toLowerCase()));
         if (newSkills.length > 0) {
           await postApi('/master-data/catalog/skills/batch', {
             rows: newSkills.map((name) => ({ name, status: 'Active' })),
@@ -263,18 +256,31 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     }
   };
 
-  const uploadJdIfAttached = async (targetId: string) => {
-    if (uploadedJdFile && targetId) {
+  const saveDraftFields = async (body: ReqFields) => {
+    const id = draftIdRef.current;
+    const saved = id ? await updateRequisition(id, body) : await createRequisition(body);
+    const savedId = saved?.id ?? id;
+    if (!savedId) throw new Error('The requisition could not be saved.');
+    draftIdRef.current = savedId;
+    if (uploadedJdFile && attachedFileRef.current !== uploadedJdFile) {
       try {
-        await uploadRequisitionJd(targetId, uploadedJdFile);
+        await uploadRequisitionJd(savedId, uploadedJdFile);
+        attachedFileRef.current = uploadedJdFile;
       } catch {
-        // Non-blocking JD document upload
+        throw new Error('The draft was saved. The JD attachment could not be uploaded. Try again to attach it.');
       }
     }
+    await syncSkillsIfRequested();
+    return savedId;
   };
 
   const fields = (mode: 'draft' | 'submit' | 'activate'): ReqFields | null => {
+    if (extracting) return null;
     const e: Errs = {};
+    const minExperience = f.minExperience.trim() ? Number(f.minExperience) : null;
+    if (minExperience !== null && (!Number.isInteger(minExperience) || minExperience < 0 || minExperience > 50)) {
+      e.minExperience = 'Enter a whole number from 0 to 50.';
+    }
     if (!f.positionId) e.positionId = 'Pick a title.';
     if (!f.branchId) e.branchId = 'Pick a site.';
     if (!Number.isInteger(seats) || seats < 1) e.seats = 'At least 1 seat.';
@@ -320,6 +326,14 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
       assignedEmployeeId: f.assignee || null,
       justification: f.notes.trim() || null,
       qualifications: f.qualifications.trim() || null,
+      jobSummary: f.jobSummary.trim() || null,
+      responsibilities: f.responsibilities.trim() || null,
+      ...(reviewingJd ? { reviewedRequirements: {
+        requiredSkills: f.requiredSkills,
+        requiredCertifications: f.requiredCertifications,
+        minExperienceYears: minExperience,
+        languages: uniqueRequirements(f.jdLanguages.split(/[,;\n]/)).slice(0, 30),
+      } } : {}),
       employmentType: f.employmentType || null,
       openingType: f.openingType,
       // Ticket 03: omit replacedEmployeeId for Replacement so existing historical values stay intact on edit.
@@ -348,10 +362,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     const body = fields('draft'); if (!body) return;
     setBusy('save');
     try {
-      await syncSkillsIfRequested();
-      const saved = req ? await updateRequisition(req.id, body) : await createRequisition(body);
-      const targetId = saved?.id ?? req?.id;
-      if (targetId) await uploadJdIfAttached(targetId);
+      await saveDraftFields(body);
       onDone(`${title} saved as a draft.`);
     } catch (e) { fail(e); } finally { setBusy(null); }
   };
@@ -359,11 +370,8 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     const body = fields('submit'); if (!body) return;
     setBusy('submit');
     try {
-      await syncSkillsIfRequested();
-      const saved = req ? await updateRequisition(req.id, body) : await createRequisition(body);
-      const targetId = saved?.id ?? req?.id;
-      if (targetId) await uploadJdIfAttached(targetId);
-      await submitRequisition(targetId!);
+      const targetId = await saveDraftFields(body);
+      await submitRequisition(targetId);
       onDone(`${title} submitted for approval.`);
     } catch (e) { fail(e); } finally { setBusy(null); }
   };
@@ -372,13 +380,10 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
       const body = fields('activate'); if (!body) return;
       if (!f.assignee) { setErrs({ assignee: 'Pick the primary recruiter who will own the job.' }); return; }
       setBusy('activate');
-      let id = req?.id;
+      let id = draftIdRef.current;
       try {
-        await syncSkillsIfRequested();
-        const saved = req ? await updateRequisition(req.id, body) : await createRequisition(body);
-        id = saved?.id ?? id;
-        if (id) await uploadJdIfAttached(id);
-        await activateRequisition(id!, f.assignee);
+        id = await saveDraftFields(body);
+        await activateRequisition(id, f.assignee);
         const who = people?.find((p) => p.id === f.assignee)?.name ?? 'the owner';
         onDone(`Job active — ${title} is now in ${who}’s Open jobs.`);
       } catch (e) {
@@ -391,8 +396,6 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     if (!f.assignee) { setErrs({ assignee: 'Pick the primary recruiter who will own the job.' }); return; }
     setBusy('activate');
     try {
-      await syncSkillsIfRequested();
-      if (req.id) await uploadJdIfAttached(req.id);
       await activateRequisition(req.id, f.assignee);
       const who = people?.find((p) => p.id === f.assignee)?.name ?? 'the owner';
       onDone(`Job active — ${title} is now in ${who}’s Open jobs.`);
@@ -416,8 +419,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     const body = fields('submit'); if (!body) return;
     setBusy('submit');
     try {
-      await updateRequisition(req.id, body);
-      await submitRequisition(req.id);
+      await submitRequisition(await saveDraftFields(body));
       onDone(`${title} resubmitted for approval.`);
     } catch (e) { fail(e); } finally { setBusy(null); }
   };
@@ -479,23 +481,25 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
   const primary = canActOnPending
     ? <ButtonV2 icon={<CircleCheck />} loading={busy === 'approve'} disabled={!!busy} onClick={() => void decide('approve')}>Approve</ButtonV2>
     : changesRequested
-      ? <ButtonV2 loading={busy === 'submit'} disabled={!!busy || !f.dueDate} onClick={() => void resubmit()}>Resubmit</ButtonV2>
+      ? <ButtonV2 loading={busy === 'submit'} disabled={!!busy || extracting || !f.dueDate} onClick={() => void resubmit()}>Resubmit</ButtonV2>
       : editable && !canActivate
-        ? <ButtonV2 loading={busy === 'submit'} disabled={!!busy} onClick={() => void submitForApproval()}>Submit for approval</ButtonV2>
+        ? <ButtonV2 loading={busy === 'submit'} disabled={!!busy || extracting} onClick={() => void submitForApproval()}>Submit for approval</ButtonV2>
         : editable
-          ? <ButtonV2 icon={<Play />} loading={busy === 'activate'} disabled={!!busy || !f.dueDate} onClick={() => void activate()} aria-describedby={!f.dueDate ? 'req-due-why' : undefined}>Activate job</ButtonV2>
+          ? <ButtonV2 icon={<Play />} loading={busy === 'activate'} disabled={!!busy || extracting || !f.dueDate} onClick={() => void activate()} aria-describedby={!f.dueDate ? 'req-due-why' : undefined}>Activate job</ButtonV2>
           : approved && canActivate
             ? <ButtonV2 icon={<Play />} loading={busy === 'activate'} disabled={!!busy} onClick={() => void activate()}>Activate job</ButtonV2>
             : <ButtonV2 onClick={onClose}>Close</ButtonV2>;
   const secondary = editable
-    ? <ButtonV2 kind="secondary" icon={<Save />} loading={busy === 'save'} disabled={!!busy} onClick={() => void save()}>Save draft</ButtonV2>
+    ? <ButtonV2 kind="secondary" icon={<Save />} loading={busy === 'save'} disabled={!!busy || extracting} onClick={() => void save()}>Save draft</ButtonV2>
     : approved || canActOnPending ? <ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2> : null;
 
   return (
     <>
-    <DrawerV2 open onClose={requestClose} kicker={`Requisition${req ? ` · ${req.requestCode}` : ''} · ${STATUS_LABEL[status]}`} title={title}
+    <DrawerV2 open presentation={presentation} closeLabel={presentation === 'page' ? 'Back to requisitions' : undefined}
+      onClose={requestClose} kicker={`Requisition${req ? ` · ${req.requestCode}` : ''} · ${STATUS_LABEL[status]}`} title={heading}
+      subtitle={presentation === 'page' ? (req ? title : 'Import a job description or enter the requirements yourself.') : undefined}
       primaryAction={primary} secondaryAction={secondary}>
-      <div className="rf2-drawer-form rf2-req">
+      <div className={`rf2-drawer-form rf2-req${presentation === 'page' ? ' rf2-requisition-editor' : ''}`}>
         {errs.approvalManagerMissing ? (
           <div className="rf2-form-error" role="alert">
             <p>{errs.approvalManagerMissing}</p>
@@ -503,16 +507,16 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
           </div>
         ) : null}
         {errs.form ? <p className="rf2-form-error" role="alert">{errs.form}</p> : null}
-        <p className="rf2-jtable__sub">One record for the request and its hiring goal. Seats, salary range, due date, and owner save on this requisition.</p>
-        {req ? <p className="rf2-jtable__sub"><Link className="rf2-link" to={`/vacancy-requests?req=${encodeURIComponent(req.id)}&drawer=detail`}>Open full requisition details</Link></p> : null}
+        {presentation === 'drawer' ? <p className="rf2-jtable__sub">One record for the request and its hiring goal.</p> : null}
+        {req && presentation === 'drawer' ? <p className="rf2-jtable__sub"><Link className="rf2-link" to={`/vacancy-requests?req=${encodeURIComponent(req.id)}&drawer=detail`}>Open full requisition details</Link></p> : null}
         {!req ? (
           <section className="rf2-req__progress" aria-label="Requisition progress">
-            <div className="rf2-req__progress-head">
-              <h3 className="rf2-field__label">Requisition progress & policy checklist</h3>
-              <StatusChip tone={doneCount === checklist.length ? 'success' : 'neutral'} label={`${doneCount} of ${checklist.length} requirements ready`} />
-            </div>
-            <p className="rf2-req__workflow-line">Draft → Pending approval → Approved / Changes requested / Declined → Job active (or direct activation when policy allows)</p>
-            <ul>
+            <details>
+              <summary className="rf2-req__progress-head">
+                <span>Requisition checklist</span>
+                <StatusChip tone={doneCount === checklist.length ? 'success' : 'neutral'} label={`${doneCount} of ${checklist.length} requirements ready`} />
+              </summary>
+              <ul>
               <li data-state={f.positionId ? 'done' : 'needed'}>{f.positionId ? 'Done' : 'Needed'} — Title selected</li>
               <li data-state={f.branchId ? 'done' : 'needed'}>{f.branchId ? 'Done' : 'Needed'} — Site selected</li>
               <li data-state={Number.isInteger(seats) && seats >= 1 ? 'done' : 'needed'}>{Number.isInteger(seats) && seats >= 1 ? 'Done' : 'Needed'} — Seats {'>='} 1</li>
@@ -521,163 +525,66 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
                 {f.budgetMin.trim() && f.budgetMax.trim() && Number(f.budgetMin) > 0 && Number(f.budgetMax) >= Number(f.budgetMin) ? 'Done' : 'Needed'} — Salary range
               </li>
               <li data-state={f.assignee ? 'done' : 'needed'}>{f.assignee ? 'Done' : 'Needed'} — Primary recruiter selected</li>
-            </ul>
-            {JSON.stringify(f) !== initial ? <ButtonV2 kind="tertiary" size="sm" onClick={() => { setF(formFromJson(initial)); setErrs({}); }}>Reset form</ButtonV2> : null}
+              </ul>
+            </details>
+            {JSON.stringify(f) !== initial ? <ButtonV2 kind="tertiary" size="sm" onClick={() => { setF(formFromJson(initial)); setUploadedJdFile(null); setExtractedTitle(''); setExtractError(null); setReviewingJd(false); setErrs({}); }}>Reset form</ButtonV2> : null}
           </section>
         ) : null}
+        <div className="rf2-requisition-editor__layout">
+        {editable || reviewingJd ? <div className="rf2-requisition-editor__jd">
         {editable ? (
-          <section className="rf2-req__extract" aria-label="Extract requirements from JD">
+          <section className="rf2-req__extract" aria-label="Import a job description">
             <div className="rf2-req__extract-head">
               <div className="rf2-req__extract-title-group">
-                <span className="rf2-req__extract-icon-badge" aria-hidden="true">
-                  <FileSearch size={14} />
-                </span>
-                <h3 className="rf2-req__extract-title">Extract requirements from JD</h3>
+                <span className="rf2-req__extract-icon-badge" aria-hidden="true"><FileSearch size={18} /></span>
+                <div><SectionHeading className="rf2-req__extract-title">Import a job description</SectionHeading><p className="rf2-jtable__sub">Searchable PDF, Word or text · up to 10 MB</p></div>
               </div>
-              <span className="rf2-req__extract-badge">Word (.docx) · PDF (.pdf) · Text</span>
-            </div>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".docx,.pdf,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-              className="rf2-sr-only"
-              id="req-jd-file-input"
-              aria-label="Upload Job Description document"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
+              <input ref={fileInputRef} type="file" accept=".docx,.pdf,.txt" className="rf2-sr-only" id="req-jd-file-input" aria-label="Upload Job Description document" tabIndex={-1} disabled={extracting || !!busy} onChange={(event) => {
+                const file = event.target.files?.[0];
                 if (file) void processJdFile(file);
-              }}
-            />
-
-            {extracting ? (
-              <div className="rf2-req__extract-loading" role="status">
-                <span className="rf2-req__extract-loading-spinner" aria-hidden="true" />
-                <span>Extracting clinical &amp; technical competencies from document...</span>
-              </div>
-            ) : extractError ? (
-              <div className="rf2-req__extract-error" role="alert">
-                <span>{extractError}</span>
-                <ButtonV2 kind="secondary" size="sm" onClick={() => fileInputRef.current?.click()}>
-                  Try another file
-                </ButtonV2>
-              </div>
-            ) : extractedMeta && uploadedJdFile ? (
-              <div className="rf2-req__extract-results">
-                <div className="rf2-req__extract-source">
-                  <span className="rf2-req__extract-source-name">
-                    <CircleCheck size={14} aria-hidden="true" /> Extracted from: {uploadedJdFile.name}
-                  </span>
-                  <ButtonV2
-                    kind="secondary"
-                    size="sm"
-                    onClick={() => {
-                      if (fileInputRef.current) fileInputRef.current.value = '';
-                      fileInputRef.current?.click();
-                    }}
-                  >
-                    Change document
-                  </ButtonV2>
-                </div>
-
-                {extractedMeta.title && (
-                  <p className="rf2-req__extract-matched-note">
-                    {f.positionId ? (
-                      <>
-                        Matched Master Data title: <strong>{ctx?.positions.find((p) => p.id === f.positionId)?.title}</strong>
-                      </>
-                    ) : (
-                      <>
-                        Extracted title: <strong>{extractedMeta.title}</strong> (Choose the matching title in the dropdown below)
-                      </>
-                    )}
-                  </p>
-                )}
-
-                {extractedSkills.length > 0 && (
-                  <div className="rf2-req__extract-skills-block">
-                    <p className="rf2-req__extract-skills-label">
-                      Extracted competencies &amp; skills ({extractedSkills.length}):
-                    </p>
-                    <div className="rf2-req__extract-skills-list" aria-label="Extracted skills">
-                      {extractedSkills.map((skill) => (
-                        <span key={skill} className="rf2-req__extract-chip">
-                          {skill}
-                          <button
-                            type="button"
-                            className="rf2-req__extract-chip-del"
-                            onClick={() => removeSkill(skill)}
-                            aria-label={`Remove skill ${skill}`}
-                          >
-                            <X size={11} aria-hidden="true" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                    <div className="rf2-req__extract-add-row">
-                      <input
-                        type="text"
-                        placeholder="Add competency / skill…"
-                        className="rf2-req__extract-add-input"
-                        aria-label="Add competency or skill"
-                        value={newSkillText}
-                        onChange={(e) => setNewSkillText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            addSkill();
-                          }
-                        }}
-                      />
-                      <ButtonV2 kind="secondary" size="sm" icon={<Plus size={12} />} onClick={addSkill}>
-                        Add
-                      </ButtonV2>
-                    </div>
-                    <label className="rf2-req__extract-sync-label">
-                      <input
-                        type="checkbox"
-                        checked={syncSkillsToMasterData}
-                        onChange={(e) => setSyncSkillsToMasterData(e.target.checked)}
-                      />
-                      <span>Sync extracted skills to Master Data Skills catalog for reuse</span>
-                    </label>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div
-                className={`rf2-req__dropzone ${dragOver ? 'rf2-req__dropzone--active' : ''}`}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOver(true);
-                }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) void processJdFile(file);
-                }}
-              >
-                <div className="rf2-req__dropzone-left">
-                  <Upload size={20} className="rf2-req__dropzone-icon" aria-hidden="true" />
-                  <p className="rf2-req__dropzone-copy">
-                    Drag &amp; drop Job Description Word (.docx) or PDF (.pdf) file here, or browse from computer.
-                  </p>
-                </div>
-                <ButtonV2
-                  type="button"
-                  kind="secondary"
-                  size="sm"
-                  icon={<FileText size={13} />}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Upload JD document
-                </ButtonV2>
-              </div>
-            )}
+              }} />
+              <ButtonV2 kind="secondary" icon={<Upload />} loading={extracting} disabled={!!busy} onClick={() => fileInputRef.current?.click()}>
+                {uploadedJdFile ? 'Change document' : 'Upload JD'}
+              </ButtonV2>
+            </div>
+            <div className={`rf2-req__dropzone${dragOver ? ' rf2-req__dropzone--active' : ''}`}
+              onDragOver={(event) => { event.preventDefault(); if (!extracting && !busy) setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragOver(false);
+                const file = event.dataTransfer.files?.[0];
+                if (file && !extracting && !busy) void processJdFile(file);
+              }}>
+              {extracting ? <span role="status">Reading job requirements…</span>
+                : uploadedJdFile ? <span><CircleCheck size={16} aria-hidden="true" /> {uploadedJdFile.name} ready to review</span>
+                  : <span>Drop a file here to fill the job requirements.</span>}
+              {!reviewingJd ? <ButtonV2 kind="tertiary" size="sm" disabled={extracting || !!busy} onClick={() => setReviewingJd(true)}>Enter requirements manually</ButtonV2> : null}
+            </div>
+            {extractError ? <p className="rf2-form-error" role="alert">{extractError}</p> : null}
           </section>
         ) : null}
+        {reviewingJd ? (
+          <section className="rf2-req__review" aria-labelledby="req-jd-review">
+            <div>
+              <SectionHeading className="rf2-req__extract-title" id="req-jd-review">Job requirements</SectionHeading>
+              {editable ? <p className="rf2-jtable__sub">Review and edit these fields before saving. They carry over to the job when it’s activated.</p> : null}
+              {extractedTitle ? <p className="rf2-jtable__sub">Title in document <strong>{extractedTitle}</strong> · Confirm the title, site and department below.</p> : null}
+            </div>
+            <RequirementTags type="skill" values={f.requiredSkills} onChange={(values) => setF((previous) => ({ ...previous, requiredSkills: values }))} disabled={ro || !!busy} />
+            <RequirementTags type="certification" values={f.requiredCertifications} onChange={(values) => setF((previous) => ({ ...previous, requiredCertifications: values }))} disabled={ro || !!busy} />
+            <div className="rf2-req__review-row">
+              <InputV2 label="Minimum experience (years)" type="number" min={0} max={50} step={1} value={f.minExperience} onChange={(event) => set('minExperience')(event.target.value)} disabled={ro || !!busy} error={errs.minExperience} />
+              <InputV2 label="Languages" placeholder="English, Arabic" maxLength={600} value={f.jdLanguages} onChange={(event) => set('jdLanguages')(event.target.value)} disabled={ro || !!busy} />
+            </div>
+            <TextareaV2 label="Qualifications / education" rows={2} maxLength={5000} value={f.qualifications} onChange={(event) => set('qualifications')(event.target.value)} disabled={ro || !!busy} error={errs.qualifications} />
+            <TextareaV2 label="Job summary" rows={2} maxLength={500} value={f.jobSummary} onChange={(event) => set('jobSummary')(event.target.value)} disabled={ro || !!busy} />
+            <TextareaV2 label="Responsibilities" rows={3} maxLength={5000} value={f.responsibilities} onChange={(event) => set('responsibilities')(event.target.value)} disabled={ro || !!busy} />
+            {editable && f.requiredSkills.length ? <label className="rf2-req__extract-sync-label"><input type="checkbox" checked={syncSkillsToMasterData} onChange={(event) => setSyncSkillsToMasterData(event.target.checked)} disabled={!!busy} /> Add skills to the shared catalog</label> : null}
+          </section>
+        ) : null}
+        </div> : null}
+        <div className="rf2-requisition-editor__planning">
         {req?.targetChip ? (
           <div className="rf2-req__chip">
             <Target aria-hidden="true" />
@@ -687,7 +594,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
             </div>
           </div>
         ) : null}
-        <div className="rf2-req__section-title">Position &amp; Site Details</div>
+        <SectionHeading className="rf2-req__section-title">Position &amp; Site Details</SectionHeading>
         {ctx ? (
           <SelectV2 label="Title" required value={f.positionId} onChange={(e) => set('positionId')(e.target.value)} error={errs.positionId} disabled={ro} hint="From the Titles list in Master data.">
             <option value="">Choose a title</option>
@@ -708,7 +615,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
             </SelectV2>
           ) : req && deptOf(req, ctx) ? <p className="rf2-jtable__sub">Department: {deptOf(req, ctx)}</p> : null}
         </div>
-        <div className="rf2-req__section-title">Headcount, Seats &amp; Timing</div>
+        <SectionHeading className="rf2-req__section-title">Headcount, Seats &amp; Timing</SectionHeading>
         <div className="rf2-req__row">
           <InputV2 label="Seats" required type="number" min={1} value={f.seats} onChange={(e) => set('seats')(e.target.value)} error={errs.seats} disabled={ro} />
           <InputV2 label="Due date" required type="date" min={cairoToday()} value={f.dueDate} onChange={(e) => set('dueDate')(e.target.value)} error={errs.dueDate} disabled={ro}
@@ -727,7 +634,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
         </div>
         <span id="req-due-why" className="rf2-sr-only">Activation is disabled until a due date is set.</span>
         {/* Opening type, optional replacement person name, employment type, reason, optional nationality preference. */}
-        <div className="rf2-req__section-title">Opening type &amp; hiring details</div>
+        <SectionHeading className="rf2-req__section-title">Opening type &amp; hiring details</SectionHeading>
         <div className="rf2-req__row">
           <SelectV2 label="Opening type" value={f.openingType} onChange={(e) => set('openingType')(e.target.value)} error={errs.openingType} disabled={ro}
             hint="A replacement follows the same approval path and does not increase headcount.">
@@ -763,7 +670,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
           ) : null}
         </div>
         <RequisitionNationalities options={nationalities} selected={f.nationalityPreference} onToggle={toggleNationality} readOnly={ro} />
-        <div className="rf2-req__section-title">Compensation (Salary Range)</div>
+        <SectionHeading className="rf2-req__section-title">Compensation (Salary Range)</SectionHeading>
         <div className="rf2-req__row">
           <SelectV2 label="Budget status" value={f.budgetStatus} onChange={(e) => set('budgetStatus')(e.target.value)} error={errs.budgetStatus} disabled={ro}
             hint={f.budgetStatus === 'Unbudgeted' ? 'Unbudgeted roles route through executive offer approval.' : undefined}>
@@ -787,11 +694,12 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
         </div>
         <PersonSelect people={people} value={f.assignee} onChange={set('assignee')} error={errs.assignee} disabled={!(editable || approved)}
           hint={approved ? 'Activate job makes this person the owner.' : undefined} />
-        <div className="rf2-req__section-title">Requirements &amp; Justification</div>
-        <TextareaV2 label="Requirements / qualifications" rows={2} value={f.qualifications} onChange={(e) => set('qualifications')(e.target.value)} disabled={ro} error={errs.qualifications} placeholder="Key certifications, degree, and minimum clinical/technical experience." />
+        <SectionHeading className="rf2-req__section-title">Business justification</SectionHeading>
         <TextareaV2 label="Notes / business justification" rows={3} value={f.notes} onChange={(e) => set('notes')(e.target.value)} disabled={ro} error={pending ? undefined : errs.notes} />
+        </div>
+        </div>
         <section className="rf2-req__status" aria-labelledby="req-status-h">
-          <div className="rf2-row-between"><h3 id="req-status-h" className="rf2-field__label">Status</h3><StatusChip tone={STATUS_TONE[status]} label={STATUS_LABEL[status]} /></div>
+          <div className="rf2-row-between"><SectionHeading id="req-status-h" className="rf2-field__label">Status</SectionHeading><StatusChip tone={STATUS_TONE[status]} label={STATUS_LABEL[status]} /></div>
           <p className="rf2-jtable__sub">{
             changesRequested ? 'Changes were requested. Save the updates, then resubmit. Activation waits until the requisition is approved.'
             : pending ? (

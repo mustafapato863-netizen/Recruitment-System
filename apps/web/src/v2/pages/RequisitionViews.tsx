@@ -278,6 +278,7 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
       <div className="rf2-req__actions">
         <ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => guardedGo(current.id, 'detail')}>Back to requisition</ButtonV2>
         <ButtonV2 kind="tertiary" onClick={() => guardedGo(null)}>Cancel</ButtonV2>
+        {editable ? <ButtonV2 kind="secondary" onClick={() => guardedGo(current.id, 'requirements')}>Edit job requirements</ButtonV2> : null}
       </div>
       <div className="rf2-req__who">
         <h2>Edit {title}</h2>

@@ -7,6 +7,8 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaService } from '../../database/prisma.service';
 import { ownedVacancyWhere } from '../job-ownership';
+import { VacancyDocumentsService } from '../vacancy-documents.service';
+import { JdParserService } from '../jd-parser.service';
 import { VacancyCoreService } from '../vacancy-core.service';
 import { PrismaVacancyCoreRepository } from '../prisma-vacancy-core.repository';
 import { ApplicationsService } from '../../applications/applications.service';
@@ -185,6 +187,61 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     const app = await applications.createApplication(ORG, { vacancyId: ids.job!, candidateId: candidate } as never);
     expect(app.stage).toBe('Applied');
     ids.liveApp = app.id;
+  });
+
+  it('quick pause is authorized, records one start on concurrent clicks, and resumes into open jobs', async () => {
+    const id = await makeRequest('Approved', { assignedEmployeeId: ids.owner });
+    const job = (await service.activateRequest(id, ORG, ids.manager, {})).vacancy!;
+    await expect(service.pauseVacancy(job.id, ORG, as(ids.other!))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.pauseVacancy(job.id, ORG, as(ids.admin!))).rejects.toBeInstanceOf(ForbiddenException);
+    const results = await Promise.allSettled([service.pauseVacancy(job.id, ORG, as(ids.owner!)), service.pauseVacancy(job.id, ORG, as(ids.manager!))]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { response: { code: 'ILLEGAL_JOB_TRANSITION' } } });
+    const held = await service.getVacancyStatusHistory(ORG, job.id);
+    const pauses = held.filter((entry) => entry.toStatus === 'On Hold');
+    expect(pauses).toHaveLength(1);
+    expect(pauses[0]).toMatchObject({ reason: 'Paused from the job pipeline', createdAt: expect.any(Date) });
+    await prisma.vacancyStatusHistory.create({ data: {
+      vacancyId: job.id, fromStatus: 'On Hold', toStatus: 'On Hold', reason: 'Target changed', changedById: ids.manager,
+    } });
+    expect(await service.getVacancyDetail(ORG, job.id)).toMatchObject({ heldAt: pauses[0]!.createdAt.toISOString() });
+    const heldQueue = await service.getWorkQueue(ORG, { pageSize: 100, mine: 'true' } as never, as(ids.owner!));
+    expect(heldQueue.data.find((entry) => entry.id === job.id)).toMatchObject({ status: 'On Hold', heldAt: pauses[0]!.createdAt.toISOString() });
+    expect((await service.reopenVacancy(job.id, ORG, 'Resumed from the job pipeline', as(ids.owner!))).status).toBe('Open');
+    const openQueue = await service.getWorkQueue(ORG, { pageSize: 100, mine: 'true' } as never, as(ids.owner!));
+    expect(openQueue.data.find((entry) => entry.id === job.id)?.status).toBe('Open');
+  });
+
+  it('saves reviewed JD fields on a draft, retains them through upload, and carries them to the active job', async () => {
+    const draftId = await makeRequest('Draft', { assignedEmployeeId: ids.owner, targetFillDate: new Date(Date.now() + 7 * 86_400_000) });
+    const data = {
+      requiredSkills: ['Node.js', 'TypeScript', 'typescript'],
+      requiredCertifications: ['AZ-204'],
+      minExperienceYears: 4,
+      languages: ['English'],
+    };
+    const saved = await service.updateRequest(draftId, ORG, {
+      reviewedRequirements: data,
+      qualifications: 'Degree in computer science',
+      jobSummary: 'Build internal software',
+    });
+    expect(saved.jdCriteria).toMatchObject({
+      requiredCertifications: ['AZ-204'], minExperienceYears: 4,
+      mustHaveSkills: [{ name: 'Node.js' }, { name: 'typescript' }],
+      reviewedOnRequisition: true,
+    });
+    const documents = new VacancyDocumentsService(prisma, {
+      put: async () => ({ storageKey: 'fixture/requirements.txt', provider: 'local-private' }),
+    } as never, new JdParserService(), {} as never);
+    const raw = Buffer.from('Required skills: React and Python');
+    const uploaded = await documents.uploadRequisitionJd(ORG, draftId, { originalname: 'requirements.txt', mimetype: 'text/plain', buffer: raw, size: raw.length }, as(ids.manager!));
+    expect(uploaded.criteria.requiredCertifications).toEqual(['AZ-204']);
+    const job = (await service.activateRequest(draftId, ORG, ids.manager, {})).vacancy!;
+    expect(job).toMatchObject({ requiredSkills: ['Node.js', 'typescript'], minExperienceYears: 4, qualifications: 'Degree in computer science' });
+    const live = await documents.getVacancyJd(ORG, job.id);
+    expect(live.document?.fileName).toBe('requirements.txt');
+    expect(live.criteria?.requiredCertifications).toEqual(['AZ-204']);
+    expect(live.criteria?.languages).toEqual([{ language: 'English' }]);
   });
 
   it('cancel after approval needs a reason; with a live job it closes the job and rejects live files in one go; idempotent', async () => {

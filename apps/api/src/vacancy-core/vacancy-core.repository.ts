@@ -1,5 +1,6 @@
 import type {
   CreateVacancyRequestInput,
+  JdCriteriaDefinition,
   Vacancy,
   VacancyCoreContext,
   VacancyDetailView,
@@ -12,7 +13,7 @@ export interface VacancyCoreRepository {
   getContext(organizationId?: string, requesterUserId?: string): Promise<VacancyCoreContext>;
   listRequests(organizationId: string): Promise<VacancyRequest[]>;
   getRequest(organizationId: string, id: string): Promise<VacancyRequest | null>;
-  saveRequest(request: VacancyRequest, pendingApprovalId?: string): Promise<VacancyRequest>;
+  saveRequest(request: VacancyRequest, pendingApprovalId?: string, reviewedCriteria?: JdCriteriaDefinition): Promise<VacancyRequest>;
   saveRequestAndVacancy(
     request: VacancyRequest,
     vacancy: Vacancy,

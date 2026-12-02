@@ -1,4 +1,4 @@
-import type { InterviewScorecardCriterionRating } from './ats-engine.ts';
+import type { InterviewScorecardCriterionRating, JdCriteriaDefinition } from './ats-engine.ts';
 
 export interface HealthResponse {
   status: 'ok';
@@ -247,6 +247,7 @@ export interface VacancyRequest {
   description: string | null;
   responsibilities: string | null;
   qualifications: string | null;
+  jdCriteria?: JdCriteriaDefinition;
   benefits: string | null;
   submittedAt: string | null;
   submittedById?: string | null;
@@ -418,6 +419,7 @@ export interface CreateVacancyRequestInput {
   description?: string | null;
   responsibilities?: string | null;
   qualifications?: string | null;
+  jdCriteria?: JdCriteriaDefinition;
   benefits?: string | null;
   dueDate?: string | null;
   gradeId?: string | null;

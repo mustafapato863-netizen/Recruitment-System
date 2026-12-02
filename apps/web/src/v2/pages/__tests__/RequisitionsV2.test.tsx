@@ -232,7 +232,7 @@ describe('M03 requisition drawer', () => {
     api.postApi.mockResolvedValue({ id: 'r-new' });
     renderAt();
     await u.click(await screen.findByRole('button', { name: 'New requisition' }));
-    const drawer = within(await screen.findByRole('dialog', { name: 'New requisition' }));
+    const drawer = within(await screen.findByRole('region', { name: 'New requisition' }));
     const choices = await drawer.findByRole('button', { name: 'Choose nationalities' });
     expect(choices).toHaveAttribute('aria-expanded', 'false');
     expect(drawer.getAllByLabelText('Minimum salary')).toHaveLength(1);
@@ -258,7 +258,7 @@ describe('M03 requisition drawer', () => {
     api.postApi.mockImplementation(async (p: string) => (p === '/vacancy-requests' ? { ...fx.requisitions[3], id: 'r-new' } : { request: { id: 'r-new', status: 'Converted to Vacancy' } }));
     const { baseElement } = renderAt();
     await u.click(await screen.findByRole('button', { name: 'New requisition' }));
-    const d = await screen.findByRole('dialog', { name: 'New requisition' });
+    const d = await screen.findByRole('region', { name: 'New requisition' });
     expect(within(d).getByRole('button', { name: 'Save draft' })).toBeEnabled();
     expect(within(d).getByRole('button', { name: 'Activate job' })).toBeDisabled();
     expect(within(d).queryByRole('button', { name: /Submit for approval/ })).toBeNull();
@@ -418,7 +418,7 @@ describe('M1 CoS follow-ups', () => {
     const rows = within(table).getAllByRole('row');
     expect(rows[1]).toHaveTextContent(/HRIS Developer II.*IT Applications.*Cairo HQ.*M\. Farag/);
     await u.click(screen.getByRole('button', { name: 'New requisition' }));
-    const d = await screen.findByRole('dialog', { name: 'New requisition' });
+    const d = await screen.findByRole('region', { name: 'New requisition' });
     await u.selectOptions(within(d).getByLabelText(/^Department/), 'd-it');
     await u.selectOptions(within(d).getByLabelText(/^Title/), 'p-payroll');
     await u.selectOptions(within(d).getByLabelText(/^Site/), 'b-riyadh');
@@ -432,7 +432,7 @@ describe('M1 CoS follow-ups', () => {
     renderAt();
     expect(within(await screen.findByRole('table')).getAllByRole('row')[0]).not.toHaveTextContent('Department');
     await u.click(screen.getByRole('button', { name: 'New requisition' }));
-    const d = await screen.findByRole('dialog', { name: 'New requisition' });
+    const d = await screen.findByRole('region', { name: 'New requisition' });
     expect(within(d).queryByLabelText(/^Department/)).toBeNull();
   });
   it('live target update posts seats, due and reason, and refuses a cut below joined hires', async () => {
@@ -560,7 +560,7 @@ describe('Backend #21/#23 batch 2', () => {
     api.postApi.mockRejectedValue(new ApiError(400, 'x', { statusCode: 400, code: 'VALIDATION_ERROR', message: 'Please correct the highlighted fields.', field: 'requestedHeadcount', fields }, { code: 'VALIDATION_ERROR', fields }));
     renderAt();
     await u.click(await screen.findByRole('button', { name: 'New requisition' }));
-    const d = await screen.findByRole('dialog', { name: 'New requisition' });
+    const d = await screen.findByRole('region', { name: 'New requisition' });
     await u.selectOptions(within(d).getByLabelText(/^Title/), 'p-payroll');
     await u.selectOptions(within(d).getByLabelText(/^Site/), 'b-riyadh');
     await u.type(within(d).getByLabelText(/^Due date/), '2099-11-20');
@@ -690,9 +690,9 @@ describe('M05–M09 requisition cluster', () => {
     const u = userEvent.setup();
     renderAt();
     await u.click(await screen.findByRole('button', { name: 'New requisition' }));
-    const d = await screen.findByRole('dialog', { name: 'New requisition' });
+    const d = await screen.findByRole('region', { name: 'New requisition' });
     const progress = within(d).getByRole('region', { name: 'Requisition progress' });
-    expect(progress).toHaveTextContent('Draft → Pending approval → Approved / Changes requested / Declined → Job active (or direct activation when policy allows)');
+    await u.click(within(progress).getByText('Requisition checklist'));
     expect(progress).toHaveTextContent('Needed — Title selected');
     expect(progress).toHaveTextContent('Done — Seats >= 1');
     expect(within(d).queryByRole('button', { name: 'Reset form' })).toBeNull();
@@ -735,8 +735,8 @@ describe('M05 to M06, M07, M08, and M09', () => {
     const u = userEvent.setup();
     const list = renderAt();
     await u.click(await screen.findByRole('button', { name: 'New requisition' }));
-    const created = await screen.findByRole('dialog', { name: 'New requisition' });
-    expect(within(created).getByRole('region', { name: 'Requisition progress' })).toHaveTextContent('Draft → Pending approval');
+    const created = await screen.findByRole('region', { name: 'New requisition' });
+    expect(within(created).getByRole('region', { name: 'Requisition progress' })).toHaveTextContent('Requisition checklist');
     expect(within(created).queryByRole('button', { name: /Submit for approval/ })).toBeNull();
     list.unmount();
 
@@ -1015,6 +1015,7 @@ describe('Jobs and requisitions desk', () => {
       location: 'SGH Riyadh',
       minExperienceYears: 4,
       requiredSkills: ['SQL Database Development', 'Power Platform', 'Full-Stack Web Development'],
+      requiredCertifications: ['Microsoft PL-900'],
       qualifications: "Bachelor's degree in Computer Science or IT",
       responsibilities: 'Build HR workflows and reports',
       jobSummary: 'Develop and maintain HR systems and digital solutions.',
@@ -1035,9 +1036,9 @@ describe('Jobs and requisitions desk', () => {
     const { baseElement } = renderAt('/vacancy-requests');
     await u.click(await screen.findByRole('button', { name: 'New requisition' }));
 
-    const drawer = await screen.findByRole('dialog', { name: 'New requisition' });
-    expect(within(drawer).getByText('Extract requirements from JD')).toBeInTheDocument();
-    expect(within(drawer).getByText('Word (.docx) · PDF (.pdf) · Text')).toBeInTheDocument();
+    const drawer = await screen.findByRole('region', { name: 'New requisition' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(drawer).getByRole('heading', { name: 'Import a job description' })).toBeInTheDocument();
 
     const fileInput = drawer.querySelector('#req-jd-file-input') as HTMLInputElement;
     expect(fileInput).toBeInTheDocument();
@@ -1047,8 +1048,13 @@ describe('Jobs and requisitions desk', () => {
     });
     await u.upload(fileInput, file);
 
-    expect(await within(drawer).findByText(/Extracted from: HRIS_Job_Description.docx/)).toBeInTheDocument();
-    expect(within(drawer).getByText(/Matched Master Data title:/)).toBeInTheDocument();
+    expect(await within(drawer).findByText(/HRIS_Job_Description.docx ready to review/)).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('Qualifications / education')).toHaveValue("Bachelor's degree in Computer Science or IT");
+    expect(within(drawer).getByLabelText('Minimum experience (years)')).toHaveValue(4);
+    expect(within(drawer).getByLabelText('Job summary')).toHaveValue('Develop and maintain HR systems and digital solutions.');
+    await u.click(within(drawer).getByRole('button', { name: 'Remove certification Microsoft PL-900' }));
+    await u.type(within(drawer).getByRole('textbox', { name: 'Add certification' }), 'Microsoft PL-400{Enter}');
+    expect(within(drawer).queryByText('Microsoft PL-900')).not.toBeInTheDocument();
 
     // Check Title & Site auto-selected
     expect(within(drawer).getByLabelText(/^Title/)).toHaveValue('p-hris');
@@ -1064,15 +1070,15 @@ describe('Jobs and requisitions desk', () => {
     expect(within(drawer).queryByText('Power Platform')).toBeNull();
 
     // Add a custom skill
-    const skillInput = within(drawer).getByLabelText('Add competency or skill');
+    const skillInput = within(drawer).getByRole('textbox', { name: 'Add skill' });
     await u.type(skillInput, 'Oracle HR');
-    await u.click(within(drawer).getByRole('button', { name: 'Add' }));
+    await u.click(within(drawer).getByRole('button', { name: 'Add skill' }));
     expect(within(drawer).getByText('Oracle HR')).toBeInTheDocument();
 
     // Fill required Due date
     await u.type(within(drawer).getByLabelText(/^Due date/), '2026-12-15');
 
-    // Save draft
+    await u.click(within(drawer).getByRole('checkbox', { name: 'Add skills to the shared catalog' }));
     await u.click(within(drawer).getByRole('button', { name: 'Save draft' }));
     await waitFor(() => {
       expect(api.postApi).toHaveBeenCalledWith(
@@ -1081,6 +1087,14 @@ describe('Jobs and requisitions desk', () => {
           positionId: 'p-hris',
           branchId: 'b-riyadh',
           dueDate: '2026-12-15',
+          justification: null,
+          qualifications: "Bachelor's degree in Computer Science or IT",
+          reviewedRequirements: {
+            requiredSkills: ['SQL Database Development', 'Full-Stack Web Development', 'Oracle HR'],
+            requiredCertifications: ['Microsoft PL-400'],
+            minExperienceYears: 4,
+            languages: ['English', 'Arabic'],
+          },
         }),
       );
     });
@@ -1095,7 +1109,7 @@ describe('Jobs and requisitions desk', () => {
     try {
       renderAt('/vacancy-requests');
       await u.click(await screen.findByRole('button', { name: 'New requisition' }));
-      const drawer = await screen.findByRole('dialog', { name: 'New requisition' });
+      const drawer = await screen.findByRole('region', { name: 'New requisition' });
 
       // Ticket 03: selecting Replacement does not render an Employee being replaced picker,
       // and displays the Additional label for New position + Replacement person name input when Replacement is selected.
@@ -1111,13 +1125,13 @@ describe('Jobs and requisitions desk', () => {
       expect(replacementInput).toHaveValue('Sara Ahmed');
 
       // Ticket 06: dirty close opens in-app Discard unsaved changes? dialog with focus on Keep editing; Escape cancels.
-      await u.click(within(drawer).getByRole('button', { name: 'Close' }));
+      await u.click(within(drawer).getByRole('button', { name: 'Back to requisitions' }));
       expect(confirmSpy).not.toHaveBeenCalled();
       const alert = await screen.findByRole('alertdialog', { name: 'Discard unsaved changes?' });
       expect(within(alert).getByRole('button', { name: 'Keep editing' })).toHaveFocus();
       await u.keyboard('{Escape}');
       expect(screen.queryByRole('alertdialog')).toBeNull();
-      expect(screen.getByRole('dialog', { name: 'New requisition' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'New requisition' })).toBeInTheDocument();
 
       // Ticket 01: employee Submit for approval requires salary range and rejects max < min.
       await u.selectOptions(within(drawer).getByLabelText(/^Title/), 'p-payroll');

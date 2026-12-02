@@ -80,11 +80,11 @@ type Tx = Prisma.TransactionClient;
 /** Writes a validated job status change plus its history row. No-op when unchanged. */
 export async function writeJobStatus(
   tx: Tx,
-  vacancy: { id: string; status: string },
+  vacancy: { id: string; status: string; joinedHeadcount?: number; approvedHeadcount?: number },
   to: JobStatus,
   reason: string | null,
   actorUserId: string | null,
-  extra: Prisma.VacancyUpdateInput = {},
+  extra: Pick<Prisma.VacancyUpdateManyMutationInput, 'holdUntil'> = {},
   holdUntil: Date | null = null,
 ): Promise<boolean> {
   if (vacancy.status === to) {
@@ -92,7 +92,14 @@ export async function writeJobStatus(
     return false;
   }
   assertJobTransition(vacancy.status, to);
-  await tx.vacancy.update({ where: { id: vacancy.id }, data: { ...extra, status: to } });
+  const { id, status, joinedHeadcount, approvedHeadcount } = vacancy;
+  const updated = await tx.vacancy.updateMany({
+    where: { id, status, ...(joinedHeadcount === undefined ? {} : { joinedHeadcount }), ...(approvedHeadcount === undefined ? {} : { approvedHeadcount }) },
+    data: { ...extra, status: to },
+  });
+  if (updated.count !== 1) {
+    throw new ConflictException({ code: 'ILLEGAL_JOB_TRANSITION', message: 'This job changed. Refresh it and try again.' });
+  }
   await tx.vacancyStatusHistory.create({
     data: { vacancyId: vacancy.id, fromStatus: vacancy.status, toStatus: to, reason, changedById: actorUserId, holdUntil },
   });

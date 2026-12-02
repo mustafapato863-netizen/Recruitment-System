@@ -1,5 +1,8 @@
 import {
+  ArrayMaxSize,
   IsArray,
+  IsObject,
+  ValidateNested,
   IsDateString,
   IsInt,
   IsOptional,
@@ -15,7 +18,39 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
+export class ReviewedJobRequirementsDto {
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  requiredSkills!: string[];
+
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  requiredCertifications!: string[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(50)
+  minExperienceYears?: number | null;
+
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  languages!: string[];
+}
+
 export class CreateVacancyRequestDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ReviewedJobRequirementsDto)
+  reviewedRequirements?: ReviewedJobRequirementsDto;
+
   @IsOptional()
   @IsUUID()
   organizationId?: string;
@@ -182,6 +217,12 @@ export class CreateVacancyRequestDto {
 }
 
 export class UpdateVacancyRequestDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ReviewedJobRequirementsDto)
+  reviewedRequirements?: ReviewedJobRequirementsDto;
+
   @IsOptional()
   @IsUUID()
   branchId?: string;

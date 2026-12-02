@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -97,6 +98,16 @@ export class VacanciesController {
   @TenantResource({ resource: 'vacancy', param: 'id' })
   hold(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: JobStatusReasonDto) {
     return this.vacancyCoreService.holdVacancy(id, user.organizationId, body.reason, user, { note: body.note, holdUntil: body.holdUntil });
+  }
+
+  @Post(':id/pause')
+  @HttpCode(HttpStatus.OK)
+  @RequireAnyPermissions('VACANCY_MANAGE', 'VACANCY_VIEW')
+  @AuditAction('VACANCY_HOLD')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'vacancy', param: 'id' })
+  pause(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.vacancyCoreService.pauseVacancy(id, user.organizationId, user);
   }
 
   @Post(':id/reopen')
@@ -197,7 +208,9 @@ export class VacanciesController {
 
   @Get(':id/jd')
   @RequirePermissions('VACANCY_VIEW')
-  getJd(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+  async getJd(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    const job = await this.vacancyCoreService.getVacancyDetail(user.organizationId, id, user);
+    if (!job || 'redacted' in job) throw new ForbiddenException('You do not have access to this job description.');
     return this.vacancyDocuments.getVacancyJd(user.organizationId, id);
   }
 

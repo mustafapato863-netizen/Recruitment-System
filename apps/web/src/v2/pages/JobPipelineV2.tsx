@@ -4,13 +4,13 @@ import { allowedReturn, usePageReturn, withReturnTo } from '../returnTarget';
 import { routeActor } from '../destinations';
 import { resolveSeat } from '../seat';
 import { useDndContext } from '@dnd-kit/core';
-import { Archive, ArrowLeft, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, CircleAlert, CircleX, Clock, LayoutGrid, List, MoveRight, Pause, Play, RotateCw, Search, Upload, UserRound, UserSearch, UsersRound } from 'lucide-react';
+import { Archive, ArrowLeft, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, CircleAlert, CircleX, Clock, Ellipsis, LayoutGrid, List, LoaderCircle, MoveRight, Pause, Play, RotateCw, Search, Upload, UserRound, UserSearch, UsersRound } from 'lucide-react';
 import { Kanban, KanbanBoard, KanbanColumn, KanbanColumnContent, KanbanItem, KanbanItemHandle, KanbanOverlay, type KanbanMoveEvent } from '../../components/ui/kanban';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { patchApi } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  ACCEPTING_JOB_STATUSES, BOARD_LABEL, BOARD_STAGES, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, savePipelineSourceSet, updateJobBlocker,
+  ACCEPTING_JOB_STATUSES, BOARD_LABEL, BOARD_STAGES, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, changeJobStatus, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, pauseJob, savePipelineSourceSet, updateJobBlocker,
   type AssignablePerson, type BoardApplication, type BoardStage, type JobBoard, type JobDetail,
 } from '../api/jobs';
 import { GATE_COPY, type GateCode } from '../api/gates';
@@ -90,9 +90,17 @@ export function JobPipelineV2() {
   const [moving, setMoving] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
   const [closedOpen, setClosedOpen] = useState(false);
+  const [changingStatus, setChangingStatus] = useState(false);
+  const [lifecycleFeedback, setLifecycleFeedback] = useState<{ jobId: string; message: string; kind: 'paused' | 'resumed' | 'error' } | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
-  const jobsBackHref = allowedReturn(params.get('returnTo'), routeActor(resolveSeat(user), user)) ?? '/vacancies';
+  const savedJobsBackHref = allowedReturn(params.get('returnTo'), routeActor(resolveSeat(user), user)) ?? '/vacancies';
+  const feedback = lifecycleFeedback?.jobId === id ? lifecycleFeedback : null;
+  const openJobsReturn = new URL(savedJobsBackHref, window.location.origin);
+  if (feedback?.kind === 'resumed' && openJobsReturn.searchParams.get('status') === 'hold') {
+    openJobsReturn.searchParams.delete('status');
+  }
+  const jobsBackHref = openJobsReturn.pathname + openJobsReturn.search;
   const me = user ? { id: user.id, isAdmin: (user.roles ?? []).some((r) => r.code === 'ADMINISTRATOR') } : null;
   const [reports, setReports] = useState<AssignablePerson[] | null>(null);
   const boardOwnerId = state.kind === 'ready' && !isRedactedJob(state.board.job) ? jobOwner(state.board.job)?.id ?? null : null;
@@ -149,6 +157,34 @@ export function JobPipelineV2() {
     setParams(next, { replace: false });
   };
 
+  const togglePause = async (job: JobDetail) => {
+    if (changingStatus) return;
+    const resuming = job.status === 'On Hold';
+    setChangingStatus(true);
+    setLifecycleFeedback(null);
+    try {
+      const updated = resuming
+        ? await changeJobStatus(job.id, 'reopen', { reason: 'Resumed from the job pipeline' })
+        : await pauseJob(job.id);
+      setState((current) => current.kind === 'ready' && current.board.job.id === job.id && !isRedactedJob(current.board.job)
+        ? { kind: 'ready', board: { ...current.board, job: { ...current.board.job, status: updated.status, heldAt: updated.heldAt ?? null, holdUntil: null } } }
+        : current);
+      const message = resuming
+        ? ACCEPTING_JOB_STATUSES.includes(updated.status) ? 'Job resumed and available in Open jobs.' : 'Job resumed.'
+        : 'Job paused. New applications are paused.';
+      setLifecycleFeedback({ jobId: job.id, kind: resuming ? 'resumed' : 'paused', message });
+    } catch (err) {
+      setLifecycleFeedback({
+        jobId: job.id,
+        kind: 'error',
+        message: errorMessage(err, resuming ? 'Could not resume the job.' : 'Could not pause the job.'),
+      });
+    } finally {
+      reload();
+      setChangingStatus(false);
+    }
+  };
+
   const move = async (app: BoardApplication, target: BoardStage) => {
     if (state.kind !== 'ready') return;
     const check = moveCheck(app, target, state.board.job);
@@ -193,6 +229,9 @@ export function JobPipelineV2() {
   // #23 NEW-3: hold/reopen/close only for the owner or the owner's manager (else 403 JOB_NOT_OWNED).
   const mayChangeStatus = canChangeJobStatus(job, me, reports);
   const actions = mayChangeStatus ? jobActions(job.status) : [];
+  const paused = job.status === 'On Hold';
+  const toggleLabel = paused ? 'Resume job' : 'Pause job';
+  const canEditFollowUp = Boolean(me && !me.isAdmin);
   const seats = { filled: job.targetChip?.filled ?? job.joinedHeadcount, target: job.targetChip?.target ?? job.approvedHeadcount };
   const due = job.targetChip?.dueDate ?? null;
   const overdue = due ? due < new Date().toISOString().slice(0, 10) : false;
@@ -225,26 +264,32 @@ export function JobPipelineV2() {
           </div>
         </div>
         <div className="rf2-jobhead__toolbar">
-          {actions.includes('reopen') ? (
-            <button
-              type="button"
-              className="rf2-jobstatus-icon rf2-jobstatus-icon--play"
-              onClick={() => setDrawer('status')}
-              aria-label="Reactivate vacancy"
-              title="Reactivate vacancy"
-            >
-              <Play aria-hidden="true" />
-            </button>
-          ) : actions.length ? (
-            <button
-              type="button"
-              className="rf2-jobstatus-icon rf2-jobstatus-icon--pause"
-              onClick={() => setDrawer('status')}
-              aria-label="Pause vacancy"
-              title="Pause vacancy"
-            >
-              <Pause aria-hidden="true" />
-            </button>
+          {actions.length ? (
+            <div className="rf2-jobhead__lifecycle">
+              {actions.includes('hold') || actions.includes('reopen') ? (
+                <ButtonV2
+                  className="rf2-jobhead__icon-button"
+                  kind="secondary"
+                  size="lg"
+                  data-operation={paused ? 'resume' : 'pause'}
+                  aria-label={toggleLabel}
+                  title={toggleLabel}
+                  aria-disabled={changingStatus || undefined}
+                  aria-busy={changingStatus || undefined}
+                  icon={changingStatus ? <LoaderCircle className="rf2-spin" /> : paused ? <Play /> : <Pause />}
+                  onClick={() => void togglePause(job)}
+                />
+              ) : null}
+              <ButtonV2
+                className="rf2-jobhead__icon-button"
+                kind="tertiary"
+                size="lg"
+                aria-label="Job status and history"
+                title="Job status and history"
+                icon={<Ellipsis />}
+                onClick={() => setDrawer('status')}
+              />
+            </div>
           ) : null}
           {me?.isAdmin ? <p className="rf2-jobhead__admin" data-testid="admin-status-note">Change job status in the Admin workspace under Reports → Open jobs.</p> : null}
           <div className="rf2-jobhead__actions">
@@ -276,8 +321,23 @@ export function JobPipelineV2() {
             <dd className="rf2-jobhead__stat-help">Applications waiting on a required step.</dd>
           </div>
         </dl>
-        {job.status === 'On Hold' ? <p className="rf2-jobhead__note"><Clock aria-hidden="true" /> On hold{job.holdUntil ? ` until ${formatDay(`${job.holdUntil.slice(0, 10)}T12:00:00Z`)}` : ''}. New applications are paused. Scheduled interviews, sent offers, and joining commitments stay on My Work.</p> : null}
-        <JobHiringIssue key={job.id} job={job} canEdit={Boolean(me && !me.isAdmin)} onSaved={reload} />
+        {feedback?.kind === 'error' ? <p className="rf2-form-error" role="alert">{feedback.message}</p>
+          : feedback ? <p className="rf2-jobissue__status" role="status">{feedback.message}</p> : null}
+        {paused ? (
+          <div className="rf2-jobhead__note">
+            <Clock aria-hidden="true" />
+            <div>
+              {job.holdUntil ? <div>Follow-up on {formatDay(`${job.holdUntil.slice(0, 10)}T12:00:00Z`)}.</div> : null}
+              <div>New applications are paused. Scheduled interviews, sent offers, and joining commitments stay on My Work.</div>
+            </div>
+          </div>
+        ) : null}
+        {canEditFollowUp || job.blockerReason ? (
+          <details className="rf2-jobhead__follow-up" key={job.id}>
+            <summary>Follow-up notes</summary>
+            <JobHiringIssue job={job} canEdit={canEditFollowUp} onSaved={reload} />
+          </details>
+        ) : null}
       </section>
 
       <div ref={filtersRef} tabIndex={-1} className="rf2-jobs__filters" role="search" aria-label="Filter candidates in this job">

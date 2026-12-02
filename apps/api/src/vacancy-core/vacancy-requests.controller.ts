@@ -230,7 +230,8 @@ export class VacancyRequestsController {
 
   @Get(':id/jd')
   @RequireAnyPermissions('VACANCY_REQUEST_VIEW', 'VACANCY_REQUEST_CREATE', 'VACANCY_VIEW', 'VACANCY_MANAGE')
-  getJd(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+  async getJd(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.vacancyCoreService.getRequest(user.organizationId, id, user);
     return this.vacancyDocuments.getVacancyJd(user.organizationId, id);
   }
 

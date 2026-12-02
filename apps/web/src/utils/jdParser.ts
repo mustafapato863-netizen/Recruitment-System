@@ -8,8 +8,9 @@ export interface ParsedJobDescription {
   department: string;
   location: string;
   jobSummary: string;
-  minExperienceYears: number;
+  minExperienceYears: number | null;
   requiredSkills: string[];
+  requiredCertifications: string[];
   qualifications: string;
   responsibilities: string;
   languages: string[];
@@ -61,8 +62,7 @@ async function extractTextFromDocx(arrayBuffer: ArrayBuffer): Promise<string> {
     console.warn('Mammoth docx extraction failed, using fallback stream decode:', error);
   }
 
-  const decoder = new TextDecoder('utf-8', { fatal: false });
-  return decoder.decode(arrayBuffer).replace(/[^\x20-\x7E\n\r]/g, ' ');
+  throw new Error('The Word document does not contain readable text.');
 }
 
 /**
@@ -71,16 +71,8 @@ async function extractTextFromDocx(arrayBuffer: ArrayBuffer): Promise<string> {
 async function extractTextFromPdf(arrayBuffer: ArrayBuffer): Promise<string> {
   try {
     const pdfjsLib = await import('pdfjs-dist');
-    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      try {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-          'pdfjs-dist/build/pdf.worker.min.mjs',
-          import.meta.url,
-        ).toString();
-      } catch {
-        // Fallback
-      }
-    }
+    const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
     const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
     const pdf = await loadingTask.promise;
     const textPieces: string[] = [];
@@ -96,9 +88,7 @@ async function extractTextFromPdf(arrayBuffer: ArrayBuffer): Promise<string> {
         const textItem = item as { str: string; transform?: number[]; hasEOL?: boolean };
         const currentY = textItem.transform ? textItem.transform[5] : null;
 
-        if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 3) {
-          pageText += '\n';
-        } else if (textItem.hasEOL) {
+        if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 3 && !pageText.endsWith('\n')) {
           pageText += '\n';
         } else if (
           pageText.length > 0 &&
@@ -124,10 +114,7 @@ async function extractTextFromPdf(arrayBuffer: ArrayBuffer): Promise<string> {
 
     return textPieces.join('\n\n');
   } catch (error) {
-    console.warn('PDF.js extraction failed, falling back to stream decode:', error);
-    const decoder = new TextDecoder('utf-8', { fatal: false });
-    const text = decoder.decode(arrayBuffer);
-    return text.replace(/[^\x20-\x7E\n\r]/g, ' ');
+    throw new Error('Could not read the PDF. Choose a searchable PDF or a Word document.', { cause: error });
   }
 }
 
@@ -144,14 +131,15 @@ export async function extractRawTextFromFile(file: File): Promise<string> {
   if (extension === 'pdf') {
     return extractTextFromPdf(buffer);
   }
-  return file.text();
+  if (extension === 'txt') return file.text();
+  throw new Error('Choose a Word (.docx), PDF (.pdf), or text (.txt) document.');
 }
 
 /**
  * Helper to clean extracted text lines
  */
 function cleanLine(line: string): string {
-  return line.replace(/^[\s•\-*–\d.)]+/, '').trim();
+  return line.trim().replace(/^(?:[•*–-]\s*|\d+[.)]\s+)/, '').trim();
 }
 
 /**
@@ -189,7 +177,7 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
   title = title.replace(/\b(?:cv|resume)\b/gi, '').trim().slice(0, 120);
 
   // 2. Location Extraction (Sanitized and capped to 80 chars)
-  let location = 'SGH Hospital';
+  let location = '';
   const locationMatch = normalized.match(
     /(?:Location|Work Location|Hospital Branch|Branch)\s*[:\t]?\s*([^\n\r]+)/i,
   );
@@ -201,7 +189,7 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
 
 
   // 3. Department Extraction
-  let department = 'Clinical Services';
+  let department = '';
   const deptMatch = normalized.match(
     /(?:Department|Clinical Specialty|Reporting to|Liaising with)\s*[:\t]?\s*([^\n\r]+)/i,
   );
@@ -236,14 +224,14 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
   }
 
   // 5. Min Experience Years Extraction
-  let minExperienceYears = 3;
+  let minExperienceYears: number | null = /\b(?:no|zero)\s+(?:prior\s+)?experience\s+required\b/i.test(normalized) ? 0 : null;
   const directYearsMatch =
     normalized.match(/(?:minimum|min|at least)\s*(\d+)\s*years?/i) ||
     normalized.match(/(\d+)\s*(?:–|-|to)\s*(\d+)?\s*years?(?:\s+of)?\s*(?:relevant\s+)?experience/i) ||
     normalized.match(/(\d+)\+?\s*years?(?:\s+of)?\s*(?:relevant\s+)?experience/i);
 
   if (directYearsMatch?.[1]) {
-    minExperienceYears = parseInt(directYearsMatch[1], 10) || 3;
+    minExperienceYears = Number(directYearsMatch[1]);
   } else {
     const expSectionMatch = normalized.match(
       /(?:Experience|Min Experience|Relevant Experience)\s*[:\t]?\s*([\s\S]*?)(?=(?:Licenses|Equipment|Skills|Languages|Personality|$))/i,
@@ -253,20 +241,22 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
         expSectionMatch[1].match(/(\d+)\s*(?:–|-|to)\s*(\d+)?\s*years?/i) ||
         expSectionMatch[1].match(/(\d+)\+?\s*years?/i);
       if (sectionYears?.[1]) {
-        minExperienceYears = parseInt(sectionYears[1], 10) || 3;
+        minExperienceYears = Number(sectionYears[1]);
       }
     }
   }
 
+  if (minExperienceYears !== null && minExperienceYears > 50) minExperienceYears = null;
+
   // 6. Skills & Knowledge Extraction
   const requiredSkills: string[] = [];
   const skillsRegex =
-    /(?:^|\n)\s*(?:Skills & Knowledge|Skills|Key Skills|Required Skills|Technical Skills|Competencies)\s*[:\t\n]\s*([\s\S]*?)(?=(?:(?:^|\n)\s*(?:Languages|Personality|Travel|Organizational Approval|Approved by|Department|Location|Education|Experience)|$))/i;
+    /(?:^|\n)\s*(?:Skills & Knowledge|Skills|Key Skills|Required Skills|Technical Skills|Competencies)\s*[:\t\n]\s*([\s\S]*?)(?=(?:(?:^|\n)\s*(?:Languages|Personality|Travel|Organizational Approval|Approved by|Department|Location|Education|Qualifications|Experience|(?:(?:Required|Mandatory|Preferred)\s+)?Certifications?|Licen[cs]es?|Preferred Skills?|Nice to Have|Responsibilities)|$))/i;
   const skillsMatch = normalized.match(skillsRegex);
   if (skillsMatch?.[1]?.trim()) {
     const rawSkillsLines = skillsMatch[1]
-      .split(/\n|;|\./)
-      .map((s) => cleanLine(s))
+      .split(/[\n;,]+/)
+      .map((s) => cleanLine(s).replace(/\.$/, ''))
       .filter((s) => s.length > 1 && s.length < 80);
 
     for (const item of rawSkillsLines) {
@@ -298,8 +288,6 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
       'Docker',
       'ICU',
       'Critical Care',
-      'BLS',
-      'ACLS',
       'Pharmacology',
       'HRIS',
       'Oracle HCM',
@@ -315,7 +303,7 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
   // 7. Qualifications / Education Extraction
   let qualifications = '';
   const eduRegex =
-    /(?:Education|Qualifications|Academic Requirements|Licensure)\s*[:\t]?\s*([\s\S]*?)(?=(?:(?:\n\s*(?:Professional Training|Experience|Skills|Licenses))|$))/i;
+    /(?:Education|Qualifications|Academic Requirements|Licensure)\s*[:\t]?\s*([\s\S]*?)(?=(?:(?:\n\s*(?:Professional Training|Experience|Skills|Licen[cs]es?|Certifications?|Responsibilities|Languages))|$))/i;
   const eduMatch = normalized.match(eduRegex);
   if (eduMatch?.[1]?.trim()) {
     qualifications = eduMatch[1]
@@ -323,6 +311,30 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
       .map((l) => cleanLine(l))
       .filter((l) => l.length > 0)
       .join('; ');
+  }
+
+  const requiredCertifications = new Map<string, string>();
+  const addCertification = (value: string) => {
+    const name = cleanLine(value).replace(/\.$/, '').replace(/^valid\s+/i, '');
+    if (name.length > 1 && name.length <= 120 && !/^(?:n\/?a|none|not required|[-–]+)$/i.test(name) && !/\b(?:preferred|desirable|optional)\b/i.test(name)) {
+      requiredCertifications.set(name.toLowerCase(), name);
+    }
+  };
+  const certificateHeading = /^\s*(?:(?:required|mandatory)\s+)?(?:certifications?|licen[cs]es?|licen[cs]ure|professional registration|الشهادات(?: المطلوبة)?|التراخيص)\s*(?::|\t|$)(.*)$/i;
+  let inCertifications = false;
+  for (const line of normalized.split('\n')) {
+    const heading = line.match(certificateHeading);
+    if (heading) {
+      inCertifications = true;
+      heading[1].split(/[;,]/).forEach(addCertification);
+    } else if (/^\s*(?:preferred|optional|nice to have|education|experience|skills|languages|responsibilities|job summary|department|location|benefits|equipment|personality|travel|organizational approval)(?:\b|:)/i.test(line)) {
+      inCertifications = false;
+    } else if (inCertifications && line.trim()) {
+      line.split(/[;,]/).forEach(addCertification);
+    }
+  }
+  for (const entry of qualifications.split(';')) {
+    if (/\b(?:licen[cs]e|licen[cs]ure|certification|registration)\b/i.test(entry) && !/\bdegree\b/i.test(entry)) addCertification(entry);
   }
 
   // 8. Duties & Responsibilities Extraction
@@ -350,6 +362,7 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
     jobSummary,
     minExperienceYears,
     requiredSkills,
+    requiredCertifications: [...requiredCertifications.values()],
     qualifications,
     responsibilities,
     languages,
@@ -362,5 +375,6 @@ export function parseJobDescriptionText(text: string, fileName?: string): Parsed
  */
 export async function parseJobDescriptionFile(file: File): Promise<ParsedJobDescription> {
   const rawText = await extractRawTextFromFile(file);
+  if (rawText.trim().length < 10) throw new Error('No readable text found. Try a searchable PDF, Word document, or text file.');
   return parseJobDescriptionText(rawText, file.name);
 }
