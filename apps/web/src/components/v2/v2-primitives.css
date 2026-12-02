@@ -52,7 +52,7 @@
 [data-ui='v2'] .rf2-btn--secondary[aria-pressed='true'],
 [data-ui='v2'] .rf2-btn--secondary[aria-pressed='true']:hover:not(:disabled):not([aria-disabled='true']) { background: var(--rf2-info-tint); border-color: transparent; color: var(--rf2-action); box-shadow: var(--rf2-btn-shadow); }
 
-[data-ui='v2'] .rf2-btn--tertiary { background: transparent; color: var(--rf2-action); }
+[data-ui='v2'] .rf2-btn--tertiary { background: transparent; color: var(--rf2-action-hover); }
 [data-ui='v2'] .rf2-btn--tertiary:hover:not(:disabled):not([aria-disabled='true']) { background: var(--rf2-info-tint); color: var(--rf2-action-hover); box-shadow: var(--rf2-btn-shadow); }
 [data-ui='v2'] .rf2-btn--tertiary:active:not(:disabled), [data-ui='v2'] .rf2-btn--tertiary[aria-pressed='true'] { background: var(--rf2-divider); }
 
