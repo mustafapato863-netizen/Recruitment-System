@@ -138,11 +138,11 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
   });
 
   it('a requisition cannot leave Draft without a due date (400 DUE_DATE_REQUIRED)', async () => {
-    const id = await makeRequest('Draft', { targetFillDate: null, recruitmentTiming: 'After Approval', budgetMin: 1000, budgetMax: 2000, budgetCurrency: 'AED' });
-    await expect(service.submitRequest(id, ORG, ids.manager!)).rejects.toMatchObject({ response: { code: 'DUE_DATE_REQUIRED' } });
+    const id = await makeRequest('Draft', { requesterId: ids.owner, targetFillDate: null, recruitmentTiming: 'After Approval', budgetMin: 1000, budgetMax: 2000, budgetCurrency: 'AED' });
+    await expect(service.submitRequest(id, ORG, ids.owner!)).rejects.toMatchObject({ response: { code: 'DUE_DATE_REQUIRED' } });
     expect((await prisma.vacancyRequest.findUniqueOrThrow({ where: { id } })).status).toBe('Draft');
     await service.updateRequest(id, ORG, { dueDate: '2026-10-19' });
-    expect((await service.submitRequest(id, ORG, ids.manager!)).status).toBe('Pending Approval');
+    expect((await service.submitRequest(id, ORG, ids.owner!)).status).toBe('Pending Approval');
   });
 
   it('public apply accepts Open and Partially Filled jobs, not held ones', async () => {

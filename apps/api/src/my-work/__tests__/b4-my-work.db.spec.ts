@@ -125,7 +125,7 @@ describe.skipIf(!url)('B4 My Work, target chip and reminders (scratch Postgres)'
     const admin = await prisma.user.findFirstOrThrow({ where: { organizationId: ORG, userRoles: { some: { role: { code: 'ADMINISTRATOR' } } } }, orderBy: { createdAt: 'asc' } });
     const ok = randomUUID(); const badAssignee = randomUUID(); const changes = randomUUID();
     for (const [id, status, assignee] of [[ok, 'Draft', ids.a!], [badAssignee, 'Draft', admin.id], [changes, 'Changes Requested', ids.a!]] as const) {
-      await prisma.vacancyRequest.create({ data: { id, organizationId: ORG, branchId: branch.id, positionId: position.id, requesterId: ids.manager!, requestCode: `B4M-${tag}-${id.slice(0, 4)}`, status, requestedHeadcount: 1, targetFillDate: new Date(`${TODAY}T00:00:00Z`), assignedEmployeeId: assignee } });
+      await prisma.vacancyRequest.create({ data: { id, organizationId: ORG, branchId: branch.id, positionId: position.id, requesterId: ids.manager!, requestCode: `B4M-${tag}-${id.slice(0, 4)}`, status, requestedHeadcount: 1, targetFillDate: new Date(`${TODAY}T00:00:00Z`), assignedEmployeeId: assignee, budgetMin: 10000, budgetMax: 14000, budgetCurrency: 'EGP' } });
     }
     const w = await myWork.getMyWork(user(ids.manager!), NOW);
     const act = (id: string) => w.dueToday.find((i) => i.id === id)?.actions.find((a) => a.key === 'activate-requisition');
