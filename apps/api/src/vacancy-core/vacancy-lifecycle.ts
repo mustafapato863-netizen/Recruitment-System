@@ -1,5 +1,6 @@
 import { OTHER_REASON, resolveListReason, type ReasonCategory } from '../master-data/reason-lists';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { seatOf } from '../auth/seat-rollout';
 import type { Prisma } from '@recruitflow/database';
 
 /**
@@ -152,12 +153,13 @@ export async function recordJoin(
   }
 }
 
-/** Owner = active PRIMARY assignee; manager = that owner's line manager or the requisition's requester. */
+/** Check the active PRIMARY assignee and their reporting line. Status actions require a manager seat. */
 export async function assertJobOwnerOrManager(
   tx: Tx,
   organizationId: string,
   vacancyId: string,
   actorUserId: string,
+  managerRoleCodes?: string[],
 ): Promise<void> {
   const vacancy = await tx.vacancy.findFirst({
     where: { id: vacancyId, organizationId },
@@ -182,14 +184,22 @@ export async function assertJobOwnerOrManager(
   const managers: string[] = [];
   let level = owners;
   for (let hop = 0; hop < 4 && level.length; hop += 1) {
-    const up = (await tx.user.findMany({ where: { id: { in: level } }, select: { managerId: true } })).map((u) => u.managerId).filter((id): id is string => Boolean(id));
+    const up = (await tx.user.findMany({ where: { id: { in: level }, organizationId }, select: { managerId: true } })).map((u) => u.managerId).filter((id): id is string => Boolean(id));
     managers.push(...up); level = up;
   }
-  // NEW-3: the owner or the owner's manager only. Being the requester, or holding VACANCY_MANAGE, is not enough.
-  const allowed = new Set([...owners, ...managers]);
-  if (!allowed.has(actorUserId)) {
-    throw new ForbiddenException({ code: 'JOB_NOT_OWNED', message: 'Only the job owner or their manager can hold, reopen, close or delete this job.' });
+  if (owners.includes(actorUserId) || managers.includes(actorUserId)) {
+    if (!managerRoleCodes) return;
+    const reports = managerRoleCodes.includes('HIRING_MANAGER') ? 0 : await tx.user.count({
+      where: { organizationId, managerId: actorUserId, status: 'Active' },
+    });
+    if (seatOf(managerRoleCodes, reports > 0) === 'manager') return;
   }
+  throw new ForbiddenException({
+    code: 'JOB_NOT_OWNED',
+    message: managerRoleCodes
+      ? 'Only the manager responsible for this job can change its status.'
+      : 'Only the job owner or their manager can update this job.',
+  });
 }
 
 /** The assigned employee must be an active, non-administrator user in the organization. */

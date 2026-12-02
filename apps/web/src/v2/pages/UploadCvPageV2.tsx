@@ -17,26 +17,18 @@ type State =
 
 type IntakeMode = 'guided' | 'batch';
 
-/**
- * Full-page CV Intake & Profile Extraction workspace:
- * - /candidates/upload-cv -> defaults to Guided 4-stage Intake Studio (with 1-click Batch Queue switch)
- * - /vacancies/:id/upload-cv -> defaults to Batch Queue for multi-CV job intake (with 1-click Guided Studio switch)
- */
+/** Guided intake for a job, with a separate bank-only batch option in Candidates. */
 export function UploadCvPageV2() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const hasVacancyParam = Boolean(id);
-  const [state, setState] = useState<State>(hasVacancyParam ? { kind: 'loading' } : { kind: 'ready', job: null });
+  const [state, setState] = useState<State>(id ? { kind: 'loading' } : { kind: 'ready', job: null });
   const [attempt, setAttempt] = useState(0);
-
-  const requestedMode = searchParams.get('mode');
-  const defaultMode: IntakeMode = hasVacancyParam ? 'batch' : 'guided';
-  const intakeMode: IntakeMode = requestedMode === 'guided' || requestedMode === 'batch' ? requestedMode : defaultMode;
+  const intakeMode: IntakeMode = !id && searchParams.get('mode') === 'batch' ? 'batch' : 'guided';
 
   const setIntakeMode = (next: IntakeMode) => {
     const nextParams = new URLSearchParams(searchParams);
-    if (next === defaultMode) nextParams.delete('mode');
+    if (next === 'guided') nextParams.delete('mode');
     else nextParams.set('mode', next);
     setSearchParams(nextParams, { replace: true });
   };
@@ -68,7 +60,7 @@ export function UploadCvPageV2() {
     };
   }, [id, attempt]);
 
-  const backHref = id ? `/vacancies/${encodeURIComponent(id)}` : '/candidates';
+  const backHref = id ? `/vacancies/${encodeURIComponent(id)}` : intakeMode === 'batch' ? '/candidates?tab=bank' : '/candidates';
 
   if (state.kind === 'loading') {
     return <div className="rf2-jobs"><SkeletonV2 lines={6} label="Loading CV intake workspace…" /></div>;
@@ -107,7 +99,7 @@ export function UploadCvPageV2() {
   }
 
   const { job } = state;
-  const title = job ? jobTitle(job) : 'Candidates';
+  const title = job ? jobTitle(job) : intakeMode === 'batch' ? 'Candidate Bank' : 'Candidates';
   const accepting = job ? ACCEPTING_JOB_STATUSES.includes(job.status) : true;
 
   return (
@@ -135,7 +127,7 @@ export function UploadCvPageV2() {
         icon={<FileUp />}
         description={job
           ? [job.vacancyCode, job.department, job.branch?.name].filter(Boolean).join(' · ')
-          : 'Upload CVs and review the extracted profiles before saving them.'}
+          : intakeMode === 'batch' ? 'Review and save multiple CVs to the Candidate Bank.' : 'Upload a CV and review the extracted profile before saving.'}
         actions={
           <>
             {job ? <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} /> : null}
@@ -145,14 +137,14 @@ export function UploadCvPageV2() {
           </>
         }
       >
-        {accepting ? (
+        {!id ? (
           <TabsV2
             workspace
             ariaLabel="CV intake mode"
             activeKey={`intake-${intakeMode}`}
             items={[
               { key: 'intake-guided', label: 'Guided Intake Studio', icon: <Sparkles />, controls: intakeMode === 'guided' ? 'intake-panel' : undefined },
-              { key: 'intake-batch', label: 'Batch Upload Queue', icon: <Layers />, controls: intakeMode === 'batch' ? 'intake-panel' : undefined },
+              { key: 'intake-batch', label: 'Batch Upload to Bank', icon: <Layers />, controls: intakeMode === 'batch' ? 'intake-panel' : undefined },
             ]}
             onChange={(key) => setIntakeMode(key === 'intake-batch' ? 'batch' : 'guided')}
           />
@@ -162,11 +154,11 @@ export function UploadCvPageV2() {
       {!accepting && job ? (
         <EmptyStateV2
           title="Job is not accepting new CVs"
-          body={`This job is ${STATUS_LABEL[job.status].toLowerCase()}. Reopen it to add candidates.`}
+          body={`This job is ${STATUS_LABEL[job.status].toLowerCase()}. CV upload is available when the job is open.`}
           action={<Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={backHref}>Back to {title}</Link>}
         />
       ) : (
-        <section className="rf2-panel rf2-intake-workspace__panel" id="intake-panel" role="tabpanel" aria-labelledby={`rf2-tab-intake-${intakeMode}`}>
+        <section className="rf2-panel rf2-intake-workspace__panel" id="intake-panel" role={id ? undefined : "tabpanel"} aria-labelledby={id ? undefined : `rf2-tab-intake-${intakeMode}`}>
           {intakeMode === 'guided' ? (
             <CvIntakeEngineCore
               active
@@ -177,10 +169,7 @@ export function UploadCvPageV2() {
             />
           ) : (
             <CvUploadCore
-              job={job}
-              mode="page"
               onClose={() => navigate(backHref)}
-              onDone={() => navigate(backHref)}
             />
           )}
         </section>

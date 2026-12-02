@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { useV2Shell } from '../../components/v2/shell/AppShellV2';
+import { resolveSeat } from '../seat';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -172,7 +174,8 @@ export function OpenJobsV2() {
       all: mine.length,
     };
   }, [state]);
-  const canToggleStatus = !(user?.roles ?? []).some((r) => r.code === 'ADMINISTRATOR' || r.code === 'SYSADMINISTRATOR');
+  const shell = useV2Shell();
+  const canToggleStatus = resolveSeat(user) === 'manager' && (!shell || shell.seat === 'manager');
   const pipelineTotals = useMemo(() => {
     if (state.kind !== 'ready') return { applicants: 0, interviews: 0, offers: 0 };
     return state.data.mine.filter(job => FILTERS.open.match(job.status)).reduce((acc, job) => {
@@ -389,7 +392,7 @@ export function OpenJobsV2() {
         </>
       ) : null}
 
-      {statusEdit ? (
+      {canToggleStatus && statusEdit ? (
         <JobStatusDrawer
           job={myJobToDetail(statusEdit.job)}
           initial={statusEdit.action}

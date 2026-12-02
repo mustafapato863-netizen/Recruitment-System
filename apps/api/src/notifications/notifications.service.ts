@@ -3,6 +3,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { EmailOutboxService } from '../email/email-outbox.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
+import type { Prisma } from '@recruitflow/database';
 import type { NotificationRecord, PaginatedResult } from '@recruitflow/contracts';
 import { canSeeOfferPay, isFileNotification, resolveApplicationIds, stripPay } from './notification-safety';
 
@@ -22,8 +23,8 @@ export class NotificationsService {
     message: string;
     entityType?: string;
     entityId?: string;
-  }): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+  }, transaction?: Prisma.TransactionClient): Promise<void> {
+    const write = async (tx: Prisma.TransactionClient) => {
       const recipient = await tx.user.findFirst({
         where: {
           id: data.recipientUserId,
@@ -95,7 +96,9 @@ export class NotificationsService {
           },
         });
       }
-    });
+    };
+    if (transaction) await write(transaction);
+    else await this.prisma.$transaction(write);
   }
 
   async list(
@@ -204,6 +207,7 @@ function shouldSendEmail(
     taskReminders: boolean;
   },
 ): boolean {
+  if (type === 'VacancyOpened' || type === 'VacancyReopened') return false;
   if (type.startsWith('Interview')) return recipient.interviewReminders;
   if (type.startsWith('Task')) return recipient.taskReminders;
   if (type.includes('Approval') || type.includes('Offer') || type.startsWith('VacancyRequest')) {

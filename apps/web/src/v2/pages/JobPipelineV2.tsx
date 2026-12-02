@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { allowedReturn, usePageReturn, withReturnTo } from '../returnTarget';
 import { routeActor } from '../destinations';
 import { resolveSeat } from '../seat';
+import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import { useDndContext } from '@dnd-kit/core';
 import { Archive, ArrowLeft, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, CircleAlert, CircleX, Clock, Ellipsis, LayoutGrid, List, LoaderCircle, MoveRight, Pause, Play, RotateCw, Search, Upload, UserRound, UserSearch, UsersRound } from 'lucide-react';
 import { Kanban, KanbanBoard, KanbanColumn, KanbanColumnContent, KanbanItem, KanbanItemHandle, KanbanOverlay, type KanbanMoveEvent } from '../../components/ui/kanban';
@@ -16,7 +17,6 @@ import {
 import { GATE_COPY, type GateCode } from '../api/gates';
 import { getInitials } from '../userIdentity';
 import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
-import { ImportCvsDrawer } from '../drawers/ImportCvsDrawer';
 import { SuggestDrawer } from '../drawers/SuggestDrawer';
 import { HoldDurationBadge } from '../components/HoldDurationBadge';
 import { STATUS_LABEL, STATUS_TONE, formatDay } from './OpenJobsV2';
@@ -74,7 +74,7 @@ function filterPipelineApps(apps: BoardApplication[], filters: { q: string; stag
   });
 }
 
-/** E09 Job pipeline board + E11/E12 drawers (?drawer=import|status). */
+/** Job pipeline, with manager status actions and a link to guided CV intake. */
 export function JobPipelineV2() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -101,16 +101,18 @@ export function JobPipelineV2() {
     openJobsReturn.searchParams.delete('status');
   }
   const jobsBackHref = openJobsReturn.pathname + openJobsReturn.search;
-  const me = user ? { id: user.id, isAdmin: (user.roles ?? []).some((r) => r.code === 'ADMINISTRATOR') } : null;
+  const shell = useV2Shell();
+  const seat = resolveSeat(user);
+  const isManager = seat === 'manager' && (!shell || shell.seat === 'manager');
+  const me = user ? { id: user.id, isAdmin: seat === 'admin', isManager } : null;
   const [reports, setReports] = useState<AssignablePerson[] | null>(null);
   const boardOwnerId = state.kind === 'ready' && !isRedactedJob(state.board.job) ? jobOwner(state.board.job)?.id ?? null : null;
-  // Owner's manager check needs the owner's line manager: only asked when the viewer is not the owner.
   useEffect(() => {
-    if (!boardOwnerId || !user || boardOwnerId === user.id) return;
+    if (!isManager || !boardOwnerId || !user || boardOwnerId === user.id) return;
     let live = true;
     fetchAssignable().then((r) => { if (live) setReports(r); }).catch(() => { if (live) setReports([]); });
     return () => { live = false; };
-  }, [boardOwnerId, user]);
+  }, [boardOwnerId, isManager, user]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
@@ -226,7 +228,9 @@ export function JobPipelineV2() {
   const title = jobTitle(job);
   const owner = jobOwner(job);
   const accepting = ACCEPTING_JOB_STATUSES.includes(job.status);
-  // #23 NEW-3: hold/reopen/close only for the owner or the owner's manager (else 403 JOB_NOT_OWNED).
+  if (drawer === 'import') {
+    return <Navigate replace to={withReturnTo(`/vacancies/${encodeURIComponent(job.id)}/upload-cv`, savedJobsBackHref)} />;
+  }
   const mayChangeStatus = canChangeJobStatus(job, me, reports);
   const actions = mayChangeStatus ? jobActions(job.status) : [];
   const paused = job.status === 'On Hold';
@@ -452,7 +456,6 @@ export function JobPipelineV2() {
         />
       ) : null}
       {drawer === 'suggest' ? <SuggestDrawer job={job} accepting={accepting} onClose={() => setDrawer(null)} onAdded={reload} /> : null}
-      {drawer === 'import' ? <ImportCvsDrawer job={job} onClose={() => setDrawer(null)} onDone={() => { setDrawer(null); reload(); }} onImported={reload} /> : null}
     </div>
   );
 }

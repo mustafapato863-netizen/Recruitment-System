@@ -12,6 +12,7 @@ import { JdParserService } from '../jd-parser.service';
 import { VacancyCoreService } from '../vacancy-core.service';
 import { PrismaVacancyCoreRepository } from '../prisma-vacancy-core.repository';
 import { ApplicationsService } from '../../applications/applications.service';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { PublicJobsService } from '../../public-jobs/public-jobs.service';
 
 const url = process.env.B3_TEST_DATABASE_URL;
@@ -45,7 +46,7 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
   beforeAll(async () => {
     prisma = new PrismaService({ datasources: { db: { url } } });
     const repo = new PrismaVacancyCoreRepository(prisma);
-    service = new VacancyCoreService(repo, prisma, { create: async () => undefined } as never);
+    service = new VacancyCoreService(repo, prisma, new NotificationsService(prisma, {} as never));
     applications = new ApplicationsService(prisma, {} as never, {} as never, {} as never);
     const recruiter = await prisma.role.findFirstOrThrow({ where: { code: 'RECRUITER' } });
     const adminRole = await prisma.role.findFirstOrThrow({ where: { code: 'ADMINISTRATOR' } });
@@ -82,6 +83,9 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     expect(await prisma.vacancyStatusHistory.findMany({ where: { vacancyId: job.id } })).toEqual([expect.objectContaining({ fromStatus: null, toStatus: 'Open', reason: 'Requisition activated' })]);
     const again = await service.activateRequest(id, ORG, ids.manager, {});
     expect(again.idempotent).toBe(true);
+    expect(await prisma.notification.findMany({ where: { entityId: job.id } })).toEqual([
+      expect.objectContaining({ recipientUserId: ids.owner, entityType: 'Vacancy', type: 'VacancyOpened', message: expect.stringContaining(job.vacancyCode) }),
+    ]);
     ids.jobRequest = id;
   });
 
@@ -125,7 +129,7 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     const admin = { userId: ids.admin!, organizationId: ORG, tokenVersion: 0, roleCodes: ['ADMINISTRATOR'] };
     await expect(service.holdVacancy(job.id, ORG, 'admin hold', admin)).rejects.toThrow(/administrator cannot/);
     await expect(service.closeVacancy(job.id, ORG, 'admin close', admin)).rejects.toThrow(ForbiddenException);
-    await service.holdVacancy(job.id, ORG, 'Budget review', as(ids.owner!));
+    await service.holdVacancy(job.id, ORG, 'Budget review', as(ids.manager!));
     await expect(service.reopenVacancy(job.id, ORG, 'admin reopen', admin)).rejects.toThrow(/administrator cannot/);
     expect((await prisma.vacancy.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('On Hold');
   });
@@ -170,9 +174,9 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
 
   it('hold/reopen: owner or manager only, reason required, history written, held job blocks new applications', async () => {
     await expect(service.holdVacancy(ids.job!, ORG, 'budget freeze', as(ids.other!))).rejects.toThrow(ForbiddenException);
-    await expect(service.holdVacancy(ids.job!, ORG, ' ', as(ids.owner!))).rejects.toThrow(BadRequestException);
-    expect((await service.holdVacancy(ids.job!, ORG, 'Hiring freeze', as(ids.owner!))).status).toBe('On Hold');
-    await expect(service.holdVacancy(ids.job!, ORG, 'Hiring freeze', as(ids.owner!))).rejects.toThrow(ConflictException);
+    await expect(service.holdVacancy(ids.job!, ORG, ' ', as(ids.manager!))).rejects.toThrow(BadRequestException);
+    expect((await service.holdVacancy(ids.job!, ORG, 'Hiring freeze', as(ids.manager!))).status).toBe('On Hold');
+    await expect(service.holdVacancy(ids.job!, ORG, 'Hiring freeze', as(ids.manager!))).rejects.toThrow(ConflictException);
 
     const candidate = await makeCandidate();
     await expect(applications.createApplication(ORG, { vacancyId: ids.job!, candidateId: candidate } as never)).rejects.toThrow(/accepts no new applications/);
@@ -181,7 +185,7 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     const history = await prisma.vacancyStatusHistory.findMany({ where: { vacancyId: ids.job }, orderBy: { createdAt: 'asc' } });
     expect(history.map((h) => [h.fromStatus, h.toStatus, h.reason, h.changedById])).toEqual([
       [null, 'Open', 'Requisition activated', ids.manager],
-      ['Open', 'On Hold', 'Hiring freeze', ids.owner],
+      ['Open', 'On Hold', 'Hiring freeze', ids.manager],
       ['On Hold', 'Open', 'budget back', ids.manager],
     ]);
     const app = await applications.createApplication(ORG, { vacancyId: ids.job!, candidateId: candidate } as never);
@@ -194,7 +198,9 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     const job = (await service.activateRequest(id, ORG, ids.manager, {})).vacancy!;
     await expect(service.pauseVacancy(job.id, ORG, as(ids.other!))).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.pauseVacancy(job.id, ORG, as(ids.admin!))).rejects.toBeInstanceOf(ForbiddenException);
-    const results = await Promise.allSettled([service.pauseVacancy(job.id, ORG, as(ids.owner!)), service.pauseVacancy(job.id, ORG, as(ids.manager!))]);
+    await expect(service.pauseVacancy(job.id, ORG, as(ids.owner!))).rejects.toMatchObject({ status: 403, response: { code: 'JOB_NOT_OWNED' } });
+    await expect(service.updateVacancyStatus(job.id, ORG, 'On Hold', as(ids.owner!), 'Hiring freeze')).rejects.toMatchObject({ status: 403 });
+    const results = await Promise.allSettled([service.pauseVacancy(job.id, ORG, as(ids.manager!)), service.pauseVacancy(job.id, ORG, as(ids.manager!))]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { response: { code: 'ILLEGAL_JOB_TRANSITION' } } });
     const held = await service.getVacancyStatusHistory(ORG, job.id);
@@ -207,7 +213,11 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     expect(await service.getVacancyDetail(ORG, job.id)).toMatchObject({ heldAt: pauses[0]!.createdAt.toISOString() });
     const heldQueue = await service.getWorkQueue(ORG, { pageSize: 100, mine: 'true' } as never, as(ids.owner!));
     expect(heldQueue.data.find((entry) => entry.id === job.id)).toMatchObject({ status: 'On Hold', heldAt: pauses[0]!.createdAt.toISOString() });
-    expect((await service.reopenVacancy(job.id, ORG, 'Resumed from the job pipeline', as(ids.owner!))).status).toBe('Open');
+    await expect(service.reopenVacancy(job.id, ORG, 'Resumed from the job pipeline', as(ids.owner!))).rejects.toMatchObject({ status: 403 });
+    expect((await service.reopenVacancy(job.id, ORG, 'Resumed from the job pipeline', as(ids.manager!))).status).toBe('Open');
+    expect(await prisma.notification.findMany({ where: { entityId: job.id, type: 'VacancyReopened' } })).toEqual([
+      expect.objectContaining({ recipientUserId: ids.owner, entityType: 'Vacancy' }),
+    ]);
     const openQueue = await service.getWorkQueue(ORG, { pageSize: 100, mine: 'true' } as never, as(ids.owner!));
     expect(openQueue.data.find((entry) => entry.id === job.id)?.status).toBe('Open');
   });
@@ -252,6 +262,7 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     const screeningApp = randomUUID();
     await prisma.application.create({ data: { id: screeningApp, organizationId: ORG, applicationCode: `B3S-${tag}`, vacancyId: ids.job!, candidateId: screening, stage: 'Screening' } });
 
+    await expect(service.cancelRequest(ids.jobRequest!, ORG, ids.owner!, 'Budget withdrawn')).rejects.toMatchObject({ status: 403 });
     await expect(service.cancelRequest(ids.jobRequest!, ORG, ids.manager!, '')).rejects.toMatchObject({ status: 400, response: { code: 'REASON_REQUIRED', field: 'reason' } });
     // B2F-9: the reason comes from the close-reason list; "Other" needs a note
     await expect(service.cancelRequest(ids.jobRequest!, ORG, ids.manager!, 'Changed my mind')).rejects.toMatchObject({ response: { code: 'REASON_NOT_IN_LIST', field: 'reason' } });
@@ -270,7 +281,7 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     const again = await service.cancelRequest(ids.jobRequest!, ORG, ids.manager!, 'Budget withdrawn');
     expect(again.idempotent).toBe(true);
     expect(await prisma.vacancyStatusHistory.count({ where: { vacancyId: ids.job, toStatus: 'Closed' } })).toBe(1);
-    await expect(service.reopenVacancy(ids.job!, ORG, 'try', as(ids.owner!))).rejects.toThrow(ConflictException);
+    await expect(service.reopenVacancy(ids.job!, ORG, 'try', as(ids.manager!))).rejects.toThrow(ConflictException);
     await expect(service.activateRequest(ids.jobRequest!, ORG, ids.manager, {})).rejects.toThrow(ConflictException);
   });
 
@@ -289,11 +300,11 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     const id = await makeRequest('Approved', { assignedEmployeeId: ids.owner });
     const job = (await service.activateRequest(id, ORG, ids.manager, {})).vacancy!;
     const code = async (p: Promise<unknown>) => p.then(() => 'ok', (e: { getResponse?: () => { code?: string } }) => e.getResponse?.()?.code ?? 'error');
-    expect(await code(service.holdVacancy(job.id, ORG, 'just because', as(ids.owner!)))).toBe('REASON_NOT_IN_LIST');
-    expect(await code(service.holdVacancy(job.id, ORG, 'Other', as(ids.owner!)))).toBe('REASON_REQUIRED');
-    expect(await code(service.holdVacancy(job.id, ORG, 'Budget review', as(ids.owner!), { holdUntil: '2020-01-01' }))).toBe('HOLD_UNTIL_NOT_FUTURE');
-    expect(await code(service.holdVacancy(job.id, ORG, 'Budget review', as(ids.owner!), { holdUntil: '01/02/2031' }))).toBe('VALIDATION_ERROR');
-    const held = await service.holdVacancy(job.id, ORG, 'other', as(ids.owner!), { note: 'Clinic renovation', holdUntil: '2031-02-01' });
+    expect(await code(service.holdVacancy(job.id, ORG, 'just because', as(ids.manager!)))).toBe('REASON_NOT_IN_LIST');
+    expect(await code(service.holdVacancy(job.id, ORG, 'Other', as(ids.manager!)))).toBe('REASON_REQUIRED');
+    expect(await code(service.holdVacancy(job.id, ORG, 'Budget review', as(ids.manager!), { holdUntil: '2020-01-01' }))).toBe('HOLD_UNTIL_NOT_FUTURE');
+    expect(await code(service.holdVacancy(job.id, ORG, 'Budget review', as(ids.manager!), { holdUntil: '01/02/2031' }))).toBe('VALIDATION_ERROR');
+    const held = await service.holdVacancy(job.id, ORG, 'other', as(ids.manager!), { note: 'Clinic renovation', holdUntil: '2031-02-01' });
     expect(held.status).toBe('On Hold');
     expect(typeof held.heldAt).toBe('string');
     const heldQueue = await service.getWorkQueue(ORG, { pageSize: 100 } as never);
@@ -306,13 +317,13 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     const md = await prisma.masterDataValue.findFirstOrThrow({ where: { organizationId: ORG, category: 'close-reasons', name: 'Budget withdrawn' } });
     await prisma.masterDataValue.update({ where: { id: md.id }, data: { status: 'Inactive' } });
     try {
-      expect(await code(service.closeVacancy(job.id, ORG, 'Budget withdrawn', as(ids.owner!)))).toBe('REASON_NOT_IN_LIST');
+      expect(await code(service.closeVacancy(job.id, ORG, 'Budget withdrawn', as(ids.manager!)))).toBe('REASON_NOT_IN_LIST');
     } finally { await prisma.masterDataValue.update({ where: { id: md.id }, data: { status: 'Active' } }); }
-    const reopened = await service.reopenVacancy(job.id, ORG, 'renovation done', as(ids.owner!));
+    const reopened = await service.reopenVacancy(job.id, ORG, 'renovation done', as(ids.manager!));
     expect(reopened.status).toBe('Open');
     expect(reopened.heldAt).toBeNull();
     expect((await prisma.vacancy.findUniqueOrThrow({ where: { id: job.id } })).holdUntil).toBeNull();
-    expect((await service.closeVacancy(job.id, ORG, 'Position no longer needed', as(ids.owner!))).status).toBe('Closed');
+    expect((await service.closeVacancy(job.id, ORG, 'Position no longer needed', as(ids.manager!))).status).toBe('Closed');
   });
 
   it('E3: work queue items carry dueDate + department; ?mine=true returns only jobs the caller owns', async () => {

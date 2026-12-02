@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn(), patchApi: vi.
 const who = vi.hoisted(() => ({ user: { id: 'u-mariam', displayName: 'Mariam Farag', roles: [] as Array<{ code: string }> } }));
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
 vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: who.user }) }));
+import { ImportCvsDrawer } from '../../drawers/ImportCvsDrawer';
 import { JobPipelineV2 } from '../JobPipelineV2';
 
 let responses: Record<string, unknown> = {};
@@ -29,6 +30,7 @@ const renderAt = (path: string) => render(
   <MemoryRouter initialEntries={[path]}>
     <Routes>
       <Route path="/vacancies/:id" element={<JobPipelineV2 />} />
+      <Route path="/legacy-import" element={<ImportCvsDrawer job={{ ...fx.jobDetail(), status: 'Open', assignments: [] }} onClose={vi.fn()} onDone={vi.fn()} />} />
       <Route path="/applications/:id" element={<output data-testid="app-file">Application file</output>} />
     </Routes>
     <Loc />
@@ -36,24 +38,25 @@ const renderAt = (path: string) => render(
 );
 const job = fx.jobDetail() as unknown as Parameters<typeof canChangeJobStatus>[0];
 
-beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); who.user = { id: 'u-mariam', displayName: 'Mariam Farag', roles: [] }; serve(); });
+beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); who.user = { id: 'u-mariam', displayName: 'Mariam Farag', roles: [{ code: 'HIRING_MANAGER' }] }; serve(); });
 
-describe('#23 NEW-3 JOB_NOT_OWNED: hold/reopen/close only for the owner or the owner\'s manager', () => {
-  it('rule: owner yes; owner\'s line manager yes; skip-level manager, other people and admins no', () => {
-    expect(canChangeJobStatus(job, { id: 'u-mariam' }, null)).toBe(true);
-    expect(canChangeJobStatus(job, { id: 'u-karim' }, [{ id: 'u-mariam', displayName: 'Mariam', managerId: 'u-karim' }])).toBe(true);
-    expect(canChangeJobStatus(job, { id: 'u-hala' }, [{ id: 'u-karim', displayName: 'Karim', managerId: 'u-hala' }, { id: 'u-mariam', displayName: 'Mariam', managerId: 'u-karim' }])).toBe(false);
-    expect(canChangeJobStatus(job, { id: 'u-other' }, [])).toBe(false);
-    expect(canChangeJobStatus(job, { id: 'u-mariam', isAdmin: true }, null)).toBe(false);
+describe('Manager-only job status controls', () => {
+  it('permits a manager in the job reporting line and denies employee owners and unrelated viewers', () => {
+    expect(canChangeJobStatus(job, { id: 'u-mariam', isManager: false }, null)).toBe(false);
+    expect(canChangeJobStatus(job, { id: 'u-mariam', isManager: true }, null)).toBe(true);
+    const reports = [{ id: 'u-karim', displayName: 'Karim', managerId: 'u-hala' }, { id: 'u-mariam', displayName: 'Mariam', managerId: 'u-karim' }];
+    expect(canChangeJobStatus(job, { id: 'u-karim', isManager: true }, reports)).toBe(true);
+    expect(canChangeJobStatus(job, { id: 'u-hala', isManager: true }, reports)).toBe(true);
+    expect(canChangeJobStatus(job, { id: 'u-other', isManager: true }, [])).toBe(false);
   });
-  it('a skip-level manager sees the board without Pause/Play, and ?drawer=status opens nothing', async () => {
-    who.user = { id: 'u-hala', displayName: 'Hala Mostafa', roles: [{ code: 'HIRING_MANAGER' }] };
-    serve({ '/users/assignable': [{ id: 'u-karim', displayName: 'Karim', managerId: 'u-hala' }, { id: 'u-mariam', displayName: 'Mariam', managerId: 'u-karim' }] });
+  it('an employee owner sees the pipeline without lifecycle controls or a status dialog from a direct link', async () => {
+    who.user = { id: 'u-mariam', displayName: 'Mariam Farag', roles: [{ code: 'RECRUITER' }] };
     renderAt('/vacancies/v1?drawer=status');
     expect(await screen.findByRole('heading', { name: /HRIS Developer/ })).toBeInTheDocument();
-    await waitFor(() => expect(api.getApi).toHaveBeenCalledWith('/users/assignable'));
+    expect(screen.getByRole('button', { name: 'Import CVs' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /Pause job|Resume job|Job status and history/ })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.getApi).not.toHaveBeenCalledWith('/users/assignable');
   });
   it('the owner\'s manager can pause the job; a 403 JOB_NOT_OWNED still says who may do it', async () => {
     const u = userEvent.setup();
@@ -63,7 +66,7 @@ describe('#23 NEW-3 JOB_NOT_OWNED: hold/reopen/close only for the owner or the o
     renderAt('/vacancies/v1');
     await u.click(await screen.findByRole('button', { name: 'Pause job' }));
     expect(api.postApi).toHaveBeenCalledWith('/vacancies/v1/pause', {});
-    expect(await screen.findByRole('alert')).toHaveTextContent('Only the job owner or their manager can hold, reopen, close or delete this job.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only the manager responsible for this job can change its status.');
   });
   it('400 fields from the hold endpoint land on their inputs', async () => {
     const u = userEvent.setup();
@@ -95,7 +98,7 @@ describe('#23 CANDIDATE_EXISTS on import', () => {
       if (p === '/candidates') throw new ApiError(409, 'A candidate with the same email or phone already exists in your organization. Link that person instead.', { statusCode: 409, code: 'CANDIDATE_EXISTS', message: 'A candidate with the same email or phone already exists in your organization. Link that person instead.' }, { code: 'CANDIDATE_EXISTS' });
       return { id: 'app-new' };
     });
-    renderAt('/vacancies/v1?drawer=import');
+    renderAt('/legacy-import');
     const d = await screen.findByRole('dialog', { name: 'CV Intake & First Decision' });
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [new File(['%PDF'], 'rania.pdf', { type: 'application/pdf' })]);
     await waitFor(() => expect(within(d).getByLabelText(/^Candidate source/i)).toBeInTheDocument());
@@ -118,7 +121,7 @@ describe('#23 603d44d CANDIDATE_EXISTS with details', () => {
       if (p === '/candidates') throw new ApiError(409, 'exists', { statusCode: 409, code: 'CANDIDATE_EXISTS', message: 'exists', details: { candidateId: 'c-x9', candidateCode: 'CAN-2026-0099' } }, { code: 'CANDIDATE_EXISTS' });
       return { id: 'app-new' };
     });
-    renderAt('/vacancies/v1?drawer=import');
+    renderAt('/legacy-import');
     const d = await screen.findByRole('dialog', { name: 'CV Intake & First Decision' });
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [new File(['%PDF'], 'rania.pdf', { type: 'application/pdf' })]);
     await waitFor(() => expect(within(d).getByLabelText(/^Candidate source/i)).toBeInTheDocument());
@@ -143,7 +146,7 @@ describe('B2R: APPLICATION_EXISTS, admin status, open-files 409, job list paging
       if (p === '/applications') throw new ApiError(409, 'Already applied.', { statusCode: 409, code: 'APPLICATION_EXISTS', message: 'Already applied.' }, { code: 'APPLICATION_EXISTS' });
       return {};
     });
-    renderAt('/vacancies/v1?drawer=import');
+    renderAt('/legacy-import');
     const d = await screen.findByRole('dialog', { name: 'CV Intake & First Decision' });
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [new File(['%PDF'], 'rania.pdf', { type: 'application/pdf' })]);
     await waitFor(() => expect(within(d).getByLabelText(/^Candidate source/i)).toBeInTheDocument());
@@ -152,11 +155,11 @@ describe('B2R: APPLICATION_EXISTS, admin status, open-files 409, job list paging
     await u.click(within(d).getByRole('button', { name: /Confirm & save \(1\)/i }));
     const note = await within(d).findByTestId('application-exists');
     const existingLink = within(note).getByRole('link', { name: 'Open existing application' });
-    expect(existingLink).toHaveAttribute('href', `/applications/app-old?returnTo=${encodeURIComponent('/vacancies/v1?drawer=import')}`);
+    expect(existingLink).toHaveAttribute('href', '/applications/app-old');
     expect(api.getApi).toHaveBeenCalledWith(expect.stringMatching(/^\/applications\?vacancyId=v1&candidateId=c-new/));
     await u.click(existingLink);
     expect(await screen.findByTestId('app-file')).toBeInTheDocument();
-    expect(screen.getByTestId('loc')).toHaveTextContent(`/applications/app-old?returnTo=${encodeURIComponent('/vacancies/v1?drawer=import')}`);
+    expect(screen.getByTestId('loc')).toHaveTextContent('/applications/app-old');
   });
   it('error texts for ADMIN_CANNOT_CHANGE_JOB_STATUS and JOB_HAS_OPEN_APPLICATIONS', async () => {
     const { errorMessage, ADMIN_STATUS_TEXT } = await import('../../api/jobs');
@@ -184,8 +187,8 @@ describe('B2R: APPLICATION_EXISTS, admin status, open-files 409, job list paging
   });
 });
 
-describe('B2F-2 / B2F-13 import order and board refresh', () => {
-  it('links a bank person: POST /applications BEFORE candidate read and CV upload; board reloads while the drawer stays open', async () => {
+describe('B2F-2 import order', () => {
+  it('links a bank person: POST /applications BEFORE candidate read and CV upload', async () => {
     const u = userEvent.setup({ applyAccept: false });
     const calls: string[] = [];
     api.postFormDataApi.mockImplementation(async (p: string) => { calls.push(`form ${p}`); return p === '/resume/parse' ? fx.parsed : { id: 'doc1' }; });
@@ -196,20 +199,18 @@ describe('B2F-2 / B2F-13 import order and board refresh', () => {
     });
     const base = api.getApi.getMockImplementation()!;
     api.getApi.mockImplementation(async (p: string) => { calls.push(`get ${p.split('?')[0]}`); if (p.startsWith('/candidates/')) return { id: 'c-a4', firstName: 'Nourhan', lastName: 'Sami', email: 'x@y.z', currentTitle: 'Analyst' }; return base(p); });
-    renderAt('/vacancies/v1?drawer=import');
+    renderAt('/legacy-import');
     const d = await screen.findByRole('dialog', { name: 'CV Intake & First Decision' });
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [new File(['%PDF'], 'rania.pdf', { type: 'application/pdf' })]);
     await waitFor(() => expect(within(d).getByLabelText(/^Candidate source/i)).toBeInTheDocument());
     await u.selectOptions(within(d).getByLabelText(/^Candidate source/i), 'LinkedIn');
     await waitFor(() => expect(within(d).getByRole('button', { name: /Confirm & save \(1\)/i })).toBeEnabled());
-    const boardLoadsBefore = calls.filter((c) => c === 'get /vacancies/v1').length;
     await u.click(within(d).getByRole('button', { name: /Confirm & save \(1\)/i }));
     await waitFor(() => expect(calls).toContain('form /documents/upload'));
     const i = (c: string) => calls.indexOf(c);
     expect(i('post /applications')).toBeGreaterThan(-1);
     expect(i('post /applications')).toBeLessThan(i('form /documents/upload'));
     expect(i('post /applications')).toBeLessThan(calls.findIndex((c) => c.startsWith('post /candidates/c-')));
-    // the link filled/conflict summary keeps the drawer open; the board still reloads behind it
-    await waitFor(() => expect(calls.filter((c) => c === 'get /vacancies/v1').length).toBeGreaterThan(boardLoadsBefore));
+    expect(d).toBeVisible();
   });
 });
