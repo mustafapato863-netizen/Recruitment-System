@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Briefcase, CircleCheck, Clock, FileSearch, Info, Play, Plus, Save, Target, Upload, X } from 'lucide-react';
+import { BadgeCheck, Briefcase, CalendarDays, ChevronDown, Circle, CircleCheck, ClipboardList, Clock, FileSearch, FileText, Info, MapPin, Play, Plus, RotateCcw, Save, Tags, Target, Upload, UsersRound, Wallet, X } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, InputV2, SelectV2, StatusChip, TextareaV2 } from '../../components/v2';
 import { getApi, postApi } from '../../api/client';
-import { parseJobDescriptionFile } from '../../utils/jdParser';
+import { hasRequirementText, parseJobDescriptionFile } from '../../utils/jdParser';
 import { domainError } from '../api/gates';
 import { RequisitionNationalities } from './RequisitionNationalities';
 import { jobReasons, OTHER_REASON } from '../api/jobs';
@@ -32,7 +33,7 @@ const formFromJson = (raw: string): ReqForm => {
     plannedOpenDate: text('plannedOpenDate'), targetStartDate: text('targetStartDate'),
     departmentId: text('departmentId'), gradeId: text('gradeId'), assignee: text('assignee'), notes: text('notes'),
     qualifications: text('qualifications'), jobSummary: text('jobSummary'), responsibilities: text('responsibilities'),
-    requiredSkills: list('requiredSkills'), requiredCertifications: list('requiredCertifications'), minExperience: text('minExperience'), jdLanguages: text('jdLanguages'),
+    requiredSkills: uniqueRequirements(list('requiredSkills')), requiredCertifications: uniqueRequirements(list('requiredCertifications')), minExperience: text('minExperience'), jdLanguages: text('jdLanguages'),
     openingType: text('openingType') || 'New position', replacedEmployeeName: text('replacedEmployeeName'), employmentType: text('employmentType'), reason: text('reason'), reasonNote: text('reasonNote'),
     nationalityPreference: list('nationalityPreference'),
     budgetStatus: text('budgetStatus') || 'Budgeted',
@@ -78,22 +79,38 @@ function PersonSelect({ people, value, onChange, error, disabled, label = 'Prima
 }
 
 function uniqueRequirements(values: string[]) {
-  const clean = values.map((value) => value.trim()).filter(Boolean);
+  const clean = values.map((value) => value.trim()).filter(hasRequirementText);
   return [...new Map(clean.map((name) => [name.toLowerCase(), name])).values()];
+}
+
+function RequisitionSection({ title, heading: Heading, tone, icon, children }: {
+  title: string; heading: 'h2' | 'h3'; tone: 'blue' | 'green' | 'amber' | 'neutral'; icon: ReactNode; children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section className="rf2-req__section" aria-labelledby={id} data-tone={tone}>
+      <header className="rf2-req__section-head">
+        <span className="rf2-req__section-icon" aria-hidden="true">{icon}</span>
+        <Heading className="rf2-req__extract-title" id={id}>{title}</Heading>
+      </header>
+      {children}
+    </section>
+  );
 }
 
 function RequirementTags({ type, values, onChange, disabled }: { type: 'skill' | 'certification'; values: string[]; onChange: (values: string[]) => void; disabled: boolean }) {
   const [entry, setEntry] = useState('');
+  const canAdd = hasRequirementText(entry) && values.length < 100;
   const add = () => {
-    const value = entry.trim();
-    if (!value || values.length >= 100) return;
-    onChange(uniqueRequirements([...values, value]));
+    if (!canAdd) return;
+    onChange(uniqueRequirements([...values, entry]));
     setEntry('');
   };
-  const label = type === 'skill' ? 'Required skills' : 'Required certifications and licences';
+  const skill = type === 'skill';
+  const label = skill ? 'Required skills' : 'Required certifications and licences';
   return (
-    <fieldset className="rf2-req__extract-skills-block">
-      <legend className="rf2-req__extract-skills-label">{label}</legend>
+    <fieldset className="rf2-req__extract-skills-block" data-tone={skill ? 'blue' : 'green'}>
+      <legend className="rf2-req__extract-skills-label"><span>{skill ? <Tags size={15} aria-hidden="true" /> : <BadgeCheck size={15} aria-hidden="true" />}{label}</span></legend>
       {values.length ? <ul className="rf2-req__extract-skills-list" aria-label={label}>
         {values.map((value) => (
           <li key={value} className="rf2-req__extract-chip">
@@ -106,7 +123,7 @@ function RequirementTags({ type, values, onChange, disabled }: { type: 'skill' |
         <input className="rf2-req__extract-add-input" aria-label={`Add ${type}`} placeholder={`Add ${type}…`} maxLength={120} value={entry} onChange={(event) => setEntry(event.target.value)} onKeyDown={(event) => {
           if (event.key === 'Enter') { event.preventDefault(); add(); }
         }} />
-        <ButtonV2 kind="secondary" size="sm" icon={<Plus size={14} />} disabled={!entry.trim() || values.length >= 100} onClick={add}>Add {type}</ButtonV2>
+        <ButtonV2 kind="secondary" size="sm" icon={<Plus size={14} />} disabled={!canAdd} onClick={add}>Add {type}</ButtonV2>
       </div> : null}
     </fieldset>
   );
@@ -124,8 +141,8 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     departmentId: req?.departmentId ?? '', gradeId: req?.gradeId ?? '', assignee: req?.assignedEmployeeId ?? req?.primaryRecruiter?.id ?? '', notes: req?.justification ?? '',
     qualifications: req?.qualifications ?? '',
     jobSummary: req?.jobSummary ?? '', responsibilities: req?.responsibilities ?? '',
-    requiredSkills: req?.jdCriteria?.mustHaveSkills?.map((item) => item.name) ?? [],
-    requiredCertifications: req?.jdCriteria?.requiredCertifications ?? [],
+    requiredSkills: uniqueRequirements(req?.jdCriteria?.mustHaveSkills?.map((item) => item.name) ?? []),
+    requiredCertifications: uniqueRequirements(req?.jdCriteria?.requiredCertifications ?? []),
     minExperience: req?.jdCriteria?.minExperienceYears != null ? String(req.jdCriteria.minExperienceYears) : '',
     jdLanguages: req?.jdCriteria?.languages?.map((item) => item.language).join(', ') ?? '',
     openingType: req?.openingType ?? 'New position', replacedEmployeeName: req?.replacedEmployeeName ?? req?.replacedEmployee?.name ?? '', employmentType: req?.employmentType ?? '',
@@ -468,14 +485,14 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
       : 'Status becomes Cancelled. Nothing is deleted.';
   const cancelHint = `${closeReasons ? 'From the Close reasons list. ' : ''}${cancelDetail}`;
   const checklist = [
-    Boolean(f.positionId),
-    Boolean(f.branchId),
-    Boolean(Number.isInteger(seats) && seats >= 1),
-    Boolean(f.dueDate),
-    Boolean(f.budgetMin.trim() && f.budgetMax.trim() && Number(f.budgetMin) > 0 && Number(f.budgetMax) >= Number(f.budgetMin)),
-    Boolean(f.assignee),
+    { label: 'Title selected', done: Boolean(f.positionId) },
+    { label: 'Site selected', done: Boolean(f.branchId) },
+    { label: 'Seats >= 1', done: Number.isInteger(seats) && seats >= 1 },
+    { label: 'Due date set', done: Boolean(f.dueDate) },
+    { label: 'Salary range', done: Boolean(f.budgetMin.trim() && f.budgetMax.trim() && Number(f.budgetMin) > 0 && Number(f.budgetMax) >= Number(f.budgetMin)) },
+    { label: 'Primary recruiter selected', done: Boolean(f.assignee) },
   ];
-  const doneCount = checklist.filter(Boolean).length;
+  const doneCount = checklist.filter((item) => item.done).length;
   // A Draft with a due date activates directly for managers with VACANCY_MANAGE; employees submit for manager approval.
   const draftActivate = editable && canActivate && canActivateDraft(req, meId, f.dueDate || null);
   const primary = canActOnPending
@@ -497,6 +514,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     <>
     <DrawerV2 open presentation={presentation} closeLabel={presentation === 'page' ? 'Back to requisitions' : undefined}
       onClose={requestClose} kicker={`Requisition${req ? ` · ${req.requestCode}` : ''} · ${STATUS_LABEL[status]}`} title={heading}
+      titleIcon={presentation === 'page' ? <ClipboardList /> : undefined}
       subtitle={presentation === 'page' ? (req ? title : 'Import a job description or enter the requirements yourself.') : undefined}
       primaryAction={primary} secondaryAction={secondary}>
       <div className={`rf2-drawer-form rf2-req${presentation === 'page' ? ' rf2-requisition-editor' : ''}`}>
@@ -513,21 +531,19 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
           <section className="rf2-req__progress" aria-label="Requisition progress">
             <details>
               <summary className="rf2-req__progress-head">
-                <span>Requisition checklist</span>
-                <StatusChip tone={doneCount === checklist.length ? 'success' : 'neutral'} label={`${doneCount} of ${checklist.length} requirements ready`} />
+                <span className="rf2-req__progress-title"><ClipboardList size={18} aria-hidden="true" /><span>Requisition checklist</span></span>
+                <StatusChip tone={doneCount === checklist.length ? 'success' : 'info'} label={`${doneCount} of ${checklist.length} requirements ready`} />
+                <ChevronDown className="rf2-req__progress-chevron" size={16} aria-hidden="true" />
               </summary>
               <ul>
-              <li data-state={f.positionId ? 'done' : 'needed'}>{f.positionId ? 'Done' : 'Needed'} — Title selected</li>
-              <li data-state={f.branchId ? 'done' : 'needed'}>{f.branchId ? 'Done' : 'Needed'} — Site selected</li>
-              <li data-state={Number.isInteger(seats) && seats >= 1 ? 'done' : 'needed'}>{Number.isInteger(seats) && seats >= 1 ? 'Done' : 'Needed'} — Seats {'>='} 1</li>
-              <li data-state={f.dueDate ? 'done' : 'needed'}>{f.dueDate ? 'Done' : 'Needed'} — Due date set</li>
-              <li data-state={f.budgetMin.trim() && f.budgetMax.trim() && Number(f.budgetMin) > 0 && Number(f.budgetMax) >= Number(f.budgetMin) ? 'done' : 'needed'}>
-                {f.budgetMin.trim() && f.budgetMax.trim() && Number(f.budgetMin) > 0 && Number(f.budgetMax) >= Number(f.budgetMin) ? 'Done' : 'Needed'} — Salary range
-              </li>
-              <li data-state={f.assignee ? 'done' : 'needed'}>{f.assignee ? 'Done' : 'Needed'} — Primary recruiter selected</li>
+                {checklist.map(({ label, done }) => <li key={label} data-state={done ? 'done' : 'needed'}>
+                  {done ? <CircleCheck size={14} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
+                  <span>{done ? 'Done' : 'Needed'} — {label}</span>
+                </li>)}
               </ul>
             </details>
-            {JSON.stringify(f) !== initial ? <ButtonV2 kind="tertiary" size="sm" onClick={() => { setF(formFromJson(initial)); setUploadedJdFile(null); setExtractedTitle(''); setExtractError(null); setReviewingJd(false); setErrs({}); }}>Reset form</ButtonV2> : null}
+            {JSON.stringify(f) !== initial ? <ButtonV2 kind="tertiary" size="sm" icon={<RotateCcw />} onClick={() => { setF(formFromJson(initial)); setUploadedJdFile(null); setExtractedTitle(''); setExtractError(null); setReviewingJd(false); setErrs({}); }}>Reset form</ButtonV2> : null}
+            <progress className="rf2-req__progress-meter" aria-label="Requisition requirements completed" max={checklist.length} value={doneCount} data-complete={doneCount === checklist.length ? 'true' : undefined} />
           </section>
         ) : null}
         <div className="rf2-requisition-editor__layout">
@@ -547,7 +563,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
                 {uploadedJdFile ? 'Change document' : 'Upload JD'}
               </ButtonV2>
             </div>
-            <div className={`rf2-req__dropzone${dragOver ? ' rf2-req__dropzone--active' : ''}`}
+            <div className={`rf2-req__dropzone${dragOver ? ' rf2-req__dropzone--active' : ''}`} data-ready={uploadedJdFile && !extracting ? 'true' : undefined}
               onDragOver={(event) => { event.preventDefault(); if (!extracting && !busy) setDragOver(true); }}
               onDragLeave={() => setDragOver(false)}
               onDrop={(event) => {
@@ -566,11 +582,14 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
         ) : null}
         {reviewingJd ? (
           <section className="rf2-req__review" aria-labelledby="req-jd-review">
-            <div>
-              <SectionHeading className="rf2-req__extract-title" id="req-jd-review">Job requirements</SectionHeading>
-              {editable ? <p className="rf2-jtable__sub">Review and edit these fields before saving. They carry over to the job when it’s activated.</p> : null}
-              {extractedTitle ? <p className="rf2-jtable__sub">Title in document <strong>{extractedTitle}</strong> · Confirm the title, site and department below.</p> : null}
+            <div className="rf2-req__extract-title-group">
+              <span className="rf2-req__section-icon" aria-hidden="true"><ClipboardList size={18} /></span>
+              <div>
+                <SectionHeading className="rf2-req__extract-title" id="req-jd-review">Job requirements</SectionHeading>
+                {editable ? <p className="rf2-jtable__sub">Review these fields before saving. They carry over to the job when it’s activated.</p> : null}
+              </div>
             </div>
+            {extractedTitle ? <p className="rf2-req__document-title"><Info size={16} aria-hidden="true" /><span>Title in document <strong>{extractedTitle}</strong>. Confirm it in Position &amp; site.</span></p> : null}
             <RequirementTags type="skill" values={f.requiredSkills} onChange={(values) => setF((previous) => ({ ...previous, requiredSkills: values }))} disabled={ro || !!busy} />
             <RequirementTags type="certification" values={f.requiredCertifications} onChange={(values) => setF((previous) => ({ ...previous, requiredCertifications: values }))} disabled={ro || !!busy} />
             <div className="rf2-req__review-row">
@@ -594,112 +613,116 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
             </div>
           </div>
         ) : null}
-        <SectionHeading className="rf2-req__section-title">Position &amp; Site Details</SectionHeading>
-        {ctx ? (
-          <SelectV2 label="Title" required value={f.positionId} onChange={(e) => set('positionId')(e.target.value)} error={errs.positionId} disabled={ro} hint="From the Titles list in Master data.">
-            <option value="">Choose a title</option>
-            {ctx.positions.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-          </SelectV2>
-        ) : <p className="rf2-inline-note"><Info aria-hidden="true" /> Titles and sites are not available to you (needs requisition create access). {req ? 'Showing the saved values.' : ''}</p>}
-        <div className="rf2-req__row">
+        <RequisitionSection title="Position & site" heading={SectionHeading} tone="blue" icon={<MapPin />}>
           {ctx ? (
-            <SelectV2 label="Site" required value={f.branchId} onChange={(e) => set('branchId')(e.target.value)} error={errs.branchId} disabled={ro}>
-              <option value="">Choose a site</option>
-              {ctx.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            <SelectV2 label="Title" required value={f.positionId} onChange={(e) => set('positionId')(e.target.value)} error={errs.positionId} disabled={ro} hint="From the Titles list in Master data.">
+              <option value="">Choose a title</option>
+              {ctx.positions.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
             </SelectV2>
-          ) : null}
-          {departments ? (
-            <SelectV2 label="Department" value={f.departmentId} onChange={(e) => set('departmentId')(e.target.value)} disabled={ro} error={errs.departmentId}>
-              <option value="">No department</option>
-              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          ) : <p className="rf2-inline-note"><Info aria-hidden="true" /> Titles and sites are not available to you (needs requisition create access). {req ? 'Showing the saved values.' : ''}</p>}
+          <div className="rf2-req__row">
+            {ctx ? (
+              <SelectV2 label="Site" required value={f.branchId} onChange={(e) => set('branchId')(e.target.value)} error={errs.branchId} disabled={ro}>
+                <option value="">Choose a site</option>
+                {ctx.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </SelectV2>
+            ) : null}
+            {departments ? (
+              <SelectV2 label="Department" value={f.departmentId} onChange={(e) => set('departmentId')(e.target.value)} disabled={ro} error={errs.departmentId}>
+                <option value="">No department</option>
+                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </SelectV2>
+            ) : req && deptOf(req, ctx) ? <p className="rf2-jtable__sub">Department: {deptOf(req, ctx)}</p> : null}
+          </div>
+        </RequisitionSection>
+        <RequisitionSection title="Headcount & timing" heading={SectionHeading} tone="amber" icon={<CalendarDays />}>
+          <div className="rf2-req__row">
+            <InputV2 label="Seats" required type="number" min={1} value={f.seats} onChange={(e) => set('seats')(e.target.value)} error={errs.seats} disabled={ro} />
+            <InputV2 label="Due date" required type="date" min={cairoToday()} value={f.dueDate} onChange={(e) => set('dueDate')(e.target.value)} error={errs.dueDate} disabled={ro}
+              hint={!f.dueDate && !ro ? 'Required before submitting or activating. Incomplete drafts can still be saved.' : undefined} id="req-due" />
+          </div>
+          <div className="rf2-req__row">
+            <SelectV2 label="Recruitment timing" value={f.recruitmentTiming} onChange={(e) => setF((x) => ({ ...x, recruitmentTiming: e.target.value as 'After Approval' | 'Deferred', plannedOpenDate: e.target.value === 'Deferred' ? x.plannedOpenDate : '' }))} disabled={ro}>
+              <option value="After Approval">Open after approval</option>
+              <option value="Deferred">Open on a planned date</option>
             </SelectV2>
-          ) : req && deptOf(req, ctx) ? <p className="rf2-jtable__sub">Department: {deptOf(req, ctx)}</p> : null}
-        </div>
-        <SectionHeading className="rf2-req__section-title">Headcount, Seats &amp; Timing</SectionHeading>
-        <div className="rf2-req__row">
-          <InputV2 label="Seats" required type="number" min={1} value={f.seats} onChange={(e) => set('seats')(e.target.value)} error={errs.seats} disabled={ro} />
-          <InputV2 label="Due date" required type="date" min={cairoToday()} value={f.dueDate} onChange={(e) => set('dueDate')(e.target.value)} error={errs.dueDate} disabled={ro}
-            hint={!f.dueDate && !ro ? 'Required before submitting or activating. Incomplete drafts can still be saved.' : undefined} id="req-due" />
-        </div>
-        <div className="rf2-req__row">
-          <SelectV2 label="Recruitment timing" value={f.recruitmentTiming} onChange={(e) => setF((x) => ({ ...x, recruitmentTiming: e.target.value as 'After Approval' | 'Deferred', plannedOpenDate: e.target.value === 'Deferred' ? x.plannedOpenDate : '' }))} disabled={ro}>
-            <option value="After Approval">Open immediately after approval</option>
-            <option value="Deferred">Deferred planned opening date</option>
-          </SelectV2>
-          {f.recruitmentTiming === 'Deferred' ? (
-            <InputV2 label="Planned opening date" required type="date" min={cairoToday()} value={f.plannedOpenDate} onChange={(e) => set('plannedOpenDate')(e.target.value)} error={errs.plannedOpenDate} disabled={ro} />
-          ) : (
-            <InputV2 label="Target start date (optional)" type="date" value={f.targetStartDate} onChange={(e) => set('targetStartDate')(e.target.value)} error={errs.targetStartDate} disabled={ro} />
-          )}
-        </div>
-        <span id="req-due-why" className="rf2-sr-only">Activation is disabled until a due date is set.</span>
-        {/* Opening type, optional replacement person name, employment type, reason, optional nationality preference. */}
-        <SectionHeading className="rf2-req__section-title">Opening type &amp; hiring details</SectionHeading>
-        <div className="rf2-req__row">
-          <SelectV2 label="Opening type" value={f.openingType} onChange={(e) => set('openingType')(e.target.value)} error={errs.openingType} disabled={ro}
-            hint="A replacement follows the same approval path and does not increase headcount.">
-            {OPENING_TYPES.map((t) => <option key={t} value={t}>{openingTypeLabel(t)}</option>)}
-          </SelectV2>
-          <SelectV2 label="Employment type" value={f.employmentType} onChange={(e) => set('employmentType')(e.target.value)} error={errs.employmentType} disabled={ro}>
-            <option value="">Choose a type</option>
-            {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-          </SelectV2>
-        </div>
-        <div className="rf2-req__row">
-          {openingReasons ? (
-            <SelectV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro}>
-              <option value="">Choose a reason</option>
-              {openingReasons.map((r) => <option key={r} value={r}>{r}</option>)}
+            {f.recruitmentTiming === 'Deferred' ? (
+              <InputV2 label="Planned opening date" required type="date" min={cairoToday()} value={f.plannedOpenDate} onChange={(e) => set('plannedOpenDate')(e.target.value)} error={errs.plannedOpenDate} disabled={ro} />
+            ) : (
+              <InputV2 label="Target start date (optional)" type="date" value={f.targetStartDate} onChange={(e) => set('targetStartDate')(e.target.value)} error={errs.targetStartDate} disabled={ro} />
+            )}
+          </div>
+          <span id="req-due-why" className="rf2-sr-only">Activation is disabled until a due date is set.</span>
+        </RequisitionSection>
+        <RequisitionSection title="Hiring details" heading={SectionHeading} tone="blue" icon={<UsersRound />}>
+          <div className="rf2-req__row">
+            <SelectV2 label="Opening type" value={f.openingType} onChange={(e) => set('openingType')(e.target.value)} error={errs.openingType} disabled={ro}
+              hint={f.openingType === 'Replacement' ? 'A replacement follows the same approval path and does not increase headcount.' : undefined}>
+              {OPENING_TYPES.map((t) => <option key={t} value={t}>{openingTypeLabel(t)}</option>)}
             </SelectV2>
-          ) : (
-            <InputV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro} hint="Reason list not available." />
-          )}
-          {f.openingType === 'Replacement' ? (
-            <InputV2
-              label="Replacement person name"
-              value={f.replacedEmployeeName}
-              onChange={(e) => set('replacedEmployeeName')(e.target.value)}
-              error={errs.replacedEmployeeName}
-              disabled={ro}
-              maxLength={160}
-              placeholder="Enter the name of the person being replaced"
-            />
-          ) : null}
-          {openingOther ? (
-            <InputV2 label="Reason note" value={f.reasonNote} onChange={(e) => set('reasonNote')(e.target.value)} error={errs.reasonNote} disabled={ro} hint="Required when the reason is “Other”." />
-          ) : null}
-        </div>
-        <RequisitionNationalities options={nationalities} selected={f.nationalityPreference} onToggle={toggleNationality} readOnly={ro} />
-        <SectionHeading className="rf2-req__section-title">Compensation (Salary Range)</SectionHeading>
-        <div className="rf2-req__row">
-          <SelectV2 label="Budget status" value={f.budgetStatus} onChange={(e) => set('budgetStatus')(e.target.value)} error={errs.budgetStatus} disabled={ro}
-            hint={f.budgetStatus === 'Unbudgeted' ? 'Unbudgeted roles route through executive offer approval.' : undefined}>
-            <option value="Budgeted">Budgeted</option>
-            <option value="Unbudgeted">Unbudgeted</option>
-          </SelectV2>
-        </div>
-        <div className="rf2-req__row">
-          <InputV2 label="Minimum salary" type="number" min={1} value={f.budgetMin} onChange={(e) => set('budgetMin')(e.target.value)} error={errs.budgetMin} disabled={ro}
-            hint={!ro ? 'Required on submission.' : undefined} />
-          <InputV2 label="Maximum salary" type="number" min={1} value={f.budgetMax} onChange={(e) => set('budgetMax')(e.target.value)} error={errs.budgetMax} disabled={ro}
-            hint={!ro ? 'Must be >= minimum salary.' : undefined} />
-        </div>
-        <div className="rf2-req__row">
-          <SelectV2 label="Currency" value={f.budgetCurrency} onChange={(e) => set('budgetCurrency')(e.target.value)} error={errs.budgetCurrency} disabled={ro}>
-            {SALARY_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </SelectV2>
-          <SelectV2 label="Salary period" value={f.budgetPeriod} onChange={(e) => set('budgetPeriod')(e.target.value)} error={errs.budgetPeriod} disabled={ro}>
-            {SALARY_PERIODS.map((p) => <option key={p} value={p}>{p}</option>)}
-          </SelectV2>
-        </div>
-        <PersonSelect people={people} value={f.assignee} onChange={set('assignee')} error={errs.assignee} disabled={!(editable || approved)}
-          hint={approved ? 'Activate job makes this person the owner.' : undefined} />
-        <SectionHeading className="rf2-req__section-title">Business justification</SectionHeading>
-        <TextareaV2 label="Notes / business justification" rows={3} value={f.notes} onChange={(e) => set('notes')(e.target.value)} disabled={ro} error={pending ? undefined : errs.notes} />
+            <SelectV2 label="Employment type" value={f.employmentType} onChange={(e) => set('employmentType')(e.target.value)} error={errs.employmentType} disabled={ro}>
+              <option value="">Choose a type</option>
+              {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+            </SelectV2>
+          </div>
+          <div className="rf2-req__row">
+            {openingReasons ? (
+              <SelectV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro}>
+                <option value="">Choose a reason</option>
+                {openingReasons.map((r) => <option key={r} value={r}>{r}</option>)}
+              </SelectV2>
+            ) : (
+              <InputV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro} hint="Reason list not available." />
+            )}
+            {f.openingType === 'Replacement' ? (
+              <InputV2
+                label="Replacement person name"
+                value={f.replacedEmployeeName}
+                onChange={(e) => set('replacedEmployeeName')(e.target.value)}
+                error={errs.replacedEmployeeName}
+                disabled={ro}
+                maxLength={160}
+                placeholder="Enter the name of the person being replaced"
+              />
+            ) : null}
+            {openingOther ? (
+              <InputV2 label="Reason note" value={f.reasonNote} onChange={(e) => set('reasonNote')(e.target.value)} error={errs.reasonNote} disabled={ro} hint="Required when the reason is “Other”." />
+            ) : null}
+          </div>
+          <RequisitionNationalities options={nationalities} selected={f.nationalityPreference} onToggle={toggleNationality} readOnly={ro} />
+          <PersonSelect people={people} value={f.assignee} onChange={set('assignee')} error={errs.assignee} disabled={!(editable || approved)}
+            hint={approved ? 'Activate job makes this person the owner.' : undefined} />
+        </RequisitionSection>
+        <RequisitionSection title="Compensation" heading={SectionHeading} tone="green" icon={<Wallet />}>
+          <div className="rf2-req__row">
+            <SelectV2 label="Budget status" value={f.budgetStatus} onChange={(e) => set('budgetStatus')(e.target.value)} error={errs.budgetStatus} disabled={ro}
+              hint={f.budgetStatus === 'Unbudgeted' ? 'Unbudgeted roles route through executive offer approval.' : undefined}>
+              <option value="Budgeted">Budgeted</option>
+              <option value="Unbudgeted">Unbudgeted</option>
+            </SelectV2>
+          </div>
+          <div className="rf2-req__row">
+            <InputV2 label="Minimum salary" type="number" min={1} value={f.budgetMin} onChange={(e) => set('budgetMin')(e.target.value)} error={errs.budgetMin} disabled={ro}
+              hint={!ro ? 'Required on submission.' : undefined} />
+            <InputV2 label="Maximum salary" type="number" min={1} value={f.budgetMax} onChange={(e) => set('budgetMax')(e.target.value)} error={errs.budgetMax} disabled={ro}
+              hint={!ro ? 'Must be >= minimum salary.' : undefined} />
+          </div>
+          <div className="rf2-req__row">
+            <SelectV2 label="Currency" value={f.budgetCurrency} onChange={(e) => set('budgetCurrency')(e.target.value)} error={errs.budgetCurrency} disabled={ro}>
+              {SALARY_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </SelectV2>
+            <SelectV2 label="Salary period" value={f.budgetPeriod} onChange={(e) => set('budgetPeriod')(e.target.value)} error={errs.budgetPeriod} disabled={ro}>
+              {SALARY_PERIODS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </SelectV2>
+          </div>
+        </RequisitionSection>
+        <RequisitionSection title="Business justification" heading={SectionHeading} tone="neutral" icon={<FileText />}>
+          <TextareaV2 label="Notes / business justification" rows={3} value={f.notes} onChange={(e) => set('notes')(e.target.value)} disabled={ro} error={pending ? undefined : errs.notes} />
+        </RequisitionSection>
         </div>
         </div>
         <section className="rf2-req__status" aria-labelledby="req-status-h">
-          <div className="rf2-row-between"><SectionHeading id="req-status-h" className="rf2-field__label">Status</SectionHeading><StatusChip tone={STATUS_TONE[status]} label={STATUS_LABEL[status]} /></div>
+          <div className="rf2-row-between"><div className="rf2-req__section-head"><span className="rf2-req__section-icon" aria-hidden="true"><Info /></span><SectionHeading id="req-status-h" className="rf2-req__extract-title">Status</SectionHeading></div><StatusChip tone={STATUS_TONE[status]} label={STATUS_LABEL[status]} /></div>
           <p className="rf2-jtable__sub">{
             changesRequested ? 'Changes were requested. Save the updates, then resubmit. Activation waits until the requisition is approved.'
             : pending ? (

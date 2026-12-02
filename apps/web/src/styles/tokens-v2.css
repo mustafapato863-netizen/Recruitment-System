@@ -56,7 +56,7 @@
   --rf2-info-tint: var(--color-info-soft);
   --rf2-neutral-tint: var(--color-surface-muted);
   --rf2-on-action: #ffffff;
-  --rf2-avatar-bg: var(--sgh-emerald, #00a859);
+  --rf2-avatar-bg: #047857;
   --rf2-danger-badge-bg: var(--rf2-danger);
   --rf2-warning-ink: #9a4a06;
   --rf2-btn-primary-hover: linear-gradient(180deg, #0d8bd1, #0069b4);
@@ -155,7 +155,6 @@ html.dark[data-ui='v2'] {
   --rf2-btn-primary-bg: linear-gradient(180deg, #1a97dc, #0079c0);
   --rf2-btn-primary-hover: linear-gradient(180deg, #38bdf8, #0084ce);
   --rf2-btn-primary-pressed: linear-gradient(180deg, #0084ce, #0069b4);
-  --rf2-avatar-bg: #059669;
   --rf2-danger-badge-bg: #be123c;
   --rf2-btn-danger-bg: #be123c;
   --rf2-btn-danger-hover: #9f1239;
@@ -219,6 +218,9 @@ html[data-reduced-motion='true'] {
   outline: var(--rf2-focus-width) solid var(--rf2-focus-color);
   outline-offset: var(--rf2-focus-offset);
 }
+
+/* Route headings receive focus for announcements without acting as controls. */
+[data-ui='v2'] :is(h1, h2, h3, h4, h5, h6)[tabindex='-1']:focus { outline: none; }
 
 /* Legacy utility buttons share the same accessible brand action colours. */
 [data-ui='v2'] .bg-blue-600 { background-color: var(--rf2-action); }

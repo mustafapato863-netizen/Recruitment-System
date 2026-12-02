@@ -1,4 +1,4 @@
-"""Read-only dual-mode route matrix for the RecruitFlow enhancement gate."""
+"""Read-only responsive route matrix for the RecruitFlow enhancement gate."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ API_URL = os.environ.get("RECRUITFLOW_API_URL", "http://localhost:3000/api/v1")
 ARTIFACT_DIR = Path(os.environ.get("RECRUITFLOW_BROWSER_ARTIFACTS", "tests/artifacts/dual-mode"))
 AXE_PATH = Path("apps/web/node_modules/axe-core/axe.min.js").resolve()
 VIEWPORTS = ((375, 812), (430, 900), (768, 900), (1024, 900), (1280, 900), (1440, 900))
-THEMES = ("light", "dark")
+THEMES = ("light",)
 STATIC_ROUTES = (
     "/", "/tasks", "/notifications", "/vacancy-requests", "/vacancy-requests/create",
     "/approval-inbox", "/vacancies", "/candidates", "/talent-pool", "/cv-intake",
@@ -151,6 +151,15 @@ def run() -> int:
 
         current_key = "login"
         login(page)
+        # The app enforces Light mode even for accounts with a stale Dark preference.
+        page.evaluate("""() => {
+            localStorage.setItem('recruitflow.theme', 'dark');
+            localStorage.setItem('rf-theme', 'dark');
+        }""")
+        page.reload(wait_until="domcontentloaded")
+        page.locator("h1").first.wait_for(state="visible", timeout=15_000)
+        page.wait_for_function("""() => document.documentElement.dataset.theme === 'light'
+            && localStorage.getItem('recruitflow.theme') === 'light'""", timeout=5_000)
         dynamic_routes = tuple(filter(None, (
             first_record_path(page, "/vacancy-requests?page=1&pageSize=1", "/vacancy-requests"),
             first_record_path(page, "/vacancies?page=1&pageSize=1", "/vacancies"),

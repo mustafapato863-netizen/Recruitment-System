@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { parseJobDescriptionText } from '../jdParser';
 
 describe('jdParser', () => {
+  it('skips empty requirement markers and retains named skills and certifications', () => {
+    const result = parseJobDescriptionText("Job Title: ICU Nurse\nSkills:\n: -; Critical Care\nCertifications:\n: -; N/A; Not applicable; BLS\nQualifications: Bachelor's degree\nLanguages: English");
+
+    expect(result.requiredSkills).toEqual(['Critical Care']);
+    expect(result.requiredCertifications).toEqual(['BLS']);
+    expect(result.qualifications).toBe("Bachelor's degree");
+  });
   const sampleSghJdText = `
 Job Specifications
 Communication

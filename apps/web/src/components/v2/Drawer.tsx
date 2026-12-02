@@ -15,6 +15,7 @@ export interface DrawerV2Props {
   onClose: () => void;
   kicker?: string;
   title: string;
+  titleIcon?: React.ReactNode;
   subtitle?: React.ReactNode;
   children?: React.ReactNode;
   /** The ONE primary action (a ButtonV2 kind="primary"). */
@@ -44,7 +45,7 @@ export interface DrawerV2Props {
  * No dependency: the repo only has Radix alert-dialog, not Dialog.
  */
 export function DrawerV2({
-  open, onClose, kicker, title, subtitle, children, primaryAction, secondaryAction,
+  open, onClose, kicker, title, titleIcon, subtitle, children, primaryAction, secondaryAction,
   status = 'ready', errorMessage, onRetry, confirmClose, dirty = false, discardTitle, discardBody, initialFocusRef, presentation = 'drawer', closeLabel = presentation === 'page' ? 'Back' : 'Close',
 }: DrawerV2Props) {
   const panelRef = React.useRef<HTMLDivElement>(null);
@@ -137,7 +138,9 @@ export function DrawerV2({
         <header className="rf2-drawer__header" role="presentation">
           <div className="rf2-drawer__heading">
             {kicker ? <p className="rf2-drawer__kicker">{kicker}</p> : null}
-            <Heading ref={titleRef} id={titleId} tabIndex={page ? -1 : undefined} className="rf2-drawer__title">{title}</Heading>
+            <Heading ref={titleRef} id={titleId} tabIndex={page ? -1 : undefined} className={titleIcon ? 'rf2-drawer__title rf2-drawer__title--icon' : 'rf2-drawer__title'}>
+              {titleIcon ? <><span className="rf2-drawer__title-icon" aria-hidden="true">{titleIcon}</span><span>{title}</span></> : title}
+            </Heading>
             {subtitle ? <p id={descId} className="rf2-drawer__subtitle">{subtitle}</p> : null}
           </div>
           {!page ? <button ref={closeRef} type="button" className="rf2-drawer__close" aria-label={closeLabel} onClick={requestClose}>
