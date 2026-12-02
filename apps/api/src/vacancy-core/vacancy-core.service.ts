@@ -48,6 +48,7 @@ import { exportFailed } from '../common/errors/api-error';
 import { AccessControlService } from '../access-control/access-control.service';
 import { buildCancellationImpact, capacityReductionImpact, type CancellationImpact } from './commitment-impact';
 import {
+  ACCEPTING_JOB_STATUSES,
   CLOSED_APPLICATION_STAGES,
   REQUISITION_CANCELLED_REASON,
   assertEligibleAssignee,
@@ -170,6 +171,41 @@ export class VacancyCoreService {
     entityId?: string;
   }): Promise<void> {
     return this.notifications.create(input);
+  }
+
+  private async notifyVacancyOpening(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    vacancyId: string,
+    reopened = false,
+    assigneeId?: string,
+  ): Promise<void> {
+    const job = await tx.vacancy.findFirstOrThrow({
+      where: { id: vacancyId, organizationId },
+      select: {
+        vacancyCode: true,
+        position: { select: { title: true } },
+        primaryRecruiterId: true,
+        assignments: { where: { isActive: true, assignmentKind: 'PRIMARY' }, select: { userId: true } },
+        vacancyRequest: { select: { assignedEmployeeId: true } },
+      },
+    });
+    const fallbackOwner = job.primaryRecruiterId ?? job.vacancyRequest.assignedEmployeeId;
+    const recipients = assigneeId ? [assigneeId]
+      : job.assignments.length ? job.assignments.map((assignment) => assignment.userId)
+        : fallbackOwner ? [fallbackOwner] : [];
+
+    for (const recipientUserId of new Set(recipients)) {
+      await this.notifications.create({
+        organizationId,
+        recipientUserId,
+        type: reopened ? 'VacancyReopened' : 'VacancyOpened',
+        title: reopened ? 'Assigned job reopened' : 'New job assigned to you',
+        message: `${job.position.title} (${job.vacancyCode}) is open and accepting candidates.`,
+        entityType: 'Vacancy',
+        entityId: vacancyId,
+      }, tx);
+    }
   }
 
   private async findActiveRoleUserIds(organizationId: string, roleCode: string): Promise<string[]> {
@@ -525,9 +561,7 @@ export class VacancyCoreService {
           : null;
       const nextAction = newApplicants > 0
         ? { code: 'review-applicants', label: 'Review applicants', enabled: true, targetStage: 'Screening' as const, requiresReason: false }
-        : vacancy.status === 'On Hold'
-          ? { code: 'reopen-job', label: 'Reopen job', enabled: true, requiresReason: true }
-          : { code: 'open-job', label: 'Open job', enabled: true, requiresReason: false };
+        : { code: 'open-job', label: 'View job', enabled: true, requiresReason: false };
       const latestApplication = vacancy.applications.reduce<Date | null>(
         (latest, app) => !latest || app.updatedAt > latest ? app.updatedAt : latest,
         null,
@@ -972,17 +1006,23 @@ export class VacancyCoreService {
     actorUserId: string,
     reason?: string | null,
     note?: string | null,
+    actorRoleCodes: string[] = [],
   ): Promise<VacancyRequestActionResult & { rejectedApplications?: number; closedJob?: boolean }> {
     const request = await this.requireRequest(id, organizationId);
     if (request.status === 'Cancelled') return { request, idempotent: true };
     if (request.status === 'Rejected') {
       throw new ConflictException(`Request ${request.requestCode} cannot be cancelled from ${request.status}.`);
     }
+    const jobPreview = await this.prisma.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
+    const isAdministrator = actorRoleCodes.includes('ADMINISTRATOR');
+    if (jobPreview && jobPreview.status !== 'Closed' && !isAdministrator) {
+      await assertJobOwnerOrManager(this.prisma, organizationId, jobPreview.id, actorUserId, actorRoleCodes);
+    }
     // B2F-9: every cancel needs a reason from the close-reason list ("Other" + note). B2F-6: an active
     // requisition's job is closed with that same reason; its live files are rejected 'Requisition cancelled'.
     if (!reason?.trim()) throw new BadRequestException({ code: 'REASON_REQUIRED', field: 'reason', message: 'A close reason is required to cancel a requisition.' });
     const cancelReason = await resolveJobStatusReason(this.prisma, organizationId, 'close-reasons', reason, note);
-    const jobPreview = await this.prisma.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
+
     if (jobPreview && jobPreview.status !== 'Closed') {
       const impact = await this.cancellationImpact(organizationId, jobPreview.id);
       if (!impact.canClose) {
@@ -1001,6 +1041,10 @@ export class VacancyCoreService {
       // Re-read under the transaction so a concurrent cancel is a no-op.
       const current = await tx.vacancyRequest.findUniqueOrThrow({ where: { id }, select: { status: true, approvalRevision: true } });
       if (current.status === 'Cancelled') return { idempotent: true, rejected: 0, closed: false };
+      const job = await tx.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
+      if (job && job.status !== 'Closed' && !isAdministrator) {
+        await assertJobOwnerOrManager(tx, organizationId, job.id, actorUserId, actorRoleCodes);
+      }
       const now = new Date();
       await tx.vacancyRequestApproval.updateMany({
         where: { vacancyRequestId: id, revision: current.approvalRevision, status: 'Pending' },
@@ -1010,7 +1054,6 @@ export class VacancyCoreService {
         where: { id },
         data: { status: 'Cancelled', cancelledAt: now, cancelReason },
       });
-      const job = await tx.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
       let rejected = 0;
       let closed = false;
       if (job && job.status !== 'Closed') {
@@ -1210,6 +1253,7 @@ export class VacancyCoreService {
         where: { id: request.id },
         data: { status: 'Converted to Vacancy', activatedAt: now, assignedEmployeeId: assigneeId },
       });
+      if (!deferred) await this.notifyVacancyOpening(tx, organizationId, jobId, false, assigneeId);
       return jobId;
     });
 
@@ -1422,7 +1466,7 @@ export class VacancyCoreService {
 
   /**
    * B3: job status changes go through the transition table. Hold, reopen and
-   * close are owner/manager actions with a required reason and a history row.
+   * close are manager actions with a required reason and a history row.
    */
   async updateVacancyStatus(
     id: string,
@@ -1487,8 +1531,8 @@ export class VacancyCoreService {
     // B2F-4: the audited admin override (POST /admin/overrides) skips the owner check; nothing else does.
     const override = Boolean(opts.adminOverride && user?.roleCodes?.includes('ADMINISTRATOR'));
     await this.assertJobExists(organizationId, id);
-    if (!user) throw new ForbiddenException('Only the job owner or their manager can change job status.');
-    if (!override) await assertJobOwnerOrManager(this.prisma, organizationId, id, user.userId);
+    if (!user) throw new ForbiddenException('Only the manager responsible for this job can change its status.');
+    if (!override) await assertJobOwnerOrManager(this.prisma, organizationId, id, user.userId, user.roleCodes ?? []);
     let text = requireReason(reason, `${action} this job`);
     await this.prisma.$transaction(async (tx) => {
       const job = await tx.vacancy.findFirst({
@@ -1496,7 +1540,7 @@ export class VacancyCoreService {
         select: { id: true, status: true, joinedHeadcount: true, approvedHeadcount: true },
       });
       if (!job) throw new NotFoundException(`Vacancy ${id} was not found.`);
-      if (!override) await assertJobOwnerOrManager(tx, organizationId, id, user.userId);
+      if (!override) await assertJobOwnerOrManager(tx, organizationId, id, user.userId, user.roleCodes ?? []);
       // The pipeline shortcut supplies a server-owned audit reason. Formal hold and close use the configured lists.
       if ((action === 'hold' && !opts.quickPause) || action === 'close') {
         text = await resolveJobStatusReason(tx, organizationId, action === 'hold' ? 'hold-reasons' : 'close-reasons', text, opts.note);
@@ -1506,6 +1550,9 @@ export class VacancyCoreService {
         throw new ConflictException({ code: 'ILLEGAL_JOB_TRANSITION', message: `Job is already ${to}.` });
       }
       await writeJobStatus(tx, job, to, text, user.userId, action === 'hold' ? { holdUntil: opts.holdUntil ?? null } : { holdUntil: null }, action === 'hold' ? opts.holdUntil ?? null : null);
+      if (action === 'reopen' && ACCEPTING_JOB_STATUSES.includes(to)) {
+        await this.notifyVacancyOpening(tx, organizationId, id, true);
+      }
       if (override) {
         await tx.auditLog.create({ data: {
           organizationId, actorUserId: user.userId, action: 'ADMIN_OVERRIDE', entityType: 'Vacancy', entityId: id, result: 'Success', reason: text,
@@ -1778,14 +1825,13 @@ export class VacancyCoreService {
     user?: AuthUser,
     body: { reason?: string | null; note?: string | null } = {},
   ): Promise<{ id: string; deactivated: true; status: 'Closed' }> {
-    // B2R-3: 404 when the job isn't in the org; then the owner or the owner's manager (whole chain) only,
-    // everyone else 403 JOB_NOT_OWNED (VACANCY_MANAGE alone is not enough).
+    // Deactivation follows the same manager scope as a close from the job board.
     await this.assertJobExists(organizationId, id);
     // B2R-2: an Administrator's DELETE is the audited override: a close reason from master data
     // ("Other" + note) is required and an ADMIN_OVERRIDE audit row is written with the close.
     const adminOverride = Boolean(user?.roleCodes?.includes('ADMINISTRATOR'));
-    if (!adminOverride && user) await assertJobOwnerOrManager(this.prisma, organizationId, id, user.userId);
-    // Every DELETE (owner, manager, admin) needs a close reason from master data ("Other" + note),
+    if (!adminOverride && user) await assertJobOwnerOrManager(this.prisma, organizationId, id, user.userId, user.roleCodes ?? []);
+    // Every DELETE needs a close reason from master data ("Other" + note),
     // checked after authorization like close. It goes to status history and the audit entry.
     const raw = body.reason?.trim() ?? '';
     if (!raw) throw new BadRequestException({ code: 'REASON_REQUIRED', field: 'reason', message: 'A close reason is required to deactivate a job.' });
@@ -1811,6 +1857,7 @@ export class VacancyCoreService {
 
     if (vacancy.status !== 'Closed') {
       await this.prisma.$transaction(async (transaction) => {
+        if (!adminOverride && user) await assertJobOwnerOrManager(transaction, organizationId, id, user.userId, user.roleCodes ?? []);
         await writeJobStatus(transaction, vacancy, 'Closed', closeReason, user?.userId ?? null, { holdUntil: null });
         await transaction.auditLog.create({ data: {
           action: adminOverride ? 'ADMIN_OVERRIDE' : 'VACANCY_CLOSE', actorUserId: user?.userId ?? null, organizationId, entityType: 'Vacancy', entityId: id, result: 'Success', reason: closeReason,

@@ -390,19 +390,20 @@ export async function fetchAssignable(): Promise<AssignablePerson[]> {
   const res = await getApi<AssignablePerson[] | { data: AssignablePerson[] }>('/users/assignable');
   return Array.isArray(res) ? res : res?.data ?? [];
 }
-/**
- * = assertJobOwnerOrManager (#23 @5aef66c): hold, reopen, close and delete are for the job's owner (active PRIMARY
- * assignee) or that owner's line manager only; anyone else gets 403 JOB_NOT_OWNED, so the actions are hidden.
- * Administrators never change a job status (ADMIN_CANNOT_CHANGE_JOB_STATUS).
- */
-export function canChangeJobStatus(job: JobDetail, me: { id: string; isAdmin?: boolean } | null | undefined, reports: readonly AssignablePerson[] | null): boolean {
-  if (!me || me.isAdmin) return false;
+/** Status controls follow the manager scope enforced by the API. */
+export function canChangeJobStatus(job: JobDetail, me: { id: string; isManager: boolean } | null, reports: readonly AssignablePerson[] | null): boolean {
+  if (!me?.isManager) return false;
   const owner = jobOwner(job);
   if (!owner) return false;
   if (owner.id === me.id) return true;
-  return (reports ?? []).some((p) => p.id === owner.id && p.managerId === me.id);
+  let reportId: string | null | undefined = owner.id;
+  for (let hop = 0; hop < 4 && reportId; hop += 1) {
+    reportId = reports?.find((person) => person.id === reportId)?.managerId;
+    if (reportId === me.id) return true;
+  }
+  return false;
 }
-export const JOB_NOT_OWNED_TEXT = 'Only the job owner or their manager can hold, reopen, close or delete this job.';
+export const JOB_NOT_OWNED_TEXT = 'Only the manager responsible for this job can change its status.';
 /** #23 NEW-3: an Admin's hold/reopen/close answers 403 ADMIN_CANNOT_CHANGE_JOB_STATUS; Admins use the logged override (B9). */
 export const ADMIN_STATUS_TEXT = 'An administrator can’t hold, reopen or close a job here. Use Admin override (Reports → Open jobs) instead; it is logged.';
 

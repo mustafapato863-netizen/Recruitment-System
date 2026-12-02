@@ -627,6 +627,8 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
 
   const data = state.kind === 'ready' ? state.result.data : null;
   const f = makeFormat(data?.timezone || 'Africa/Cairo');
+  const openJobs = data?.targets ?? [];
+  const openJob = openJobs.length === 1 ? openJobs[0] : undefined;
   const noWork = Boolean(data && (data.empty || data.overdue.length + data.dueToday.length + data.waitingOnOthers.length === 0));
   const tabs: TabV2Item[] = [
     { key: 'actions', label: 'Next actions', icon: <ListChecks />, controls: tab === 'actions' ? panelId('actions') : undefined },
@@ -644,7 +646,7 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
         actions={data ? (
           <div className="rf2-mywork__day">
             <div className="rf2-mywork__head-actions">
-              {!noWork && tab === 'actions' ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to="/vacancies"><span>View open jobs</span></Link> : null}
+              {!noWork && openJobs.length < 2 && tab === 'actions' ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to="/vacancies"><span>View open jobs</span></Link> : null}
               <div className="rf2-mywork__quiet-day" role="group" aria-label="Day">
                 <ButtonV2 kind="secondary" size="sm" selected={day === 'today'} aria-label="Show today" onClick={() => setDay('today')}>Today</ButtonV2>
                 <ButtonV2 kind="secondary" size="sm" selected={day === 'tomorrow'} aria-label="Show tomorrow" onClick={() => setDay('tomorrow')}>Tomorrow</ButtonV2>
@@ -690,7 +692,24 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
             {tab === 'actions' ? (
               <div className="rf2-mywork__workspace">
                 <div className="rf2-mywork__main-col">
-                  {noWork ? <EmptyStateV2 icon={<Check />} title={(data.emptyMessage ?? 'No open work assigned to you.').replace(/\.$/, '')} body="Your next actions appear here when a file on your jobs needs you." action={<Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to="/vacancies">View open jobs</Link>} /> : <NextActions data={data} day={day} filter={filter} onFilter={setFilter} f={f} ctx={hrefCtx} onReload={() => setAttempt((value) => value + 1)} />}
+                  {openJobs.length > 0 ? (
+                    <section className="rf2-mywork__open-jobs" aria-label="Open jobs assigned to you">
+                      <span className="rf2-mywork__open-jobs-icon" aria-hidden="true"><BriefcaseBusiness /></span>
+                      <div>
+                        <h2>{openJob ? '1 open job assigned to you' : `${openJobs.length} open jobs assigned to you`}</h2>
+                        <p>{openJob ? `${openJob.title} · ${openJob.vacancyCode}` : 'Review your open jobs and start adding candidates.'}</p>
+                      </div>
+                      <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={openJob ? `/vacancies/${encodeURIComponent(openJob.vacancyId)}` : '/vacancies'}>
+                        {openJob ? 'Open pipeline' : 'View open jobs'} <ChevronRight aria-hidden="true" />
+                      </Link>
+                    </section>
+                  ) : null}
+                  {noWork ? <EmptyStateV2
+                    icon={<Check />}
+                    title={openJobs.length ? 'No actions due' : (data.emptyMessage ?? 'No open work assigned to you.').replace(/\.$/, '')}
+                    body="Your next actions appear here when a file on your jobs needs you."
+                    action={openJobs.length ? undefined : <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to="/vacancies">View open jobs</Link>}
+                  /> : <NextActions data={data} day={day} filter={filter} onFilter={setFilter} f={f} ctx={hrefCtx} onReload={() => setAttempt((value) => value + 1)} />}
                 </div>
                 <WorkspaceSidebar rows={data.upcomingInterviews} f={f} ctx={hrefCtx} onViewAll={() => setTab('interviews')} onReload={() => setAttempt((value) => value + 1)} refreshKey={attempt} timezone={data.timezone || 'Africa/Cairo'} />
               </div>

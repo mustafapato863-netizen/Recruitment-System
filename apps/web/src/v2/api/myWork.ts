@@ -299,6 +299,7 @@ export function entityHref(entity: WorkItem['entity']): string | null {
 
 /** Where an enabled action goes. Most open the entity; move-to-offer opens the application. */
 export function actionHref(item: WorkItem, action: MyWorkAction): string | null {
+  if (action.key === 'hold-job') return null;
   if (action.key === 'move-to-offer' && item.applicationId) return `/applications/${encodeURIComponent(item.applicationId)}`;
   if (action.key === 'review-applicants' && item.entity.type === 'job') return `/vacancies/${encodeURIComponent(item.entity.id)}`;
   return entityHref(item.entity);

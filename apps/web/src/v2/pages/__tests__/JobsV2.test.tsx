@@ -6,10 +6,12 @@ import { ApiError } from '../../../api/client';
 import { axeViolations } from '../../../components/v2/__tests__/axe';
 import * as fx from '../../api/__fixtures__/jobs';
 
+const who = vi.hoisted(() => ({ seat: 'manager' }));
 const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn(), patchApi: vi.fn(), postFormDataApi: vi.fn() }));
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
-vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: fx.ME, displayName: 'Mariam Farag' } }) }));
+vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: fx.ME, displayName: 'Mariam Farag', seat: who.seat } }) }));
 import { OpenJobsV2 } from '../OpenJobsV2';
+import { ImportCvsDrawer } from '../../drawers/ImportCvsDrawer';
 import { JobPipelineV2 } from '../JobPipelineV2';
 import { readPipelineSourceSet } from '../../api/jobs';
 
@@ -29,15 +31,32 @@ const renderAt = (path: string) => {
   return render(<MemoryRouter initialEntries={[path]}><Routes>
     <Route path="/vacancies" element={<><OpenJobsV2 /><Loc /></>} />
     <Route path="/vacancies/:id" element={<><JobPipelineV2 /><Loc /></>} />
+    <Route path="/legacy-import" element={<ImportCvsDrawer job={{ ...fx.jobDetail(), status: 'Open', assignments: [] }} onClose={vi.fn()} onDone={vi.fn()} />} />
+    <Route path="/vacancies/:id/upload-cv" element={<Loc />} />
     <Route path="/applications/:id" element={<><p>E13 file</p><Loc /></>} />
   </Routes></MemoryRouter>);
 };
 const PAY = /42000|42,000|99000|30000|EGP|AED|salary|budget|compensation/i;
 
-beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); serve(); });
+beforeEach(() => { who.seat = 'manager'; Object.values(api).forEach((f) => f.mockReset()); serve(); });
 afterEach(() => document.documentElement.removeAttribute('data-ui'));
 
 describe('Open jobs desk', () => {
+  it('hides pause and resume in the employee workspace even for owned jobs', async () => {
+    who.seat = 'employee';
+    const { unmount } = renderAt('/vacancies');
+    expect((await screen.findAllByRole('link', { name: /^Open pipeline/ })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Pause job' })).not.toBeInTheDocument();
+    unmount();
+    renderAt('/vacancies?status=hold&view=list');
+    expect((await screen.findAllByText('On hold')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Resume job' })).not.toBeInTheDocument();
+  });
+  it('redirects a saved import-drawer link to guided upload', async () => {
+    renderAt('/vacancies/v1?drawer=import');
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/vacancies/v1/upload-cv'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
   it('counts my open jobs separately and keeps zero instead of a demo fallback', async () => {
     const { unmount } = renderAt('/vacancies');
     const overview = await screen.findByLabelText('Jobs overview');
@@ -667,7 +686,7 @@ describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
       if (p === '/candidates') return { id: 'c-new' };
       return { id: 'app-new' };
     });
-    const { baseElement } = renderAt('/vacancies/v1?drawer=import');
+    const { baseElement } = renderAt('/legacy-import');
     const d = await screen.findByRole('dialog', { name: 'CV Intake & First Decision' });
     expect(within(d).getByRole('button', { name: 'Confirm & save (0)' })).toBeDisabled();
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [pdf('rania-kamel-cv.pdf'), pdf('nourhan-sami-2026.pdf'), new File(['x'], 'all.zip')]);
@@ -702,7 +721,7 @@ describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
       return { id: 'app-new' };
     });
     api.patchApi.mockResolvedValue({});
-    renderAt('/vacancies/v1?drawer=import');
+    renderAt('/legacy-import');
     const d = await screen.findByRole('dialog');
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [pdf('nourhan-sami.pdf')]);
     await waitFor(() => expect(within(d).getByLabelText(/^Candidate source/i)).toBeInTheDocument());
@@ -727,7 +746,7 @@ describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
       if (p === '/candidates/duplicate-check') return fx.dup;
       throw new ApiError(409, 'Candidate Nourhan Sami has already applied to vacancy VAC-2026-0041.', undefined, { code: 'CONFLICT' });
     });
-    renderAt('/vacancies/v1?drawer=import');
+    renderAt('/legacy-import');
     const d = await screen.findByRole('dialog');
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [pdf('scan_0042.pdf'), pdf('nourhan-sami.pdf')]);
     const list = within(d).getByRole('list', { name: 'CVs' });
@@ -754,7 +773,7 @@ describe('E11 Import CVs (resume parse + B6 duplicate check)', () => {
       if (p === '/applications') return { id: 'app-new' };
       return { id: 'x' };
     });
-    renderAt('/vacancies/v1?drawer=import');
+    renderAt('/legacy-import');
     const d = await screen.findByRole('dialog', { name: 'CV Intake & First Decision' });
     await u.upload(within(d).getByLabelText(/Drop CVs or/), [pdf('rania-kamel-cv.pdf')]);
     await waitFor(() => expect(within(d).getByLabelText(/^Candidate source/i)).toBeInTheDocument());

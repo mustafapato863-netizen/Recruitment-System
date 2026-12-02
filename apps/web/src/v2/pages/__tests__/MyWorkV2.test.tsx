@@ -71,7 +71,7 @@ describe('My Work desk', () => {
 
     const today = within(rowsIn('dueToday')[0]!);
     expect(today.getByRole('link', { name: 'Review applicants: HRIS Developer (VAC-1)' })).toHaveClass('rf2-btn--primary');
-    expect(today.getByRole('link', { name: 'Put on hold: HRIS Developer (VAC-1)' })).toHaveClass('rf2-btn--tertiary');
+    expect(today.queryByRole('link', { name: 'Put on hold: HRIS Developer (VAC-1)' })).not.toBeInTheDocument();
 
     const waiting = within(rowsIn('waitingOnOthers')[0]!);
     expect(waiting.getByText('Salma Farouk — offer waiting on Karim Hassan')).toBeInTheDocument();
@@ -183,7 +183,7 @@ describe('My Work (E02) from the #9 contract', () => {
     expect(disabled).toBeDisabled();
     expect(disabled).toHaveAccessibleDescription('Interview has not ended');
     expect(disabled).toHaveAttribute('title', 'Interview has not ended');
-    expect(today.getByRole('link', { name: 'Put on hold: HRIS Developer (VAC-1)' })).toHaveClass('rf2-btn--tertiary');
+    expect(today.queryByRole('link', { name: 'Put on hold: HRIS Developer (VAC-1)' })).not.toBeInTheDocument();
     expect(document.querySelectorAll('.rf2-btn--primary')).toHaveLength(3);
     expect(today.getByRole('link', { name: /^Review applicants/ })).toHaveClass('rf2-btn--primary');
     expect(todayRows).toHaveLength(2);
@@ -275,14 +275,19 @@ describe('Empty (E03), loading, error, forbidden', () => {
     expect(screen.getByRole('link', { name: 'View open jobs' })).toHaveAttribute('href', '/vacancies');
     expect(screen.queryByRole('list', { name: 'Next actions' })).not.toBeInTheDocument();
   });
-  it('shows the empty queue and jobs link without job cards when only hiring targets exist', async () => {
+  it('links directly to an assigned open job even with no actions due', async () => {
     renderPage(ok('targets-only'));
-    expect(await screen.findByRole('heading', { name: 'No open work assigned to you' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Job: HRIS Developer' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View open jobs' })).toHaveAttribute('href', '/vacancies');
-    expect(screen.getByText('Welcome back, Mariam.')).toBeInTheDocument();
-    expect(screen.queryByText('Open files on your jobs that need you appear here.')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No actions due' })).toBeInTheDocument();
+    const alert = screen.getByRole('region', { name: 'Open jobs assigned to you' });
+    expect(within(alert).getByRole('heading')).toHaveTextContent('1 open job assigned to you');
+    expect(within(alert).getByRole('link', { name: 'Open pipeline' })).toHaveAttribute('href', '/vacancies/j1');
     expect(screen.queryByRole('list', { name: 'Next actions' })).not.toBeInTheDocument();
+  });
+  it('links to the open jobs list when several jobs are assigned', async () => {
+    renderPage(ok('multi-target'));
+    const alert = await screen.findByRole('region', { name: 'Open jobs assigned to you' });
+    expect(within(alert).getByRole('heading')).toHaveTextContent(/^[2-9] open jobs assigned to you$/);
+    expect(within(alert).getByRole('link', { name: 'View open jobs' })).toHaveAttribute('href', '/vacancies');
   });
   it('loading skeleton', () => {
     renderPage(() => new Promise(() => {}));
@@ -318,7 +323,7 @@ describe('focused daily queue', () => {
     expect(screen.getByRole('button', { name: 'All tasks' })).toBeInTheDocument();
     expect(screen.queryByTestId('open-jobs-count')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View open jobs' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^Open pipeline/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open pipeline' })).toHaveAttribute('href', '/vacancies/j1');
   });
 
   it('groups overdue, today, and waiting rows, and marks only the first action in each bucket', async () => {
@@ -403,6 +408,8 @@ describe('keyboard + a11y', () => {
     expect(screen.getByRole('tab', { name: 'Next actions' })).toHaveFocus();
     await u.tab();
     expect(screen.queryByRole('link', { name: /My result/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open pipeline' })).toHaveFocus();
+    await u.tab();
     expect(screen.getByRole('button', { name: '1 Overdue' })).toHaveFocus();
     await u.tab();
     await u.tab();

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePageReturn, withReturnTo } from '../returnTarget';
-import { ApiError, getApi } from '../../api/client';
+import { ApiError } from '../../api/client';
 import {
   ArrowRight,
   Briefcase,
@@ -49,8 +49,7 @@ import {
 } from '../api/cvImport';
 import { needsReasonNote, OTHER_NOTE_MIN, rejectionReasons } from '../api/applicationFile';
 import { SYSTEM_REJECTION_REASONS } from '../api/gates';
-import { ACCEPTING_JOB_STATUSES, errorMessage, fetchOpenJobs, jobTitle, type JobDetail, type MyJobRow, type OtherJobRow } from '../api/jobs';
-import { stripPay } from '../api/paySafety';
+import { errorMessage, jobTitle, type JobDetail } from '../api/jobs';
 import { formatSkillLabel, parseSkillInput } from './skillFormat';
 import './cv-intake-drawer.css';
 
@@ -72,7 +71,6 @@ interface Row {
   dup?: DuplicateCheckResult | null;
   batchDuplicate?: boolean;
   decision?: ImportDecision;
-  targetVacancyId?: string;
   source?: string;
   referrerName?: string;
   decisionChoice?: DecisionChoice;
@@ -158,7 +156,7 @@ function rowBlockingReason(row: Row, effectiveVacancyId: string | null): string 
 
 /**
  * Full-page & drawer-compatible 4-step CV Intake & First Decision workspace.
- * Supports both vacancy-scoped intake (from Open Jobs) and vacancy-optional intake (from Candidates).
+ * Without a job the batch saves to the candidate bank.
  */
 export function CvUploadCore({
   job: initialJob = null,
@@ -180,9 +178,7 @@ export function CvUploadCore({
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [sources, setSources] = useState<string[]>(['LinkedIn', 'Referral', 'Job Board', 'Direct Application', 'Agency', 'Internal']);
   const [rejectReasonsList, setRejectReasonsList] = useState<string[]>(SYSTEM_REJECTION_REASONS);
-  const [openJobs, setOpenJobs] = useState<Array<MyJobRow | OtherJobRow>>([]);
-  const [selectedVacancyId, setSelectedVacancyId] = useState<string>(initialJob?.id ?? '');
-  const [loadedSelectedJob, setLoadedSelectedJob] = useState<JobDetail | null>(null);
+  const targetVacancyId = initialJob?.id ?? null;
   const [batchSource, setBatchSource] = useState<string>('');
   const [batchReferrer, setBatchReferrer] = useState<string>('');
   const input = useRef<HTMLInputElement>(null);
@@ -207,64 +203,9 @@ export function CvUploadCore({
     rejectionReasons()
       .then((list) => setRejectReasonsList(Array.from(new Set([...list, ...SYSTEM_REJECTION_REASONS]))))
       .catch(() => undefined);
-    if (!initialJob) {
-      fetchOpenJobs()
-        .then((res) => {
-          const all: Array<MyJobRow | OtherJobRow> = [
-            ...(res.mine ?? []),
-            ...(res.others ?? []).filter((o) => o.full),
-          ];
-          const accepting = all.filter((j) => j.status && ACCEPTING_JOB_STATUSES.includes(j.status));
-          setOpenJobs(accepting);
-        })
-        .catch(() => undefined);
-    }
-  }, [initialJob]);
+  }, []);
 
-  useEffect(() => {
-    if (initialJob?.id) setSelectedVacancyId(initialJob.id);
-  }, [initialJob?.id]);
-
-  useEffect(() => {
-    if (initialJob || !selectedVacancyId) {
-      setLoadedSelectedJob(null);
-      return;
-    }
-    let cancelled = false;
-    getApi<JobDetail>(`/vacancies/${encodeURIComponent(selectedVacancyId)}`)
-      .then((detail) => {
-        if (!cancelled) setLoadedSelectedJob(stripPay(detail));
-      })
-      .catch(() => {
-        if (!cancelled) setLoadedSelectedJob(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [initialJob, selectedVacancyId]);
-
-  const activeJobDetail: JobDetail | null = useMemo(() => {
-    if (initialJob) return initialJob;
-    if (!selectedVacancyId) return null;
-    if (loadedSelectedJob && loadedSelectedJob.id === selectedVacancyId) return loadedSelectedJob;
-    const found = openJobs.find((j) => j.id === selectedVacancyId);
-    if (!found) return null;
-    return {
-      id: found.id,
-      vacancyCode: 'code' in found ? found.code : found.id,
-      status: found.status ?? 'Open',
-      approvedHeadcount: found.seats.target,
-      joinedHeadcount: found.seats.filled,
-      department: found.department,
-      branch: found.site ? { id: '', name: found.site } : null,
-      position: { id: '', title: found.title },
-      targetStartDate: null,
-      requiredSkills: [],
-      assignments: [],
-    };
-  }, [initialJob, selectedVacancyId, loadedSelectedJob, openJobs]);
-
-  const jobCriteria = useMemo(() => resolveJobCriteria(activeJobDetail), [activeJobDetail]);
+  const jobCriteria = useMemo(() => resolveJobCriteria(initialJob), [initialJob]);
 
   const updateBatchDuplicates = (list: Row[]): Row[] => {
     const emailCounts = new Map<string, number>();
@@ -378,7 +319,7 @@ export function CvUploadCore({
         patch(key, { status: 'unreadable', problem: 'No readable text. Replace the file or enter details manually with this CV attached.' });
         return;
       }
-      const rowVacancy = selectedVacancyId || null;
+      const rowVacancy = targetVacancyId;
       patch(key, {
         status: 'ready',
         manualEntry: false,
@@ -399,11 +340,10 @@ export function CvUploadCore({
     }
   };
 
-  const recheckDuplicate = async (key: string, cv: ExtractedCv, explicitVacancyId?: string | null) => {
+  const recheckDuplicate = async (key: string, cv: ExtractedCv) => {
     const row = rows.find((r) => r.key === key);
     if (!row) return;
-    const vacancyId = explicitVacancyId !== undefined ? explicitVacancyId : (row.targetVacancyId || selectedVacancyId || null);
-    await runDuplicateAndFit(key, cv, vacancyId, row.file);
+    await runDuplicateAndFit(key, cv, targetVacancyId, row.file);
   };
 
   const scheduleContactRecheck = (key: string, nextCv: ExtractedCv) => {
@@ -416,19 +356,6 @@ export function CvUploadCore({
     dupTimers.current.set(key, id);
   };
 
-  const handleVacancySelectionChange = (nextVacancyId: string) => {
-    setSelectedVacancyId(nextVacancyId);
-    for (const r of rows) {
-      if (r.status === 'ready' && r.cv) {
-        const nextChoice: DecisionChoice = nextVacancyId
-          ? (r.decisionChoice === 'bank_only' || !r.decisionChoice ? 'proceed_to_screening' : r.decisionChoice)
-          : 'bank_only';
-        patch(r.key, { targetVacancyId: nextVacancyId || undefined, decisionChoice: nextChoice });
-        void recheckDuplicate(r.key, r.cv, nextVacancyId || null);
-      }
-    }
-  };
-
   const add = (files: FileList | null) => {
     if (!files?.length) return;
     setSummary(null);
@@ -438,7 +365,7 @@ export function CvUploadCore({
       status: 'parsing' as RowStatus,
       source: batchSource || '',
       referrerName: batchReferrer || '',
-      decisionChoice: selectedVacancyId ? 'proceed_to_screening' : 'bank_only',
+      decisionChoice: targetVacancyId ? 'proceed_to_screening' : 'bank_only',
     }));
     setRows((rs) => [...rs, ...fresh]);
     for (const row of fresh) {
@@ -485,7 +412,7 @@ export function CvUploadCore({
       decision: { kind: 'create' },
       source: row.source || batchSource || '',
       referrerName: row.referrerName || batchReferrer || '',
-      decisionChoice: (row.targetVacancyId || selectedVacancyId) ? 'proceed_to_screening' : 'bank_only',
+      decisionChoice: targetVacancyId ? 'proceed_to_screening' : 'bank_only',
     });
   };
 
@@ -520,11 +447,11 @@ export function CvUploadCore({
 
   const readyRows = rows.filter((r) => r.status === 'ready');
   const savableRows = readyRows.filter((r) => {
-    const effVac = r.targetVacancyId || selectedVacancyId || null;
+    const effVac = targetVacancyId;
     return !rowBlockingReason(r, effVac);
   });
   const blockedReadyRows = readyRows.filter((r) => {
-    const effVac = r.targetVacancyId || selectedVacancyId || null;
+    const effVac = targetVacancyId;
     return Boolean(rowBlockingReason(r, effVac));
   });
   const failedRows = rows.filter((r) => r.status === 'failed' && r.cv);
@@ -560,7 +487,7 @@ export function CvUploadCore({
     let already = 0;
 
     for (const r of targetList) {
-      const effVac = r.targetVacancyId || selectedVacancyId || null;
+      const effVac = targetVacancyId;
       const choice: DecisionChoice = effVac ? (r.decisionChoice ?? 'proceed_to_screening') : 'bank_only';
       const workflowDecision: IntakeWorkflowDecision =
         choice === 'request_information'
@@ -656,41 +583,16 @@ export function CvUploadCore({
 
   const content = (
     <div className="rf2-jimp">
-      {/* Vacancy picker (when opened from Candidates without preselected vacancy) */}
-      {!initialJob ? (
-        <div className="rf2-jimp__criteria">
-          <div className="rf2-jimp__criteria-head">
-            <h3 className="rf2-jimp__criteria-title">
-              <Briefcase aria-hidden="true" />
-              <span>Target Vacancy (optional — choose now or after reviewing CVs)</span>
-            </h3>
-          </div>
-          <SelectV2
-            label="Target job"
-            value={selectedVacancyId}
-            disabled={parsing || busy}
-            onChange={(e) => handleVacancySelectionChange(e.target.value)}
-          >
-            <option value="">Save to Candidate Bank only (no vacancy)</option>
-            {openJobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.title} ({'code' in j ? j.code : j.id}{j.site ? ` · ${j.site}` : ''})
-              </option>
-            ))}
-          </SelectV2>
-        </div>
-      ) : null}
-
       {/* Target Vacancy Requirements Panel */}
-      {activeJobDetail ? (
+      {initialJob ? (
         <div className="rf2-jimp__criteria">
           <div className="rf2-jimp__criteria-head">
             <h3 className="rf2-jimp__criteria-title">
               <Briefcase aria-hidden="true" />
-              <span>Vacancy Requirements · {jobTitle(activeJobDetail)}</span>
+              <span>Vacancy Requirements · {jobTitle(initialJob)}</span>
             </h3>
             <span className="rf2-jimp__criteria-meta">
-              {[activeJobDetail.vacancyCode, activeJobDetail.branch?.name, jobCriteria.minExperienceYears > 0 ? `${jobCriteria.minExperienceYears}+ yrs exp` : null]
+              {[initialJob.vacancyCode, initialJob.branch?.name, jobCriteria.minExperienceYears > 0 ? `${jobCriteria.minExperienceYears}+ yrs exp` : null]
                 .filter(Boolean)
                 .join(' · ')}
             </span>
@@ -765,7 +667,9 @@ export function CvUploadCore({
           }}
         />
         <p className="rf2-jtable__sub">
-          Upload single or batch PDF/Word CVs (up to 10 MB each). Each row runs extraction, duplicate check, role fit, and decision before saving.
+          {initialJob
+            ? 'Upload PDF or Word CVs up to 10 MB each. Review extracted details, duplicate matches, and job fit before saving.'
+            : 'Upload PDF or Word CVs up to 10 MB each. Review extracted details and duplicate matches before saving to the Candidate Bank.'}
         </p>
       </div>
 
@@ -809,7 +713,7 @@ export function CvUploadCore({
             <ImportRow
               key={r.key}
               row={r}
-              effectiveVacancyId={r.targetVacancyId || selectedVacancyId || null}
+              effectiveVacancyId={targetVacancyId}
               sources={sources}
               rejectReasonsList={rejectReasonsList}
               busy={busy}
@@ -820,7 +724,7 @@ export function CvUploadCore({
                 if (contactChanged) {
                   scheduleContactRecheck(r.key, nextCv);
                 } else {
-                  void evaluateRowFit(r.key, nextCv, r.targetVacancyId || selectedVacancyId || null, r.decision?.kind === 'link' ? r.decision.candidateId : undefined);
+                  void evaluateRowFit(r.key, nextCv, targetVacancyId, r.decision?.kind === 'link' ? r.decision.candidateId : undefined);
                 }
               }}
               onRecheckDup={(nextCv) => void recheckDuplicate(r.key, nextCv)}
@@ -843,7 +747,7 @@ export function CvUploadCore({
             <ul className="rf2-intake__preview-list">
               {savableRows.map((r) => {
                 const n = r.cv ? splitName(r.cv, r.file.name) : { firstName: r.file.name, lastName: '' };
-                const effVac = r.targetVacancyId || selectedVacancyId || null;
+                const effVac = targetVacancyId;
                 const choice: DecisionChoice = effVac ? (r.decisionChoice ?? 'proceed_to_screening') : 'bank_only';
                 const actionLabel = choice === 'proceed_to_screening'
                   ? 'Proceed to Screening'
@@ -865,7 +769,7 @@ export function CvUploadCore({
           {blockedReadyRows.length > 0 ? (
             <ul className="rf2-intake__preview-list" aria-label="Blocked rows">
               {blockedReadyRows.map((r) => {
-                const effVac = r.targetVacancyId || selectedVacancyId || null;
+                const effVac = targetVacancyId;
                 return (
                   <li key={`blk-${r.key}`}>
                     <strong>{r.file.name}</strong> (blocked): {rowBlockingReason(r, effVac)}
@@ -944,7 +848,7 @@ export function CvUploadCore({
       <DrawerV2
         open
         onClose={requestClose}
-        kicker={activeJobDetail ? `Import CVs · ${jobTitle(activeJobDetail)}` : 'CV Intake'}
+        kicker={initialJob ? `Import CVs · ${jobTitle(initialJob)}` : 'CV Intake'}
         title="CV Intake & First Decision"
         subtitle="Extract CV details, verify duplicates, review role fit, and record first decisions before saving."
         primaryAction={
@@ -961,7 +865,7 @@ export function CvUploadCore({
   );
 }
 
-/** E11 Import CVs drawer wrapper (preserved for deep links at ?drawer=import). */
+/** Vacancy-scoped intake component. */
 export function ImportCvsDrawer({
   job,
   onClose,

@@ -27,6 +27,9 @@ type NotificationPresentation = {
 };
 
 function getNotificationPresentation(notification: NotificationRecord): NotificationPresentation {
+  if (notification.type === 'VacancyOpened' || notification.type === 'VacancyReopened') {
+    return { category: 'Open jobs', tone: 'info', icon: 'briefcase' };
+  }
   const signal = `${notification.type} ${notification.title} ${notification.message} ${notification.entityType ?? ''}`.toLowerCase();
 
   if (/financial|finance|salary|compensation|budget/.test(signal)) {

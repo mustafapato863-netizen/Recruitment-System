@@ -57,15 +57,17 @@ describe('VacancyCoreService DELETE deactivates (B2)', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('NEW-3: a non-admin who is not the owner or the owner\'s manager gets 403 JOB_NOT_OWNED (VACANCY_MANAGE is not enough)', async () => {
-    const { service, prisma } = createService();
+  it('only the responsible manager may deactivate a job with ordinary access', async () => {
+    const { service, prisma, transaction } = createService();
     prisma.vacancy.findFirst.mockResolvedValue({ id: 'vacancy-1', status: 'Open', vacancyRequestId: 'request-1', vacancyRequest: { requesterId: 'requester', assignedEmployeeId: null }, assignments: [{ userId: 'owner', user: { managerId: 'boss' } }] } as never);
-    Object.assign(prisma, { userRole: { count: vi.fn().mockResolvedValue(0) }, user: { findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => (where.id.in.includes('owner') ? [{ managerId: 'boss' }] : [])) } });
+    Object.assign(prisma, { userRole: { count: vi.fn().mockResolvedValue(0) }, user: { count: vi.fn().mockResolvedValue(0), findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => (where.id.in.includes('owner') ? [{ managerId: 'boss' }] : [])) } });
+    Object.assign(transaction, { userRole: prisma['userRole' as keyof typeof prisma], user: prisma['user' as keyof typeof prisma] });
+    Object.assign(transaction.vacancy, { findFirst: prisma.vacancy.findFirst });
     const tm = { userId: 'talent-manager', organizationId: 'org-1', roleCodes: ['TALENT_MANAGER'] } as AuthUser;
     await expect(service.deleteVacancy('vacancy-1', 'org-1', tm, R)).rejects.toMatchObject({ status: 403, response: { code: 'JOB_NOT_OWNED' } });
     await expect(service.deleteVacancy('vacancy-1', 'org-1', { ...tm, userId: 'requester' }, R)).rejects.toMatchObject({ status: 403 });
-    await expect(service.deleteVacancy('vacancy-1', 'org-1', { ...tm, userId: 'boss' }, R)).resolves.toMatchObject({ deactivated: true });
-    await expect(service.deleteVacancy('vacancy-1', 'org-1', { ...tm, userId: 'owner' }, R)).resolves.toMatchObject({ deactivated: true });
+    await expect(service.deleteVacancy('vacancy-1', 'org-1', { ...tm, userId: 'boss', roleCodes: ['HIRING_MANAGER'] }, R)).resolves.toMatchObject({ deactivated: true });
+    await expect(service.deleteVacancy('vacancy-1', 'org-1', { ...tm, userId: 'owner' }, R)).rejects.toMatchObject({ status: 403, response: { code: 'JOB_NOT_OWNED' } });
   });
 
   it('every DELETE needs a close reason from the list (400 REASON_REQUIRED / REASON_NOT_IN_LIST), checked after ownership', async () => {

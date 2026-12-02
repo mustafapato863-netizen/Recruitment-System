@@ -285,7 +285,7 @@ export function buildMyWork(input: MyWorkInput, now: Date, day: MyWorkDay = 'tod
       id: job.id, type: 'job', title: `${job.title} (${job.code})`, dueAt: job.dueDate,
       reason: `${job.joined} of ${job.target} seats filled`, nextAction: { code: 'review-applicants', label: 'Review applicants' },
       entity: { type: 'job', id: job.id },
-      actions: [act('review-applicants', 'Review applicants'), act('hold-job', 'Put on hold')],
+      actions: [act('review-applicants', 'Review applicants')],
     }, job.dueDate);
   }
 

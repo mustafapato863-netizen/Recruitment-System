@@ -31,7 +31,19 @@ beforeEach(() => {
   });
 });
 
-describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
+describe('Full-page CV upload', () => {
+  it('uses guided intake on a job even with a saved batch URL', async () => {
+    render(
+      <MemoryRouter initialEntries={['/vacancies/v-icu/upload-cv?mode=batch']}>
+        <Routes><Route path="/vacancies/:id/upload-cv" element={<UploadCvPageV2 />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: /Upload CVs — ICU Nurse/i })).toBeInTheDocument();
+    const input = screen.getByLabelText('Choose CV file for intake engine');
+    expect(input).not.toHaveAttribute('multiple');
+    expect(screen.queryByRole('tab', { name: /Batch Upload/ })).not.toBeInTheDocument();
+  });
+
   it('tracks a mixed batch, reviews and edits certifications, and saves the valid CV', async () => {
     const u = userEvent.setup();
     api.postFormDataApi.mockImplementation(async (path: string) => {
@@ -53,41 +65,25 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
     });
     api.postApi.mockImplementation(async (path: string) => {
       if (path === '/candidates/duplicate-check') return { normalized: { email: 'laila@example.com', phone: '+966501234567' }, isDuplicate: false, matches: [] };
-      if (path.endsWith('/evaluate-fit')) {
-        return {
-          fitBand: 'Partial fit',
-          requirementsStatus: 'ok',
-          requiredTotal: 2,
-          requiredMatched: 1,
-          preferredTotal: 0,
-          preferredMatched: 0,
-          evidenceFoundCount: 1,
-          confirmationNeededCount: 0,
-          missingCount: 1,
-          criteria: [
-            { key: 'skill:icu', label: 'ICU Care', kind: 'required_skill', status: 'evidence_found', source: 'cv', detail: 'Matched' },
-            { key: 'skill:vent', label: 'Ventilator Management', kind: 'required_skill', status: 'missing', source: null, detail: 'Missing' },
-          ],
-        };
-      }
       if (path === '/candidates') return { id: 'cand-new' };
-      if (path === '/applications') return { id: 'app-new' };
       return {};
     });
 
     document.documentElement.setAttribute('data-ui', 'v2');
     render(
-      <MemoryRouter initialEntries={['/vacancies/v-icu/upload-cv']}>
+      <MemoryRouter initialEntries={['/candidates/upload-cv?mode=batch&job=v-icu']}>
         <Routes>
-          <Route path="/vacancies/:id/upload-cv" element={<UploadCvPageV2 />} />
+          <Route path="/candidates/upload-cv" element={<UploadCvPageV2 />} />
           <Route path="/vacancies/:id" element={<p>Back on pipeline</p>} />
         </Routes>
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: /Upload CVs — ICU Nurse/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /CV Intake & Profile Extraction/i })).toBeInTheDocument();
 
-    const fileInput = document.getElementById('cv-files') as HTMLInputElement;
+    const fileInput = screen.getByLabelText(/Drop CVs or/) as HTMLInputElement;
+    expect(fileInput).toHaveAttribute('multiple');
+    expect(screen.queryByRole('combobox', { name: 'Target job' })).not.toBeInTheDocument();
     const validFile = new File(['cv bytes'], 'laila.pdf', { type: 'application/pdf' });
     const badFile = new File(['zip'], 'archive.zip', { type: 'application/zip' });
     fireEvent.change(fileInput, { target: { files: [validFile, badFile] } });
@@ -118,10 +114,9 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
         }),
       );
     });
-    const screeningLinks = await screen.findAllByRole('link', { name: /Open screening form/i });
     expect(progress).toHaveTextContent('1 saved');
-    expect(screeningLinks.length).toBeGreaterThan(0);
-    expect(screeningLinks[0]).toHaveAttribute('href', expect.stringContaining('/applications/app-new/screening'));
+    expect(api.postApi).not.toHaveBeenCalledWith('/applications', expect.anything());
+    expect(screen.queryByRole('link', { name: /Open screening form/i })).not.toBeInTheDocument();
   });
 
   it('blocks saving while identity is checked and marks a reusable bank match ready', async () => {
@@ -133,11 +128,11 @@ describe('Ticket 10 — Full-page CV Upload (/vacancies/:id/upload-cv)', () => {
       return {};
     });
     render(
-      <MemoryRouter initialEntries={['/vacancies/v-icu/upload-cv']}>
-        <Routes><Route path="/vacancies/:id/upload-cv" element={<UploadCvPageV2 />} /></Routes>
+      <MemoryRouter initialEntries={['/candidates/upload-cv?mode=batch&job=v-icu']}>
+        <Routes><Route path="/candidates/upload-cv" element={<UploadCvPageV2 />} /></Routes>
       </MemoryRouter>,
     );
-    await screen.findByRole('heading', { name: /Upload CVs — ICU Nurse/i });
+    await screen.findByRole('heading', { name: /CV Intake & Profile Extraction/i });
     fireEvent.change(document.getElementById('cv-files')!, {
       target: { files: [new File(['cv bytes'], 'laila.pdf', { type: 'application/pdf' })] },
     });

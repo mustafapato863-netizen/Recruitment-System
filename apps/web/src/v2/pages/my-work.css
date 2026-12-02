@@ -223,6 +223,56 @@
   min-width: 0;
 }
 
+[data-ui='v2'] .rf2-mywork__open-jobs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--rf2-border);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-mywork__open-jobs-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-card);
+  color: var(--rf2-info);
+}
+
+[data-ui='v2'] .rf2-mywork__open-jobs-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+[data-ui='v2'] .rf2-mywork__open-jobs h2,
+[data-ui='v2'] .rf2-mywork__open-jobs p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-ui='v2'] .rf2-mywork__open-jobs h2 {
+  font-size: var(--rf2-text-body);
+}
+
+[data-ui='v2'] .rf2-mywork__open-jobs p {
+  font-size: var(--rf2-text-label);
+}
+
+[data-ui='v2'] .rf2-mywork__open-jobs > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-mywork__open-jobs > a {
+  min-height: 44px;
+}
+
 [data-ui='v2'] .rf2-mywork__tasks-card {
   order: 3;
 }

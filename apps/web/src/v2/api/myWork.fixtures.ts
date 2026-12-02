@@ -60,7 +60,7 @@ export function myWorkFixture(opts: { variant?: FixtureVariant; day?: MyWorkDay 
     : [
         { id: 'j1', type: 'job', title: 'HRIS Developer (VAC-1)', dueAt: '2026-10-19', reason: '1 of 3 seats filled',
           nextAction: { code: 'review-applicants', label: 'Review applicants' }, entity: { type: 'job', id: 'j1' },
-          actions: [{ key: 'review-applicants', label: 'Review applicants', disabled: false }, { key: 'hold-job', label: 'Put on hold', disabled: false }] },
+          actions: [{ key: 'review-applicants', label: 'Review applicants', disabled: false }] },
         { id: 'iv2', type: 'interview', title: 'Screening: Nourhan Sami', dueAt: '2026-10-19T08:30:00.000Z', reason: 'Interview today',
           nextAction: { code: 'open-interview', label: 'Open interview' }, entity: { type: 'interview', id: 'iv2' },
           startAt: '2026-10-19T08:30:00.000Z', endAt: '2026-10-19T09:00:00.000Z', room: { name: 'Room 2A', url: 'https://rooms.sgh.test/2a' },
