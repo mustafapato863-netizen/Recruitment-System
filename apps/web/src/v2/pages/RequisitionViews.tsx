@@ -334,18 +334,6 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
                   {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </SelectV2>
               </div>
-              {f.openingType === 'Replacement' ? (
-                <div className="rf2-req__row">
-                  <InputV2
-                    label="Replacement person name"
-                    value={f.replacedEmployeeName}
-                    onChange={(event) => set('replacedEmployeeName')(event.target.value)}
-                    error={errs.replacedEmployeeName}
-                    maxLength={160}
-                    placeholder="Enter the name of the person being replaced"
-                  />
-                </div>
-              ) : null}
               <div className="rf2-req__row">
                 {openingReasons ? (
                   <SelectV2 label="Opening reason" value={f.reason} onChange={(event) => set('reason')(event.target.value)}>
@@ -355,6 +343,16 @@ export function EditRequisitionView({ current, ctx, people, go, onDone }: Requis
                 ) : (
                   <InputV2 label="Opening reason" value={f.reason} onChange={(event) => set('reason')(event.target.value)} />
                 )}
+                {f.openingType === 'Replacement' ? (
+                  <InputV2
+                    label="Replacement person name"
+                    value={f.replacedEmployeeName}
+                    onChange={(event) => set('replacedEmployeeName')(event.target.value)}
+                    error={errs.replacedEmployeeName}
+                    maxLength={160}
+                    placeholder="Enter the name of the person being replaced"
+                  />
+                ) : null}
                 {f.reason === 'Other' ? (
                   <InputV2 label="Reason note" value={f.reasonNote} onChange={(event) => set('reasonNote')(event.target.value)} error={errs.reasonNote} />
                 ) : null}

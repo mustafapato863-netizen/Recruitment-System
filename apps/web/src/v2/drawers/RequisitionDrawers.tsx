@@ -738,19 +738,6 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
             {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
           </SelectV2>
         </div>
-        {f.openingType === 'Replacement' ? (
-          <div className="rf2-req__row">
-            <InputV2
-              label="Replacement person name"
-              value={f.replacedEmployeeName}
-              onChange={(e) => set('replacedEmployeeName')(e.target.value)}
-              error={errs.replacedEmployeeName}
-              disabled={ro}
-              maxLength={160}
-              placeholder="Enter the name of the person being replaced"
-            />
-          </div>
-        ) : null}
         <div className="rf2-req__row">
           {openingReasons ? (
             <SelectV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro}>
@@ -760,6 +747,17 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
           ) : (
             <InputV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro} hint="Reason list not available." />
           )}
+          {f.openingType === 'Replacement' ? (
+            <InputV2
+              label="Replacement person name"
+              value={f.replacedEmployeeName}
+              onChange={(e) => set('replacedEmployeeName')(e.target.value)}
+              error={errs.replacedEmployeeName}
+              disabled={ro}
+              maxLength={160}
+              placeholder="Enter the name of the person being replaced"
+            />
+          ) : null}
           {openingOther ? (
             <InputV2 label="Reason note" value={f.reasonNote} onChange={(e) => set('reasonNote')(e.target.value)} error={errs.reasonNote} disabled={ro} hint="Required when the reason is “Other”." />
           ) : null}
