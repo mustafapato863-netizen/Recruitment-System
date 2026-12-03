@@ -252,13 +252,13 @@ export const KNOWN_SKILLS = [
 ];
 
 const SKILL_SECTION = /^(?:(?:technical|professional|key|core|clinical|software|computer|hard|soft)\s+)?(?:skills(?:\s+summary)?|competencies|technical proficiencies|tools\s*(?:&|and)\s*technologies|technologies|المهارات(?: التقنية| الأساسية| المهنية)?)(?=$|\s*[:：–—-])/iu;
-const SKILL_GROUP = /^(?:development|(?:software|web) development|data(?:\s*(?:&|and)\s*integration)?|data(?:bases)?\s*(?:&|and)\s*(?:sql|analytics)|analytics|integration|healthcare(?: systems)?|clinical|technical|tools(?:\s*(?:&|and)\s*technologies)?|frameworks|programming(?: languages)?|databases|cloud(?:\s*(?:&|and)\s*devops)?|devops|front[- ]?end|back[- ]?end|methodologies)\s*[:：]\s*/iu;
+const SKILL_GROUP = /^(?:development|(?:software|web) development|data(?:\s*(?:&|and)\s*integration)?|data(?:bases)?\s*(?:&|and)\s*(?:sql|analytics)|analytics|integration|healthcare(?: systems)?|clinical|technical|delivery(?:\s*(?:&|and)\s*security)?|security(?:\s*(?:&|and)\s*compliance)?|tools(?:\s*(?:&|and)\s*technologies)?|frameworks|programming(?: languages)?|databases|cloud(?:\s*(?:&|and)\s*devops)?|devops|front[- ]?end|back[- ]?end|methodologies)\s*[:：]\s*/iu;
 const EXCLUDED_SKILL_SECTION = /^(?:education(?: and training)?|academic background|qualifications|languages|certifications(?: and licenses)?|licen[cs]es|awards|references|referees|personal (?:details|information)|interests|hobbies|contact(?: details| information)?|التعليم|المؤهلات|اللغات|الشهادات|الهوايات|المراجع|البيانات الشخصية)(?=$|\s*[:：–—-])/iu;
 const WORK_SECTION = /^(?:(?:professional |work )?experience|employment(?: history)?|work history|(?:selected |personal )?projects|(?:professional )?summary|profile|about me|achievements|responsibilities|volunteer(?: experience)?|الخبرات(?: العملية)?|الخبرة(?: العملية)?|المشاريع|الملخص المهني)(?=$|\s*[:：–—-])/iu;
 const SKILL_BULLET = /^[\s•▪●*–—-]+|^\d{1,2}[.)]\s+/gu;
 const NON_SKILL_CLAIM = /\b(?:no(?:\s+\w+){0,2}\s+experience|no hands-on|no knowledge of|not (?:experienced|proficient|familiar)|(?:never|haven't|hasn't) used|(?:currently|still|independently|am|is|are) learning|seeking to learn|interested in|want to learn|aspiring(?: to)?|planned training|without (?:prior )?experience)\b|^\s*(?:learning|studying)\s|بدون خبرة|ليست لدي خبرة|أتعلم|اتعلم|أرغب في تعلم/iu;
 const WORK_EVIDENCE = /\b(?:used|using|worked (?:with|on)|work with|built|developed|implemented|designed|deployed|administered|performed|conducted|managed|maintained|integrated|configured|optimized|experience (?:in|with)|proficien(?:t|cy) (?:in|with)|expertise in|skilled in|hands-on (?:in|with))\b|استخدمت|باستخدام|طورت|نفذت/iu;
-const UNSPECIFIC_SKILL = /^(?:administration|queries|joins|data|development|maintenance|automation|dashboards?|formulas?|advanced formulas?|cleaning|familiarity|exposure|basics?|fundamentals?|beginner|intermediate|advanced|expert|proficient|proficiency|knowledge|experience|technologies|tools|frameworks|databases|methodologies|other|none|n\/a|not applicable|etc\.?)$/iu;
+const UNSPECIFIC_SKILL = /^(?:administration|queries|joins|data|development|maintenance|automation|dashboards?|formulas?|advanced formulas?|cleaning|familiarity|exposure|basics?|fundamentals?|beginner|intermediate|advanced|expert|proficient|proficiency|knowledge|experience|technologies|tools|frameworks|databases|methodologies|change|control|delivery|support|tracking|reviews?|scripts?|modules?|endpoints?|requirements?|workflows?|benchmark|security|integration|other|none|n\/a|not applicable|etc\.?)$/iu;
 const SKILL_SENTENCE = /^(?:i|we|my|our|learning|worked|working as|responsible for|built|developed|managed|maintained|led|implemented|assisted|looking for|references available)\b|^(?:قمت|عملت|مسؤول عن)/iu;
 const SKILL_ALIASES: Readonly<Record<string, string>> = {
   'java script': 'JavaScript', javascript: 'JavaScript', 'type script': 'TypeScript', typescript: 'TypeScript',
@@ -391,6 +391,40 @@ function detectedLabels(text: string): string[] {
   return normalizeResumeSkills(labels);
 }
 
+export function cleanAiExtractedSkills(values: readonly unknown[], limit = 40): string[] {
+  const candidates = values
+    .map((item) => (typeof item === 'string' ? item.replace(/\s+/gu, ' ').trim() : ''))
+    .filter((label) => {
+      if (!label || label.length > 80) return false;
+      if (UNSPECIFIC_SKILL.test(label) || NON_SKILL_CLAIM.test(label) || SKILL_SENTENCE.test(label)) return false;
+      if (EXCLUDED_SKILL_SECTION.test(label) || WORK_SECTION.test(label) || SKILL_SECTION.test(label)) return false;
+      if (/^(?:development|data and integration|healthcare|delivery and security|qualifications?|responsibilities)$/iu.test(label)) return false;
+      if (label.split(/\s+/u).length > 6) return false;
+      return true;
+    });
+  return normalizeResumeSkills(candidates, limit);
+}
+
+/** Join continuation lines that wrapped mid-phrase inside a comma-separated skill list. */
+function mergeWrappedSkillLines(lines: readonly string[]): string[] {
+  const merged: string[] = [];
+  for (const raw of lines) {
+    const prev = merged.at(-1);
+    if (
+      prev
+      && !/[,;:.)\]/|•▪●]$/u.test(prev)
+      && /^[a-z]/u.test(raw)
+      && !SKILL_BULLET.test(raw)
+      && !SKILL_GROUP.test(raw)
+    ) {
+      merged[merged.length - 1] = `${prev} ${raw}`;
+    } else {
+      merged.push(raw);
+    }
+  }
+  return merged;
+}
+
 export function extractResumeSkills(text: string, providerSkills: readonly unknown[] = [], includeNarrative = true): string[] {
   const declared: string[] = [];
   const evidence: string[] = [];
@@ -398,7 +432,7 @@ export function extractResumeSkills(text: string, providerSkills: readonly unkno
   let section: 'skills' | 'evidence' | 'excluded' = 'evidence';
   let skillLines: string[] = [];
   const flushSkillLines = () => {
-    for (const label of detectedLabels(skillLines.join('\n'))) declared.push(label);
+    for (const label of detectedLabels(mergeWrappedSkillLines(skillLines).join('\n'))) declared.push(label);
     skillLines = [];
   };
   for (const raw of text.slice(0, 50_000).normalize('NFKC').split(/\r?\n/)) {

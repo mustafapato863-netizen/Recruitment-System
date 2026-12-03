@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ConfigService } from '@nestjs/config';
 import { JdParserService } from '../jd-parser.service';
 
 describe('JdParserService', () => {
@@ -115,6 +116,79 @@ Requirements:
       experience: 30,
       education: 10,
       languages: 10,
+    });
+  });
+
+  describe('NVIDIA NIM JD extraction', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    it('extracts structured JD preview and criteria via NVIDIA NIM when NVIDIA_API_KEY is set', async () => {
+      vi.stubEnv('NVIDIA_API_KEY', '');
+      vi.stubEnv('JD_PARSER_PROVIDER', '');
+      const fetchMock = vi.fn().mockImplementation(async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    title: 'Senior Healthcare Application Developer',
+                    department: 'Health Informatics',
+                    location: 'Dubai',
+                    minExperienceYears: 5,
+                    workMode: 'Hybrid',
+                    educationLevels: ['BACHELORS'],
+                    languages: ['English', 'Arabic'],
+                    mustHaveSkills: ['ASP.NET Core', 'SQL Server', 'HL7 v2', 'Change Control', 'Change'],
+                    niceToHaveSkills: ['FHIR R4', 'Azure DevOps'],
+                    requiredCertifications: ['HL7 Certified'],
+                    jobSummary: 'Build clinical software modules and hospital integrations.',
+                    responsibilities: 'Develop FHIR/HL7 interfaces.',
+                    qualifications: 'B.Sc. Computer Science',
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const config = {
+        get: (key: string) => ({ NVIDIA_API_KEY: 'nvapi-synthetic-jd-token', NVIDIA_BASE_URL: 'https://nim.test.local/v1' }[key]),
+      } as unknown as ConfigService;
+      const aiParser = new JdParserService(config);
+
+      const preview = await aiParser.parseJdPreview('Senior Healthcare Application Developer JD text...', 'jd.pdf');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(preview.parserSource).toBe('nvidia');
+      expect(preview.title).toBe('Senior Healthcare Application Developer');
+      expect(preview.department).toBe('Health Informatics');
+      expect(preview.minExperienceYears).toBe(5);
+      expect(preview.requiredSkills).toEqual(['ASP.NET Core', 'SQL Server', 'HL7 v2', 'Change Control']);
+      expect(preview.requiredSkills).not.toContain('Change');
+      expect(preview.requiredCertifications).toEqual(['HL7 Certified']);
+      expect(preview.languages).toEqual(['English', 'Arabic']);
+
+      const criteria = await aiParser.parseJdTextSmart('Senior Healthcare Application Developer JD text...');
+      expect(criteria.parserSource).toBe('nvidia');
+      expect(criteria.mustHaveSkills.map((s) => s.name)).toEqual(['ASP.NET Core', 'SQL Server', 'HL7 v2', 'Change Control']);
+    });
+
+    it('falls back cleanly to local JD extractor when NVIDIA fails', async () => {
+      vi.stubEnv('NVIDIA_API_KEY', '');
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('error', { status: 500 })));
+      const config = { get: (key: string) => (key === 'NVIDIA_API_KEY' ? 'nvapi-synthetic-jd-token' : undefined) } as unknown as ConfigService;
+      const aiParser = new JdParserService(config);
+
+      const criteria = await aiParser.parseJdTextSmart('Requires 4 years experience and SQL Server / TypeScript.');
+      expect(criteria.parserSource).toBe('local');
+      expect(criteria.minExperienceYears).toBe(4);
+      expect(criteria.mustHaveSkills.map((s) => s.name)).toEqual(expect.arrayContaining(['TypeScript']));
     });
   });
 });

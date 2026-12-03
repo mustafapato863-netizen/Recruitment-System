@@ -295,4 +295,16 @@ describe('CV skill extraction', () => {
     expect(extractResumeSkills('Built a service in ASP.NET Core with SQL Server.')).toEqual(['ASP.NET Core', 'SQL Server']);
     expect(normalizeResumeSkills(['Java', 'JavaScript', 'javascript', 'C#', 'C++'])).toEqual(['Java', 'JavaScript', 'C#', 'C++']);
   });
+
+  it('rejoins wrapped multi-word skills across line breaks without splitting them into fragments', () => {
+    const wrapped = [
+      'TECHNICAL SKILLS',
+      'Delivery and security: Git, Azure DevOps, audit logging, UAT, change',
+      'control, VMware',
+    ].join('\n');
+    const skills = extractResumeSkills(wrapped);
+    expect(skills).toEqual(expect.arrayContaining(['Git', 'Azure DevOps', 'Audit Logging', 'UAT', 'Change Control', 'VMware']));
+    expect(skills).not.toContain('Change');
+    expect(skills).not.toContain('Control');
+  });
 });

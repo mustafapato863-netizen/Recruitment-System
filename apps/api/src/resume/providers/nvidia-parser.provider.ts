@@ -19,6 +19,7 @@ import * as crypto from 'node:crypto';
 import type { ResumeParserProvider } from './resume-parser-provider.interface';
 import type { ResumeSource } from '../source/resume-source.interface';
 import { DocumentExtractionError } from '../extraction/document-extractor.interface';
+import { callNvidiaChatJson, cleanStr, cleanStrList, readNvidiaEnv } from './nvidia-nim.client';
 
 interface NvidiaWorkItem {
   jobTitle?: unknown;
@@ -56,9 +57,6 @@ interface NvidiaResumePayload {
   projects?: unknown;
 }
 
-const DEFAULT_NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
-const DEFAULT_NVIDIA_MODEL = 'meta/llama-3.3-70b-instruct';
-const DEFAULT_NVIDIA_TIMEOUT_MS = 25_000;
 const MAX_RESUME_CHARS = 18_000;
 
 const SYSTEM_PROMPT = `You are a strict, evidence-only CV/resume parser for a healthcare and enterprise recruitment system.
@@ -83,47 +81,10 @@ JSON keys:
   "workHistory": [{ "jobTitle": string | null, "company": string | null, "startDate": string | null, "endDate": string | null, "isCurrent": boolean, "description": string | null }],
   "projects": [{ "title": string | null, "description": string | null }]
 }
-Order workHistory chronologically or most-recent first; ensure "title" and "currentCompany" match the most recent position.`;
-
-function cleanStr(val: unknown): string | undefined {
-  if (typeof val !== 'string') return undefined;
-  const trimmed = val.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function cleanStrList(val: unknown, maxItems = 60): string[] {
-  if (!Array.isArray(val)) return [];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const item of val) {
-    const str = cleanStr(item);
-    if (!str) continue;
-    const key = str.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(str);
-    if (out.length >= maxItems) break;
-  }
-  return out;
-}
-
-function parseJsonResponse(content: string): NvidiaResumePayload {
-  const stripped = content
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  try {
-    return JSON.parse(stripped) as NvidiaResumePayload;
-  } catch {
-    const start = stripped.indexOf('{');
-    const end = stripped.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      return JSON.parse(stripped.slice(start, end + 1)) as NvidiaResumePayload;
-    }
-    throw new Error('NVIDIA resume response was not valid JSON.');
-  }
-}
+Rules:
+- Order workHistory chronologically or most-recent first; ensure "title" and "currentCompany" match the most recent position.
+- "skills": list ONLY concrete technical, software, clinical, methodology, or domain skills (e.g. "C#", "ASP.NET Core", "SQL Server", "HL7 v2", "FHIR R4", "Change Control", "Audit Logging"). Rejoin phrases wrapped across line breaks (never emit broken single words like "Change" or "Control" separately). NEVER emit category headers ("Development", "Data and integration", "Healthcare", "Delivery and security"), vague single words ("support", "training", "workflows", "modules", "requirements"), or sentences.
+- "certifications": list ONLY formal licenses, registrations, or certifications (separate from skills).`;
 
 @Injectable()
 export class NvidiaParserProvider implements ResumeParserProvider<CanonicalResumeParseResult> {
@@ -141,30 +102,13 @@ export class NvidiaParserProvider implements ResumeParserProvider<CanonicalResum
 
   constructor(@Optional() private readonly configService?: ConfigService) {}
 
-  private readEnv(key: string): string | undefined {
-    const fromConfig = this.configService?.get<string>(key);
-    const val = fromConfig ?? process.env[key];
-    return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
-  }
-
   isConfigured(): boolean {
-    return Boolean(this.readEnv('NVIDIA_API_KEY'));
-  }
-
-  private resolveTimeoutMs(): number {
-    const raw = this.readEnv('NVIDIA_RESUME_TIMEOUT_MS');
-    const parsed = raw ? Number(raw) : NaN;
-    return Number.isFinite(parsed) && parsed >= 1000 ? parsed : DEFAULT_NVIDIA_TIMEOUT_MS;
+    return Boolean(readNvidiaEnv(this.configService, 'NVIDIA_API_KEY'));
   }
 
   async parse(source: ResumeSource): Promise<ProviderParseResult<CanonicalResumeParseResult>> {
     const startedAt = new Date().toISOString();
     const startTimeMs = Date.now();
-
-    const apiKey = this.readEnv('NVIDIA_API_KEY');
-    if (!apiKey) {
-      return this.failed(source, startedAt, startTimeMs, 'PROVIDER_NOT_CONFIGURED', 'NVIDIA_API_KEY is not configured.');
-    }
 
     let rawText: string;
     try {
@@ -180,80 +124,34 @@ export class NvidiaParserProvider implements ResumeParserProvider<CanonicalResum
       return this.failed(source, startedAt, startTimeMs, 'EMPTY_TEXT', 'No readable text was found in this CV.');
     }
 
-    const baseUrl = (this.readEnv('NVIDIA_BASE_URL') || DEFAULT_NVIDIA_BASE_URL).replace(/\/+$/, '');
-    const model = this.readEnv('NVIDIA_RESUME_MODEL') || DEFAULT_NVIDIA_MODEL;
     const truncatedText = rawText.length > MAX_RESUME_CHARS ? rawText.slice(0, MAX_RESUME_CHARS) : rawText;
+    const chatResult = await callNvidiaChatJson<NvidiaResumePayload>({
+      configService: this.configService,
+      systemPrompt: SYSTEM_PROMPT,
+      userPrompt: `Filename: ${source.fileName}\n\nResume Text:\n${truncatedText}`,
+      modelEnvKey: 'NVIDIA_RESUME_MODEL',
+      maxTokens: 2048,
+    });
 
-    try {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.1,
-          max_tokens: 2048,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: `Filename: ${source.fileName}\n\nResume Text:\n${truncatedText}` },
-          ],
-        }),
-        signal: AbortSignal.timeout(this.resolveTimeoutMs()),
-      });
-
-      if (!response.ok) {
-        this.logger.warn(`NVIDIA NIM resume API returned HTTP ${response.status}`);
-        return this.failed(
-          source,
-          startedAt,
-          startTimeMs,
-          response.status === 429 ? 'RATE_LIMITED' : 'EXTERNAL_API_ERROR',
-          `NVIDIA NIM API failed with status ${response.status}`,
-          response.status === 429 || response.status >= 500,
-        );
-      }
-
-      const body = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string | null } }>;
-      };
-      const content = body.choices?.[0]?.message?.content;
-      if (!content || !content.trim()) {
-        return this.failed(source, startedAt, startTimeMs, 'EMPTY_RESPONSE', 'NVIDIA NIM API returned an empty response.', true);
-      }
-
-      const payload = parseJsonResponse(content);
-      const canonical = this.toCanonical(payload);
-      const completedAt = new Date().toISOString();
-
-      return {
-        status: 'SUCCESS',
-        providerId: this.id,
-        providerVersion: this.version,
-        engineType: 'external-api',
-        canonicalSchemaVersion: '1.0.0',
-        binaryChecksum: source.binaryChecksum,
-        textChecksum: source.textChecksum,
-        startedAt,
-        completedAt,
-        durationMs: Date.now() - startTimeMs,
-        rawOutput: canonical,
-      } as ProviderParseSuccess<CanonicalResumeParseResult>;
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
-      const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-      this.logger.warn(`NvidiaParserProvider parse failed: ${msg}`);
-      return this.failed(
-        source,
-        startedAt,
-        startTimeMs,
-        isTimeout ? 'TIMEOUT' : 'INTERNAL_ERROR',
-        msg || 'NVIDIA NIM resume parse failed',
-        true,
-      );
+    if (!chatResult.ok) {
+      this.logger.warn(`NVIDIA NIM resume API failed (${chatResult.code}): ${chatResult.message}`);
+      return this.failed(source, startedAt, startTimeMs, chatResult.code, chatResult.message, chatResult.retryable);
     }
+
+    const canonical = this.toCanonical(chatResult.data);
+    return {
+      status: 'SUCCESS',
+      providerId: this.id,
+      providerVersion: this.version,
+      engineType: 'external-api',
+      canonicalSchemaVersion: '1.0.0',
+      binaryChecksum: source.binaryChecksum,
+      textChecksum: source.textChecksum,
+      startedAt,
+      completedAt: new Date().toISOString(),
+      durationMs: Date.now() - startTimeMs,
+      rawOutput: canonical,
+    } as ProviderParseSuccess<CanonicalResumeParseResult>;
   }
 
   async healthCheck(): Promise<{ isHealthy: boolean; details?: string }> {

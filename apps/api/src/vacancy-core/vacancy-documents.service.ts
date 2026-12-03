@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Inject,
   Injectable,
   Logger,
@@ -6,7 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import type { AuthUser, JdCriteriaDefinition, VacancyDocumentItem } from '@recruitflow/contracts';
+import type { AuthUser, JdCriteriaDefinition, ParsedJdPreview, VacancyDocumentItem } from '@recruitflow/contracts';
 // Runtime constructor metadata is required by NestJS dependency injection.
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { PrismaService } from '../database/prisma.service';
@@ -29,6 +30,41 @@ export class VacancyDocumentsService {
     @Optional() private readonly extractor?: CompositeDocumentExtractor,
     @Optional() private readonly sourceFactory?: ResumeSourceFactory,
   ) {}
+
+  async previewJd(
+    file?: { originalname: string; mimetype: string; size: number; buffer: Buffer },
+    text?: string,
+    fileName?: string,
+  ): Promise<ParsedJdPreview> {
+    let rawText = typeof text === 'string' ? text : '';
+    const effectiveName = file?.originalname || fileName;
+
+    if (file) {
+      if (file.mimetype.includes('text') || file.originalname.endsWith('.txt')) {
+        rawText = file.buffer.toString('utf8');
+      } else if (this.extractor && this.sourceFactory) {
+        try {
+          const source = this.sourceFactory.createFromUploadedFile({
+            originalname: file.originalname,
+            mimetype: file.mimetype,
+            size: file.size,
+            buffer: file.buffer,
+          });
+          const extracted = await this.extractor.extract(source);
+          rawText = extracted.rawText || '';
+        } catch (err: unknown) {
+          this.logger.warn(`Failed extracting text from JD preview ${file.originalname}: ${err}`);
+          throw new BadRequestException('Could not read text from this document. Try a searchable PDF, Word (.docx), or text file.');
+        }
+      }
+    }
+
+    if (rawText.trim().length < 10) {
+      throw new BadRequestException('No readable text found. Try a searchable PDF, Word document, or paste the JD text.');
+    }
+
+    return this.jdParser.parseJdPreview(rawText, effectiveName);
+  }
 
   /**
    * Upload and process a JD document for an active or open Vacancy.
@@ -91,7 +127,7 @@ export class VacancyDocumentsService {
     }
 
     // Parse structured requirements
-    const parsedCriteria = this.jdParser.parseJdText(extractionText, vacancy.requiredSkills);
+    const parsedCriteria = await this.jdParser.parseJdTextSmart(extractionText, vacancy.requiredSkills);
 
     // Create VacancyDocument row
     const doc = await this.prisma.vacancyDocument.create({
@@ -190,7 +226,7 @@ export class VacancyDocumentsService {
       extractionText = '';
     }
 
-    const parsedCriteria = this.jdParser.parseJdText(extractionText, []);
+    const parsedCriteria = await this.jdParser.parseJdTextSmart(extractionText, []);
 
     const doc = await this.prisma.vacancyDocument.create({
       data: {
@@ -456,7 +492,7 @@ export class VacancyDocumentsService {
     const stored = await this.storage.put(organizationId, targetId, fileName, buffer);
 
     if (vacancy) {
-      const parsedCriteria = this.jdParser.parseJdText(extractionText, vacancy.requiredSkills);
+      const parsedCriteria = await this.jdParser.parseJdTextSmart(extractionText, vacancy.requiredSkills);
 
       const doc = await this.prisma.vacancyDocument.create({
         data: {
@@ -523,7 +559,7 @@ export class VacancyDocumentsService {
     });
     if (!req) throw new NotFoundException('Job not found.');
 
-    const parsedCriteria = this.jdParser.parseJdText(extractionText, []);
+    const parsedCriteria = await this.jdParser.parseJdTextSmart(extractionText, []);
 
     const doc = await this.prisma.vacancyDocument.create({
       data: {

@@ -32,6 +32,7 @@ export interface JdCriteriaDefinition {
   niceToHaveSkills: Array<{ id: string; name: string; masterSkillId?: string | null }>;
   requiredCertifications?: string[];
   reviewedOnRequisition?: boolean;
+  parserSource?: 'nvidia' | 'local';
   knockoutRules: JdKnockoutRule[];
   weights: {
     skills: number; // default 50
@@ -39,6 +40,24 @@ export interface JdCriteriaDefinition {
     education: number; // default 10
     languages: number; // default 10
   };
+}
+
+export interface ParsedJdPreview {
+  title: string;
+  department: string;
+  location: string;
+  minExperienceYears: number | null;
+  requiredSkills: string[];
+  niceToHaveSkills?: string[];
+  requiredCertifications: string[];
+  qualifications: string;
+  responsibilities: string;
+  jobSummary: string;
+  languages: string[];
+  workMode?: 'On-site' | 'Hybrid' | 'Remote';
+  educationLevels?: string[];
+  rawText: string;
+  parserSource?: 'nvidia' | 'local';
 }
 
 export interface VacancyDocumentItem {

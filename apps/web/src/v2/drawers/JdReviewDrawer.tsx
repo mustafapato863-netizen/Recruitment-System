@@ -132,29 +132,27 @@ export function JdReviewDrawer({
     setError(null);
     setTextFeedback(null);
     try {
-      // 1. Client-side parse for immediate preview and fallback
-      const parsedLocal = parseJobDescriptionText(jdText);
-      const mustSkills = (parsedLocal.requiredSkills || []).map((name, i) => ({
-        id: `must-${Date.now()}-${i}`,
-        name,
-      }));
-      const niceToHaveRaw = (parsedLocal as { niceToHaveSkills?: string[] }).niceToHaveSkills ?? [];
-      const niceSkills = niceToHaveRaw.map((name: string, i: number) => ({
-        id: `nice-${Date.now()}-${i}`,
-        name,
-      }));
-
-      // 2. Server-side text sync & criteria generation
       try {
         const res = await saveVacancyJdText(targetId, jdText.trim());
         setDocument(res.document);
         setCriteria(res.criteria);
-        setTextFeedback(`Updated criteria from text (${res.criteria.mustHaveSkills.length} must-have skills, ${res.criteria.niceToHaveSkills.length} nice-to-have skills extracted).`);
+        const engineLabel = res.criteria.parserSource === 'nvidia' ? ' via NVIDIA AI' : '';
+        setTextFeedback(`Updated criteria from text${engineLabel} (${res.criteria.mustHaveSkills.length} must-have skills, ${res.criteria.niceToHaveSkills.length} nice-to-have skills extracted).`);
       } catch {
-        // Fallback to local parsed criteria if backend text endpoint is unavailable
+        const parsedLocal = parseJobDescriptionText(jdText);
+        const mustSkills = (parsedLocal.requiredSkills || []).map((name, i) => ({
+          id: `must-${Date.now()}-${i}`,
+          name,
+        }));
+        const niceToHaveRaw = (parsedLocal as { niceToHaveSkills?: string[] }).niceToHaveSkills ?? [];
+        const niceSkills = niceToHaveRaw.map((name: string, i: number) => ({
+          id: `nice-${Date.now()}-${i}`,
+          name,
+        }));
         if (criteria) {
           const mergedCriteria: JdCriteriaDefinition = {
             ...criteria,
+            parserSource: 'local',
             minExperienceYears: parsedLocal.minExperienceYears ?? criteria.minExperienceYears,
             mustHaveSkills: mustSkills.length > 0 ? mustSkills : criteria.mustHaveSkills,
             niceToHaveSkills: niceSkills.length > 0 ? niceSkills : criteria.niceToHaveSkills,
@@ -311,6 +309,12 @@ export function JdReviewDrawer({
               <div className="flex items-center gap-2">
                 <FileText className="text-[var(--rf2-action)]" size={18} />
                 <Heading className="text-sm font-bold text-[var(--rf2-ink)] m-0">JD Document &amp; Requirements</Heading>
+                {criteria?.parserSource ? (
+                  <StatusChip
+                    tone={criteria.parserSource === 'nvidia' ? 'info' : 'warning'}
+                    label={criteria.parserSource === 'nvidia' ? 'NVIDIA AI' : 'Local Extractor'}
+                  />
+                ) : null}
               </div>
               <div className="flex items-center rounded-lg bg-[var(--rf2-well)] p-0.5 text-xs font-semibold" role="tablist" aria-label="JD input mode">
                 <button

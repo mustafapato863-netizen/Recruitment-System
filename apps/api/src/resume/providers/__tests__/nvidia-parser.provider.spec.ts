@@ -246,4 +246,60 @@ describe('NvidiaParserProvider and ResumeParsingService routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String((fetchMock.mock.calls[0] as [string])[0])).toContain('affinda.com');
   });
+
+  it('preserves clean NVIDIA AI skills and filters junk without re-splitting wrapped text lines', async () => {
+    vi.stubEnv('NVIDIA_API_KEY', '');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    firstName: 'Omar',
+                    lastName: 'Hassan',
+                    title: 'IT Developer',
+                    experienceYears: 5,
+                    skills: [
+                      'C#',
+                      'ASP.NET Core',
+                      'SQL Server',
+                      'HL7 v2',
+                      'FHIR R4',
+                      'Audit Logging',
+                      'Change Control',
+                      'Development',
+                      'Change',
+                      'Control',
+                    ],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    const omarText = [
+      'Omar Hassan',
+      'IT Developer | Healthcare Applications',
+      'TECHNICAL SKILLS',
+      'Delivery and security: Git, Azure DevOps, Agile, SDLC, xUnit, OWASP, RBAC, audit logging, UAT, change',
+      'control, VMware',
+    ].join('\n');
+
+    const svc = makeService({ RESUME_PARSER_PROVIDER: 'nvidia', NVIDIA_API_KEY: 'nvapi-synthetic-test-token' });
+    const parsed = await svc.parseResume(pdf(omarText));
+
+    expect(parsed.parserSource).toBe('nvidia');
+    expect(parsed.skills).toEqual(['C#', 'ASP.NET Core', 'SQL Server', 'HL7 v2', 'FHIR R4', 'Audit Logging', 'Change Control']);
+    expect(parsed.skills).not.toContain('Change');
+    expect(parsed.skills).not.toContain('Control');
+    expect(parsed.skills).not.toContain('Development');
+    expect(parsed.skills).not.toContain('Git');
+  });
 });

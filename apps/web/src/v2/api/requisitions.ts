@@ -24,6 +24,7 @@
  * - Target update (seats + due date + reason) on a live job. Seats cannot drop below joined headcount.
  * - GET /vacancy-requests/:id/cancel-impact names commitments that block cancellation.
  */
+import type { ParsedJdPreview } from '@recruitflow/contracts';
 import { getApi, patchApi, postApi, postFormDataApi } from '../../api/client';
 import { stripPay } from './paySafety';
 import { domainError } from './gates';
@@ -206,6 +207,12 @@ export const uploadRequisitionJd = (id: string, file: File) => {
   const formData = new FormData();
   formData.append('file', file);
   return postFormDataApi<{ document: unknown; criteria: unknown }>(`/vacancy-requests/${enc(id)}/jd`, formData);
+};
+
+export const previewRequisitionJdFile = (file: File) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return postFormDataApi<ParsedJdPreview>('/vacancy-requests/jd-preview', formData);
 };
 
 export interface CancellationImpact {

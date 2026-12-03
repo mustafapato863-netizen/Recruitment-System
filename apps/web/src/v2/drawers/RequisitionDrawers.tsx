@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { hiringPriority, type HiringPriority } from '@recruitflow/contracts';
+import { hiringPriority, type HiringPriority, type ParsedJdPreview } from '@recruitflow/contracts';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Briefcase, CalendarDays, ChevronDown, Circle, CircleCheck, ClipboardList, Clock, FileSearch, FileText, Info, MapPin, Play, Plus, RotateCcw, Save, Tags, Target, Upload, UsersRound, Wallet, X } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, InputV2, SelectV2, StatusChip, TextareaV2 } from '../../components/v2';
@@ -11,7 +11,7 @@ import { RequisitionDepartments } from '../components/RequisitionDepartments';
 import { RequisitionNationalities } from './RequisitionNationalities';
 import { jobReasons, OTHER_REASON } from '../api/jobs';
 import {
-  activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, formatDue, isEditable, openingTypeLabel, reqError, requestRequisitionChanges, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
+  activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, formatDue, isEditable, openingTypeLabel, previewRequisitionJdFile, reqError, requestRequisitionChanges, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
   TARGET_UPDATE_LIVE, titleOf, updateRequisition, updateTarget, uploadRequisitionJd, EMPLOYMENT_TYPES, OPENING_TYPES, type CancellationImpact, type Person, type ReqContext, type ReqFields, type Requisition,
 } from '../api/requisitions';
 
@@ -173,6 +173,9 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
   const [uploadedJdFile, setUploadedJdFile] = useState<File | null>(null);
   const [reviewingJd, setReviewingJd] = useState(Boolean(req?.jdCriteria || req?.qualifications || req?.jobSummary || req?.responsibilities));
   const [extractedTitle, setExtractedTitle] = useState('');
+  const [jdParserSource, setJdParserSource] = useState<'nvidia' | 'local' | null>(
+    (req?.jdCriteria as { parserSource?: 'nvidia' | 'local' } | null)?.parserSource ?? null,
+  );
   const [syncSkillsToMasterData, setSyncSkillsToMasterData] = useState(false);
   const draftIdRef = useRef(req?.id);
   const attachedFileRef = useRef<File | null>(null);
@@ -216,7 +219,19 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     setExtractError(null);
     try {
       if (file.size > 10 * 1024 * 1024) throw new Error('Choose a document up to 10 MB.');
-      const parsed = await parseJobDescriptionFile(file);
+      let parsed: ParsedJdPreview | null = null;
+      try {
+        const remote = await previewRequisitionJdFile(file);
+        if (remote && typeof remote === 'object' && ('requiredSkills' in remote || 'rawText' in remote)) {
+          parsed = remote;
+        }
+      } catch {
+        // Fallback to local parser when backend preview is unavailable (e.g. offline tests)
+      }
+      if (!parsed) {
+        parsed = { ...(await parseJobDescriptionFile(file)), parserSource: 'local' };
+      }
+      setJdParserSource(parsed.parserSource ?? 'local');
       const match = <T extends { id: string },>(items: T[] | undefined, value: string, label: (item: T) => string) => {
         const term = value.trim().toLowerCase();
         if (!term || !items) return '';
@@ -586,7 +601,15 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
             <div className="rf2-req__extract-title-group">
               <span className="rf2-req__section-icon" aria-hidden="true"><ClipboardList size={18} /></span>
               <div>
-                <SectionHeading className="rf2-req__extract-title" id="req-jd-review">Job requirements</SectionHeading>
+                <div className="flex flex-wrap items-center gap-2">
+                  <SectionHeading className="rf2-req__extract-title" id="req-jd-review">Job requirements</SectionHeading>
+                  {jdParserSource ? (
+                    <StatusChip
+                      tone={jdParserSource === 'nvidia' ? 'info' : 'warning'}
+                      label={jdParserSource === 'nvidia' ? 'NVIDIA AI' : 'Local Extractor'}
+                    />
+                  ) : null}
+                </div>
                 {editable ? <p className="rf2-jtable__sub">Review these fields before saving. They carry over to the job when it’s activated.</p> : null}
               </div>
             </div>

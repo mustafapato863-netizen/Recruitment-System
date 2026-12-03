@@ -61,6 +61,17 @@ export class VacancyRequestsController {
     return this.vacancyCoreService.getApproverInbox(user.organizationId, user.roleCodes, user.userId);
   }
 
+  @Post('jd-preview')
+  @RequireAnyPermissions('VACANCY_REQUEST_CREATE', 'VACANCY_MANAGE')
+  @UseInterceptors(FileInterceptor('file'))
+  previewJd(
+    @UploadedFile() file?: { originalname: string; mimetype: string; size: number; buffer: Buffer },
+    @Body('text') text?: string,
+    @Body('fileName') fileName?: string,
+  ) {
+    return this.vacancyDocuments.previewJd(file, text, fileName);
+  }
+
   @Get(':id')
   @RequirePermissions('VACANCY_REQUEST_VIEW')
   @UseGuards(TenantScopedGuard)

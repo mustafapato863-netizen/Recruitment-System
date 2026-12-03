@@ -248,6 +248,7 @@ describe('JdReviewDrawer', () => {
       },
       criteria: {
         ...mockCriteria,
+        parserSource: 'nvidia',
         minExperienceYears: 5,
         mustHaveSkills: [{ id: 'must-peds', name: 'Pediatrics' }, { id: 'must-neo', name: 'Neonatal Care' }],
       },
@@ -286,6 +287,7 @@ describe('JdReviewDrawer', () => {
     await waitFor(() => {
       expect(screen.getByText('Pediatrics')).toBeInTheDocument();
       expect(screen.getByText('Neonatal Care')).toBeInTheDocument();
+      expect(screen.getByText('NVIDIA AI')).toBeInTheDocument();
     });
   });
 });
