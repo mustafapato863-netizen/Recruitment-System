@@ -120,6 +120,41 @@ describe('extractCandidateFromText', () => {
     expect(titleBeforeName.lastName).toBe('Hassan');
   });
 
+  it('reads the current title and employer from the same work entry', () => {
+    const result = extractCandidateFromText([
+      'Name: Example Candidate',
+      'Trainee',
+      'Experience:',
+      'QA Intern | Old Studio | 2022 - 2023',
+      'Junior Web Developer | Delta Digital | Cairo, Egypt | Jan 2024 - Present',
+      'Education',
+      'Computer Science',
+    ].join('\n'), 'candidate.pdf');
+    expect(result.title).toBe('Junior Web Developer');
+    expect(result.currentCompany).toBe('Delta Digital');
+  });
+
+  it('ranks completed positions by end date and keeps a missing employer empty', () => {
+    const result = extractCandidateFromText([
+      'Experience',
+      'Software Engineer | Earlier Studio | 2020 - 2022',
+      'Junior Web Developer | Feb 2023 - Jan 2026',
+    ].join('\n'), 'candidate.pdf');
+    expect(result.title).toBe('Junior Web Developer');
+    expect(result.currentCompany).toBeUndefined();
+  });
+
+  it('reads an employer on a separate line from a dated role', () => {
+    const result = extractCandidateFromText([
+      'Professional experience',
+      'Junior Web Developer',
+      'Delta Digital',
+      'February 2024 - Present',
+    ].join('\n'), 'candidate.pdf');
+    expect(result.title).toBe('Junior Web Developer');
+    expect(result.currentCompany).toBe('Delta Digital');
+  });
+
   it('extracts clinical subspecialties, medical licenses, and synthesizes executive summary for healthcare professionals', () => {
     const medicalResume = `
       Dr. Tamer Radwan
@@ -206,6 +241,54 @@ describe('CV skill extraction', () => {
     const skills = extractResumeSkills(cvText, ['javascript', 'TYPE SCRIPT', 'mssql', 'SOAP', 'Development:']);
     expect(skills).toEqual(['JavaScript', 'TypeScript', 'C#', 'C++', 'ASP.NET Core', '.NET', 'Entity Framework Core', 'SQL Server',
       'Query Tuning', 'CI/CD', 'HL7 v2', 'HIS', 'EMR', 'EHR', 'RIS', 'SOAP']);
+  });
+
+  it('reads nested technologies as a group, without promoting fragments or dumping other sections into skills', () => {
+    const cv = [
+      'Nour Candidate',
+      'Technical Skills',
+      'Front-End: HTML, CSS, JavaScript, React.js, Next.js',
+      'Back-End: Python (FastAPI,', 'Django), Node.js (NestJS), C#, .NET',
+      'Databases: SQL (Queries, Joins, Data Extraction), Kubernetes Administration',
+      'Analytics: Excel (advanced formulas, Power Query, Dashboards), Python (pandas, Data Cleaning, Automation)',
+      'HR Information Systems (HRIS) Development & Maintenance; Business Process Automation & Workflow Design',
+      'Data Visualization), Malformed (fragment',
+      'Work Experience',
+      'Built dashboards using Data Visualization and Machine Learning, but no experience with K8s.',
+      'References',
+      'I used Docker and Oracle.',
+    ].join('\n');
+    expect(extractResumeSkills(cv, ['NodeJS', 'Python (FastAPI', 'Django)', 'Administration',
+      'Queries', 'Joins', 'Data Extraction)', 'Data Visualization)', 'Kubernetes', 'Docker', 'Oracle'])).toEqual([
+      'HTML', 'CSS', 'JavaScript', 'React', 'Next.js', 'Python', 'FastAPI', 'Django', 'Node.js', 'NestJS',
+      'C#', '.NET', 'SQL', 'Data Extraction', 'Kubernetes Administration', 'Excel', 'Power Query', 'Excel Formulas',
+      'Excel Dashboards', 'Pandas', 'Data Cleaning', 'HR Information Systems (HRIS) Development & Maintenance',
+      'Business Process Automation & Workflow Design', 'Data Visualization', 'Machine Learning',
+    ]);
+  });
+
+  it('keeps novel declared skills and Arabic lists, plus genuine experience in prose', () => {
+    const cv = [
+      'المهارات التقنية: معالجة بيانات المرضى، PharmacoSuite، R، Go، HIS',
+      'التعليم: studied Docker at school',
+      'الخبرات العملية:',
+      'Deployed on PostgreSQL and built workflows with NewVendor Toolkit, currently learning Kubernetes.',
+      'Independently learning Python.',
+      'الشهادات: Power BI training',
+    ].join('\n');
+    expect(extractResumeSkills(cv, ['NewVendor Toolkit', 'Profile Management', 'Power BI', 'docker', 'Python'])).toEqual([
+      'معالجة بيانات المرضى', 'PharmacoSuite', 'R', 'Go', 'HIS', 'NewVendor Toolkit', 'PostgreSQL',
+    ]);
+    expect(normalizeResumeSkills(['Custom Workflow Design', 'Administration'])).toEqual(['Custom Workflow Design', 'Administration']);
+  });
+
+  it('does not turn common prose into software skills', () => {
+    expect(extractResumeSkills('Worked at Oracle. Used a checklist to react quickly and express concerns. Built forms with React.')).toEqual(['React']);
+    expect(extractResumeSkills('Worked at Oracle.', ['Oracle'])).toEqual([]);
+  });
+
+  it('continues with a valid skill after an unmatched bracket', () => {
+    expect(extractResumeSkills('Skills: Broken (qualifier, SQL Server\nPower BI')).toEqual(['SQL Server', 'Power BI']);
   });
 
   it('keeps distinct skills and prefers a precise phrase over nested dictionary hits', () => {

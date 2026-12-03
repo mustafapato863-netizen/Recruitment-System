@@ -19,6 +19,12 @@ import { findExistingFile, isApplicationExists } from './applicationExists';
 import { invalidateViewCache } from './viewCache';
 
 export type ExtractedCv = ExtractedCandidate;
+
+export function parserSourceLabel(source?: ExtractedCandidate['parserSource'], lowercaseSuffix = false): string {
+  if (source === 'nvidia') return 'NVIDIA AI';
+  if (source === 'affinda') return lowercaseSuffix ? 'ATS engine' : 'ATS Engine';
+  return lowercaseSuffix ? 'Local extractor' : 'Local Extractor';
+}
 export type MatchedBy = 'email' | 'phone';
 export interface DuplicateMatch {
   candidateId: string;

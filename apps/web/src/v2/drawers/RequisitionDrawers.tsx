@@ -1,25 +1,27 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { hiringPriority, type HiringPriority } from '@recruitflow/contracts';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Briefcase, CalendarDays, ChevronDown, Circle, CircleCheck, ClipboardList, Clock, FileSearch, FileText, Info, MapPin, Play, Plus, RotateCcw, Save, Tags, Target, Upload, UsersRound, Wallet, X } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, InputV2, SelectV2, StatusChip, TextareaV2 } from '../../components/v2';
 import { getApi, postApi } from '../../api/client';
 import { hasRequirementText, parseJobDescriptionFile } from '../../utils/jdParser';
 import { domainError } from '../api/gates';
+import { RequisitionDepartments } from '../components/RequisitionDepartments';
 import { RequisitionNationalities } from './RequisitionNationalities';
 import { jobReasons, OTHER_REASON } from '../api/jobs';
 import {
-  activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, fetchOpeningReasons, formatDue, isEditable, openingTypeLabel, reqError, requestRequisitionChanges, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
+  activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, formatDue, isEditable, openingTypeLabel, reqError, requestRequisitionChanges, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
   TARGET_UPDATE_LIVE, titleOf, updateRequisition, updateTarget, uploadRequisitionJd, EMPLOYMENT_TYPES, OPENING_TYPES, type CancellationImpact, type Person, type ReqContext, type ReqFields, type Requisition,
 } from '../api/requisitions';
 
-type Errs = Partial<Record<'positionId' | 'branchId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'form' | 'openingType' | 'replacedEmployeeName' | 'employmentType' | 'openingReason' | 'reasonNote' | 'budgetStatus' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod' | 'qualifications' | 'minExperience' | 'approvalManagerMissing', string>>;
+type Errs = Partial<Record<'positionId' | 'branchId' | 'seats' | 'dueDate' | 'plannedOpenDate' | 'targetStartDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'sharedDepartmentIds' | 'form' | 'openingType' | 'replacedEmployeeName' | 'employmentType' | 'budgetStatus' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod' | 'qualifications' | 'minExperience' | 'approvalManagerMissing', string>>;
 /** reqError → drawer errors: inline field messages (#23) plus whatever the banner keeps. */
 type ReqForm = {
   positionId: string; branchId: string; seats: string; dueDate: string; recruitmentTiming: 'After Approval' | 'Deferred'; plannedOpenDate: string; targetStartDate: string;
-  departmentId: string; gradeId: string; assignee: string; notes: string; qualifications: string; jobSummary: string; responsibilities: string;
+  departmentId: string; sharedDepartmentIds: string[]; priority: HiringPriority; gradeId: string; assignee: string; notes: string; qualifications: string; jobSummary: string; responsibilities: string;
   requiredSkills: string[]; requiredCertifications: string[]; minExperience: string; jdLanguages: string;
-  openingType: string; replacedEmployeeName: string; employmentType: string; reason: string; reasonNote: string; nationalityPreference: string[];
+  openingType: string; replacedEmployeeName: string; employmentType: string; nationalityPreference: string[];
   budgetStatus: string; budgetMin: string; budgetMax: string; budgetCurrency: string; budgetPeriod: string;
 };
 const formFromJson = (raw: string): ReqForm => {
@@ -31,10 +33,10 @@ const formFromJson = (raw: string): ReqForm => {
     positionId: text('positionId'), branchId: text('branchId'), seats: text('seats'), dueDate: text('dueDate'),
     recruitmentTiming: record.recruitmentTiming === 'Deferred' ? 'Deferred' : 'After Approval',
     plannedOpenDate: text('plannedOpenDate'), targetStartDate: text('targetStartDate'),
-    departmentId: text('departmentId'), gradeId: text('gradeId'), assignee: text('assignee'), notes: text('notes'),
+    departmentId: text('departmentId'), sharedDepartmentIds: list('sharedDepartmentIds'), priority: hiringPriority(text('priority')), gradeId: text('gradeId'), assignee: text('assignee'), notes: text('notes'),
     qualifications: text('qualifications'), jobSummary: text('jobSummary'), responsibilities: text('responsibilities'),
     requiredSkills: uniqueRequirements(list('requiredSkills')), requiredCertifications: uniqueRequirements(list('requiredCertifications')), minExperience: text('minExperience'), jdLanguages: text('jdLanguages'),
-    openingType: text('openingType') || 'New position', replacedEmployeeName: text('replacedEmployeeName'), employmentType: text('employmentType'), reason: text('reason'), reasonNote: text('reasonNote'),
+    openingType: text('openingType') || 'New position', replacedEmployeeName: text('replacedEmployeeName'), employmentType: text('employmentType'),
     nationalityPreference: list('nationalityPreference'),
     budgetStatus: text('budgetStatus') || 'Budgeted',
     budgetMin: text('budgetMin'), budgetMax: text('budgetMax'), budgetCurrency: text('budgetCurrency') || 'EGP', budgetPeriod: text('budgetPeriod') || 'Monthly',
@@ -138,7 +140,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     recruitmentTiming: req?.recruitmentTiming === 'Deferred' ? 'Deferred' : 'After Approval',
     plannedOpenDate: req?.plannedOpenDate ? req.plannedOpenDate.slice(0, 10) : '',
     targetStartDate: req?.targetStartDate ? req.targetStartDate.slice(0, 10) : '',
-    departmentId: req?.departmentId ?? '', gradeId: req?.gradeId ?? '', assignee: req?.assignedEmployeeId ?? req?.primaryRecruiter?.id ?? '', notes: req?.justification ?? '',
+    departmentId: req?.departmentId ?? '', sharedDepartmentIds: req?.sharedDepartmentIds ?? [], priority: hiringPriority(req?.criticality), gradeId: req?.gradeId ?? '', assignee: req?.assignedEmployeeId ?? req?.primaryRecruiter?.id ?? '', notes: req?.justification ?? '',
     qualifications: req?.qualifications ?? '',
     jobSummary: req?.jobSummary ?? '', responsibilities: req?.responsibilities ?? '',
     requiredSkills: uniqueRequirements(req?.jdCriteria?.mustHaveSkills?.map((item) => item.name) ?? []),
@@ -146,7 +148,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     minExperience: req?.jdCriteria?.minExperienceYears != null ? String(req.jdCriteria.minExperienceYears) : '',
     jdLanguages: req?.jdCriteria?.languages?.map((item) => item.language).join(', ') ?? '',
     openingType: req?.openingType ?? 'New position', replacedEmployeeName: req?.replacedEmployeeName ?? req?.replacedEmployee?.name ?? '', employmentType: req?.employmentType ?? '',
-    reason: req?.reason ?? '', reasonNote: '', nationalityPreference: req?.nationalityPreference ?? [],
+    nationalityPreference: req?.nationalityPreference ?? [],
     budgetStatus: req?.budgetStatus ?? 'Budgeted',
     budgetMin: req?.budgetMin != null ? String(req.budgetMin) : '',
     budgetMax: req?.budgetMax != null ? String(req.budgetMax) : '',
@@ -163,8 +165,6 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
   const [impact, setImpact] = useState<CancellationImpact | 'unavailable' | null>(null);
   // B2F-6: cancelling uses the close-reasons list ("Other" + note), like closing a job.
   const [closeReasons, setCloseReasons] = useState<string[] | null>(null);
-  // Meeting notes 2026-11-25 (items 1–2): opening-reason + nationality catalogs.
-  const [openingReasons, setOpeningReasons] = useState<string[] | null>(null);
   const [nationalities, setNationalities] = useState<string[] | null>();
 
   // JD Extraction state
@@ -188,7 +188,6 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
   useEffect(() => { let live = true; jobReasons('close').then((r) => live && setCloseReasons(r.length ? r : null)).catch(() => live && setCloseReasons(null)); return () => { live = false; }; }, []);
   useEffect(() => {
     let live = true;
-    fetchOpeningReasons().then((r) => live && setOpeningReasons(r?.length ? r : null)).catch(() => live && setOpeningReasons(null));
     fetchNationalities().then((r) => live && setNationalities(r)).catch(() => live && setNationalities(null));
     return () => { live = false; };
   }, []);
@@ -201,8 +200,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     return () => { live = false; };
   }, [req]);
   const cancelOther = !!closeReasons && reason === OTHER_REASON;
-  const openingOther = !!openingReasons && f.reason === OTHER_REASON;
-  const set = (k: Exclude<keyof ReqForm, 'nationalityPreference' | 'requiredSkills' | 'requiredCertifications'>) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setErrs((e) => ({ ...e, [k === 'seats' ? 'seats' : k === 'assignee' ? 'assignee' : k === 'gradeId' ? 'grade' : k === 'reason' ? 'openingReason' : k]: undefined, form: undefined })); };
+  const set = (k: Exclude<keyof ReqForm, 'nationalityPreference' | 'requiredSkills' | 'requiredCertifications' | 'priority' | 'sharedDepartmentIds'>) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setErrs((e) => ({ ...e, [k === 'seats' ? 'seats' : k === 'assignee' ? 'assignee' : k === 'gradeId' ? 'grade' : k]: undefined, form: undefined })); };
   /** Meeting notes 2026-11-25 (item 2): toggle one preferred nationality. */
   const toggleNationality = (name: string) => {
     setF((x) => ({ ...x, nationalityPreference: x.nationalityPreference.includes(name) ? x.nationalityPreference.filter((n) => n !== name) : [...x.nationalityPreference, name] }));
@@ -230,19 +228,23 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
         });
         return partial.length === 1 ? partial[0].id : '';
       };
-      setF((previous) => ({
-        ...previous,
-        positionId: previous.positionId || match(ctx?.positions, parsed.title, (item) => item.title),
-        branchId: previous.branchId || match(ctx?.branches, parsed.location, (item) => item.name),
-        departmentId: previous.departmentId || match(departments, parsed.department, (item) => item.name),
-        jobSummary: previous.jobSummary || parsed.jobSummary.trim().slice(0, 500),
-        responsibilities: previous.responsibilities || parsed.responsibilities.trim().slice(0, 5000),
-        qualifications: previous.qualifications || parsed.qualifications.trim().slice(0, 5000),
-        requiredSkills: uniqueRequirements([...previous.requiredSkills, ...parsed.requiredSkills]).slice(0, 100),
-        requiredCertifications: uniqueRequirements([...previous.requiredCertifications, ...parsed.requiredCertifications]).slice(0, 100),
-        minExperience: previous.minExperience || (parsed.minExperienceYears != null ? String(parsed.minExperienceYears) : ''),
-        jdLanguages: previous.jdLanguages || parsed.languages.join(', '),
-      }));
+      setF((previous) => {
+        const departmentId = previous.departmentId || match(departments, parsed.department, (item) => item.name);
+        return {
+          ...previous,
+          positionId: previous.positionId || match(ctx?.positions, parsed.title, (item) => item.title),
+          branchId: previous.branchId || match(ctx?.branches, parsed.location, (item) => item.name),
+          departmentId,
+          sharedDepartmentIds: previous.sharedDepartmentIds.filter((id) => id !== departmentId),
+          jobSummary: previous.jobSummary || parsed.jobSummary.trim().slice(0, 500),
+          responsibilities: previous.responsibilities || parsed.responsibilities.trim().slice(0, 5000),
+          qualifications: previous.qualifications || parsed.qualifications.trim().slice(0, 5000),
+          requiredSkills: uniqueRequirements([...previous.requiredSkills, ...parsed.requiredSkills]).slice(0, 100),
+          requiredCertifications: uniqueRequirements([...previous.requiredCertifications, ...parsed.requiredCertifications]).slice(0, 100),
+          minExperience: previous.minExperience || (parsed.minExperienceYears != null ? String(parsed.minExperienceYears) : ''),
+          jdLanguages: previous.jdLanguages || parsed.languages.join(', '),
+        };
+      });
       setUploadedJdFile(file);
       setExtractedTitle(parsed.title);
       setReviewingJd(true);
@@ -326,12 +328,13 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
       if (maxVal === null) e.budgetMax = 'Maximum salary is required before submitting.';
       if (!f.budgetCurrency) e.budgetCurrency = 'Select a salary currency.';
     }
-    if (f.reason === OTHER_REASON && f.reasonNote.trim().length < 3) e.reasonNote = '"Other" needs a short note (at least 3 characters).';
     setErrs(e);
     if (Object.keys(e).length) return null;
     const hasSalary = minVal !== null || maxVal !== null;
     return {
-      ...(departments ? { departmentId: f.departmentId || null } : {}),
+      ...(!req || f.departmentId !== (req.departmentId ?? '') ? { departmentId: f.departmentId || null } : {}),
+      ...(!req || JSON.stringify(f.sharedDepartmentIds) !== JSON.stringify(req.sharedDepartmentIds ?? []) ? { sharedDepartmentIds: f.sharedDepartmentIds } : {}),
+      ...(!req || f.priority !== hiringPriority(req.criticality) ? { criticality: f.priority } : {}),
       positionId: f.positionId,
       branchId: f.branchId,
       requestedHeadcount: seats,
@@ -358,8 +361,6 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
         ? { replacedEmployeeId: null, replacedEmployeeName: null }
         : { replacedEmployeeName: f.replacedEmployeeName.trim() || null }),
       nationalityPreference: f.nationalityPreference,
-      reason: f.reason || null,
-      reasonNote: f.reason === OTHER_REASON ? f.reasonNote.trim() || null : null,
       budgetStatus: f.budgetStatus || null,
       ...(hasSalary ? {
         budgetMin: minVal !== null ? Math.round(minVal) : null,
@@ -627,13 +628,23 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
                 {ctx.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </SelectV2>
             ) : null}
-            {departments ? (
-              <SelectV2 label="Department" value={f.departmentId} onChange={(e) => set('departmentId')(e.target.value)} disabled={ro} error={errs.departmentId}>
-                <option value="">No department</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </SelectV2>
-            ) : req && deptOf(req, ctx) ? <p className="rf2-jtable__sub">Department: {deptOf(req, ctx)}</p> : null}
+            <SelectV2 label="Priority" value={f.priority} disabled={ro}
+              onChange={(event) => setF((form) => ({ ...form, priority: hiringPriority(event.target.value) }))}>
+              <option value="Normal">Normal</option>
+              <option value="Critical">Critical</option>
+            </SelectV2>
           </div>
+          <RequisitionDepartments options={departments} primary={f.departmentId} primaryName={req ? deptOf(req, ctx) : null}
+            shared={f.sharedDepartmentIds} savedShared={req?.sharedDepartments} readOnly={ro}
+            primaryError={errs.departmentId} sharedError={errs.sharedDepartmentIds}
+            onPrimaryChange={(id) => {
+              setF((form) => ({ ...form, departmentId: id, sharedDepartmentIds: form.sharedDepartmentIds.filter((other) => other !== id) }));
+              setErrs((errors) => ({ ...errors, departmentId: undefined, sharedDepartmentIds: undefined, form: undefined }));
+            }}
+            onSharedChange={(ids) => {
+              setF((form) => ({ ...form, sharedDepartmentIds: ids }));
+              setErrs((errors) => ({ ...errors, sharedDepartmentIds: undefined, form: undefined }));
+            }} />
         </RequisitionSection>
         <RequisitionSection title="Headcount & timing" heading={SectionHeading} tone="amber" icon={<CalendarDays />}>
           <div className="rf2-req__row">
@@ -665,30 +676,17 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
               {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </SelectV2>
           </div>
-          <div className="rf2-req__row">
-            {openingReasons ? (
-              <SelectV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro}>
-                <option value="">Choose a reason</option>
-                {openingReasons.map((r) => <option key={r} value={r}>{r}</option>)}
-              </SelectV2>
-            ) : (
-              <InputV2 label="Opening reason" value={f.reason} onChange={(e) => set('reason')(e.target.value)} error={errs.openingReason} disabled={ro} hint="Reason list not available." />
-            )}
-            {f.openingType === 'Replacement' ? (
-              <InputV2
-                label="Replacement person name"
-                value={f.replacedEmployeeName}
-                onChange={(e) => set('replacedEmployeeName')(e.target.value)}
-                error={errs.replacedEmployeeName}
-                disabled={ro}
-                maxLength={160}
-                placeholder="Enter the name of the person being replaced"
-              />
-            ) : null}
-            {openingOther ? (
-              <InputV2 label="Reason note" value={f.reasonNote} onChange={(e) => set('reasonNote')(e.target.value)} error={errs.reasonNote} disabled={ro} hint="Required when the reason is “Other”." />
-            ) : null}
-          </div>
+          {f.openingType === 'Replacement' ? (
+            <InputV2
+              label="Replacement person name"
+              value={f.replacedEmployeeName}
+              onChange={(e) => set('replacedEmployeeName')(e.target.value)}
+              error={errs.replacedEmployeeName}
+              disabled={ro}
+              maxLength={160}
+              placeholder="Enter the name of the person being replaced"
+            />
+          ) : null}
           <RequisitionNationalities options={nationalities} selected={f.nationalityPreference} onToggle={toggleNationality} readOnly={ro} />
           <PersonSelect people={people} value={f.assignee} onChange={set('assignee')} error={errs.assignee} disabled={!(editable || approved)}
             hint={approved ? 'Activate job makes this person the owner.' : undefined} />

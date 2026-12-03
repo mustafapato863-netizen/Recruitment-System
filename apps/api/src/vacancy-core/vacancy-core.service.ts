@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import * as XLSX from 'xlsx';
+import { hiringPriority } from '@recruitflow/contracts';
 import type {
   ApplicationStage,
   CreateVacancyRequestInput,
@@ -36,6 +37,9 @@ import type {
 } from './vacancy-core.dto';
 import {
   VACANCY_CORE_REPOSITORY,
+  requisitionDepartmentSelect,
+  sharedDepartmentsUpdate,
+  vacancyDepartmentNames,
   type VacancyCoreRepository,
 } from './vacancy-core.repository';
 // Runtime service imports must remain value imports for Nest DI metadata reflection.
@@ -247,11 +251,12 @@ export class VacancyCoreService {
         department: { select: { id: true, name: true } },
         requester: { select: { id: true, displayName: true } },
         assignedEmployee: { select: { id: true, displayName: true } },
-        vacancy: { select: { assignments: { where: { isActive: true, assignmentKind: 'PRIMARY' }, take: 1, select: { user: { select: { id: true, displayName: true } } } } } },
+        vacancy: { select: { status: true, assignments: { where: { isActive: true, assignmentKind: 'PRIMARY' }, take: 1, select: { user: { select: { id: true, displayName: true } } } } } },
       },
     });
     const extra = new Map(rows.map((r) => [r.id, {
       primaryRecruiter: primaryRecruiterOf(r),
+      vacancyStatus: (r.vacancy?.status ?? null) as Vacancy['status'] | null,
       title: r.position.title,
       site: { id: r.branch.id, name: r.branch.name },
       grade: r.grade,
@@ -422,10 +427,14 @@ export class VacancyCoreService {
     const people = typeof this.prisma.vacancyRequest?.findFirst === 'function'
       ? await this.prisma.vacancyRequest.findFirst({ where: { id, organizationId }, select: {
           assignedEmployee: { select: { id: true, displayName: true } },
-          vacancy: { select: { assignments: { where: { isActive: true, assignmentKind: 'PRIMARY' }, take: 1, select: { user: { select: { id: true, displayName: true } } } } } },
+          vacancy: { select: { status: true, assignments: { where: { isActive: true, assignmentKind: 'PRIMARY' }, take: 1, select: { user: { select: { id: true, displayName: true } } } } } },
         } })
       : null;
-    return { ...request, primaryRecruiter: people ? primaryRecruiterOf(people) : null } as VacancyRequest;
+    return {
+      ...request,
+      primaryRecruiter: people ? primaryRecruiterOf(people) : null,
+      vacancyStatus: (people?.vacancy?.status ?? null) as Vacancy['status'] | null,
+    };
   }
 
   /** B2-2: Approved requisitions are activated by VACANCY_MANAGE holders or the requesting Manager (or his manager). */
@@ -522,7 +531,7 @@ export class VacancyCoreService {
             include: { user: { select: { id: true, displayName: true } } },
           },
           applications: { select: { stage: true, updatedAt: true } },
-          vacancyRequest: { select: { targetFillDate: true } },
+          vacancyRequest: { select: { targetFillDate: true, criticality: true, ...requisitionDepartmentSelect } },
           statusHistory: { where: { toStatus: 'On Hold', OR: [{ fromStatus: null }, { fromStatus: { not: 'On Hold' } }] }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
         },
       }),
@@ -585,7 +594,9 @@ export class VacancyCoreService {
         nextAction,
         // The requisition fill date, else the job's target start (plain YYYY-MM-DD), and department.
         dueDate: (vacancy.vacancyRequest?.targetFillDate ?? vacancy.targetStartDate)?.toISOString().slice(0, 10) ?? null,
-        department: vacancy.department ?? null,
+        department: vacancy.department ?? vacancy.vacancyRequest?.department?.name ?? null,
+        departments: vacancyDepartmentNames(vacancy.department, vacancy.vacancyRequest),
+        priority: hiringPriority(vacancy.vacancyRequest?.criticality),
         holdUntil: vacancy.holdUntil ? vacancy.holdUntil.toISOString().slice(0, 10) : null,
         heldAt: vacancy.status === 'On Hold'
           ? (vacancy.statusHistory?.[0]?.createdAt.toISOString() ?? vacancy.updatedAt.toISOString())
@@ -637,7 +648,7 @@ export class VacancyCoreService {
       budgetMax: input.budgetMax ?? null,
       budgetCurrency: input.budgetCurrency ?? null,
       budgetPeriod: input.budgetPeriod ?? null,
-      criticality: input.criticality ?? null,
+      criticality: input.criticality ?? 'Normal',
       targetStartDate: input.targetStartDate ?? null,
       targetFillDate: input.targetFillDate ?? null,
       recruitmentTiming: input.recruitmentTiming ?? null,
@@ -651,6 +662,7 @@ export class VacancyCoreService {
       benefits: input.benefits ?? null,
       gradeId: input.gradeId ?? null,
       departmentId: input.departmentId ?? null,
+      sharedDepartmentIds: await this.resolveSharedDepartments(organizationId, input.departmentId, input.sharedDepartmentIds ?? []),
       assignedEmployeeId: input.assignedEmployeeId ?? null,
     };
     // v2 §7: "due date" is the requisition's targetFillDate; accept either name.
@@ -739,6 +751,23 @@ export class VacancyCoreService {
     throw new BadRequestException({ code: 'ASSIGNEE_NOT_IN_TEAM', field: 'assignedEmployeeId', message: 'Pick someone from your own team (your reports and their reports).' });
   }
 
+  private async resolveSharedDepartments(
+    organizationId: string,
+    departmentId: string | null | undefined,
+    sharedDepartmentIds: string[],
+  ): Promise<string[]> {
+    const ids = [...new Set(sharedDepartmentIds.map((id) => id.toLowerCase()))]
+      .filter((id) => id !== departmentId?.toLowerCase());
+    if (!ids.length) return ids;
+    const found = await this.prisma.masterDataValue.count({
+      where: { id: { in: ids }, organizationId, category: 'departments', status: 'Active' },
+    });
+    if (found !== ids.length) {
+      throw new BadRequestException({ code: 'DEPARTMENT_NOT_FOUND', field: 'sharedDepartmentIds', message: 'Choose active departments from Master data.' });
+    }
+    return ids;
+  }
+
   /** B3: grade from master data; assigned employee active and non-admin. */
   private async assertRequisitionRefs(
     organizationId: string,
@@ -790,7 +819,7 @@ export class VacancyCoreService {
     }
   }
 
-  private async assertDraftOwnerOrManager(
+  private async assertRequestOwnerOrManager(
     organizationId: string,
     requesterId: string,
     actor?: Pick<AuthUser, 'userId' | 'roleCodes'> | null,
@@ -811,7 +840,10 @@ export class VacancyCoreService {
     actor?: Pick<AuthUser, 'userId' | 'roleCodes'>,
   ): Promise<VacancyRequest> {
     const request = await this.requireRequest(id, organizationId);
-    await this.assertDraftOwnerOrManager(organizationId, request.requesterId, actor);
+    await this.assertRequestOwnerOrManager(organizationId, request.requesterId, actor);
+    if (request.status === 'Converted to Vacancy') {
+      return this.updateActiveRequest(request, input, actor?.userId);
+    }
     if (request.status !== 'Draft' && request.status !== 'Changes Requested') {
       throw new ConflictException(`Request ${request.requestCode} cannot be updated from ${request.status}.`);
     }
@@ -858,6 +890,12 @@ export class VacancyCoreService {
     if (input.dueDate !== undefined) request.targetFillDate = input.dueDate;
     if (input.gradeId !== undefined) request.gradeId = input.gradeId;
     if (input.departmentId !== undefined) request.departmentId = input.departmentId;
+    const sharedDepartmentIds = input.sharedDepartmentIds !== undefined || input.departmentId !== undefined
+      ? await this.resolveSharedDepartments(organizationId, request.departmentId, input.sharedDepartmentIds !== undefined
+        ? input.sharedDepartmentIds ?? []
+        : request.sharedDepartmentIds ?? [])
+      : undefined;
+    if (sharedDepartmentIds !== undefined) request.sharedDepartmentIds = sharedDepartmentIds;
     if (input.assignedEmployeeId !== undefined) request.assignedEmployeeId = input.assignedEmployeeId;
     this.validateRequestPlan(request, false);
     await this.assertRequisitionRefs(organizationId, request);
@@ -866,7 +904,86 @@ export class VacancyCoreService {
 
     const reviewedCriteria = input.reviewedRequirements ? reviewedJobCriteria(input.reviewedRequirements, request.jdCriteria) : undefined;
     if (reviewedCriteria) request.jdCriteria = reviewedCriteria;
-    return this.repository.saveRequest(request, undefined, reviewedCriteria);
+    return this.repository.saveRequest(request, undefined, reviewedCriteria, sharedDepartmentIds);
+  }
+
+  private async updateActiveRequest(
+    request: VacancyRequest,
+    input: UpdateVacancyRequestDto,
+    actorUserId?: string,
+  ): Promise<VacancyRequest> {
+    const { id, organizationId } = request;
+    const fields = Object.keys(input).filter((field) => input[field as keyof UpdateVacancyRequestDto] !== undefined && field !== 'expectedUpdatedAt');
+    const lockedField = fields.find((field) => !ACTIVE_REQUEST_EDIT_FIELDS.has(field));
+    if (lockedField) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', field: lockedField, message: 'This field cannot be changed from the active requisition editor.' });
+    }
+    if (!fields.length) return request;
+
+    const version = new Date(request.updatedAt);
+    const staleEdit = () => new ConflictException('This requisition changed while you were editing it. Reopen it and try again.');
+    if (input.expectedUpdatedAt && new Date(input.expectedUpdatedAt).getTime() !== version.getTime()) throw staleEdit();
+
+    const { positionId, departmentId, criticality, targetStartDate, qualifications, justification, nationalityPreference } = input;
+    if (positionId !== undefined) {
+      const position = positionId && await this.prisma.position.findFirst({
+        where: { id: positionId, organizationId, status: 'Active' },
+        select: { id: true },
+      });
+      if (!position) throw new BadRequestException({ code: 'VALIDATION_FAILED', field: 'positionId', message: 'Choose an active title from Master data.' });
+    }
+    if (departmentId) await assertDepartment(this.prisma, organizationId, departmentId);
+    if (criticality !== undefined && criticality !== 'Normal' && criticality !== 'Critical') {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', field: 'criticality', message: 'Choose Normal or Critical.' });
+    }
+
+    const sharedIds = input.sharedDepartmentIds !== undefined || departmentId !== undefined
+      ? await this.resolveSharedDepartments(organizationId, departmentId === undefined ? request.departmentId : departmentId,
+        input.sharedDepartmentIds === undefined ? request.sharedDepartmentIds ?? [] : input.sharedDepartmentIds ?? [])
+      : undefined;
+    const sharedJobData = {
+      ...(positionId !== undefined ? { positionId } : {}),
+      ...(targetStartDate !== undefined ? { targetStartDate: targetStartDate ? new Date(targetStartDate) : null } : {}),
+      ...(qualifications !== undefined ? { qualifications: qualifications?.trim() || null } : {}),
+      ...(nationalityPreference !== undefined ? { nationalityPreference: await this.resolveNationalityPreferences(organizationId, nationalityPreference) } : {}),
+    };
+    const updatedAt = new Date(Math.max(Date.now(), version.getTime() + 1));
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.vacancyRequest.updateMany({
+        where: { id, organizationId, status: 'Converted to Vacancy', updatedAt: { gte: version, lt: new Date(version.getTime() + 1) } },
+        data: {
+          ...sharedJobData,
+          ...(departmentId !== undefined ? { departmentId } : {}),
+          ...(criticality !== undefined ? { criticality } : {}),
+          ...(justification !== undefined ? { justification: justification?.trim() || null } : {}),
+          updatedAt,
+        },
+      });
+      if (changed.count !== 1) throw staleEdit();
+      const job = await tx.vacancy.updateMany({
+        where: { vacancyRequestId: id, organizationId, status: { in: [...ACCEPTING_JOB_STATUSES, 'On Hold'] } },
+        data: {
+          ...sharedJobData,
+          // A catalog selection supersedes a legacy free-text department.
+          ...(departmentId !== undefined ? { department: null } : {}),
+          updatedAt,
+        },
+      });
+      if (job.count !== 1) throw new ConflictException('Only an open or on-hold job can be edited here.');
+      if (sharedIds !== undefined) {
+        await tx.vacancyRequest.update({
+          where: { id },
+          data: { sharedDepartments: sharedDepartmentsUpdate(sharedIds), updatedAt },
+        });
+      }
+      if (actorUserId) {
+        await tx.auditLog.create({
+          data: { organizationId, actorUserId, action: 'REQUISITION_LIVE_UPDATE', entityType: 'VacancyRequest', entityId: id, result: 'Success', afterData: { fields } },
+        });
+      }
+    });
+
+    return this.requireRequest(id, organizationId);
   }
 
   async submitRequest(
@@ -877,7 +994,7 @@ export class VacancyCoreService {
     actorRoleCodes: string[] = [],
   ): Promise<VacancyRequest> {
     const request = await this.requireRequest(id, organizationId);
-    await this.assertDraftOwnerOrManager(organizationId, request.requesterId, { userId: actorUserId, roleCodes: actorRoleCodes });
+    await this.assertRequestOwnerOrManager(organizationId, request.requesterId, { userId: actorUserId, roleCodes: actorRoleCodes });
 
     if (request.status !== 'Draft' && request.status !== 'Changes Requested') {
       throw new ConflictException(
@@ -1955,6 +2072,11 @@ function reviewedJobCriteria(input: ReviewedJobRequirementsDto, current?: JdCrit
     weights: current?.weights ?? { skills: 50, experience: 30, education: 10, languages: 10 },
   };
 }
+
+const ACTIVE_REQUEST_EDIT_FIELDS = new Set<string>([
+  'positionId', 'departmentId', 'sharedDepartmentIds', 'criticality', 'targetStartDate',
+  'qualifications', 'justification', 'nationalityPreference',
+]);
 
 /** B2: jobs in these states are deactivated (hidden from default lists). */
 const INACTIVE_JOB_STATUSES: string[] = ['Closed', 'Cancelled'];

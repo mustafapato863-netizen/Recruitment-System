@@ -251,9 +251,15 @@ export const KNOWN_SKILLS = [
   'auditing', 'budget forecasting', 'kpi reporting', 'cost accounting', 'variance analysis',
 ];
 
-const SKILL_SECTION = /^(?:technical|professional|key|core|clinical|software|computer|hard|soft)?\s*(?:skills|competencies|technical proficiencies|technologies)(?=$|\s*[:：–—-])/iu;
-const SKILL_GROUP = /^(?:development|software development|data(?: and integration)?|integration|healthcare(?: systems)?|clinical|technical|tools(?: and technologies)?|frameworks|programming languages|databases|cloud(?: and devops)?|frontend|backend|methodologies)\s*[:：]\s*/iu;
-const RESUME_SECTION = /^(?:work experience|experience|employment(?: history)?|work history|professional experience|education|qualifications|projects|languages|certifications|licenses|awards|references|personal details|(?:professional )?summary|interests|contact(?: details| information)?)(?:$|\s*[:：–—-])/iu;
+const SKILL_SECTION = /^(?:(?:technical|professional|key|core|clinical|software|computer|hard|soft)\s+)?(?:skills(?:\s+summary)?|competencies|technical proficiencies|tools\s*(?:&|and)\s*technologies|technologies|المهارات(?: التقنية| الأساسية| المهنية)?)(?=$|\s*[:：–—-])/iu;
+const SKILL_GROUP = /^(?:development|(?:software|web) development|data(?:\s*(?:&|and)\s*integration)?|data(?:bases)?\s*(?:&|and)\s*(?:sql|analytics)|analytics|integration|healthcare(?: systems)?|clinical|technical|tools(?:\s*(?:&|and)\s*technologies)?|frameworks|programming(?: languages)?|databases|cloud(?:\s*(?:&|and)\s*devops)?|devops|front[- ]?end|back[- ]?end|methodologies)\s*[:：]\s*/iu;
+const EXCLUDED_SKILL_SECTION = /^(?:education(?: and training)?|academic background|qualifications|languages|certifications(?: and licenses)?|licen[cs]es|awards|references|referees|personal (?:details|information)|interests|hobbies|contact(?: details| information)?|التعليم|المؤهلات|اللغات|الشهادات|الهوايات|المراجع|البيانات الشخصية)(?=$|\s*[:：–—-])/iu;
+const WORK_SECTION = /^(?:(?:professional |work )?experience|employment(?: history)?|work history|(?:selected |personal )?projects|(?:professional )?summary|profile|about me|achievements|responsibilities|volunteer(?: experience)?|الخبرات(?: العملية)?|الخبرة(?: العملية)?|المشاريع|الملخص المهني)(?=$|\s*[:：–—-])/iu;
+const SKILL_BULLET = /^[\s•▪●*–—-]+|^\d{1,2}[.)]\s+/gu;
+const NON_SKILL_CLAIM = /\b(?:no(?:\s+\w+){0,2}\s+experience|no hands-on|no knowledge of|not (?:experienced|proficient|familiar)|(?:never|haven't|hasn't) used|(?:currently|still|independently|am|is|are) learning|seeking to learn|interested in|want to learn|aspiring(?: to)?|planned training|without (?:prior )?experience)\b|^\s*(?:learning|studying)\s|بدون خبرة|ليست لدي خبرة|أتعلم|اتعلم|أرغب في تعلم/iu;
+const WORK_EVIDENCE = /\b(?:used|using|worked (?:with|on)|work with|built|developed|implemented|designed|deployed|administered|performed|conducted|managed|maintained|integrated|configured|optimized|experience (?:in|with)|proficien(?:t|cy) (?:in|with)|expertise in|skilled in|hands-on (?:in|with))\b|استخدمت|باستخدام|طورت|نفذت/iu;
+const UNSPECIFIC_SKILL = /^(?:administration|queries|joins|data|development|maintenance|automation|dashboards?|formulas?|advanced formulas?|cleaning|familiarity|exposure|basics?|fundamentals?|beginner|intermediate|advanced|expert|proficient|proficiency|knowledge|experience|technologies|tools|frameworks|databases|methodologies|other|none|n\/a|not applicable|etc\.?)$/iu;
+const SKILL_SENTENCE = /^(?:i|we|my|our|learning|worked|working as|responsible for|built|developed|managed|maintained|led|implemented|assisted|looking for|references available)\b|^(?:قمت|عملت|مسؤول عن)/iu;
 const SKILL_ALIASES: Readonly<Record<string, string>> = {
   'java script': 'JavaScript', javascript: 'JavaScript', 'type script': 'TypeScript', typescript: 'TypeScript',
   html: 'HTML', html5: 'HTML5', css: 'CSS', css3: 'CSS3', sql: 'SQL', 'sql server': 'SQL Server',
@@ -261,7 +267,11 @@ const SKILL_ALIASES: Readonly<Record<string, string>> = {
   'c#': 'C#', 'c sharp': 'C#', 'c++': 'C++', '.net': '.NET', dotnet: '.NET', 'dot net': '.NET',
   'asp.net': 'ASP.NET', 'asp net': 'ASP.NET', 'asp.net core': 'ASP.NET Core', 'asp net core': 'ASP.NET Core',
   'entity framework core': 'Entity Framework Core', 'ef core': 'Entity Framework Core',
-  'react.js': 'React', reactjs: 'React', 'nodejs': 'Node.js', 'node.js': 'Node.js', 'next.js': 'Next.js',
+  'react.js': 'React', reactjs: 'React', 'nodejs': 'Node.js', 'node.js': 'Node.js', 'next.js': 'Next.js', nextjs: 'Next.js', 'next js': 'Next.js', 'react js': 'React',
+  'nest.js': 'NestJS', nestjs: 'NestJS', 'nest js': 'NestJS', fastapi: 'FastAPI', 'fast api': 'FastAPI',
+  django: 'Django', pandas: 'Pandas', 'power query': 'Power Query', excel: 'Excel', 'microsoft excel': 'Excel',
+  'advanced excel': 'Advanced Excel', 'data cleaning': 'Data Cleaning', 'data extraction': 'Data Extraction',
+  hris: 'HRIS', mvc: 'MVC', 't-sql': 'T-SQL', tsql: 'T-SQL', git: 'Git', 'git hub': 'GitHub', github: 'GitHub',
   'power bi': 'Power BI', powerbi: 'Power BI', graphql: 'GraphQL', postgresql: 'PostgreSQL', postgres: 'PostgreSQL',
   mysql: 'MySQL', mongodb: 'MongoDB', openapi: 'OpenAPI', postman: 'Postman',
   'rest api': 'REST API', 'rest apis': 'REST API', rest: 'REST API', 'hl7 v2': 'HL7 v2', 'fhir r4': 'FHIR R4',
@@ -269,16 +279,17 @@ const SKILL_ALIASES: Readonly<Record<string, string>> = {
   'amazon web services': 'AWS', 'google cloud platform': 'GCP', 'electronic health records': 'EHR',
   'intensive care unit': 'ICU',
 };
-const SKILL_ACRONYMS = new Set('API ICU PICU NICU PACS RIS HIS LIS EMR EHR ECG EKG MRI CT DICOM HL7 FHIR BLS ACLS PALS ATLS CPR CPHQ CBAHI SCFHS SOAP ETL DAX OOP HIPAA ICD-10'.split(' '));
+const SKILL_ACRONYMS = new Set('API ICU PICU NICU PACS RIS HIS LIS EMR EHR ECG EKG MRI CT DICOM HL7 FHIR BLS ACLS PALS ATLS CPR CPHQ CBAHI SCFHS SOAP ETL DAX OOP HIPAA ICD-10 HR HRIS HCM ATS KPI CRM ERP QA QC UAT SDLC UX UI'.split(' '));
 
 /** Stable display labels and duplicate keys shared by provider intake and recruiter edits. */
 export function normalizeResumeSkills(values: readonly unknown[], limit = Infinity): string[] {
+  if (limit <= 0) return [];
   const unique = new Map<string, string>();
   for (const value of values) {
     if (typeof value !== 'string') continue;
-    const label = value.normalize('NFKC').replace(/^[\s•▪●*–—-]+/u, '').replace(SKILL_GROUP, '').replace(/\s+/g, ' ').trim();
+    const label = value.normalize('NFKC').replace(SKILL_BULLET, '').replace(SKILL_GROUP, '').replace(/\s+/g, ' ').trim();
     if (label.length < 1 || label.length > 80 || /[:：@]/u.test(label) || !/\p{L}/u.test(label)
-      || SKILL_SECTION.test(label) || RESUME_SECTION.test(label)
+      || SKILL_SECTION.test(label) || EXCLUDED_SKILL_SECTION.test(label) || WORK_SECTION.test(label)
       || /^(?:none|n\/a|not applicable|other|tools|frameworks|databases|technologies|methodologies)$/iu.test(label)) continue;
     const key = label.toLowerCase();
     const canonical = (Object.hasOwn(SKILL_ALIASES, key) ? SKILL_ALIASES[key] : undefined) ?? label.split(' ').map((word) => {
@@ -286,54 +297,164 @@ export function normalizeResumeSkills(values: readonly unknown[], limit = Infini
       return /[A-Z]/.test(word.slice(1)) ? word : word.charAt(0).toUpperCase() + word.slice(1);
     }).join(' ');
     if (!unique.has(canonical.toLowerCase())) unique.set(canonical.toLowerCase(), canonical);
-    if (unique.size === limit) break;
+    if (unique.size >= limit) break;
   }
   return [...unique.values()];
 }
 
-const SKILL_PATTERNS = [...new Set([...KNOWN_SKILLS, ...Object.keys(SKILL_ALIASES)])]
+const KNOWN_SKILL_TERMS = new Set([...KNOWN_SKILLS, ...Object.keys(SKILL_ALIASES)]);
+const CANONICAL_KNOWN_SKILLS = new Set(normalizeResumeSkills([...KNOWN_SKILL_TERMS]).map((skill) => skill.toLowerCase()));
+const ALIASES_BY_CANONICAL = new Map<string, string[]>();
+for (const [alias, canonical] of Object.entries(SKILL_ALIASES)) {
+  const key = canonical.toLowerCase();
+  if (alias === key) continue;
+  const aliases = ALIASES_BY_CANONICAL.get(key) ?? [];
+  aliases.push(alias);
+  ALIASES_BY_CANONICAL.set(key, aliases);
+}
+
+function skillPattern(term: string, flags: string): RegExp {
+  return new RegExp('(?<![\\p{L}\\p{M}\\p{N}+#.])' + escapeRegExp(term) + '(?![\\p{L}\\p{M}\\p{N}+#]|\\.[\\p{L}\\p{N}])', flags);
+}
+
+const AMBIGUOUS_NARRATIVE_WORDS = new Set(['react', 'express', 'lean', 'rust']);
+const SKILL_PATTERNS = [...KNOWN_SKILL_TERMS]
   .filter((skill) => !['r', 'go', 'his', 'rest'].includes(skill))
   .sort((a, b) => b.length - a.length)
-  .map((skill) => ({
-    skill,
-    pattern: new RegExp('(?<![\\p{L}\\p{N}+#.])' + escapeRegExp(skill) + '(?![\\p{L}\\p{N}+#]|\\.[\\p{L}\\p{N}])', 'giu'),
-  }));
+  .map((skill) => ({ skill, pattern: skillPattern(skill, 'giu') }));
+
+/** Keep commas within qualifiers, such as Python (FastAPI, Django). */
+function splitDetectedSkills(text: string): string[] {
+  const entries: string[] = [];
+  const openings: Array<{ index: number; closer: string }> = [];
+  const matched = new Set<number>();
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '(' || char === '[') openings.push({ index: i, closer: char === '(' ? ')' : ']' });
+    else if (char === ')' || char === ']') {
+      const opening = openings.pop();
+      if (opening?.closer === char) {
+        matched.add(opening.index);
+        matched.add(i);
+      } else openings.length = 0;
+    }
+  }
+
+  let depth = 0;
+  let start = 0;
+  let malformed = false;
+  const finish = (end: number) => {
+    if (!malformed && depth === 0) entries.push(text.slice(start, end).trim());
+    malformed = false;
+    depth = 0;
+    start = end + 1;
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '(' || char === '[' || char === ')' || char === ']') {
+      if (matched.has(i)) depth += char === '(' || char === '[' ? 1 : -1;
+      else malformed = true;
+    } else if (depth === 0 && char && (/[,;•▪●|·،؛\t\n]/u.test(char)
+      || (char === '/' && /\s/u.test(text[i - 1] ?? '') && /\s/u.test(text[i + 1] ?? '')))) {
+      finish(i);
+    }
+  }
+  finish(text.length);
+  return entries.filter(Boolean);
+}
+
+function detectedLabels(text: string): string[] {
+  const labels = splitDetectedSkills(text).flatMap((item) => {
+    let label = item.replace(SKILL_BULLET, '').replace(SKILL_GROUP, '').replace(/\s+/gu, ' ').trim();
+    if (label.endsWith('.')) label = label.slice(0, -1);
+    if (!label || label.length > 100 || UNSPECIFIC_SKILL.test(label) || NON_SKILL_CLAIM.test(label)
+      || SKILL_SENTENCE.test(label) || EXCLUDED_SKILL_SECTION.test(label) || WORK_SECTION.test(label)
+      || /[:：@!?]|https?:\/\//iu.test(label)
+      || label.split(/\s+/u).length > 10) return [];
+
+    const grouped = label.match(/^(.+?)\s*[([]([^()[\]]+)[)\]]$/u);
+    const base = grouped?.[1]?.trim();
+    const qualifiers = grouped?.[2];
+    if (!base || !qualifiers || !KNOWN_SKILL_TERMS.has(base.toLowerCase())) return [label];
+    if (/^learning$/iu.test(qualifiers.trim())) return [];
+
+    const details = splitDetectedSkills(qualifiers).filter((entry) =>
+      KNOWN_SKILL_TERMS.has(entry.toLowerCase()) || (/^[\p{L}][\p{L}\p{M}\s&/-]+$/u.test(entry) && /\s/u.test(entry)),
+    );
+    // The parent term supplies context for these otherwise ambiguous labels.
+    if (/^(?:microsoft )?excel$/iu.test(base)) {
+      if (/\b(?:advanced )?formulas?\b/iu.test(qualifiers)) details.push('Excel Formulas');
+      if (/\bdashboards?\b/iu.test(qualifiers)) details.push('Excel Dashboards');
+    }
+    return [base, ...details.filter((entry) => !UNSPECIFIC_SKILL.test(entry) && !SKILL_SENTENCE.test(entry))];
+  });
+  return normalizeResumeSkills(labels);
+}
 
 export function extractResumeSkills(text: string, providerSkills: readonly unknown[] = [], includeNarrative = true): string[] {
   const declared: string[] = [];
-  const narrative: string[] = [];
-  let inSkills = false;
-  for (const raw of text.slice(0, 50_000).split(/\r?\n/)) {
-    const line = raw.replace(/^[\s•▪●*–—-]+/u, '').trim();
+  const evidence: string[] = [];
+  const excluded: string[] = [];
+  let section: 'skills' | 'evidence' | 'excluded' = 'evidence';
+  let skillLines: string[] = [];
+  const flushSkillLines = () => {
+    for (const label of detectedLabels(skillLines.join('\n'))) declared.push(label);
+    skillLines = [];
+  };
+  for (const raw of text.slice(0, 50_000).normalize('NFKC').split(/\r?\n/)) {
+    const line = raw.replace(SKILL_BULLET, '').trim();
     if (!line) continue;
     const heading = line.match(SKILL_SECTION);
-    if (heading) inSkills = true;
-    else if (RESUME_SECTION.test(line)) inSkills = false;
-    const content = heading ? line.slice(heading[0].length).replace(/^\s*[:：–—-]\s*/u, '') : line;
-    if (!content || /^(?:no (?:hands-on )?experience (?:with|in)|not (?:experienced|proficient)|seeking to learn)\b/iu.test(content)) continue;
-    if (inSkills) {
-      const cleaned = content.replace(SKILL_GROUP, '');
-      if (cleaned && !/[!?]$|\s(?:worked|managed|responsible|developed)\s/iu.test(cleaned)) {
-        declared.push(...cleaned.split(/[,;•▪●|·،؛\t]+|\s+\/\s+/u).map((item) => item.replace(SKILL_GROUP, '')));
+    if (heading) {
+      flushSkillLines();
+      section = 'skills';
+      const inline = line.slice(heading[0].length).replace(/^\s*[:：–—-]\s*/u, '');
+      if (inline) skillLines.push(inline);
+      continue;
+    }
+    if (EXCLUDED_SKILL_SECTION.test(line) || WORK_SECTION.test(line)) {
+      flushSkillLines();
+      section = EXCLUDED_SKILL_SECTION.test(line) ? 'excluded' : 'evidence';
+    }
+    if (section === 'skills') {
+      skillLines.push(line);
+      if (NON_SKILL_CLAIM.test(line)) excluded.push(line);
+    } else if (section === 'excluded' || /[@]|https?:\/\//iu.test(line)) {
+      excluded.push(line);
+    } else {
+      for (const clause of line.split(/[!?;]+|\.(?=\s|$)|\s+(?:but|however|although)\s+|,\s*(?=(?:currently learning|no experience|(?:i\s+)?have no experience)\b)/iu)) {
+        if (NON_SKILL_CLAIM.test(clause)) excluded.push(clause);
+        else if (WORK_EVIDENCE.test(clause)) evidence.push(clause);
+        else excluded.push(clause);
       }
-    } else if (includeNarrative && !/[@]|https?:\/\//iu.test(content)) narrative.push(content);
+    }
   }
-  const prose = narrative.join('\n');
-  const covered = new Uint8Array(prose.length);
+  flushSkillLines();
+
+  const evidenceText = evidence.join('\n');
+  const excludedText = excluded.join('\n');
+  const providerLabels = providerSkills.flatMap((item) => typeof item === 'string' ? detectedLabels(item) : [])
+    .filter((label) => {
+      const key = label.toLowerCase();
+      const patterns = [label, ...(ALIASES_BY_CANONICAL.get(key) ?? [])].map((term) => skillPattern(term, 'iu'));
+      return patterns.some((pattern) => pattern.test(evidenceText))
+        || (!patterns.some((pattern) => pattern.test(excludedText)) && (!text.trim() || CANONICAL_KNOWN_SKILLS.has(key)));
+    });
+
+  if (!includeNarrative) return normalizeResumeSkills([...declared, ...providerLabels]);
+  const covered = new Uint8Array(evidenceText.length);
   const found: { skill: string; start: number }[] = [];
   for (const { skill, pattern } of SKILL_PATTERNS) {
-    for (const match of prose.matchAll(pattern)) {
-      const start = match.index ?? 0;
+    for (const match of evidenceText.matchAll(pattern)) {
+      if (AMBIGUOUS_NARRATIVE_WORDS.has(skill) && match[0] === skill) continue;
+      const start = match.index;
       const end = start + match[0].length;
       if (covered.subarray(start, end).includes(1)) continue;
       covered.fill(1, start, end);
       found.push({ skill, start });
     }
   }
-  return normalizeResumeSkills(
-    [...declared, ...providerSkills, ...found.sort((a, b) => a.start - b.start).map((entry) => entry.skill)],
-    includeNarrative ? 40 : Infinity,
-  );
+  return normalizeResumeSkills([...declared, ...providerLabels, ...found.sort((a, b) => a.start - b.start).map((item) => item.skill)], 40);
 }
 
 export const KNOWN_CERTIFICATIONS_LIST = [
@@ -364,6 +485,85 @@ export const KNOWN_COUNTRIES = [
   'Oman', 'Jordan', 'Lebanon', 'United Kingdom', 'UK', 'United States', 'USA', 'Canada',
   'Germany', 'France', 'Australia', 'Turkey', 'India', 'Pakistan',
 ];
+
+const EXPERIENCE_HEADING = /^(?:experience|(?:professional|work|employment|career|relevant)\s+(?:experience|history)|employment)[\s:–—-]*$/iu;
+const OTHER_CV_SECTION = /^(?:(?:technical|core|professional)\s+skills|(?:professional|career)\s+summary|skills|education|projects|certifications|languages|training|references|awards|volunteer(?:ing| experience)?|publications|interests)[\s:–—-]*$/iu;
+const EMPLOYMENT_DATE = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:0?[1-9]/|1[0-2]/)?(?:19|20)\d{2}(?:-(?:0[1-9]|1[0-2])(?:-[0-3]\d)?)?`;
+const EMPLOYMENT_PERIOD = new RegExp(String.raw`\b(${EMPLOYMENT_DATE})\s*(?:[-–—]|\bto\b)\s*(present|current|now|ongoing|${EMPLOYMENT_DATE})\b`, 'iu');
+const PRESENT_JOB = /^(?:present|current|now|ongoing)$/iu;
+const TITLE_LABEL = /^(?:(?:current|job)\s+)?(?:title|position|role)\s*:\s*/iu;
+const EMPLOYER_LABEL = /^(?:(?:current|previous)\s+)?(?:employer|company|organization|workplace|at)\s*:\s*/iu;
+const WORK_HEADER_SEPARATOR = /\s*\|\s*|\s+[•·–—-]\s+|\s+at\s+/iu;
+
+export function isResumeJobTitle(value: string): boolean {
+  const words = value.trim().split(/\s+/);
+  if (!value || words.length > 9 || /[.!?;@\d]/u.test(value)) return false;
+  const last = normalizeRoleWord(words.at(-1) ?? '');
+  return ROLE_WORDS.has(last) || KNOWN_TITLES.some((title) => title.toLowerCase() === value.toLowerCase());
+}
+
+function extractLatestEmployment(lines: string[], fullName: string): { title?: string; company?: string } {
+  const workLines: string[] = [];
+  let inExperience = false;
+  for (const line of lines) {
+    if (EXPERIENCE_HEADING.test(line)) {
+      inExperience = true;
+    } else if (OTHER_CV_SECTION.test(line)) {
+      inExperience = false;
+    } else if (inExperience) {
+      workLines.push(line);
+    }
+  }
+
+  const usableEmployer = (value: string): boolean => {
+    const lower = value.toLowerCase();
+    return value.length >= 2 && value.length <= 100 && /\p{L}/u.test(value) &&
+      !/[!?;@/]/u.test(value) && !TITLE_LABEL.test(value) && !isResumeJobTitle(value) &&
+      !/\b(?:19|20)\d{2}\b/u.test(value) &&
+      !/^(?:[-•*]|https?:|worked\b|built\b|developed\b|managed\b|responsible\b)/iu.test(value) &&
+      lower !== fullName.toLowerCase() && !EXPERIENCE_HEADING.test(value) && !OTHER_CV_SECTION.test(value) &&
+      !KNOWN_CITIES.some((city) => lower === city.toLowerCase() || lower.startsWith(`${city.toLowerCase()},`)) &&
+      !KNOWN_COUNTRIES.some((country) => lower === country.toLowerCase());
+  };
+
+  const timestamp = (date: string | undefined) => Date.parse(date ?? '') || 0;
+  const dateTextRemoved = (line: string) => line.replace(EMPLOYMENT_PERIOD, '').replace(/^[\s,|:()–—-]+|[\s,|:()–—-]+$/gu, '');
+  const namePrefix = new RegExp(`^${escapeRegExp(fullName)}\\s+`, 'iu');
+  const source = workLines.length ? workLines : lines.slice(0, 12);
+  const entries = source.flatMap((line, index) => {
+    if (/^[-•*]\s/.test(line)) return [];
+    const parts = dateTextRemoved(line).split(WORK_HEADER_SEPARATOR).map((part) => part.trim()).filter(Boolean);
+    const titleAt = parts.findIndex((part) => !EMPLOYER_LABEL.test(part) &&
+      (TITLE_LABEL.test(part) || isResumeJobTitle(part.replace(namePrefix, ''))));
+    if (titleAt < 0) return [];
+    const title = (parts[titleAt] ?? '').replace(namePrefix, '').replace(TITLE_LABEL, '').trim();
+    if (!title) return [];
+    const next = source[index + 1] ?? '';
+    const afterNext = source[index + 2] ?? '';
+    const nextEmployer = dateTextRemoved(next).split(WORK_HEADER_SEPARATOR)[0]?.trim() ?? '';
+    const dateOnNext = next.match(EMPLOYMENT_PERIOD);
+    const dateOnThird = usableEmployer(nextEmployer) || EMPLOYER_LABEL.test(nextEmployer) ? afterNext.match(EMPLOYMENT_PERIOD) : null;
+    const period = line.match(EMPLOYMENT_PERIOD) ?? dateOnNext ?? dateOnThird;
+    const namedCompany = parts
+      .filter((_, i) => i !== titleAt)
+      .map((part) => part.replace(EMPLOYER_LABEL, '').trim())
+      .find(usableEmployer);
+    const adjacentCompany = EMPLOYER_LABEL.test(nextEmployer) || (workLines.length && (dateOnNext || dateOnThird))
+      ? nextEmployer.replace(EMPLOYER_LABEL, '').trim()
+      : '';
+    const company = namedCompany || (usableEmployer(adjacentCompany) ? adjacentCompany : undefined);
+    if (!workLines.length && !period && !namedCompany && !EMPLOYER_LABEL.test(nextEmployer)) return [];
+    return [{ title, company, current: PRESENT_JOB.test(period?.[2] ?? ''), start: timestamp(period?.[1]), end: timestamp(period?.[2]) }];
+  });
+
+  const latest = entries.sort((a, b) =>
+    Number(b.current) - Number(a.current) || b.end - a.end || b.start - a.start)[0];
+  if (latest) return { title: latest.title, ...(latest.company ? { company: latest.company } : {}) };
+
+  const explicitCompany = lines.slice(0, 15).find((line) => EMPLOYER_LABEL.test(line));
+  const company = explicitCompany?.replace(EMPLOYER_LABEL, '').trim();
+  return company && usableEmployer(company) ? { company } : {};
+}
 
 /**
  * Parse structured candidate information from document raw text
@@ -456,121 +656,9 @@ export function extractCandidateFromText(text: string, fallbackFileName: string)
     }
   }
 
-  // 5. Extract Current / Recent Company
-  let currentCompany: string | undefined;
-
-  // First check the EXPERIENCE / WORK EXPERIENCE section
-  let inExperience = false;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (!line) continue;
-    const upper = line.toUpperCase();
-    if (
-      upper === 'EXPERIENCE' ||
-      upper === 'WORK EXPERIENCE' ||
-      upper === 'PROFESSIONAL EXPERIENCE' ||
-      upper === 'WORK HISTORY'
-    ) {
-      inExperience = true;
-      continue;
-    }
-    if (
-      inExperience &&
-      (upper === 'EDUCATION' ||
-        upper === 'SKILLS' ||
-        upper === 'PROJECTS' ||
-        upper === 'CERTIFICATIONS' ||
-        upper === 'LANGUAGES')
-    ) {
-      break;
-    }
-
-    if (inExperience) {
-      const explicitMatch = line.match(/(?:at|company|organization|employer|workplace)\s*[:|-]\s*([a-zA-Z0-9\s&,.-]+)/i);
-      if (explicitMatch?.[1] && explicitMatch[1].trim().length >= 3 && explicitMatch[1].trim().length <= 60) {
-        currentCompany = explicitMatch[1].trim();
-        break;
-      }
-      if (line.includes('|')) {
-        const parts = line.split('|').map((p) => p.trim()).filter(Boolean);
-        for (const part of parts) {
-          const cleanedPart = part
-            .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\s*[-–—to]+\s*(?:Present|Current|Now|\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})/i, '')
-            .replace(/\b(?:20\d\d|19\d\d)\s*[-–—to]+\s*(?:Present|Current|Now|20\d\d|19\d\d)/i, '')
-            .trim();
-
-          const lowerCleaned = cleanedPart.toLowerCase();
-          const lowerName = fullName.toLowerCase();
-          const firstNameLower = firstName.toLowerCase();
-          const isTitle = KNOWN_TITLES.some((t) => t.toLowerCase() === lowerCleaned);
-          const isCityExact = KNOWN_CITIES.some((c) => lowerCleaned === c.toLowerCase() || lowerCleaned.startsWith(`${c.toLowerCase()},`));
-          const isCountryExact = KNOWN_COUNTRIES.some((c) => lowerCleaned === c.toLowerCase());
-
-          if (
-            cleanedPart.length >= 3 &&
-            cleanedPart.length <= 60 &&
-            !isTitle &&
-            !isCityExact &&
-            !isCountryExact &&
-            !lowerCleaned.includes(lowerName) &&
-            !lowerCleaned.includes(firstNameLower) &&
-            !lowerCleaned.includes('official internal title') &&
-            !lowerCleaned.includes('phone') &&
-            !lowerCleaned.includes('@')
-          ) {
-            currentCompany = cleanedPart;
-            break;
-          }
-        }
-        if (currentCompany) break;
-      }
-    }
-  }
-
-  // Fallback: search anywhere outside experience section if still not found
-  if (!currentCompany) {
-    for (const line of lines) {
-      if (!line) continue;
-      const companyMatch = line.match(/(?:at|company|organization|employer|workplace)\s*[:|-]\s*([a-zA-Z0-9\s&,.-]+)/i);
-      if (companyMatch?.[1] && companyMatch[1].trim().length >= 3 && companyMatch[1].trim().length <= 60) {
-        currentCompany = companyMatch[1].trim();
-        break;
-      }
-      if (line.includes('|')) {
-        const parts = line.split('|').map((p) => p.trim()).filter(Boolean);
-        for (const part of parts) {
-          const cleanedPart = part
-            .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\s*[-–—to]+\s*(?:Present|Current|Now|\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})/i, '')
-            .replace(/\b(?:20\d\d|19\d\d)\s*[-–—to]+\s*(?:Present|Current|Now|20\d\d|19\d\d)/i, '')
-            .trim();
-
-          const lowerCleaned = cleanedPart.toLowerCase();
-          const lowerName = fullName.toLowerCase();
-          const firstNameLower = firstName.toLowerCase();
-          const isTitle = KNOWN_TITLES.some((t) => t.toLowerCase() === lowerCleaned);
-          const isCityExact = KNOWN_CITIES.some((c) => lowerCleaned === c.toLowerCase() || lowerCleaned.startsWith(`${c.toLowerCase()},`));
-          const isCountryExact = KNOWN_COUNTRIES.some((c) => lowerCleaned === c.toLowerCase());
-
-          if (
-            cleanedPart.length >= 3 &&
-            cleanedPart.length <= 60 &&
-            !isTitle &&
-            !isCityExact &&
-            !isCountryExact &&
-            !lowerCleaned.includes(lowerName) &&
-            !lowerCleaned.includes(firstNameLower) &&
-            !lowerCleaned.includes('official internal title') &&
-            !lowerCleaned.includes('phone') &&
-            !lowerCleaned.includes('@')
-          ) {
-            currentCompany = cleanedPart;
-            break;
-          }
-        }
-        if (currentCompany) break;
-      }
-    }
-  }
+  const employment = extractLatestEmployment(lines, fullName);
+  title = employment.title ?? title;
+  const currentCompany = employment.company;
 
   // 6. Extract Experience Years
   let experienceYears: number | undefined;

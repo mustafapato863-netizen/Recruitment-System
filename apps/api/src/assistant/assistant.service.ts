@@ -21,12 +21,6 @@ import { apiException } from '../common/errors/api-error';
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQUESTS = 20;
 
-const SEAT_RANK: Record<AssistantSeat, number> = {
-  employee: 0,
-  manager: 1,
-  admin: 2,
-};
-
 interface CallerContext {
   authoritativeSeat: AssistantSeat;
   effectiveSeat: AssistantSeat;
@@ -305,13 +299,8 @@ export class AssistantService {
     }
 
     const authoritativeSeat = seatOf(roleCodes, hasDirectReports);
-    // Permit narrowing only (never privilege escalation from employee -> manager/admin).
-    const effectiveSeat =
-      requestedSeat && SEAT_RANK[requestedSeat] <= SEAT_RANK[authoritativeSeat]
-        ? requestedSeat
-        : authoritativeSeat;
-
     const isAdministrator = roleCodes.includes('ADMINISTRATOR');
+    const effectiveSeat = isAdministrator && requestedSeat ? requestedSeat : authoritativeSeat;
     const isRecruiterOnly = roleCodes.length > 0 && roleCodes.every((r) => r === 'RECRUITER');
     const canSeeOfferPay = permissions.has('OFFER_PAY_VIEW');
     const canUseMyInterviews = roleCodes.includes('INTERVIEWER') || permissions.has('INTERVIEW_PARTICIPATE');

@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { JdCriteriaDefinition } from '@recruitflow/contracts';
-import { detectClinicalDomain } from '@recruitflow/validation';
+import { detectClinicalDomain, normalizeResumeSkills } from '@recruitflow/validation';
 import { ButtonV2, DiscardChangesDialog, DrawerV2, InputV2, SelectV2, StatusChip, type StatusTone } from '../../components/v2';
 import {
   FIELD_LABEL,
@@ -35,6 +35,7 @@ import {
   fetchCandidateSources,
   isReferralSource,
   parseCv,
+  parserSourceLabel,
   readStoredImportProgress,
   splitName,
   type DuplicateCheckResult,
@@ -302,18 +303,8 @@ export function CvUploadCore({
 
   const readRow = async (key: string, file: File) => {
     try {
-      const rawCv = await parseCv(file);
-      const normalizedSkills = rawCv.skills?.length
-        ? Array.from(
-            new Map(
-              rawCv.skills
-                .map((s) => formatSkillLabel(s))
-                .filter(Boolean)
-                .map((s) => [s.toLowerCase(), s]),
-            ).values(),
-          )
-        : rawCv.skills;
-      const cv: ExtractedCv = normalizedSkills ? { ...rawCv, skills: normalizedSkills } : rawCv;
+      const parsed = await parseCv(file);
+      const cv = { ...parsed, skills: normalizeResumeSkills(parsed.skills ?? []) };
       const named = Boolean(cv.firstName || cv.lastName || cv.email || cv.phone);
       if (!named && !cv.rawText?.trim()) {
         patch(key, { status: 'unreadable', problem: 'No readable text. Replace the file or enter details manually with this CV attached.' });
@@ -1069,7 +1060,7 @@ function ImportRow({
           {row.status === 'ready' && row.cv?.parsingQuality ? (
             <StatusChip
               tone="info"
-              label={`${row.cv.parsingQuality} quality${row.cv.parserSource ? ` · ${row.cv.parserSource === 'affinda' ? 'ATS engine' : 'Local extractor'}` : ''}`}
+              label={`${row.cv.parsingQuality} quality${row.cv.parserSource ? ` · ${parserSourceLabel(row.cv.parserSource, true)}` : ''}`}
             />
           ) : null}
           {chip}

@@ -18,7 +18,8 @@ import { GENERIC_503_MESSAGE, normalizeError } from '../../common/errors/error-n
 const TEXT = 'Name: Fictional Tester\nEmail: synthetic@example.com\nRegistered Nurse with five years of clinical experience in patient care and patient safety.';
 
 function pdf(text = TEXT): UploadedResumeFile {
-  const stream = `BT /F1 12 Tf 72 712 Td ${text.split('\n').map((line) => `(${line}) Tj 0 -20 Td`).join(' ')} ET`;
+  const lines = text.split('\n').map((line) => line.replace(/[\\()]/g, '\\$&'));
+  const stream = `BT /F1 12 Tf 72 712 Td ${lines.map((line) => `(${line}) Tj 0 -20 Td`).join(' ')} ET`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -52,6 +53,60 @@ describe.each([undefined, 'false', 'true'])('CV recovery with provider flag %s',
     const parsed = await service(providerFlag).parseResume(pdf());
     expect(parsed).toMatchObject({ firstName: 'Fictional', lastName: 'Tester', email: 'synthetic@example.com', parserSource: 'legacy' });
     expect(parsed.rawText).toContain('Registered Nurse');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('extracts a job title and employer from the same PDF entry when Affinda rejects its key', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 401 }));
+    const text = [
+      'Name: Fictional Tester',
+      'Email: synthetic@example.com',
+      'Work Experience',
+      'QA Intern | Earlier Studio | 2022 - 2023',
+      'Junior Web Developer | Delta Digital | 2024 - Present',
+    ].join('\n');
+    const parsed = await service(providerFlag, 'test-only-key').parseResume(pdf(text));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(parsed).toMatchObject({ title: 'Junior Web Developer', currentCompany: 'Delta Digital', parserSource: 'legacy' });
+  });
+
+  it('maps the most recent completed job from Affinda in either provider architecture', async () => {
+    const response = {
+      data: {
+        person: { name: { given: 'Fictional', family: 'Tester' } },
+        workExperience: [
+          { jobTitle: 'QA Intern', organization: 'Old Studio', dates: { startDate: '2020', endDate: '2022' } },
+          { jobTitle: 'Junior Web Developer', organization: 'Delta Digital', dates: { startDate: '2023', endDate: '2025' } },
+        ],
+      },
+    };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(response));
+    const parsed = await service(providerFlag, 'test-only-key').parseResume(pdf());
+    expect(parsed).toMatchObject({ title: 'Junior Web Developer', currentCompany: 'Delta Digital', parserSource: 'affinda' });
+  });
+
+  it('extracts coherent skills from a real PDF without sending it to a provider', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network forbidden'));
+    const text = [
+      'Name: Fictional Tester',
+      'Email: synthetic@example.com',
+      'Technical Skills',
+      'Python (FastAPI, Django), Node.js (NestJS)',
+      'SQL (Queries, Joins, Data Extraction), Administration',
+      'Excel (advanced formulas, Power Query, Dashboards)',
+      'Kubernetes Administration',
+      'Work Experience',
+      'Built dashboards using Machine Learning and Data Visualization.',
+      'No hands-on experience with Docker.',
+      'Education: completed a course on Apache.',
+    ].join('\n');
+    const parsed = await service(providerFlag).parseResume(pdf(text));
+    expect(parsed.parserSource).toBe('legacy');
+    expect(parsed.skills).toEqual([
+      'Python', 'FastAPI', 'Django', 'Node.js', 'NestJS', 'SQL', 'Data Extraction',
+      'Excel', 'Power Query', 'Excel Formulas', 'Excel Dashboards', 'Kubernetes Administration',
+      'Machine Learning', 'Data Visualization',
+    ]);
     expect(fetch).not.toHaveBeenCalled();
   });
 

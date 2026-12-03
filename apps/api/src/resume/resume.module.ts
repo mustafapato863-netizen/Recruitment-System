@@ -11,6 +11,7 @@ import { CompositeDocumentExtractor } from './extraction/composite-document-extr
 import { ResumeSourceFactory } from './source/resume-source.factory';
 import { AffindaParserProvider } from './providers/affinda-parser.provider';
 import { LegacyParserProvider } from './providers/legacy-parser.provider';
+import { NvidiaParserProvider } from './providers/nvidia-parser.provider';
 import { AffindaCanonicalMapper } from './providers/affinda-canonical.mapper';
 import { CanonicalToExtractedAdapter } from './providers/canonical-to-extracted.adapter';
 import { ExtractionWorkerPool } from './extraction/worker/extraction-worker-pool';
@@ -33,6 +34,7 @@ import { WorkerThreadDocumentExtractor } from './extraction/worker/worker-thread
     WorkerThreadDocumentExtractor,
     // Phase 2 Provider Architecture
     AffindaParserProvider,
+    NvidiaParserProvider,
     LegacyParserProvider,
     AffindaCanonicalMapper,
     CanonicalToExtractedAdapter,
@@ -46,6 +48,7 @@ import { WorkerThreadDocumentExtractor } from './extraction/worker/worker-thread
     ExtractionWorkerPool,
     WorkerThreadDocumentExtractor,
     AffindaParserProvider,
+    NvidiaParserProvider,
     LegacyParserProvider,
     AffindaCanonicalMapper,
     CanonicalToExtractedAdapter,

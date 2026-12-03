@@ -126,8 +126,8 @@ function App() {
                   <Route path="/reports" element={<PermissionGate requiredPermission="APPLICATION_VIEW"><ReportsRoute /></PermissionGate>} />
 
                   {/* Admin */}
-                  <Route path="/users" element={<PermissionGate requiredPermission="USERS_VIEW"><UsersRoute /></PermissionGate>} />
-                  <Route path="/roles" element={<PermissionGate requiredPermission="ROLES_VIEW"><RolesRoute /></PermissionGate>} />
+                  <Route path="/users" element={<PermissionGate requiredRole="ADMINISTRATOR" requiredPermission="USERS_VIEW"><UsersRoute /></PermissionGate>} />
+                  <Route path="/roles" element={<PermissionGate requiredRole="ADMINISTRATOR" requiredPermission="ROLES_VIEW"><RolesRoute /></PermissionGate>} />
                   <Route path="/master-data" element={<PermissionGate requiredPermission="MASTER_DATA_VIEW"><MasterDataRoute /></PermissionGate>} />
                   <Route path="/audit-log" element={<PermissionGate requiredPermission="AUDIT_VIEW"><AuditRoute /></PermissionGate>} />
                   <Route path="/pipeline-settings" element={<PermissionGate requiredPermission="MASTER_DATA_VIEW"><PipelineRoute /></PermissionGate>} />
@@ -156,7 +156,7 @@ function App() {
                   <Route path="/classic/candidates" element={<PermissionGate requiredPermission="CANDIDATE_VIEW"><Navigate to="/candidates" replace /></PermissionGate>} />
                   <Route path="/classic/vacancies" element={<PermissionGate requiredPermission="VACANCY_VIEW"><Navigate to="/vacancies" replace /></PermissionGate>} />
                   <Route path="/settings/targets" element={<PermissionGate requiredAnyPermission={['VACANCY_REQUEST_APPROVE', 'USERS_MANAGE', 'VACANCY_MANAGE', 'VACANCY_ASSIGN', 'VACANCY_REASSIGN', 'MASTER_DATA_VIEW']}><Navigate to="/master-data" replace /></PermissionGate>} />
-                  <Route path="/access-control" element={<PermissionGate requiredPermission="USERS_VIEW"><Navigate to="/roles" replace /></PermissionGate>} />
+                  <Route path="/access-control" element={<PermissionGate requiredRole="ADMINISTRATOR" requiredPermission="USERS_VIEW"><Navigate to="/roles" replace /></PermissionGate>} />
                   <Route path="/classic/master-data" element={<PermissionGate requiredPermission="MASTER_DATA_VIEW"><Navigate to="/master-data" replace /></PermissionGate>} />
                   <Route path="/settings" element={<PermissionGate requiredAnyPermission={['USERS_VIEW', 'MASTER_DATA_VIEW', 'OVERRIDE_WORKFLOW', 'AUDIT_VIEW']}><Navigate to="/master-data" replace /></PermissionGate>} />
                   <Route path="/classic/pipeline-settings" element={<PermissionGate requiredPermission="OVERRIDE_WORKFLOW"><Navigate to="/pipeline-settings" replace /></PermissionGate>} />

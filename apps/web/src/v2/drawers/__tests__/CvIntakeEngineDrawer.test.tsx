@@ -225,4 +225,34 @@ describe('CvIntakeEngineDrawer (4-Step CV Intake & Job Fit Engine)', () => {
     expect(api.postApi).not.toHaveBeenCalledWith('/candidates', expect.anything());
     expect(api.postApi).toHaveBeenCalledWith('/candidates/cand-existing/fill-from-cv', expect.objectContaining({ documentId: 'doc-dup-1' }));
   });
+
+  it('renders NVIDIA AI parser badge when CV intake parse returns parserSource nvidia', async () => {
+    const user = userEvent.setup();
+
+    api.postFormDataApi.mockImplementation(async (path: string) => {
+      if (path === '/resume/parse') {
+        return {
+          firstName: 'Hana',
+          lastName: 'Zaki',
+          email: 'hana.zaki@example.org',
+          title: 'ER Nurse',
+          experienceYears: 4,
+          skills: ['Emergency Medicine'],
+          rawText: 'Hana Zaki ER Nurse',
+          parsingQuality: 'high',
+          parserSource: 'nvidia',
+        };
+      }
+      throw new Error(`Unexpected multipart POST ${path}`);
+    });
+
+    renderDrawer();
+
+    await user.upload(
+      screen.getByLabelText('Choose CV file for intake engine'),
+      new File(['%PDF-1.4 hana'], 'hana.pdf', { type: 'application/pdf' }),
+    );
+    await screen.findByRole('heading', { name: 'Validate & Edit Detected Data' });
+    expect(screen.getByText(/NVIDIA AI/)).toBeInTheDocument();
+  });
 });

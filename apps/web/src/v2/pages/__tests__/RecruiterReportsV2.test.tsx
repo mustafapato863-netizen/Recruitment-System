@@ -417,7 +417,9 @@ describe('RecruiterReportsV2 — single-page recruitment analytics dashboard', (
     const user = userEvent.setup();
     renderReports('/reports?period=month&month=2026-10&job=vac-1');
     const report = within(await screen.findByRole('region', { name: 'Hiring by department' }));
-    expect(api.getApi).toHaveBeenCalledWith('/reports/hiring-by-department?month=2026-10&vacancyId=vac-1', undefined);
+    await waitFor(() => {
+      expect(api.getApi).toHaveBeenCalledWith('/reports/hiring-by-department?month=2026-10&vacancyId=vac-1', undefined);
+    });
     await user.selectOptions(await report.findByLabelText('Show departments'), 'no-applications');
     expect(report.queryByRole('button', { name: 'IT' })).not.toBeInTheDocument();
     await user.click(report.getByRole('button', { name: 'Clinical Services' }));

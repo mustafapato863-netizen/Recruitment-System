@@ -32,3 +32,13 @@ SMTP_PASS=
 MAIL_FROM=
 # Optional: without Redis the worker uses the persisted database polling queue.
 REDIS_URL=
+# Optional CV parsing provider configuration.
+# RESUME_PARSER_PROVIDER: auto (prefers NVIDIA if NVIDIA_API_KEY is set, else Affinda, else local), nvidia, affinda, or local.
+RESUME_PARSER_PROVIDER=auto
+NVIDIA_API_KEY=
+NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
+NVIDIA_RESUME_MODEL=meta/llama-3.3-70b-instruct
+# Optional Affinda credentials for the API container. Blank uses NVIDIA or local CV extraction.
+AFFINDA_API_KEY=
+# Set this only when the key belongs to a different Affinda API region.
+AFFINDA_API_URL=

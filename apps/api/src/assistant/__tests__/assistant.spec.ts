@@ -113,6 +113,12 @@ describe('AssistantService RBAC, Privacy & Hybrid Synthesis', () => {
     expect(denied.suggestedActions).not.toContainEqual(expect.objectContaining({ route: '/offers?status=Approved' }));
   });
 
+  it('uses another workspace for administrators only', async () => {
+    const { service } = createService();
+    await expect(service.getSuggestions(MANAGER_USER, { seat: 'employee' })).resolves.toMatchObject({ seat: 'manager' });
+    await expect(service.getSuggestions(ADMIN_USER, { seat: 'employee' })).resolves.toMatchObject({ seat: 'employee' });
+  });
+
   it('enforces pay-privacy notes when caller lacks OFFER_PAY_VIEW', async () => {
     const { service } = createService({ permissions: ['USERS_MANAGE', 'VIEW_CURRENT_SALARY'] });
     const res = await service.ask(ADMIN_USER, {

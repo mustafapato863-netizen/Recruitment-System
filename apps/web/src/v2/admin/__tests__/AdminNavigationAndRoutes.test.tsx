@@ -60,28 +60,28 @@ describe('ADM-03: Grouped Admin IA & R3 boundary (no premature route registratio
 });
 
 describe('ADM-03 & R2: Authoritative server read-prerequisite alignment', () => {
-  it('gates /roles on ROLES_VIEW rather than USERS_VIEW across nav, canOpenRoute, and v2Redirect', () => {
-    // User with USERS_VIEW only: can open /users, cannot open /roles
-    expect(canOpenRoute('/users', ['USERS_VIEW'], false)).toBe(true);
+  it('restricts /users, /roles, and /access-control to Administrators and permits Administrator routing', () => {
+    // Non-administrator with USERS_VIEW or ROLES_VIEW cannot open Admin user/role routes directly
+    expect(canOpenRoute('/users', ['USERS_VIEW'], false)).toBe(false);
     expect(canOpenRoute('/roles', ['USERS_VIEW'], false)).toBe(false);
-    expect(permittedNavItems('admin', ['USERS_VIEW'], false).map((i) => i.key)).toEqual(['users-access']);
-    expect(v2Redirect('admin', '/roles', { permissions: ['USERS_VIEW'], isAdministrator: false })).toBe('/users');
+    expect(canOpenRoute('/roles', ['ROLES_VIEW'], false)).toBe(false);
+    expect(canOpenRoute('/access-control', ['USERS_VIEW'], false)).toBe(false);
+    expect(v2Redirect('admin', '/roles', { permissions: ['USERS_VIEW'], isAdministrator: false })).toBe('/licenses');
 
-    // User with ROLES_VIEW only: can open /roles, cannot open /users, lands on /roles instead of looping on /users
-    expect(canOpenRoute('/roles', ['ROLES_VIEW'], false)).toBe(true);
-    expect(canOpenRoute('/users', ['ROLES_VIEW'], false)).toBe(false);
-    expect(permittedNavItems('admin', ['ROLES_VIEW'], false).map((i) => i.key)).toEqual(['users-access']);
-    expect(v2Redirect('admin', '/roles', { permissions: ['ROLES_VIEW'], isAdministrator: false })).toBeNull();
-    expect(v2Redirect('admin', '/', { permissions: ['ROLES_VIEW'], isAdministrator: false })).toBe('/roles');
-    expect(v2Redirect('admin', '/users', { permissions: ['ROLES_VIEW'], isAdministrator: false })).toBe('/roles');
+    // Administrator bypasses delegated permission checks across /users, /roles, and /access-control
+    expect(canOpenRoute('/users', [], true)).toBe(true);
+    expect(canOpenRoute('/roles', [], true)).toBe(true);
+    expect(canOpenRoute('/access-control', [], true)).toBe(true);
+    expect(permittedNavItems('admin', [], true).map((i) => i.key)).toContain('users-access');
+    expect(v2Redirect('admin', '/roles', { permissions: [], isAdministrator: true })).toBeNull();
     expect(
       authorizedLanding(
         routeActor('admin', {
-          roles: [{ code: 'ACCESS_AUDITOR' }],
-          permissions: ['ROLES_VIEW'],
+          roles: [{ code: 'ADMINISTRATOR' }],
+          permissions: [],
         }),
       ),
-    ).toBe('/roles');
+    ).toBe('/users');
   });
 
   it('gates /pipeline-settings on MASTER_DATA_VIEW rather than OVERRIDE_WORKFLOW across nav, canOpenRoute, and v2Redirect', () => {
@@ -135,9 +135,14 @@ describe('ADM-AC01: Route compatibility and query/return context preservation', 
     );
 
     expect(allowedReturn('/users?drawer=tree&focus=u-hala', adminActor)).toBe('/users?drawer=tree&focus=u-hala');
-    expect(allowedReturn('/users?drawer=tree', usersOnlyAdmin)).toBe('/users?drawer=tree');
-    // Users-only admin cannot return to /roles (requires ROLES_VIEW)
+    // Non-administrator accounts cannot return to Administrator-only user/role routes
+    expect(allowedReturn('/users?drawer=tree', usersOnlyAdmin)).toBeNull();
     expect(allowedReturn('/roles', usersOnlyAdmin)).toBeNull();
+    const auditAdmin = routeActor('admin', {
+      roles: [{ code: 'AUDIT_VIEWER' }],
+      permissions: ['AUDIT_VIEW'],
+    });
+    expect(allowedReturn('/audit-log?period=30', auditAdmin)).toBe('/audit-log?period=30');
     // Employee seat cannot use Admin return targets
     expect(allowedReturn('/users?drawer=tree', employeeActor)).toBeNull();
     expect(allowedReturn('/audit-log', employeeActor)).toBeNull();

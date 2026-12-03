@@ -338,6 +338,7 @@ model VacancyRequest {
   /// M1: department from master data (category 'departments').
   departmentId       String?                  @db.Uuid
   department         MasterDataValue?         @relation("VacancyRequestDepartment", fields: [departmentId], references: [id], onDelete: Restrict)
+  sharedDepartments  VacancyRequestDepartment[]
   assignedEmployeeId String?                  @db.Uuid
   assignedEmployee   User?                    @relation("VacancyRequestAssignee", fields: [assignedEmployeeId], references: [id], onDelete: Restrict)
   activatedAt        DateTime?                @db.Timestamptz(6)
@@ -353,6 +354,17 @@ model VacancyRequest {
   @@index([organizationId, status])
   @@index([branchId, positionId, submittedAt])
   @@map("vacancy_requests")
+}
+
+model VacancyRequestDepartment {
+  vacancyRequestId String          @db.Uuid
+  vacancyRequest   VacancyRequest  @relation(fields: [vacancyRequestId], references: [id], onDelete: Cascade)
+  departmentId     String          @db.Uuid
+  department       MasterDataValue @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@id([vacancyRequestId, departmentId])
+  @@index([departmentId])
+  @@map("vacancy_request_departments")
 }
 
 model VacancyRequestApproval {
@@ -1337,6 +1349,7 @@ model MasterDataValue {
   gradeRequests VacancyRequest[] @relation("VacancyRequestGrade")
   gradeBands    GradeBand[]
   departmentRequests VacancyRequest[] @relation("VacancyRequestDepartment")
+  sharedDepartmentRequests VacancyRequestDepartment[]
 
   @@unique([organizationId, category, code])
   @@unique([organizationId, category, name])

@@ -11,7 +11,7 @@ import {
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { TenantScopedGuard } from '../common/guards/tenant-scoped.guard';
 import { TenantResource } from '../common/decorators/tenant-resource.decorator';
-import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { RequireAdmin, RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuditAction } from '../common/decorators/audit-action.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '@recruitflow/contracts';
@@ -36,6 +36,7 @@ export class RolesController {
   }
 
   @Post('permissions')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('PERMISSION_CREATE')
   createPermission(@CurrentUser() user: AuthUser, @Body() body: CreatePermissionDto) {
@@ -43,6 +44,7 @@ export class RolesController {
   }
 
   @Patch('permissions/:permissionId')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('PERMISSION_UPDATE')
   updatePermission(
@@ -54,6 +56,7 @@ export class RolesController {
   }
 
   @Delete('permissions/:permissionId')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('PERMISSION_DEACTIVATE')
   async deletePermission(
@@ -73,6 +76,7 @@ export class RolesController {
   }
 
   @Post()
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('ROLE_CREATE')
   create(@CurrentUser() user: AuthUser, @Body() body: CreateRoleDto) {
@@ -80,6 +84,7 @@ export class RolesController {
   }
 
   @Patch(':id')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('ROLE_UPDATE')
   @UseGuards(TenantScopedGuard)
@@ -93,6 +98,7 @@ export class RolesController {
   }
 
   @Post(':id/permissions/:permissionId')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('ROLE_ASSIGN_PERMISSION')
   @UseGuards(TenantScopedGuard)
@@ -106,6 +112,7 @@ export class RolesController {
   }
 
   @Delete(':id/permissions/:permissionId')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('ROLE_REMOVE_PERMISSION')
   @UseGuards(TenantScopedGuard)
@@ -119,6 +126,7 @@ export class RolesController {
   }
 
   @Delete(':id')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('ROLE_DEACTIVATE')
   @UseGuards(TenantScopedGuard)

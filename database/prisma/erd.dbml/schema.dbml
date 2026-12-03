@@ -298,6 +298,7 @@ Table vacancy_requests {
   grade master_data_values
   departmentId String [note: 'M1: department from master data (category \'departments\').']
   department master_data_values
+  sharedDepartments vacancy_request_departments [not null]
   assignedEmployeeId String
   assignedEmployee users
   activatedAt DateTime
@@ -309,6 +310,17 @@ Table vacancy_requests {
   documents vacancy_documents [not null]
   createdAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
+}
+
+Table vacancy_request_departments {
+  vacancyRequestId String [not null]
+  vacancyRequest vacancy_requests [not null]
+  departmentId String [not null]
+  department master_data_values [not null]
+
+  indexes {
+    (vacancyRequestId, departmentId) [pk]
+  }
 }
 
 Table vacancy_request_approvals {
@@ -1132,6 +1144,7 @@ Table master_data_values {
   gradeRequests vacancy_requests [not null]
   gradeBands grade_bands [not null]
   departmentRequests vacancy_requests [not null]
+  sharedDepartmentRequests vacancy_request_departments [not null]
 
   indexes {
     (organizationId, category, code) [unique]
@@ -1405,6 +1418,10 @@ Ref: vacancy_requests.gradeId > master_data_values.id [delete: Restrict]
 Ref: vacancy_requests.departmentId > master_data_values.id [delete: Restrict]
 
 Ref: vacancy_requests.assignedEmployeeId > users.id [delete: Restrict]
+
+Ref: vacancy_request_departments.vacancyRequestId > vacancy_requests.id [delete: Cascade]
+
+Ref: vacancy_request_departments.departmentId > master_data_values.id [delete: Restrict]
 
 Ref: vacancy_request_approvals.vacancyRequestId > vacancy_requests.id [delete: Restrict]
 
