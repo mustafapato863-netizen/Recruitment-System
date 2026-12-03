@@ -309,7 +309,7 @@ describe('RecruiterReportsV2 — single-page recruitment analytics dashboard', (
 
     // Click Registered Nurse in Top jobs by applications
     await u.click(screen.getByRole('button', { name: /Registered Nurse/i }));
-    expect(screen.getByTestId('loc')).toHaveTextContent('/reports?job=vac-1&drillJob=Registered+Nurse');
+    expect(screen.getByTestId('loc')).toHaveTextContent('/reports?job=vac-1&drillJob=vac-1');
     expect(within(detailsRegion).getByText('Top job: Registered Nurse')).toBeInTheDocument();
     expect(within(detailsRegion).getByText('Mariam Essam')).toBeInTheDocument();
 
@@ -383,6 +383,25 @@ describe('RecruiterReportsV2 — single-page recruitment analytics dashboard', (
     expect(await screen.findByText('Your role does not include reports.')).toBeInTheDocument();
   });
 
+  it('opens recorded sends from the summary instead of using the Offer stage cohort', async () => {
+    api.getApi.mockImplementation(async (path: string) => path.startsWith('/reports/overview') ? makeOverview({
+      summaryActivity: {
+        interviewsScheduled: [],
+        hires: [],
+        offersSent: [{ id: 'off-1', applicationId: 'old-application', candidateName: 'Previous-period candidate', jobTitle: 'ICU Nurse', occurredAt: '2026-10-12T10:00:00.000Z' }],
+      },
+    }) : []);
+    const user = userEvent.setup();
+    renderReports('/reports');
+    await user.click(await screen.findByRole('button', { name: /Offers sent/i }));
+    const details = within(screen.getByRole('region', { name: 'Selected report details' }));
+    expect(details.getByRole('heading')).toHaveFocus();
+    expect(details.getByRole('link', { name: 'Previous-period candidate' })).toHaveAttribute('href', '/applications/old-application?returnTo=%2Freports%3Fmetric%3DoffersSent');
+    expect(details.queryByText('Mariam Essam')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Period' }), '90d');
+    expect(screen.queryByRole('region', { name: 'Selected report details' })).not.toBeInTheDocument();
+  });
+
   it('passes the report filters to department hiring and shows the selected department jobs', async () => {
     api.getApi.mockImplementation(async (path: string) => {
       if (path.startsWith('/reports/overview')) return makeOverview();
@@ -398,7 +417,9 @@ describe('RecruiterReportsV2 — single-page recruitment analytics dashboard', (
     const user = userEvent.setup();
     renderReports('/reports?period=month&month=2026-10&job=vac-1');
     const report = within(await screen.findByRole('region', { name: 'Hiring by department' }));
-    expect(api.getApi).toHaveBeenCalledWith('/reports/hiring-by-department?month=2026-10&vacancyId=vac-1', undefined);
+    await waitFor(() => {
+      expect(api.getApi).toHaveBeenCalledWith('/reports/hiring-by-department?month=2026-10&vacancyId=vac-1', undefined);
+    });
     await user.selectOptions(await report.findByLabelText('Show departments'), 'no-applications');
     expect(report.queryByRole('button', { name: 'IT' })).not.toBeInTheDocument();
     await user.click(report.getByRole('button', { name: 'Clinical Services' }));

@@ -161,6 +161,7 @@ function destination(file: ApplicationFile, mode: FileMode, raw: string | null, 
     if (dest?.kind === 'search') return { href: dest.href, label: 'Back to Search', crumb: 'Search' };
     return { href: '/licenses', label: 'Licences', crumb: 'Licences' };
   }
+  if (dest?.kind === 'offers') return { href: dest.href, label: 'Back to Offers', crumb: 'Offers' };
   if (mode === 'manager') {
     if (dest?.kind === 'team-work' || dest?.kind === 'my-work') return { href: dest.href, label: 'Team work', crumb: 'Team work' };
     if (dest?.kind === 'reports') return { href: dest.href, label: 'Back to Reports', crumb: 'Reports' };

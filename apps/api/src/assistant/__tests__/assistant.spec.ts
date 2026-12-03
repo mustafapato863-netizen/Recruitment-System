@@ -104,6 +104,15 @@ describe('AssistantService RBAC, Privacy & Hybrid Synthesis', () => {
     expect(res.answer).toContain('403');
   });
 
+  it('guides a recruiter through the actual WhatsApp steps in Arabic and links to the appropriate queue', async () => {
+    const { service } = createService({ permissions: ['APPLICATION_VIEW', 'APPLICATION_MOVE_STAGE'] });
+    const response = await service.ask(RECRUITER_USER, { question: 'إزاي أبعت الأوفر بعد الموافقة؟', currentRoute: '/offers' });
+    expect(response.answer).toMatch(/1\..*Ready to send[\s\S]*2\..*Prepare WhatsApp offer[\s\S]*3\..*Confirm sent on WhatsApp/);
+    expect(response.suggestedActions).toEqual([{ label: 'افتح العروض الجاهزة للإرسال', route: '/offers?status=Approved' }]);
+    const denied = await createService({ permissions: [] }).service.ask(RECRUITER_USER, { question: 'How do I send the approved offer?', currentRoute: '/offers' });
+    expect(denied.suggestedActions).not.toContainEqual(expect.objectContaining({ route: '/offers?status=Approved' }));
+  });
+
   it('uses another workspace for administrators only', async () => {
     const { service } = createService();
     await expect(service.getSuggestions(MANAGER_USER, { seat: 'employee' })).resolves.toMatchObject({ seat: 'manager' });

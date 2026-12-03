@@ -28,6 +28,7 @@ import type {
   ReportFollowUpItem,
   ReportSummaryCardMetric,
   ReportSummaryCards,
+  ReportSummaryActivityItem,
   ReportTopJobItem,
 } from '@recruitflow/contracts';
 import type { AuthUser } from '@recruitflow/contracts';
@@ -71,6 +72,31 @@ export function normalizeReportSource(raw?: string | null): string {
     return 'Direct / Bank';
   }
   return trimmed;
+}
+
+function offerSentWithin(range: ResolvedReportRange): Prisma.OfferWhereInput {
+  const sentAt = { gte: range.from, lt: range.to };
+  return { OR: [{ sendEvents: { some: { sentAt } } }, { versions: { some: { sentAt } } }] };
+}
+
+const activityApplicationSelect = {
+  id: true,
+  candidate: { select: { firstName: true, lastName: true } },
+  vacancy: { select: { position: { select: { title: true } } } },
+} as const;
+
+function summaryActivityItem(
+  id: string,
+  application: Prisma.ApplicationGetPayload<{ select: typeof activityApplicationSelect }>,
+  occurredAt: Date,
+): ReportSummaryActivityItem {
+  return {
+    id,
+    applicationId: application.id,
+    candidateName: `${application.candidate.firstName} ${application.candidate.lastName}`.trim(),
+    jobTitle: application.vacancy.position.title,
+    occurredAt: occurredAt.toISOString(),
+  };
 }
 
 function computeMedian(values: number[]): number | null {
@@ -242,13 +268,15 @@ export class ReportsService {
       this.prisma.offer.findMany({
         where: {
           organizationId,
-          createdAt: { gte: range.from, lt: range.to },
+          ...offerSentWithin(range),
           application: this.applicationRelationFilter(query, visibility),
         },
         select: {
+          id: true,
           status: true,
-          createdAt: true,
-          application: { select: { appliedAt: true } },
+          sendEvents: { where: { sentAt: { gte: range.from, lt: range.to } }, orderBy: { sentAt: 'asc' }, take: 1, select: { sentAt: true } },
+          versions: { where: { sentAt: { gte: range.from, lt: range.to } }, orderBy: { sentAt: 'asc' }, take: 1, select: { sentAt: true } },
+          application: { select: { ...activityApplicationSelect, appliedAt: true } },
         },
       }),
       this.prisma.interview.findMany({
@@ -257,7 +285,10 @@ export class ReportsService {
           scheduledStart: { gte: range.from, lt: range.to },
           application: this.applicationRelationFilter(query, visibility),
         },
-        select: { status: true, scheduledStart: true },
+        select: {
+          id: true, status: true, scheduledStart: true,
+          application: { select: activityApplicationSelect },
+        },
       }),
       this.prisma.hiringCase.findMany({
         where: {
@@ -406,7 +437,14 @@ export class ReportsService {
       return true;
     });
 
-    const sentOffers = offers.filter((offer) => offer.status !== 'Draft');
+    const sentOffers = offers.flatMap((offer) => {
+      const eventDate = offer.sendEvents?.[0]?.sentAt;
+      const versionDate = offer.versions?.[0]?.sentAt;
+      const sentAt = eventDate && versionDate
+        ? (eventDate < versionDate ? eventDate : versionDate)
+        : eventDate ?? versionDate;
+      return sentAt ? [{ ...offer, sentAt }] : [];
+    });
     const acceptedOffers = sentOffers.filter((offer) => offer.status === 'Accepted').length;
     const completedInterviews = interviews.filter((interview) => ['Completed', 'No-show'].includes(interview.status));
     const noShows = completedInterviews.filter((interview) => interview.status === 'No-show').length;
@@ -432,7 +470,7 @@ export class ReportsService {
     const timeToOffer = sentOffers.length === 0
       ? 0
       : Math.round(sentOffers.reduce((total, offer) =>
-          total + Math.max(0, (offer.createdAt.getTime() - offer.application.appliedAt.getTime()) / DAY_MS), 0) / sentOffers.length);
+          total + Math.max(0, (offer.sentAt.getTime() - offer.application.appliedAt.getTime()) / DAY_MS), 0) / sentOffers.length);
 
     const stageCounts = new Map<string, number>();
     applications.forEach((application) => stageCounts.set(application.stage, (stageCounts.get(application.stage) ?? 0) + 1));
@@ -503,6 +541,13 @@ export class ReportsService {
       range: { from: range.from.toISOString(), to: range.to.toISOString() },
       kpis,
       summaryCards,
+      summaryActivity: {
+        interviewsScheduled: interviews.flatMap((record) => record.application
+          ? [summaryActivityItem(record.id, record.application, record.scheduledStart)] : []),
+        offersSent: sentOffers.map((record) => summaryActivityItem(record.id, record.application, record.sentAt)),
+        hires: joinedCases.flatMap((record) => record.application && record.actualJoiningDate
+          ? [summaryActivityItem(record.applicationId, record.application, record.actualJoiningDate)] : []),
+      },
       topJobs,
       trend: this.buildTrend(range.from, range.to, applications, interviews, sentOffers, joinedCases),
       sourceBreakdown: [...sourceCounts.entries()]
@@ -658,7 +703,7 @@ export class ReportsService {
     const relFilter = this.applicationRelationFilter(query, visibility);
 
     const hasCountApi =
-      typeof this.prisma.application?.count === 'function' &&
+      typeof this.prisma.application?.groupBy === 'function' &&
       typeof this.prisma.interview?.count === 'function' &&
       typeof this.prisma.offer?.count === 'function' &&
       typeof this.prisma.hiringCase?.count === 'function';
@@ -671,9 +716,10 @@ export class ReportsService {
     if (hasCountApi) {
       try {
         [prevApps, prevInterviews, prevOffers, prevHires] = await Promise.all([
-          this.prisma.application.count({
+          this.prisma.application.groupBy({
+            by: ['candidateId'],
             where: this.applicationWhere(organizationId, prevFrom, prevTo, query, visibility),
-          }),
+          }).then((candidates) => candidates.length),
           this.prisma.interview.count({
             where: {
               organizationId,
@@ -684,8 +730,7 @@ export class ReportsService {
           this.prisma.offer.count({
             where: {
               organizationId,
-              status: { not: 'Draft' },
-              createdAt: { gte: prevFrom, lt: prevTo },
+              ...offerSentWithin({ from: prevFrom, to: prevTo }),
               application: relFilter,
             },
           }),
@@ -1588,7 +1633,7 @@ export class ReportsService {
     to: Date,
     applications: Array<{ createdAt: Date }>,
     interviews: Array<{ scheduledStart: Date }>,
-    offers: Array<{ createdAt: Date }>,
+    offers: Array<{ sentAt: Date }>,
     joinedCases: Array<{ actualJoiningDate: Date | null }>,
   ): ReportTrendPoint[] {
     const durationDays = Math.max(1, Math.ceil((to.getTime() - from.getTime()) / DAY_MS));
@@ -1605,7 +1650,7 @@ export class ReportsService {
         label: startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
         applications: applications.filter((item) => inBucket(item.createdAt)).length,
         interviews: interviews.filter((item) => inBucket(item.scheduledStart)).length,
-        offers: offers.filter((item) => inBucket(item.createdAt)).length,
+        offers: offers.filter((item) => inBucket(item.sentAt)).length,
         joined: joinedCases.filter((item) => inBucket(item.actualJoiningDate)).length,
       });
     }

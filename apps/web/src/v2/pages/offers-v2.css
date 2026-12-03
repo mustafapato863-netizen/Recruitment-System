@@ -1,0 +1,120 @@
+[data-ui='v2'] .rf2-offers__queue {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-offers__queue-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--rf2-space-1);
+  padding: var(--rf2-space-1-5);
+  min-height: 64px;
+  border: 1px solid var(--rf2-border);
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-drawer-surface);
+  color: var(--rf2-ink);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-ui='v2'] .rf2-offers__queue-card:hover,
+[data-ui='v2'] .rf2-offers__queue-card[aria-pressed='true'] {
+  border-color: var(--rf2-action);
+  background: var(--rf2-info-tint);
+}
+
+[data-ui='v2'] .rf2-offers__queue-card strong {
+  font-size: var(--rf2-text-section);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui='v2'] .rf2-offers__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-info);
+}
+
+[data-ui='v2'] .rf2-offers__icon[data-tone='warning'] {
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning-ink);
+}
+
+[data-ui='v2'] .rf2-offers__icon[data-tone='success'] {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
+
+[data-ui='v2'] .rf2-offers__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+[data-ui='v2'] .rf2-offers__filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-2);
+}
+
+[data-ui='v2'] .rf2-offers__results {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  min-height: 32px;
+  font-size: var(--rf2-text-label);
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-offers__table {
+  min-width: 28rem;
+}
+
+[data-ui='v2'] .rf2-offers__table th[scope='row'] {
+  background: inherit;
+  font-weight: normal;
+  text-align: start;
+}
+
+[data-ui='v2'] .rf2-offers__table td,
+[data-ui='v2'] .rf2-offers__table th {
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+}
+
+[data-ui='v2'] .rf2-offers__table .rf2-jtable__sub,
+[data-ui='v2'] .rf2-offers__deadline {
+  display: block;
+  margin-top: var(--rf2-space-0-5);
+}
+
+[data-ui='v2'] .rf2-offers__deadline {
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-caption);
+}
+
+[data-ui='v2'] .rf2-offers__deadline[data-overdue='true'] {
+  color: var(--rf2-warning-ink);
+}
+
+
+[data-ui='v2'] .rf2-offers__open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rf2-space-0-5);
+  min-height: 44px;
+}
+
+[data-ui='v2'] .rf2-offers__open svg {
+  width: 16px;
+  height: 16px;
+}

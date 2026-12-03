@@ -333,7 +333,7 @@ describe('E13 application file', () => {
   });
 
   it.each([
-    ['screen', /Log screen/], ['schedule', /Schedule interview/], ['scorecard', /Ahmed Embaby/], ['offer', /Draft offer/], ['waiting', /Waiting on approval/],
+    ['screen', /Log screen/], ['schedule', /Schedule interview/], ['scorecard', /Ahmed Embaby/], ['offer', /Offer overview/], ['waiting', /Waiting on approval/],
     ['send', /Send offer/], ['answer', /Record answer/], ['prehire', /Pre-hire checklist/], ['reject', /Reject/],
   ])('deep link ?drawer=%s opens a full page with no axe violations', async (key, title) => {
     serve('offer-sent');
@@ -907,7 +907,7 @@ describe('E17–E20 offer', () => {
   it('?drawer=offer shows the waiting offer that already exists, not a new Draft v1', async () => {
     serve('offer-pending');
     renderFile('/applications/a1?drawer=offer');
-    const d = await screen.findByRole('region', { name: /Draft offer/ });
+    const d = await screen.findByRole('region', { name: /Offer overview/ });
     expect(d).toHaveTextContent('v1');
     expect(d).toHaveTextContent('Pending approval');
     expect(d).toHaveTextContent('2026-11-01');
@@ -923,7 +923,7 @@ describe('E17–E20 offer', () => {
   it('?drawer=offer for a sent offer records the candidate answer instead of drafting again', async () => {
     serve('offer-sent');
     renderFile('/applications/a1?drawer=offer');
-    const d = await screen.findByRole('region', { name: /Draft offer/ });
+    const d = await screen.findByRole('region', { name: /Offer overview/ });
     expect(d).toHaveTextContent('Sent — waiting on candidate');
     expect(within(d).getByRole('link', { name: 'Record candidate answer' })).toHaveAttribute('href', expect.stringContaining('drawer=answer'));
     expect(within(d).queryByText(/A scorecard is submitted/)).not.toBeInTheDocument();

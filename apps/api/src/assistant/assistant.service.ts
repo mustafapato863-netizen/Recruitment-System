@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type {
+  AssistantActionLink,
   AssistantAskResponse,
   AssistantCitation,
   AssistantSeat,
@@ -50,6 +51,61 @@ const DEFAULT_SUGGESTIONS: Record<AssistantSeat, string[]> = {
     'How do the BullMQ email outbox and 5 worker sweepers run?',
   ],
 };
+
+/**
+ * Confirmed navigation for the common offer questions. The offer/application
+ * APIs still decide whether a specific action is available on the file.
+ */
+function offerGuidance(question: string, route: string | undefined, caller: CallerContext): {
+  answer: string;
+  action: AssistantActionLink;
+  followUp: string;
+} | null {
+  if (!caller.permissions.has('APPLICATION_VIEW')) return null;
+  if (/\b(?:GATE|OFFER|FILE|ADMIN)_[A-Z_]+\b|\b(?:salary|pay|compensation|error|failed)\b|راتب|مرتب|خطأ|مش شغال/i.test(question)) return null;
+  if (!route?.startsWith('/offers') && !/\boffers?\b|عرض العمل|العرض|الأوفر|الاوفر/i.test(question)) return null;
+
+  const arabic = /[\u0600-\u06ff]/.test(question);
+  const canUpdate = caller.effectiveSeat === 'employee' && caller.permissions.has('APPLICATION_MOVE_STAGE');
+  if (/\b(?:record|log|track|where|view|check)\b.*\b(?:reply|response|answer|accepted|declined)\b|(?:تسجيل|سجل|اسجل|أسجل).*رد|رد المرشح/i.test(question)) {
+    return {
+      answer: !canUpdate
+        ? (arabic ? 'افتح العرض من **Awaiting response** لمراجعة حالته. مسؤول ملف المرشح هو اللي بيسجّل الرد.' : 'Open the offer under **Awaiting response** to review its status. The recruiter responsible for the application records the reply.')
+        : arabic
+        ? 'سجّل رد المرشح من ملفه بعد إرسال العرض.\n\n1. افتح **Awaiting response** في صفحة **Offers**.\n2. افتح العرض واضغط **Record answer**.\n3. سجّل الرد الفعلي. لو المرشح وافق، راجع خطوة **Pre-hire** في الملف.'
+        : 'Record the candidate’s answer after the offer is sent.\n\n1. Open **Awaiting response** in **Offers**.\n2. Open the offer file and choose **Record answer**.\n3. Save the actual response. If they accept, review **Pre-hire** in the file.',
+      action: { label: arabic ? 'افتح العروض بانتظار الرد' : 'Open offers awaiting a response', route: '/offers?status=Sent' },
+      followUp: arabic ? 'أتابع حالة العروض منين؟' : 'Where can I track offer status?',
+    };
+  }
+  if (/\b(?:how (?:do|can|to|should) (?:i |we )?send|send an approved offer|send the approved offer)\b|(?:ازاي|إزاي|كيف|عاوز).*?(?:أبعت|ابعت|أرسل|ارسل)|إرسال العرض/i.test(question)) {
+    if (!canUpdate) return {
+      answer: arabic
+        ? 'بعد الموافقة، العرض هيظهر في **Ready to send**. مسؤول ملف المرشح يفتحه من مساحة الموظف ويكمّل الإرسال.'
+        : 'After approval, the offer appears under **Ready to send**. The recruiter responsible for the file sends it from the employee workspace.',
+      action: { label: arabic ? 'افتح العروض الجاهزة للإرسال' : 'Open offers ready to send', route: '/offers?status=Approved' },
+      followUp: arabic ? 'أتابع حالة العروض منين؟' : 'Where can I track offer status?',
+    };
+    return {
+      answer: arabic
+        ? 'تقدر تبعت العرض بعد الموافقة.\n\n1. افتح عرض من **Ready to send** واضغط **Send offer** في ملف المرشح.\n2. اختار القالب وتاريخ بداية العمل، واضغط **Prepare WhatsApp offer**.\n3. ابعت الرسالة في واتساب، وارجع اضغط **Confirm sent on WhatsApp**.'
+        : 'Send the offer after approval.\n\n1. Open an offer under **Ready to send** and choose **Send offer** in the file.\n2. Select a template and expected start date, then choose **Prepare WhatsApp offer**.\n3. Send the message in WhatsApp, then select **Confirm sent on WhatsApp**.',
+      action: { label: arabic ? 'افتح العروض الجاهزة للإرسال' : 'Open offers ready to send', route: '/offers?status=Approved' },
+      followUp: arabic ? 'إزاي أسجل رد المرشح على الأوفر؟' : 'How do I record the candidate response to an offer?',
+    };
+  }
+  if (/\b(?:track|where|view|check|see)\b.*\b(?:pending approval|status|approval|offers)\b|أتابع|اتابع|حالة العروض|حالة الأوفر/i.test(question)) {
+    const pending = /pending approval|waiting for approval|بانتظار الموافقة/i.test(question);
+    return {
+      answer: arabic
+        ? '**Offers** بتعرض العروض اللي تقدر تشوفها. اختار الحالة عشان توصل للعروض بانتظار الموافقة أو الرد، وافتح العرض عشان تشوف الخطوة الجاية.'
+        : '**Offers** shows the offers in your scope. Filter by status to find approvals, offers ready to send, or responses. Open a row to see the actions available on its file.',
+      action: { label: arabic ? 'افتح العروض' : 'Open offers', route: pending ? '/offers?status=pending' : '/offers' },
+      followUp: arabic ? 'إزاي أبعت الأوفر بعد الموافقة؟' : 'How do I send the approved offer?',
+    };
+  }
+  return null;
+}
 
 function sanitizeMarkdownRow(line: string): string | null {
   const cells = line
@@ -152,6 +208,16 @@ export class AssistantService {
       isRecruiterOnly: caller.isRecruiterOnly,
       canUseMyInterviews: caller.canUseMyInterviews,
     });
+
+    const guidance = !dto.errorCode ? offerGuidance(question, normalizedRoute, caller) : null;
+    if (guidance) return {
+      answer: guidance.answer,
+      mode: 'grounded-fallback',
+      seat: caller.effectiveSeat,
+      citations,
+      suggestedActions: [guidance.action],
+      followUpQuestions: [guidance.followUp],
+    };
 
     const systemPrompt = this.buildSystemPrompt(caller, normalizedRoute);
     const userPrompt = this.buildUserPrompt(question, dto.errorCode, chunks);
@@ -265,8 +331,10 @@ export class AssistantService {
 
     const answerStyle = [
       '## End-User Answer Style',
-      '- Answer the exact question first in plain, everyday language.',
-      '- Keep the answer to 1–3 short sentences or at most 3 short steps, under 70 words.',
+      '- Start with the direct answer in the language of the user’s question. Keep exact RecruitFlow control labels in English so they can find them.',
+      '- For a workflow, follow the direct answer with at most three numbered steps. Name the page, the control to use, and what to expect after the action.',
+      '- For a blocked action, state the known cause and the first thing to fix. Use bullets only for parallel facts, not for ordered actions.',
+      '- Keep the full answer under 90 words whenever possible.',
       '- Treat retrieved guide chunks as private reference material. Paraphrase only what answers the question.',
       '- Do not paste guide text, file paths, API details, lists of routes, or unrelated facts into the answer. The interface shows verified sources separately.',
       '- Mention at most one route, and only when it helps the user complete the requested task.',
@@ -423,7 +491,14 @@ export class AssistantService {
         'How does Import CVs avoid duplicate candidate profiles?',
       ];
     }
-    if (route.startsWith('/offers') || route.startsWith('/hires') || route.startsWith('/licenses')) {
+    if (route.startsWith('/offers')) {
+      return [
+        'Where can I track offers waiting for approval?',
+        'How do I send the approved offer?',
+        'How do I record the candidate response to an offer?',
+      ];
+    }
+    if (route.startsWith('/hires') || route.startsWith('/licenses')) {
       return [
         'Why does OFFER_PAY_OUTSIDE_BAND or OFFER_PAY_VIEW_REQUIRED block an offer?',
         'What checks must pass before moving a Pre-Hire case to Joined?',

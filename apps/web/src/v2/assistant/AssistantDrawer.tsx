@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, Bot, RefreshCw, Send, X } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowRight, ArrowUpRight, BookOpen, Bot, ChartNoAxesColumn, RefreshCw, Send, X } from 'lucide-react';
 import type {
   AssistantActionLink,
   AssistantAnswerMode,
@@ -53,31 +53,39 @@ function renderInlineMarkdown(line: string): ReactNode[] {
   });
 }
 
+type ProseBlock = { kind: 'paragraph' | 'heading' | 'bullets' | 'steps'; lines: string[]; start?: number };
+
 function AssistantProse({ text }: { text: string }) {
-  const blocks = text.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+  const blocks: ProseBlock[] = [];
+  let current: ProseBlock | undefined;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      // Models sometimes put blank lines between consecutive list items.
+      if (current?.kind !== 'steps' && current?.kind !== 'bullets') current = undefined;
+      continue;
+    }
+    const heading = line.match(/^#{1,6}\s+(.+)$/);
+    const step = line.match(/^([0-9٠-٩]+)[.)]\s+(.+)$/u);
+    const bullet = line.match(/^[-*•]\s+(.+)$/);
+    const kind = heading ? 'heading' : step ? 'steps' : bullet ? 'bullets' : 'paragraph';
+    const content = heading?.[1] ?? step?.[2] ?? bullet?.[1] ?? line;
+    if (!current || current.kind !== kind || kind === 'heading') {
+      current = { kind, lines: [] };
+      if (step?.[1]) current.start = Number(step[1].replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)));
+      blocks.push(current);
+    }
+    current.lines.push(content);
+  }
   return (
-    <div className="rf2-assistant-prose">
-      {blocks.map((block, idx) => {
-        const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        if (lines.length > 0 && lines.every((l) => /^[-*]\s+/.test(l))) {
-          return (
-            <ul key={idx}>
-              {lines.map((l, li) => (
-                <li key={li}>{renderInlineMarkdown(l.replace(/^[-*]\s+/, ''))}</li>
-              ))}
-            </ul>
-          );
+    <div className="rf2-assistant-prose" dir="auto">
+      {blocks.map(({ kind, lines, start }, index) => {
+        if (kind === 'heading') return <h3 key={index}>{renderInlineMarkdown(lines[0]!)}</h3>;
+        if (kind === 'steps' || kind === 'bullets') {
+          const items = lines.map((line, i) => <li key={i}>{renderInlineMarkdown(line)}</li>);
+          return kind === 'steps' ? <ol key={index} start={start}>{items}</ol> : <ul key={index}>{items}</ul>;
         }
-        return (
-          <p key={idx}>
-            {lines.map((l, li) => (
-              <Fragment key={li}>
-                {li > 0 ? <br /> : null}
-                {renderInlineMarkdown(l)}
-              </Fragment>
-            ))}
-          </p>
-        );
+        return <p key={index}>{lines.map((line, i) => <Fragment key={i}>{i > 0 ? <br /> : null}{renderInlineMarkdown(line)}</Fragment>)}</p>;
       })}
     </div>
   );
@@ -110,16 +118,18 @@ export function AssistantDrawer({
   onClose,
 }: AssistantDrawerProps) {
   const location = useLocation();
-  const navigate = useNavigate();
 
   const titleId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  const submitting = useRef(false);
+  const suggestionRequest = useRef(0);
+  const turnSequence = useRef(0);
   const threadEndRef = useRef<HTMLDivElement>(null);
 
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [prompts, setPrompts] = useState<string[]>([]);
-  const [mode, setMode] = useState<AssistantAnswerMode>('grounded-fallback');
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [suggestionsError, setSuggestionsError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -128,35 +138,56 @@ export function AssistantDrawer({
   const currentRoute = `${location.pathname}${location.search}`;
 
   const loadSuggestions = useCallback(async () => {
+    const request = ++suggestionRequest.current;
     setLoadingSuggestions(true);
     setSuggestionsError(null);
     try {
       const res = await fetchAssistantSuggestions(currentRoute, seat);
-      setPrompts(res.prompts);
-      setMode(res.mode);
+      if (request === suggestionRequest.current) setPrompts(res.prompts);
     } catch {
-      setSuggestionsError('Could not load starter guide prompts.');
+      if (request === suggestionRequest.current) setSuggestionsError('Could not load suggested questions.');
     } finally {
-      setLoadingSuggestions(false);
+      if (request === suggestionRequest.current) setLoadingSuggestions(false);
     }
   }, [currentRoute, seat]);
 
   useEffect(() => {
     if (!open) return undefined;
     void loadSuggestions();
+    return () => { suggestionRequest.current += 1; };
+  }, [open, loadSuggestions]);
+
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const previousFocus = document.activeElement;
     const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const stops = dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea:not(:disabled), a[href], summary');
+      const visible = Array.from(stops ?? []).filter((stop) => !stop.closest('details:not([open])') || stop.tagName === 'SUMMARY');
+      const first = visible[0];
+      const last = visible.at(-1);
+      if (!first || !last) return;
+      if (!dialogRef.current?.contains(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener('keydown', onKey);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, [open, loadSuggestions, onClose]);
+  }, [open]);
 
   useEffect(() => {
     if (!open || !initialQuestion) return;
@@ -166,25 +197,26 @@ export function AssistantDrawer({
 
   useEffect(() => {
     if (turns.length > 0 && typeof threadEndRef.current?.scrollIntoView === 'function') {
-      threadEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      threadEndRef.current.scrollIntoView({ block: 'end' });
     }
   }, [turns, sending]);
 
   const submitQuestion = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, retry = false) => {
       const trimmed = rawText.trim();
-      if (trimmed.length < 2 || sending) return;
+      if (trimmed.length < 2 || submitting.current) return;
+      submitting.current = true;
 
       const userTurn: ChatTurn = {
-        id: `u-${Date.now()}`,
+        id: `u-${++turnSequence.current}`,
         role: 'user',
         text: trimmed,
       };
-      const history: AssistantHistoryTurn[] = turns
+      const history: AssistantHistoryTurn[] = (retry ? turns.slice(0, -1) : turns)
         .slice(-6)
         .map((t) => ({ role: t.role, content: t.text.slice(0, 1200) }));
 
-      setTurns((prev) => [...prev, userTurn]);
+      if (!retry) setTurns((prev) => [...prev, userTurn]);
       setQuestion('');
       setAskError(null);
       setSending(true);
@@ -196,9 +228,8 @@ export function AssistantDrawer({
           seat,
           history,
         });
-        setMode(res.mode);
         const botTurn: ChatTurn = {
-          id: `a-${Date.now()}`,
+          id: `a-${++turnSequence.current}`,
           role: 'assistant',
           text: res.answer,
           mode: res.mode,
@@ -217,10 +248,11 @@ export function AssistantDrawer({
             : apiErr?.message || 'Unable to reach the RecruitFlow Guide Assistant right now.';
         setAskError({ message, lastQuestion: trimmed });
       } finally {
+        submitting.current = false;
         setSending(false);
       }
     },
-    [currentRoute, seat, sending, turns],
+    [currentRoute, seat, turns],
   );
 
   const onFormSubmit = (e: FormEvent) => {
@@ -229,15 +261,10 @@ export function AssistantDrawer({
   };
 
   const onInputKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void submitQuestion(question);
     }
-  };
-
-  const openActionRoute = (route: string) => {
-    onClose();
-    navigate(route);
   };
 
   if (!open) return null;
@@ -251,6 +278,7 @@ export function AssistantDrawer({
       }}
     >
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -267,10 +295,6 @@ export function AssistantDrawer({
               </h2>
               <div className="rf2-assistant-meta">
                 <span className="rf2-assistant-badge">{SEAT_DISPLAY[seat]}</span>
-                <span className={`rf2-assistant-badge${mode !== 'grounded-fallback' ? ' rf2-assistant-badge--live' : ''}`}>
-                  <BookOpen size={12} aria-hidden="true" />
-                  {mode === 'live-report' ? 'Live report' : mode === 'llm' ? 'AI Guide' : 'Verified Guide Search'}
-                </span>
               </div>
             </div>
           </div>
@@ -288,13 +312,10 @@ export function AssistantDrawer({
         </header>
 
         <div className="rf2-assistant-body">
-          <div className="rf2-assistant-intro">
-            Ask about hiring metrics, your next action, or an error. Report answers use live records you can access.
-          </div>
-
           {turns.length === 0 ? (
             <div className="rf2-assistant-prompts" aria-label="Suggested questions">
-              <p className="rf2-assistant-section-label">Suggested for your workspace</p>
+              <p className="rf2-assistant-intro">Ask how to finish a hiring step, check an error, or find a number in Reports.</p>
+              <p className="rf2-assistant-section-label">Suggested questions</p>
               {loadingSuggestions ? (
                 <SkeletonV2 lines={3} label="Loading guide prompts..." />
               ) : suggestionsError ? (
@@ -318,7 +339,7 @@ export function AssistantDrawer({
                       className="rf2-assistant-chip"
                       onClick={() => void submitQuestion(p)}
                     >
-                      {p}
+                      <span dir="auto">{p}</span><ArrowRight size={15} aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -327,15 +348,19 @@ export function AssistantDrawer({
           ) : null}
 
           <div className="rf2-assistant-thread" aria-live="polite">
-            {turns.map((turn) => (
+            {turns.map((turn, index) => (
               <div
                 key={turn.id}
                 className={`rf2-assistant-msg rf2-assistant-msg--${turn.role === 'user' ? 'user' : 'bot'}`}
               >
                 {turn.role === 'user' ? (
-                  <span>{turn.text}</span>
+                  <span dir="auto">{turn.text}</span>
                 ) : (
                   <>
+                    <span className="rf2-assistant-answer-type" data-live={turn.mode === 'live-report' || undefined}>
+                      {turn.mode === 'live-report' ? <ChartNoAxesColumn size={14} aria-hidden="true" /> : <BookOpen size={14} aria-hidden="true" />}
+                      {turn.mode === 'live-report' ? 'Live report' : 'Workflow guidance'}
+                    </span>
                     <AssistantResponse turn={turn} />
 
                     {turn.warnings?.length ? (
@@ -345,33 +370,35 @@ export function AssistantDrawer({
                     ) : null}
 
                     {turn.suggestedActions?.length ? (
-                      <div className="rf2-assistant-actions" aria-label="Suggested destinations">
-                        {turn.suggestedActions.map((act) => (
-                          <button
-                            key={act.route}
-                            type="button"
-                            className="rf2-btn rf2-btn--secondary rf2-btn--sm"
-                            onClick={() => openActionRoute(act.route)}
-                          >
-                            <span>{act.label}</span>
-                            <ArrowUpRight size={14} aria-hidden="true" />
-                          </button>
-                        ))}
+                      <div className="rf2-assistant-next" role="group" aria-label="Where to go next">
+                        <p className="rf2-assistant-section-label">Where to go next</p>
+                        <div className="rf2-assistant-actions">
+                          {turn.suggestedActions.map((act, actionIndex) => (
+                            <Link
+                              key={act.route}
+                              to={act.route}
+                              className={`rf2-btn rf2-btn--${actionIndex === 0 ? 'primary' : 'secondary'} rf2-btn--sm`}
+                              onClick={(event) => {
+                                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onClose();
+                              }}
+                            >
+                              <span>{act.label}</span><ArrowUpRight size={14} aria-hidden="true" />
+                            </Link>
+                          ))}
+                        </div>
                       </div>
                     ) : null}
 
-                    {turn.followUpQuestions?.length ? (
-                      <div className="rf2-assistant-chip-list" aria-label="Follow-up questions">
-                        {turn.followUpQuestions.map((fq) => (
-                          <button
-                            key={fq}
-                            type="button"
-                            className="rf2-assistant-chip"
-                            onClick={() => void submitQuestion(fq)}
-                          >
-                            {fq}
-                          </button>
-                        ))}
+                    {index === turns.length - 1 && turn.followUpQuestions?.length ? (
+                      <div className="rf2-assistant-next" role="group" aria-label="Follow-up questions">
+                        <p className="rf2-assistant-section-label">Follow-up questions</p>
+                        <div className="rf2-assistant-chip-list">
+                          {turn.followUpQuestions.map((fq) => (
+                            <button key={fq} type="button" className="rf2-assistant-chip" onClick={() => void submitQuestion(fq)} disabled={sending}>
+                              <span dir="auto">{fq}</span><ArrowRight size={15} aria-hidden="true" />
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     ) : null}
 
@@ -405,7 +432,7 @@ export function AssistantDrawer({
                   <button
                     type="button"
                     className="rf2-btn rf2-btn--secondary rf2-btn--sm"
-                    onClick={() => void submitQuestion(askError.lastQuestion)}
+                    onClick={() => void submitQuestion(askError.lastQuestion, true)}
                   >
                     <RefreshCw size={14} aria-hidden="true" />
                     Retry question
@@ -424,7 +451,8 @@ export function AssistantDrawer({
               ref={inputRef}
               className="rf2-assistant-input"
               aria-label="Ask a question about RecruitFlow"
-              placeholder="Ask how a workflow step, permission, or gate error works…"
+              dir="auto"
+              placeholder="Ask a question…"
               maxLength={4000}
               rows={2}
               value={question}
@@ -447,9 +475,12 @@ export function AssistantDrawer({
               <button
                 type="button"
                 className="rf2-btn rf2-btn--tertiary rf2-btn--sm"
+                disabled={sending}
                 onClick={() => {
                   setTurns([]);
+                  setQuestion('');
                   setAskError(null);
+                  inputRef.current?.focus();
                 }}
               >
                 New topic

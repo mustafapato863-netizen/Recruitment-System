@@ -2048,11 +2048,20 @@ export interface ReportOverview {
   recruitmentKpis?: RecruitmentKpiItem[];
   asOf?: string;
   summaryCards?: ReportSummaryCards;
+  summaryActivity?: Record<'interviewsScheduled' | 'offersSent' | 'hires', ReportSummaryActivityItem[]>;
   topJobs?: ReportTopJobItem[];
   reachedFunnel?: ReportReachedFunnel;
   timeToHire?: ReportTimeToHire;
   sourcePerformance?: ReportSourcePerformance;
   followUps?: ReportFollowUpsSection;
+}
+
+export interface ReportSummaryActivityItem {
+  id: string;
+  applicationId: string;
+  candidateName: string;
+  jobTitle: string;
+  occurredAt: string;
 }
 
 export interface ReportSummaryCardMetric {

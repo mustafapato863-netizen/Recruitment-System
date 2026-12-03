@@ -716,3 +716,50 @@
     padding: 16px;
   }
 }
+
+[data-ui='v2'] .rf2-rep-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-rep-jump a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: var(--rf2-space-1-5);
+  border: 1px solid var(--rf2-border);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-drawer-surface);
+  color: var(--rf2-action);
+  font-size: var(--rf2-text-label);
+}
+
+[data-ui='v2'] .rf2-rep-kpi__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-info);
+}
+
+[data-ui='v2'] .rf2-rep-kpi__icon[data-tone='warning'] {
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning-ink);
+}
+
+[data-ui='v2'] .rf2-rep-kpi__icon[data-tone='success'] {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
+
+[data-ui='v2'] .rf2-rep-kpi__icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+[data-ui='v2'] .rf2-rep-page :is(#rep-overview, #rep-by-entity-heading, #rep-departments, #rep-operational, .rf2-rep-details__title) {
+  scroll-margin-block-start: 88px;
+}

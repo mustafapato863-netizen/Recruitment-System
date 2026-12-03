@@ -186,9 +186,21 @@ describe('ReportsService — 4-tab overview calculations', () => {
             hiringCase: null,
           },
         ]),
-        count: vi.fn().mockResolvedValue(2),
+        groupBy: vi.fn().mockResolvedValue([{ candidateId: 'prev-1' }, { candidateId: 'prev-2' }]),
       },
-      offer: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
+      offer: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'approved-only', status: 'Approved', sendEvents: [], versions: [] },
+          {
+            id: 'sent-offer', status: 'Sent',
+            sendEvents: [{ sentAt: new Date('2026-10-12T10:00:00.000Z') }],
+            versions: [{ sentAt: new Date('2026-10-12T10:00:00.000Z') }],
+            application: { id: 'previous-period-app', appliedAt: new Date('2026-09-25T10:00:00.000Z'),
+              candidate: { firstName: 'Previous', lastName: 'Applicant' }, vacancy: { position: { title: 'Registered Nurse' } } },
+          },
+        ]),
+        count: vi.fn().mockResolvedValue(0),
+      },
       interview: {
         findMany: vi.fn().mockResolvedValue([
           { status: 'Scheduled', scheduledStart: new Date('2026-10-12T10:00:00.000Z') },
@@ -220,11 +232,23 @@ describe('ReportsService — 4-tab overview calculations', () => {
       previousCount: 2,
       changePct: 50,
     });
-    // 0 offers vs 0 previous -> changePct is null (no valid baseline)
+    // A send belongs to its send period, even when its application predates that period.
     expect(overview.summaryCards?.offersSent).toEqual({
-      count: 0,
+      count: 1,
       previousCount: 0,
       changePct: null,
     });
+    expect(overview.summaryActivity?.offersSent).toEqual([{
+      id: 'sent-offer', applicationId: 'previous-period-app', candidateName: 'Previous Applicant', jobTitle: 'Registered Nurse',
+      occurredAt: '2026-10-12T10:00:00.000Z',
+    }]);
+    expect(prisma.offer.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        organizationId: 'org-1',
+        OR: expect.arrayContaining([
+          { versions: { some: { sentAt: expect.objectContaining({ gte: expect.any(Date), lt: expect.any(Date) }) } } },
+        ]),
+      }),
+    }));
   });
 });

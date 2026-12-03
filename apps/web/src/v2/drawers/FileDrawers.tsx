@@ -652,21 +652,24 @@ function drawerSearch(params: URLSearchParams | undefined, drawer: DrawerKey): s
   return `?${next.toString()}`;
 }
 
-function existingOfferAction(status: string, params?: URLSearchParams): { to: string; label: string } {
+function existingOfferAction(status: string, params?: URLSearchParams): { to: string; label: string } | null {
   if (status === 'Approved') return { to: drawerSearch(params, 'send'), label: 'Send offer' };
   if (status === 'Sent') return { to: drawerSearch(params, 'answer'), label: 'Record candidate answer' };
   if (status === 'Withdrawn') return { to: drawerSearch(params, 'answer'), label: 'Finish withdrawal' };
   if (status === 'Accepted') return { to: drawerSearch(params, 'prehire'), label: 'Move to Pre-hire' };
-  return { to: drawerSearch(params, 'waiting'), label: 'View approval' };
+  if (status === 'Draft') return { to: drawerSearch(params, 'waiting'), label: 'Continue draft' };
+  if (status === 'Pending Approval') return { to: drawerSearch(params, 'waiting'), label: 'View approval' };
+  return null;
 }
 
-function existingOfferChip(status: string): { tone: 'success' | 'warning' | 'info' | 'neutral'; label: string } {
+function existingOfferChip(status: string): { tone: 'success' | 'warning' | 'info' | 'neutral' | 'danger'; label: string } {
   if (status === 'Pending Approval') return { tone: 'warning', label: 'Pending approval' };
   if (status === 'Approved') return { tone: 'success', label: 'Approved — ready to send' };
   if (status === 'Sent') return { tone: 'info', label: 'Sent — waiting on candidate' };
   if (status === 'Withdrawn') return { tone: 'warning', label: 'Withdrawn — finish closing file' };
   if (status === 'Accepted') return { tone: 'success', label: 'Accepted' };
-  return { tone: 'neutral', label: 'Draft' };
+  if (status === 'Declined' || status === 'Expired') return { tone: 'danger', label: status };
+  return { tone: 'neutral', label: status };
 }
 
 /** An offer that already exists. Opening ?drawer=offer must not start a second v1 or invent a scorecard gate. */
@@ -674,22 +677,23 @@ function ExistingOfferView({ file, offer, onClose, params }: { file: Application
   const app = file.workspace.application;
   const version = currentVersion(offer);
   const chip = existingOfferChip(offer.status);
-  const action = existingOfferAction(offer.status, params);
+  const action = ['Joined', 'Rejected', 'Withdrawn'].includes(app.stage) ? null : existingOfferAction(offer.status, params);
   return (
-    <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${version?.versionNumber ?? 1}`} title={`Draft offer — ${candidateName(app)}`}
-      primaryAction={<Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={action.to}>{action.label}</Link>}
+    <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${version?.versionNumber ?? 1}`} title={`Offer overview — ${candidateName(app)}`}
+      primaryAction={action ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={action.to}>{action.label}</Link> : undefined}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
         <StageFormSection headingLevel={2} title="Offer status & approvals" icon={FileSignature}>
           <p><StatusChip tone={chip.tone} label={chip.label} /> <strong>{offer.offerCode}</strong></p>
           <ul className="rf2-approvals" aria-label="Approvals">
             {(version?.approvals ?? []).map((approval) => <li key={approval.id}>{approval.approverName ?? 'Offer approver'} · {approval.status}{approval.comment ? ` · “${approval.comment}”` : ''}</li>)}
-            {!version?.approvals?.length ? <li>Offer approver · Pending</li> : null}
+            {!version?.approvals?.length ? <li>{offer.status === 'Pending Approval' ? 'Waiting for approval' : 'No approval record'}</li> : null}
           </ul>
         </StageFormSection>
         <StageFormSection headingLevel={2} title="Offer details" icon={CalendarClock} tone="neutral">
           <dl className="rf2-terms">
             <dt>Start date</dt><dd>{version?.proposedJoiningDate?.slice(0, 10) ?? '—'}</dd>
+            <dt>Offer valid until</dt><dd>{version?.offerExpiry?.slice(0, 10) ?? '—'}</dd>
             <dt>Contract</dt><dd>{version?.contractType ?? '—'}</dd>
             <dt>Probation</dt><dd>{version?.probationPeriod ?? '—'}</dd>
             <dt>Work location</dt><dd>{version?.workLocation ?? '—'}</dd>
