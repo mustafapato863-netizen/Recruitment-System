@@ -5,6 +5,7 @@ import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { axeViolations } from '../../../components/v2/__tests__/axe';
+import { readViewCache, setViewCacheEnabled } from '../../api/viewCache';
 
 const api = vi.hoisted(() => ({ getApi: vi.fn(), patchApi: vi.fn(), postApi: vi.fn(), deleteApi: vi.fn() }));
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
@@ -85,6 +86,51 @@ describe('A05 Pipeline template (single)', () => {
     await u.click(await screen.findByRole('button', { name: 'Create the template' }));
     expect(api.postApi).toHaveBeenCalledWith('/pipeline-templates', { name: 'Default pipeline', isDefault: true });
     expect(await screen.findByRole('status')).toHaveTextContent('There is already one pipeline template — showing it.');
+  });
+  it('supports adding Pre-hire and Hired stages via drawer and quick-add when missing', async () => {
+    const u = userEvent.setup();
+    const sixStages = [
+      st('s1', 'Screening', 'screening', 1),
+      st('s2', 'HR Interview', 'interview', 2),
+      st('s3', 'Technical Interview', 'interview', 3),
+      st('s4', 'Final Interview', 'interview', 4),
+      st('s5', 'Assessment', 'pre-hire', 5),
+      st('s6', 'Offer', 'offer', 6),
+    ];
+    serve({ '/pipeline-templates/t1': { ...tpl, stageCount: 6, stages: sixStages } });
+    api.postApi.mockResolvedValue({ id: 's7', name: 'Pre-hire', stageType: 'Pre-Hire', sortOrder: 7, status: 'Active' });
+    const { container } = renderAt('/pipeline-settings');
+    const sec = await screen.findByRole('region', { name: 'Stages' });
+    expect(within(sec).getByText(/Missing standard final stages/)).toBeInTheDocument();
+    await u.click(within(sec).getByRole('button', { name: 'Add Pre-hire & Hired' }));
+    await waitFor(() => {
+      expect(api.postApi).toHaveBeenNthCalledWith(1, '/pipeline-templates/t1/stages', {
+        name: 'Pre-hire',
+        stageType: 'Pre-Hire',
+        isHiredStage: false,
+      });
+      expect(api.postApi).toHaveBeenNthCalledWith(2, '/pipeline-templates/t1/stages', {
+        name: 'Hired',
+        stageType: 'Joined',
+        isHiredStage: true,
+      });
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Stages “Pre-hire” and “Hired” added.');
+
+    // Also test adding via the Add stage drawer
+    api.postApi.mockClear();
+    await u.click(within(sec).getByRole('button', { name: 'Add stage' }));
+    const drawer = screen.getByRole('dialog', { name: 'Add stage' });
+    await u.click(within(drawer).getByRole('button', { name: '+ Hired' }));
+    await u.click(within(drawer).getByRole('button', { name: 'Add stage' }));
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/pipeline-templates/t1/stages', {
+        name: 'Hired',
+        stageType: 'Joined',
+        isHiredStage: true,
+      }),
+    );
+    expect(await axeViolations(container)).toEqual([]);
   });
 });
 
@@ -250,5 +296,118 @@ describe('A06 Master data', () => {
     await u.click(within(card).getByRole('button', { name: /Edit Grade 8 Offshore Cairo/ }));
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/master-data/grade-bands/gb1', { status: 'Inactive' }));
+  });
+  it('shows at most 10 rows per catalog and grade bands card with pagination and caches the next page', async () => {
+    setViewCacheEnabled(true);
+    try {
+      const u = userEvent.setup();
+      const manySkills = Array.from({ length: 25 }, (_, i) => v(`sk-${i + 1}`, `Skill ${String(i + 1).padStart(2, '0')}`));
+      const manyBands = Array.from({ length: 12 }, (_, i) => ({
+        id: `gb-${i + 1}`,
+        grade: { id: `g${i + 1}`, name: `Grade ${String(i + 1).padStart(2, '0')}` },
+        site: { id: 'b1', name: 'Cairo' },
+        currency: 'EGP',
+        status: 'Active',
+        minMonthlyBase: 5000,
+        maxMonthlyBase: 9000,
+      }));
+      serve({
+        '/master-data/catalog/skills': manySkills,
+        '/master-data/grade-bands': manyBands,
+      });
+
+      renderAt('/master-data');
+      const skillsRegion = await screen.findByRole('region', { name: 'Skills' });
+      const skillsList = within(skillsRegion).getByRole('list', { name: 'Skills' });
+      expect(within(skillsList).getAllByRole('listitem')).toHaveLength(10);
+      expect(within(skillsRegion).getByText('1–10 of 25')).toBeInTheDocument();
+      expect(within(skillsRegion).getByText('1 / 3')).toBeInTheDocument();
+
+      // Next page (page 2) is pre-cached in viewCache right after page 1 renders
+      await waitFor(() => {
+        const cachedPage2 = readViewCache<Array<{ name: string }>>('admin:master-data:skills:all=0:p2');
+        expect(cachedPage2?.data).toHaveLength(10);
+        expect(cachedPage2?.data[0]?.name).toBe('Skill 11');
+      });
+
+      await u.click(within(skillsRegion).getByRole('button', { name: 'Next Skills page' }));
+      expect(within(skillsList).getAllByRole('listitem')).toHaveLength(10);
+      expect(within(skillsRegion).getByText('11–20 of 25')).toBeInTheDocument();
+      expect(within(skillsRegion).getByText('Skill 11')).toBeInTheDocument();
+
+      // Page 3 is now pre-cached; navigate to last page (5 rows)
+      await u.click(within(skillsRegion).getByRole('button', { name: 'Next Skills page' }));
+      expect(within(skillsList).getAllByRole('listitem')).toHaveLength(5);
+      expect(within(skillsRegion).getByText('21–25 of 25')).toBeInTheDocument();
+      expect(within(skillsRegion).getByRole('button', { name: 'Next Skills page' })).toBeDisabled();
+
+      // Grade bands table also caps at 10 rows per page with pagination and next-page cache
+      const bandsCard = await screen.findByRole('region', { name: 'Grade bands' });
+      const bandsTable = within(bandsCard).getByRole('table', { name: 'Grade bands' });
+      expect(within(bandsTable).getAllByRole('row')).toHaveLength(11); // 1 header + 10 data rows
+      expect(within(bandsCard).getByText('1–10 of 12')).toBeInTheDocument();
+      expect(readViewCache<unknown[]>('admin:bands:p2')?.data).toHaveLength(2);
+      await u.click(within(bandsCard).getByRole('button', { name: 'Next Grade bands page' }));
+      expect(within(bandsTable).getAllByRole('row')).toHaveLength(3); // 1 header + 2 remaining rows
+      expect(within(bandsCard).getByText('11–12 of 12')).toBeInTheDocument();
+    } finally {
+      setViewCacheEnabled(false);
+    }
+  });
+  it('supports Edit (name + timezone) and Remove from catalog item drawer and row actions', async () => {
+    const u = userEvent.setup();
+    api.postApi.mockResolvedValue({ saved: 1 });
+    api.deleteApi.mockResolvedValue({ id: 'b1', deactivated: true, status: 'Archived' });
+    serve({
+      '/master-data/catalog/branches': [
+        { id: 'b1', name: 'Offshore Cairo', status: 'Active', version: 2, timezone: 'Africa/Cairo' },
+        { id: 'b2', name: 'SGH Riyadh', status: 'Archived', version: 3, timezone: 'Asia/Riyadh' },
+      ],
+    });
+
+    const { container } = renderAt('/master-data');
+    const branches = await screen.findByRole('region', { name: 'Branches & Sites' });
+    await u.click(within(branches).getByRole('button', { name: 'Edit Offshore Cairo' }));
+
+    const drawer = screen.getByRole('dialog', { name: 'Edit Offshore Cairo' });
+    const nameInput = within(drawer).getByLabelText(/^Name/);
+    const tzInput = within(drawer).getByLabelText(/^Timezone/);
+    await u.clear(nameInput);
+    await u.type(nameInput, 'Cairo HQ');
+    await u.clear(tzInput);
+    await u.type(tzInput, 'Africa/Cairo');
+    await u.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/branches/batch', {
+        rows: [
+          {
+            id: 'b1',
+            name: 'Cairo HQ',
+            status: 'Active',
+            timezone: 'Africa/Cairo',
+            expectedVersion: 2,
+          },
+        ],
+      }),
+    );
+    expect(await within(branches).findByText('“Cairo HQ” updated.')).toBeInTheDocument();
+
+    // Remove via drawer button calls archive DELETE endpoint
+    await u.click(within(branches).getByRole('button', { name: 'Edit Offshore Cairo' }));
+    const drawer2 = screen.getByRole('dialog', { name: 'Edit Offshore Cairo' });
+    await u.click(within(drawer2).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(api.deleteApi).toHaveBeenCalledWith('/master-data/catalog/branches/b1'));
+
+    // Reactivating an archived branch uses batch save (since branches reject PATCH /:id)
+    api.postApi.mockClear();
+    await u.click(within(branches).getByRole('button', { name: 'Show 1 inactive' }));
+    await u.click(within(branches).getByRole('button', { name: 'Reactivate SGH Riyadh' }));
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/branches/batch', {
+        rows: [{ id: 'b2', name: 'SGH Riyadh', status: 'Active', expectedVersion: 3 }],
+      }),
+    );
+    expect(await axeViolations(container)).toEqual([]);
   });
 });

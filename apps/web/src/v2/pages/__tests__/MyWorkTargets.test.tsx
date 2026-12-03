@@ -99,4 +99,21 @@ describe('Personal target cards in My Work', () => {
     expect(progress).toHaveAttribute('aria-valuetext', '24 of 20, 120% complete');
     expect(screen.getByRole('list', { name: 'Monthly targets' })).toHaveTextContent('24 / 20');
   });
+
+  it('renders compact source pills with icons for monthly auto-derived and weekly targets', async () => {
+    api.getApi.mockResolvedValue({
+      targets: [
+        target({ id: 't-monthly', metric: 'screenings_completed', source: 'monthly' }),
+        target({ id: 't-weekly', metric: 'seats_joined', metricLabel: 'Confirmed joinings', source: 'legacy-weekly' }),
+      ],
+    });
+    renderTargets();
+    const list = await screen.findByRole('list', { name: 'Monthly targets' });
+    const monthlyBadge = within(list).getByText('Auto from monthly plan').closest('p');
+    const weeklyBadge = within(list).getByText('Existing weekly target').closest('p');
+    expect(monthlyBadge).toHaveAttribute('data-source', 'monthly');
+    expect(monthlyBadge?.querySelector('svg')).toBeInTheDocument();
+    expect(weeklyBadge).toHaveAttribute('data-source', 'legacy-weekly');
+    expect(weeklyBadge?.querySelector('svg')).toBeInTheDocument();
+  });
 });

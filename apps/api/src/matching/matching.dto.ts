@@ -1,4 +1,4 @@
-import { IsArray, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { EVIDENCE_SOURCE_TYPES, type EvidenceSourceType } from './skill-evidence';
 
@@ -35,6 +35,49 @@ export class DuplicateCheckDto {
   @IsOptional()
   @IsUUID()
   vacancyId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  lastName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  currentTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  currentCompany?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  location?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(60)
+  experienceYears?: number;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  skills?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  summary?: string;
 }
 
 export class EvaluateRoleFitDto {
@@ -53,6 +96,21 @@ export class EvaluateRoleFitDto {
   certifications?: string[];
 
   @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  languages?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  summary?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
@@ -63,4 +121,8 @@ export class EvaluateRoleFitDto {
   @IsString()
   @MaxLength(50000)
   rawText?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  includeAiGap?: boolean;
 }

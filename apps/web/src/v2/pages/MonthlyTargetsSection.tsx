@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarDays, CheckCircle2, ClipboardCheck, FileSearch, MessageSquareText, Plus, Users } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ClipboardCheck, FileSearch, MessageSquareText, Plus, Sparkles, Users } from 'lucide-react';
 import { monthlyTargetWeeks } from '@recruitflow/contracts';
 import { ButtonV2, initials, InputV2, SelectV2 } from '../../components/v2';
 import { cairoMonth, fetchTargetsForPeriod, monthLabel, saveMonthlyTargetPlan, type EmployeeTargetItem, type TargetMetricKey, type TargetPeriodType } from '../api/myResult';
@@ -342,7 +342,13 @@ export function TeamTargetsSection(props: TeamTargetsSectionProps) {
                       <div className="rf2-tres__cell-progress" role="progressbar" aria-label={`${metric.columnLabel} progress for ${person.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, target.progressPercent))} aria-valuetext={`${target.achieved} of ${target.target}`}>
                         <span style={{ width: `${Math.min(100, Math.max(0, target.progressPercent))}%` }} />
                       </div>
-                      <p className="rf2-tres__series">{target.achieved > target.target ? 'Target exceeded' : `${target.remaining} remaining`} · {target.progressPercent}%</p>{target.source ? <span className="rf2-monthly-plan__auto">{target.source === 'monthly' ? 'Auto from monthly' : 'Existing weekly target'}</span> : null}</> : <>
+                      <p className="rf2-tres__series">{target.achieved > target.target ? 'Target exceeded' : `${target.remaining} remaining`} · {target.progressPercent}%</p>
+                      {target.source ? (
+                        <span className="rf2-monthly-plan__auto" data-source={target.source}>
+                          {target.source === 'monthly' ? <Sparkles aria-hidden="true" /> : <CalendarDays aria-hidden="true" />}
+                          <span>{target.source === 'monthly' ? 'Auto from monthly' : 'Existing weekly target'}</span>
+                        </span>
+                      ) : null}</> : <>
                       <span className="rf2-tres__series rf2-tres__not-set">Not set</span>{actual !== undefined ? (metric.key === 'seats_joined' && row?.details?.seats ? <ButtonV2 kind="tertiary" size="sm" aria-label={`View supporting records for ${person.name} ${metric.label}`} onClick={() => setSelected(`actual:${person.id}`)}>{actual} achieved</ButtonV2> : <p className="rf2-tres__series">{actual} achieved</p>) : null}</>}
                   </div>
                 </td>;

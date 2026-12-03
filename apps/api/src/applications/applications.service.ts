@@ -1095,8 +1095,8 @@ export class ApplicationsService {
     return `${visible}***@${domain}`;
   }
 
-  private maskPhone(phone: string | null | undefined): string {
-    if (!phone) return '***';
+  private maskPhone(phone: string | null | undefined): string | null {
+    if (!phone) return null;
     return phone.length > 4 ? `${phone.slice(0, 4)}****${phone.slice(-2)}` : '****';
   }
 

@@ -767,6 +767,46 @@ describe('E14 Screen', () => {
     expect(Object.keys(body).some((key) => /salary|amount|currency|package|grade/i.test(key))).toBe(false);
     expect(api.patchApi).not.toHaveBeenCalled();
   });
+
+  it('shows Salary fit comparison in ScreenDrawer and submits entered expected salary cleanly', async () => {
+    const u = userEvent.setup();
+    serve('applied', {
+      '/screening/application/a1/context': {
+        applicationId: 'a1',
+        vacancyId: 'v1',
+        vacancyTitle: 'HRIS Developer',
+        candidateId: 'c1',
+        candidateName: 'Ahmed Embaby',
+        vacancySalaryRange: { min: 10000, max: 18000, currency: 'EGP', period: 'Monthly' },
+        latestExpectedSalary: null,
+        canViewCurrentSalary: true,
+      },
+    });
+    renderFile('/applications/a1?drawer=screen');
+    const d = await findStageWorkspace();
+    expect(await within(d).findByTestId('drawer-vacancy-salary-range')).toHaveTextContent('10,000 – 18,000 EGP / Monthly');
+    expect(within(d).getByTestId('drawer-salary-fit-status')).toHaveTextContent('Expected salary not recorded');
+
+    await u.type(within(d).getByLabelText(/Expected salary/), '14000');
+    expect(within(d).getByTestId('drawer-salary-fit-status')).toHaveTextContent('Within Range');
+
+    await u.type(within(d).getByLabelText(/Screen note/), 'Salary aligns with approved band.');
+    await u.type(within(d).getByLabelText(/Evidence source/), 'Phone screen');
+    await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Keep in screening');
+    await u.click(within(d).getByRole('button', { name: 'Save screen' }));
+
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/screening', {
+      applicationId: 'a1',
+      outcome: 'Passed',
+      notes: 'Salary aligns with approved band.',
+      method: 'Phone',
+      evidenceSource: 'Phone screen',
+      nextStep: 'Keep in screening',
+      expectedSalary: 14000,
+      salaryCurrency: 'EGP',
+      salaryPeriod: 'Monthly',
+    }));
+  });
 });
 
 describe('E15 Schedule', () => {

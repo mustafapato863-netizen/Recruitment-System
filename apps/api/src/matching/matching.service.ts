@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { AuthUser, JdCriteriaDefinition } from '@recruitflow/contracts';
 import type { Prisma } from '@recruitflow/database';
 // Runtime service imports must remain value imports for Nest DI metadata reflection.
@@ -6,7 +7,29 @@ import { PrismaService } from '../database/prisma.service';
 import { UserPermissionsService } from '../common/user-permissions.service';
 import { catalogKey } from '../master-data/catalog-normalization';
 import { normalizeEmailKey, normalizePhoneKey } from '../candidates/contact-keys';
-import { EVIDENCE_SOURCE_TYPES, eligibleCvText, evidenceSkillKey, findSkillEvidenceSnippet, findSkillSnippet, recordedEducation, type EvidenceSourceType } from './skill-evidence';
+import {
+  analyzeDuplicateCandidatesWithNvidia,
+  analyzeSkillGapWithNvidia,
+  evaluateBatchSemanticRequirementsWithNvidia,
+  isNvidiaMatchingEnabled,
+  type DuplicateAiInsight,
+  type DuplicateEvaluationCandidate,
+  type DuplicateMatchAiAnalysis,
+  type SkillGapAnalysis,
+} from './nvidia-matching.helper';
+import {
+  EVIDENCE_SOURCE_TYPES,
+  eligibleCvText,
+  evidenceSkillKey,
+  expandRequirementMatchTerms,
+  findDescriptiveSkillMatch,
+  findSkillEvidenceSnippet,
+  findSkillSnippet,
+  isDescriptiveSkillPhrase,
+  recordedEducation,
+  uniqueEvidenceSkills,
+  type EvidenceSourceType,
+} from './skill-evidence';
 import { isSkillLinkActive } from './skill-links';
 
 export interface EvidenceItem {
@@ -44,6 +67,7 @@ export interface RoleFitSummary {
   confirmationNeededCount: number;
   missingCount: number;
   criteria: RoleFitCriterion[];
+  aiGapAnalysis?: SkillGapAnalysis | undefined;
 }
 export interface Suggestion {
   /** Meeting notes 2026-11-25 (item 2): candidate nationality (soft signal; never scored). */
@@ -164,6 +188,7 @@ export class MatchingService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(UserPermissionsService) private readonly permissions: UserPermissionsService,
+    @Optional() @Inject(ConfigService) private readonly configService?: ConfigService,
   ) {}
 
   /**
@@ -176,12 +201,16 @@ export class MatchingService {
       select: {
         id: true,
         status: true,
+        department: true,
+        jobSummary: true,
+        responsibilities: true,
         primaryRecruiterId: true,
         requiredSkills: true,
         minExperienceYears: true,
         qualifications: true,
         jdCriteria: true,
         nationalityPreference: true,
+        position: { select: { title: true } },
         assignments: { where: { isActive: true, assignmentKind: 'PRIMARY' }, select: { userId: true, user: { select: { managerId: true } } } },
       },
     });
@@ -282,7 +311,24 @@ export class MatchingService {
         if (snippet) return [{ id: `cv-${doc.id}-${evidenceSkillKey(name)}`, sourceType: 'CV_TEXT', sourceRef: doc.id, snippet, addedBy: null, addedAt: doc.createdAt.toISOString() }];
       }
       const snippet = findSkillEvidenceSnippet(rawText, name);
-      return snippet ? [{ id: `cv-${evidenceSkillKey(name)}`, sourceType: 'CV_TEXT', sourceRef: 'parsed-cv', snippet, addedBy: null, addedAt: new Date().toISOString() }] : [];
+      if (snippet) return [{ id: `cv-${evidenceSkillKey(name)}`, sourceType: 'CV_TEXT', sourceRef: 'parsed-cv', snippet, addedBy: null, addedAt: new Date().toISOString() }];
+
+      if (isDescriptiveSkillPhrase(name)) {
+        const docTexts = (candidate.documents ?? []).map((doc) => doc.extractionText);
+        const descriptive = findDescriptiveSkillMatch(name, [...docTexts, rawText], candidate.skills ?? []);
+        if (descriptive?.snippet) {
+          const sourceDoc = (candidate.documents ?? [])[0];
+          return [{
+            id: `cv-desc-${evidenceSkillKey(name)}`,
+            sourceType: 'CV_TEXT',
+            sourceRef: sourceDoc?.id ?? 'parsed-cv',
+            snippet: descriptive.snippet,
+            addedBy: null,
+            addedAt: (sourceDoc?.createdAt ?? new Date()).toISOString(),
+          }];
+        }
+      }
+      return [];
     };
 
     const criteria: RoleFitCriterion[] = [];
@@ -303,7 +349,10 @@ export class MatchingService {
         addedAt: e.createdAt.toISOString(),
       }));
       const evidence = storedEvidence.length ? storedEvidence : lookupEvidence(skill.name);
-      const onProfile = profileSkillKeys.has(evidenceSkillKey(skill.name)) || activeLinks.length > 0;
+      const descriptiveProfileHit = !evidence.length && isDescriptiveSkillPhrase(skill.name)
+        ? findDescriptiveSkillMatch(skill.name, [], candidate.skills ?? [])
+        : null;
+      const onProfile = profileSkillKeys.has(evidenceSkillKey(skill.name)) || activeLinks.length > 0 || Boolean(descriptiveProfileHit);
       const status: FitRequirementStatus = evidence.length > 0
         ? 'evidence_found'
         : onProfile
@@ -461,24 +510,165 @@ export class MatchingService {
   async evaluateFitDraft(
     user: AuthUser,
     vacancyId: string,
-    input: { candidateId?: string; skills?: string[]; certifications?: string[]; experienceYears?: number | null; rawText?: string },
+    input: {
+      candidateId?: string;
+      skills?: string[];
+      certifications?: string[];
+      languages?: string[];
+      title?: string;
+      summary?: string;
+      experienceYears?: number | null;
+      rawText?: string;
+      includeAiGap?: boolean;
+    },
   ): Promise<RoleFitSummary> {
     const vacancy = await this.assertJobAccess(user, vacancyId);
     const req = await this.resolveVacancyRequirements(user.organizationId, vacancy);
-    let candidateRecord: CandidateWithSkills | null = null;
+    let candidateRecord: (CandidateWithSkills & { languages?: string[] | null; summary?: string | null }) | null = null;
     if (input.candidateId) {
       candidateRecord = await this.prisma.candidate.findFirst({
         where: { id: input.candidateId, organizationId: user.organizationId },
         select: this.candidateSelect(req.allLinkIds),
-      }) as CandidateWithSkills | null;
+      }) as (CandidateWithSkills & { languages?: string[] | null; summary?: string | null }) | null;
     }
-    return this.buildRoleFitSummary(req, {
-      skills: input.skills ?? candidateRecord?.skills ?? [],
-      certifications: input.certifications ?? candidateRecord?.certifications ?? [],
-      experienceYears: input.experienceYears !== undefined ? input.experienceYears : (candidateRecord?.experienceYears ?? null),
+    const skills = input.skills ?? candidateRecord?.skills ?? [];
+    const certifications = input.certifications ?? candidateRecord?.certifications ?? [];
+    const experienceYears = input.experienceYears !== undefined ? input.experienceYears : (candidateRecord?.experienceYears ?? null);
+    const roleFit = this.buildRoleFitSummary(req, {
+      skills,
+      certifications,
+      experienceYears,
       rawText: input.rawText ?? null,
       skillLinks: candidateRecord?.skillLinks ?? [],
     });
+
+    if (input.includeAiGap === false) {
+      return roleFit;
+    }
+
+    const vacancyDetails = vacancy as {
+      position?: { title?: string | null } | null;
+      department?: string | null;
+      jobSummary?: string | null;
+      responsibilities?: string | null;
+      qualifications?: string | null;
+      jdCriteria?: unknown;
+    };
+    const aiGapAnalysis = await analyzeSkillGapWithNvidia(
+      this.configService,
+      {
+        title: vacancyDetails.position?.title?.trim() || 'Open Position',
+        department: vacancyDetails.department ?? null,
+        requiredSkills: [...req.requiredSkills.map((s) => s.name), ...req.unmappedRequiredSkills],
+        preferredSkills: req.preferredSkills.map((s) => s.name),
+        requiredCertifications: req.requiredCertifications,
+        minExperienceYears: req.minExperienceYears,
+        jdCriteria: (vacancyDetails.jdCriteria as JdCriteriaDefinition | null | undefined) ?? null,
+        jdSummary: vacancyDetails.jobSummary ?? null,
+        responsibilities: vacancyDetails.responsibilities ?? null,
+        qualifications: vacancyDetails.qualifications ?? null,
+      },
+      {
+        title: input.title ?? candidateRecord?.currentTitle ?? null,
+        summary: input.summary ?? candidateRecord?.summary ?? null,
+        skills: [...skills],
+        certifications: [...certifications],
+        languages: [...(input.languages ?? candidateRecord?.languages ?? [])],
+        experienceYears,
+        rawText: input.rawText ?? null,
+      },
+    );
+
+    return {
+      ...roleFit,
+      aiGapAnalysis,
+    };
+  }
+
+  private async enrichShapedWithNvidia(
+    shaped: Array<Suggestion & { _evidenced: number; _held: number; _latest: number }>,
+    allRequiredSkills: SkillRef[],
+    candidatesById: Map<string, CandidateWithSkills>,
+  ): Promise<void> {
+    if (!this.configService || !isNvidiaMatchingEnabled(this.configService) || shaped.length === 0) return;
+    const jdRequirements = [...new Set(
+      shaped.slice(0, 8).flatMap((s) => s.missingSkills.map((m) => m.name))
+        .concat(allRequiredSkills.filter((r) => isDescriptiveSkillPhrase(r.name)).map((r) => r.name)),
+    )];
+    if (jdRequirements.length === 0) return;
+
+    const aiMatches = await evaluateBatchSemanticRequirementsWithNvidia(
+      this.configService,
+      jdRequirements,
+      shaped.slice(0, 8).map((s) => {
+        const raw = candidatesById.get(s.candidate.id);
+        return {
+          candidateCode: s.candidate.code,
+          currentTitle: s.candidate.currentTitle,
+          skills: [...(raw?.skills ?? [])],
+          cvExcerpt: (raw?.documents ?? []).map((d) => d.extractionText ?? '').filter(Boolean).join('\n').slice(0, 1400) || null,
+        };
+      }),
+    );
+    if (aiMatches.length === 0) return;
+
+    for (const item of shaped) {
+      const candAi = aiMatches.filter((m) => m.candidateCode.toLowerCase() === item.candidate.code.toLowerCase());
+      if (candAi.length === 0) continue;
+
+      let updated = false;
+      for (const hit of candAi) {
+        const reqKey = evidenceSkillKey(hit.requirement);
+        const missingIdx = item.missingSkills.findIndex((m) => evidenceSkillKey(m.name) === reqKey);
+        const matchedIdx = item.matchedSkills.findIndex((m) => evidenceSkillKey(m.skill.name) === reqKey);
+        const evidenceItem: EvidenceItem = {
+          id: `ai-${item.candidate.id}-${reqKey}`,
+          sourceType: 'CV_TEXT',
+          sourceRef: 'nvidia-ai',
+          snippet: `AI matched (${hit.matchedTerms.join(', ')}): ${hit.rationale}`.slice(0, 200),
+          addedBy: null,
+          addedAt: new Date().toISOString(),
+        };
+
+        if (missingIdx >= 0) {
+          const [removedSkill] = item.missingSkills.splice(missingIdx, 1);
+          if (removedSkill) {
+            item.matchedSkills.push({ skill: removedSkill, hasEvidence: true, evidence: [evidenceItem] });
+            updated = true;
+          }
+        } else if (matchedIdx >= 0 && !item.matchedSkills[matchedIdx]!.hasEvidence) {
+          item.matchedSkills[matchedIdx]!.hasEvidence = true;
+          item.matchedSkills[matchedIdx]!.evidence = [evidenceItem];
+          updated = true;
+        }
+
+        if (item.roleFit) {
+          const criterion = item.roleFit.criteria.find(
+            (c) => c.kind === 'required_skill' && evidenceSkillKey(c.label) === reqKey,
+          );
+          if (criterion && criterion.status !== 'evidence_found') {
+            criterion.status = 'evidence_found';
+            criterion.detail = evidenceItem.snippet ?? hit.rationale;
+            criterion.evidence = [evidenceItem];
+          }
+        }
+      }
+
+      if (updated) {
+        item._evidenced = item.matchedSkills.filter((m) => m.hasEvidence).length;
+        item._held = item.matchedSkills.length;
+        if (item.roleFit) {
+          const rf = item.roleFit;
+          rf.evidencedRequiredSkills = rf.criteria.filter((c) => c.kind === 'required_skill' && c.status === 'evidence_found').length;
+          rf.evidenceFoundCount = rf.criteria.filter((c) => c.status === 'evidence_found').length;
+          rf.confirmationNeededCount = rf.criteria.filter((c) => c.status === 'confirmation_needed').length;
+          rf.missingCount = rf.criteria.filter((c) => c.status === 'missing').length;
+          const reqItems = rf.criteria.filter((c) => c.kind !== 'preferred_skill');
+          const ratio = reqItems.length ? reqItems.filter((c) => c.status === 'evidence_found').length / reqItems.length : 0;
+          rf.fitBand = ratio === 1 ? 'Strong fit' : ratio >= 0.5 ? 'Good fit' : (rf.evidenceFoundCount > 0 || rf.confirmationNeededCount > 0) ? 'Partial fit' : 'Low fit';
+        }
+      }
+    }
   }
 
   async suggestions(user: AuthUser, vacancyId: string): Promise<SuggestionsResponse> {
@@ -487,6 +677,11 @@ export class MatchingService {
     const { requiredSkills: required, unmappedRequiredSkills: unmapped, preferredSkills, requiredCertifications, minExperienceYears } = req;
     const base = { vacancyId, requiredSkills: required, preferredSkills, requiredCertifications, minExperienceYears, unmappedRequiredSkills: unmapped, orderedBy: SUGGESTION_ORDER };
     if (required.length === 0 && unmapped.length === 0) return { ...base, suggestions: [] };
+
+    const allRequiredNames = [...required.map((skill) => skill.name), ...unmapped];
+    const hasDescriptiveOrUnmapped = unmapped.length > 0 || allRequiredNames.some(isDescriptiveSkillPhrase);
+    const expandedNames = uniqueEvidenceSkills(allRequiredNames.flatMap(expandRequirementMatchTerms));
+
     const candidates = await this.prisma.candidate.findMany({
       where: {
         organizationId: user.organizationId,
@@ -494,32 +689,46 @@ export class MatchingService {
         anonymizedAt: null,
         OR: [
           { skillLinks: { some: { skillId: { in: req.requiredLinkIds } } } },
-          { skills: { hasSome: [...required.map((skill) => skill.name), ...unmapped].flatMap((name) => [name, name.toLowerCase(), name.toUpperCase()]) } },
+          { skills: { hasSome: expandedNames.flatMap((name) => [name, name.toLowerCase(), name.toUpperCase()]) } },
+          ...(hasDescriptiveOrUnmapped ? [{ documents: { some: { organizationId: user.organizationId, ...eligibleCvText() } } }] : []),
         ],
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-      select: { ...this.candidateSelect(req.allLinkIds), applications: { where: { vacancyId }, select: { id: true, stage: true }, take: 1 } },
+      select: {
+        ...this.candidateSelect(req.allLinkIds),
+        documents: {
+          where: { organizationId: user.organizationId, ...eligibleCvText() },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          take: 3,
+          select: { id: true, extractionText: true, createdAt: true },
+        },
+        applications: { where: { vacancyId }, select: { id: true, stage: true }, take: 1 },
+      },
       take: 1000,
     });
     // Older callers omit status. Treat that as Open so a person not already on the job stays addable.
     const jobStatus: string | undefined = vacancy.status;
     const accepting = jobStatus === undefined || jobStatus === 'Open' || jobStatus === 'Partially Filled';
+    const allRequiredSkills: SkillRef[] = [...required, ...unmapped.map((name) => ({ id: null, name }))];
+    const byId = new Map<string, CandidateWithSkills>(candidates.map((c) => [c.id, c]));
     const shaped = candidates.map((c) => {
       const onJob = c.applications[0];
       return {
-        ...this.shape(c, [...required, ...unmapped.map((name) => ({ id: null, name }))], req),
+        ...this.shape(c, allRequiredSkills, req),
         updatedAt: c.updatedAt.getTime(),
         applicationId: onJob?.id ?? null,
         alreadyOnJob: Boolean(onJob),
         stage: onJob?.stage ?? null,
         addable: !onJob && accepting,
       };
-    }).filter((s) => s._held > 0);
-    shaped.sort((a, b) =>
+    });
+    await this.enrichShapedWithNvidia(shaped, allRequiredSkills, byId);
+    const matched = shaped.filter((s) => s._held > 0);
+    matched.sort((a, b) =>
       b._evidenced - a._evidenced || b._held - a._held || b._latest - a._latest || b.updatedAt - a.updatedAt || a.candidate.code.localeCompare(b.candidate.code));
     return {
       ...base,
-      suggestions: shaped.slice(0, SUGGESTION_LIMIT).map(({ candidate, matchedSkills, missingSkills, roleFit, applicationId, alreadyOnJob, stage, addable }) => ({
+      suggestions: matched.slice(0, SUGGESTION_LIMIT).map(({ candidate, matchedSkills, missingSkills, roleFit, applicationId, alreadyOnJob, stage, addable }) => ({
         candidate, matchedSkills, missingSkills: missingSkills.filter((skill) => skill.id !== null), roleFit, applicationId, alreadyOnJob, stage, addable,
       })),
     };
@@ -556,6 +765,7 @@ export class MatchingService {
     const profiles = new Map(found.map((candidate) => [candidate.id, candidate]));
     const allRequiredSkills = [...required, ...unmapped.map((name) => ({ id: null, name }))];
     const shaped = ids.map((id) => this.shape(profiles.get(id)!, allRequiredSkills, req));
+    await this.enrichShapedWithNvidia(shaped, allRequiredSkills, profiles);
     // Info rows come from this job's files only (the caller has access to this job); never from other files.
     // TODO(B1): also use files on other jobs the caller owns once #4 merges.
     const logs = await this.prisma.screeningLog.findMany({
@@ -750,40 +960,223 @@ export class MatchingService {
 
   // ─── Duplicate check ──────────────────────────────────────────
 
-  async duplicateCheck(organizationId: string, input: { email?: string | null; phone?: string | null; vacancyId?: string | null }) {
+  async duplicateCheck(
+    organizationId: string,
+    input: {
+      email?: string | null;
+      phone?: string | null;
+      vacancyId?: string | null;
+      firstName?: string | null;
+      lastName?: string | null;
+      currentTitle?: string | null;
+      currentCompany?: string | null;
+      location?: string | null;
+      experienceYears?: number | null;
+      skills?: string[];
+      summary?: string | null;
+    },
+  ) {
     const email = normalizeEmailKey(input.email);
     const phone = normalizePhoneKey(input.phone);
-    if (!email && !phone) throw new BadRequestException({ code: 'CONTACT_REQUIRED', message: 'Provide an email or a phone.' });
-    const rows = await this.prisma.candidate.findMany({
-      where: { organizationId, OR: [...(email ? [{ emailNormalized: email }] : []), ...(phone ? [{ phoneNormalized: phone }] : [])] },
-      select: { id: true, candidateCode: true, firstName: true, lastName: true, status: true, emailNormalized: true, phoneNormalized: true },
-      orderBy: { createdAt: 'asc' },
-      take: 20,
-    });
+    const firstName = input.firstName?.trim() || null;
+    const lastName = input.lastName?.trim() || null;
+    const hasName = Boolean(firstName || lastName);
+    if (!email && !phone && !hasName) {
+      throw new BadRequestException({ code: 'CONTACT_REQUIRED', message: 'Provide an email or a phone.' });
+    }
+
+    const candidateDuplicateSelect = {
+      id: true,
+      candidateCode: true,
+      firstName: true,
+      lastName: true,
+      status: true,
+      emailNormalized: true,
+      phoneNormalized: true,
+      currentTitle: true,
+      currentCompany: true,
+      location: true,
+      experienceYears: true,
+      skills: true,
+    } satisfies Prisma.CandidateSelect;
+
+    const exactRows = email || phone
+      ? await this.prisma.candidate.findMany({
+          where: { organizationId, OR: [...(email ? [{ emailNormalized: email }] : []), ...(phone ? [{ phoneNormalized: phone }] : [])] },
+          select: candidateDuplicateSelect,
+          orderBy: { createdAt: 'asc' },
+          take: 20,
+        })
+      : [];
+
+    const hasProfileContext = Boolean(
+      hasName
+      || input.currentTitle?.trim()
+      || input.currentCompany?.trim()
+      || (input.skills?.length ?? 0) > 0,
+    );
+    const emailHandle = email ? email.split('@')[0] ?? null : null;
+    const phoneDigits = phone ? phone.replace(/\D/g, '') : '';
+    const phoneTail = phoneDigits.length >= 7 ? phoneDigits.slice(-7) : null;
+
+    let suspectRows: typeof exactRows = [];
+    if (hasProfileContext || isNvidiaMatchingEnabled(this.configService)) {
+      const nameTokens = [...`${firstName ?? ''} ${lastName ?? ''}`
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0600-\u06ff\s]/gi, ' ')
+        .split(/\s+/)]
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 3)
+        .slice(0, 4);
+      const tokenPrefixes = [...new Set(nameTokens.map((t) => t.slice(0, 3)))];
+      const suspectOr: Prisma.CandidateWhereInput[] = [
+        ...(emailHandle && emailHandle.length >= 3
+          ? [{ emailNormalized: { startsWith: `${emailHandle}@` } }]
+          : []),
+        ...(phoneTail ? [{ phoneNormalized: { endsWith: phoneTail } }] : []),
+        ...tokenPrefixes.flatMap((prefix): Prisma.CandidateWhereInput[] => [
+          { firstName: { contains: prefix, mode: 'insensitive' } },
+          { lastName: { contains: prefix, mode: 'insensitive' } },
+        ]),
+      ];
+
+      if (suspectOr.length > 0 && typeof this.prisma.candidate?.findMany === 'function') {
+        const exactIds = new Set(exactRows.map((r) => r.id));
+        const fetched = await this.prisma.candidate.findMany({
+          where: {
+            organizationId,
+            anonymizedAt: null,
+            status: { not: 'Archived' },
+            ...(exactRows.length > 0 ? { id: { notIn: [...exactIds] } } : {}),
+            OR: suspectOr,
+          },
+          select: candidateDuplicateSelect,
+          orderBy: { updatedAt: 'desc' },
+          take: 12,
+        });
+        suspectRows = fetched.filter((row) => !exactIds.has(row.id));
+      }
+    }
+
+    const combinedRows = [...exactRows, ...suspectRows];
     const appByCandidate = new Map<string, { id: string; applicationCode: string; stage: string }>();
-    if (input.vacancyId && rows.length > 0 && typeof this.prisma.application?.findMany === 'function') {
+    if (input.vacancyId && combinedRows.length > 0 && typeof this.prisma.application?.findMany === 'function') {
       const existingApps = await this.prisma.application.findMany({
-        where: { organizationId, vacancyId: input.vacancyId, candidateId: { in: rows.map((r) => r.id) } },
+        where: { organizationId, vacancyId: input.vacancyId, candidateId: { in: combinedRows.map((r) => r.id) } },
         select: { id: true, candidateId: true, applicationCode: true, stage: true },
       });
       for (const app of existingApps) {
         appByCandidate.set(app.candidateId, { id: app.id, applicationCode: app.applicationCode, stage: app.stage });
       }
     }
-    const matches = rows.map((r) => ({
-      candidateId: r.id, candidateCode: r.candidateCode, name: `${r.firstName} ${r.lastName}`.trim(), status: r.status,
-      matchedBy: [...(email && r.emailNormalized === email ? ['email'] : []), ...(phone && r.phoneNormalized === phone ? ['phone'] : [])],
+
+    const exactMatches = exactRows.map((r) => ({
+      candidateId: r.id,
+      candidateCode: r.candidateCode,
+      name: `${r.firstName} ${r.lastName}`.trim(),
+      status: r.status,
+      matchedBy: [...(email && r.emailNormalized === email ? (['email'] as const) : []), ...(phone && r.phoneNormalized === phone ? (['phone'] as const) : [])],
       existingApplication: appByCandidate.get(r.id) ?? null,
     }));
-    const emailIds = new Set(matches.filter((m) => m.matchedBy.includes('email')).map((m) => m.candidateId));
-    const phoneIds = new Set(matches.filter((m) => m.matchedBy.includes('phone')).map((m) => m.candidateId));
+
+    const emailIds = new Set(exactMatches.filter((m) => m.matchedBy.includes('email')).map((m) => m.candidateId));
+    const phoneIds = new Set(exactMatches.filter((m) => m.matchedBy.includes('phone')).map((m) => m.candidateId));
     // Ticket 09: email matching person A and phone matching person B requires manual review.
     const identityConflict = emailIds.size > 0 && phoneIds.size > 0 && ![...emailIds].some((id) => phoneIds.has(id));
+
+    if (!hasProfileContext && !isNvidiaMatchingEnabled(this.configService) && suspectRows.length === 0) {
+      return {
+        normalized: { email, phone },
+        isDuplicate: exactRows.length > 0,
+        identityConflict,
+        matches: exactMatches,
+      };
+    }
+
+    const evalCandidates: DuplicateEvaluationCandidate[] = combinedRows.map((r) => {
+      const rowEmailHandle = r.emailNormalized ? r.emailNormalized.split('@')[0] ?? null : null;
+      const rowPhoneDigits = r.phoneNormalized ? r.phoneNormalized.replace(/\D/g, '') : '';
+      const rowPhoneTail = rowPhoneDigits.length >= 7 ? rowPhoneDigits.slice(-7) : null;
+      const matchedBy: Array<'email' | 'phone'> = [
+        ...(email && r.emailNormalized === email ? (['email'] as const) : []),
+        ...(phone && r.phoneNormalized === phone ? (['phone'] as const) : []),
+      ];
+      return {
+        candidateId: r.id,
+        candidateCode: r.candidateCode,
+        name: `${r.firstName} ${r.lastName}`.trim(),
+        status: r.status,
+        currentTitle: r.currentTitle ?? null,
+        currentCompany: r.currentCompany ?? null,
+        location: r.location ?? null,
+        experienceYears: r.experienceYears ?? null,
+        skills: r.skills ?? [],
+        matchedBy,
+        emailHandleMatch: Boolean(emailHandle && rowEmailHandle && emailHandle === rowEmailHandle),
+        phoneTailMatch: Boolean(phoneTail && rowPhoneTail && phoneTail === rowPhoneTail),
+      };
+    });
+
+    const { insight, byCandidateId } = await analyzeDuplicateCandidatesWithNvidia(
+      this.configService,
+      {
+        firstName,
+        lastName,
+        emailHandle,
+        phoneTail,
+        currentTitle: input.currentTitle?.trim() || null,
+        currentCompany: input.currentCompany?.trim() || null,
+        location: input.location?.trim() || null,
+        experienceYears: input.experienceYears ?? null,
+        skills: input.skills ?? [],
+        summary: input.summary?.trim() || null,
+      },
+      evalCandidates,
+      identityConflict,
+    );
+
+    const exactIdSet = new Set(exactRows.map((r) => r.id));
+    type EnrichedDuplicateMatch = (typeof exactMatches)[number] & {
+      matchKind?: 'exact_contact' | 'ai_suspect';
+      aiAnalysis?: DuplicateMatchAiAnalysis;
+    };
+
+    const enrichedMatches: EnrichedDuplicateMatch[] = [];
+    for (const m of exactMatches) {
+      const analysis = byCandidateId.get(m.candidateId);
+      enrichedMatches.push({
+        ...m,
+        matchKind: 'exact_contact',
+        ...(analysis ? { aiAnalysis: analysis } : {}),
+      });
+    }
+
+    for (const r of suspectRows) {
+      if (exactIdSet.has(r.id)) continue;
+      const analysis = byCandidateId.get(r.id);
+      if (!analysis || (analysis.verdict !== 'likely_duplicate' && analysis.verdict !== 'possible_duplicate')) continue;
+      enrichedMatches.push({
+        candidateId: r.id,
+        candidateCode: r.candidateCode,
+        name: `${r.firstName} ${r.lastName}`.trim(),
+        status: r.status,
+        matchedBy: [],
+        existingApplication: appByCandidate.get(r.id) ?? null,
+        matchKind: 'ai_suspect',
+        aiAnalysis: analysis,
+      });
+    }
+
+    const hasLikelyAiSuspect = enrichedMatches.some(
+      (m) => m.matchKind === 'ai_suspect' && m.aiAnalysis?.verdict === 'likely_duplicate',
+    );
+
     return {
       normalized: { email, phone },
-      isDuplicate: rows.length > 0,
+      isDuplicate: exactRows.length > 0 || hasLikelyAiSuspect,
       identityConflict,
-      matches,
+      matches: enrichedMatches,
+      aiInsight: insight as DuplicateAiInsight,
     };
   }
 }

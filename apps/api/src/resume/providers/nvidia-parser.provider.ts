@@ -252,8 +252,11 @@ export class NvidiaParserProvider implements ResumeParserProvider<CanonicalResum
       ? data.languages.map((item) => {
           if (typeof item === 'string') return item;
           if (item && typeof item === 'object') {
-            const obj = item as { language?: unknown; name?: unknown };
-            return cleanStr(obj.language) ?? cleanStr(obj.name);
+            const obj = item as { language?: unknown; name?: unknown; proficiency?: unknown };
+            const name = cleanStr(obj.language) ?? cleanStr(obj.name);
+            const prof = cleanStr(obj.proficiency);
+            if (!name) return undefined;
+            return prof ? `${name} (${prof})` : name;
           }
           return undefined;
         })

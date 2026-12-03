@@ -3,17 +3,42 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleCheck, GitBranch, Info, LogOut, PencilLine, Plus, RotateCw, ShieldCheck } from 'lucide-react';
 import { ButtonV2, DrawerV2, EmptyStateV2, InputV2, SelectV2, SkeletonV2 } from '../../components/v2';
 import { useAuth } from '../../auth/AuthContext';
-import { applyWorkflowRule, createPipeline, fetchPipeline, fetchWorkflowRules, isExit, isSingleTemplate, previewWorkflowRule, renameStage, stageInfo, WORKFLOW_RULE_REASON_MAX, type PipelineStage, type PipelineTemplate, type WorkflowImpact, type WorkflowPosition } from './configApi';
+import {
+  applyWorkflowRule,
+  canonicalStageTypeValue,
+  createPipeline,
+  createStage,
+  fetchPipeline,
+  fetchWorkflowRules,
+  isExit,
+  isSingleTemplate,
+  normStageKey,
+  previewWorkflowRule,
+  renameStage,
+  reorderStages,
+  STAGE_INFO,
+  STAGE_PRESETS,
+  STAGE_TYPE_OPTIONS,
+  stageInfo,
+  updateStage,
+  WORKFLOW_RULE_REASON_MAX,
+  type PipelineStage,
+  type PipelineTemplate,
+  type WorkflowImpact,
+  type WorkflowPosition,
+} from './configApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import '../pages/jobs.css';
 import './admin.css';
 
-/** A05 Pipeline template (Admin seat): ONE template; stages renamed in place, never added as a second template or deleted. */
+/** A05 Pipeline template (Admin seat): ONE template; stages can be added or renamed, never deleted or added as a second template. */
 export function PipelineV2() {
   const [data, setData] = useState<{ template: PipelineTemplate; stages: PipelineStage[] } | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<PipelineStage | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [quickBusy, setQuickBusy] = useState<'prehire' | 'hired' | 'both' | null>(null);
   const [note, setNote] = useState<{ tone: 'success' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -30,6 +55,31 @@ export function PipelineV2() {
   const stages = data?.stages.filter((s) => !isExit(s)) ?? [];
   const exits = data?.stages.filter(isExit) ?? [];
   const gateCount = stages.filter((s) => Boolean(stageInfo(s)?.gate)).length;
+  const hasPreHire = stages.some((s) => normStageKey(s.name) === 'pre-hire');
+  const hasHired = stages.some(
+    (s) => s.isHiredStage === true || ['joined', 'hired'].includes(normStageKey(s.name)),
+  );
+  const quickAddStandard = async (which: 'prehire' | 'hired' | 'both') => {
+    if (!data || quickBusy) return;
+    setQuickBusy(which);
+    try {
+      const needPre = (which === 'prehire' || which === 'both') && !hasPreHire;
+      const needHired = (which === 'hired' || which === 'both') && !hasHired;
+      if (needPre) {
+        await createStage(data.template.id, { name: 'Pre-hire', stageType: 'Pre-Hire', isHiredStage: false });
+      }
+      if (needHired) {
+        await createStage(data.template.id, { name: 'Hired', stageType: 'Joined', isHiredStage: true });
+      }
+      const addedLabel = needPre && needHired ? 'Stages “Pre-hire” and “Hired” added.' : needPre ? 'Stage “Pre-hire” added.' : 'Stage “Hired” added.';
+      setNote({ tone: 'success', text: addedLabel });
+      setAttempt((n) => n + 1);
+    } catch (e) {
+      setNote({ tone: 'info', text: (e as { message?: string })?.message || 'Could not add stage.' });
+    } finally {
+      setQuickBusy(null);
+    }
+  };
   return (
     <div className="rf2-jobs rf2-admin">
       <AdminWorkspaceHeader
@@ -70,7 +120,15 @@ export function PipelineV2() {
             </li>
           </ul>
           <section className="rf2-panel rf2-admin__card" aria-labelledby="stages-h">
-            <div className="rf2-row-between rf2-admin__head"><h2 id="stages-h" className="rf2-jtable__name">Stages</h2><span className="rf2-jtable__sub">{stages.length} stages · {data.template.name}</span></div>
+            <div className="rf2-row-between rf2-admin__head">
+              <div className="rf2-admin__head-copy">
+                <h2 id="stages-h" className="rf2-jtable__name">Stages</h2>
+                <span className="rf2-jtable__sub">{stages.length} stages · {data.template.name}</span>
+              </div>
+              <div className="rf2-admin__actions">
+                <ButtonV2 kind="secondary" size="sm" icon={<Plus />} onClick={() => setAdding(true)}>Add stage</ButtonV2>
+              </div>
+            </div>
             <div className="rf2-pipeline-flow" aria-hidden="true">
               {stages.map((s, i) => (
                 <span key={`flow-${s.id}`} style={{ display: 'contents' }}>
@@ -82,6 +140,26 @@ export function PipelineV2() {
                 </span>
               ))}
             </div>
+            {(!hasPreHire || !hasHired) ? (
+              <div className="rf2-admin__quick-stages">
+                <span className="rf2-jtable__sub">Missing standard final stages:</span>
+                {!hasPreHire && !hasHired ? (
+                  <ButtonV2 kind="secondary" size="sm" icon={<Plus />} loading={quickBusy === 'both'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('both')}>
+                    Add Pre-hire &amp; Hired
+                  </ButtonV2>
+                ) : null}
+                {!hasPreHire ? (
+                  <ButtonV2 kind="tertiary" size="sm" icon={<Plus />} loading={quickBusy === 'prehire'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('prehire')}>
+                    Add Pre-hire
+                  </ButtonV2>
+                ) : null}
+                {!hasHired ? (
+                  <ButtonV2 kind="tertiary" size="sm" icon={<Plus />} loading={quickBusy === 'hired'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('hired')}>
+                    Add Hired
+                  </ButtonV2>
+                ) : null}
+              </div>
+            ) : null}
             <ol className="rf2-admin__stages">
               {stages.map((s, i) => { const info = stageInfo(s); return (
                 <li key={s.id} className="rf2-admin__stage">
@@ -112,9 +190,27 @@ export function PipelineV2() {
           </section>
         </>
       ) : null}
-      <p className="rf2-inline-note"><Info aria-hidden="true" /> Stages and exits can be renamed, never deleted, and there is no second template. Hold lives on the job; Cancelled lives on the requisition — neither is a stage.</p>
+      <p className="rf2-inline-note"><Info aria-hidden="true" /> Stages can be added or renamed and exits can be renamed, never deleted, and there is no second template. Hold lives on the job; Cancelled lives on the requisition — neither is a stage.</p>
       <JoiningRules />
-      {editing && data ? <StageDrawer stage={editing} templateId={data.template.id} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); setNote({ tone: 'success', text: m }); setAttempt((n) => n + 1); }} /> : null}
+      {adding && data ? (
+        <AddStageDrawer
+          templateId={data.template.id}
+          stages={stages}
+          exits={exits}
+          onClose={() => setAdding(false)}
+          onDone={(m) => { setAdding(false); setNote({ tone: 'success', text: m }); setAttempt((n) => n + 1); }}
+        />
+      ) : null}
+      {editing && data ? (
+        <StageDrawer
+          stage={editing}
+          stages={stages}
+          exits={exits}
+          templateId={data.template.id}
+          onClose={() => setEditing(null)}
+          onDone={(m) => { setEditing(null); setNote({ tone: 'success', text: m }); setAttempt((n) => n + 1); }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -472,21 +568,212 @@ function JoiningRules() {
   );
 }
 
-function StageDrawer({ stage, templateId, onClose, onDone }: { stage: PipelineStage; templateId: string; onClose: () => void; onDone: (m: string) => void }) {
-  const [name, setName] = useState(stage.name);
+function AddStageDrawer({
+  templateId,
+  stages,
+  exits,
+  onClose,
+  onDone,
+}: {
+  templateId: string;
+  stages: PipelineStage[];
+  exits: PipelineStage[];
+  onClose: () => void;
+  onDone: (m: string) => void;
+}) {
+  const existingKeys = new Set([...stages, ...exits].map((s) => normStageKey(s.name)));
+  const missingPresets = STAGE_PRESETS.filter((p) => !existingKeys.has(normStageKey(p.name)));
+  const initialPreset = missingPresets[0] ?? { name: '', stageType: 'Pre-Hire', isHiredStage: false };
+  const [name, setName] = useState(initialPreset.name);
+  const [stageType, setStageType] = useState(initialPreset.stageType);
+  const [placement, setPlacement] = useState<'end' | string>('end');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const selectedBehavior = STAGE_INFO[normStageKey(stageType)] ?? null;
+
   const save = async () => {
-    if (!name.trim()) return setErr('Enter a name.');
+    const trimmed = name.trim();
+    if (!trimmed) return setErr('Enter a stage name.');
     setBusy(true);
-    try { await renameStage(templateId, stage.id, name.trim()); onDone(`Stage renamed to “${name.trim()}”.`); }
-    catch (e) { const fe = toFormErrs(e, { name: 'name' }, 'Could not save.'); setErr(fe.name ?? fe.form ?? 'Could not save.'); } finally { setBusy(false); }
+    setErr(null);
+    try {
+      const sortOrder = placement === 'end'
+        ? undefined
+        : stages.find((s) => s.id === placement)?.sortOrder;
+      const isHiredStage = canonicalStageTypeValue(stageType) === 'Joined';
+      await createStage(templateId, {
+        name: trimmed,
+        stageType,
+        ...(sortOrder !== undefined ? { sortOrder } : {}),
+        isHiredStage,
+      });
+      onDone(`Stage “${trimmed}” added.`);
+    } catch (e) {
+      const fe = toFormErrs(e, { name: 'name', stageType: 'stageType' }, 'Could not add stage.');
+      setErr(fe.name ?? fe.stageType ?? fe.form ?? 'Could not add stage.');
+    } finally {
+      setBusy(false);
+    }
   };
+
   return (
-    <DrawerV2 open onClose={onClose} kicker="Pipeline template" title={`Edit ${stage.name}`}
-      primaryAction={<ButtonV2 icon={<CircleCheck />} loading={busy} disabled={name.trim() === stage.name} onClick={() => void save()}>Save stage</ButtonV2>}
-      secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
-      <InputV2 label="Stage name" required value={name} onChange={(e) => { setName(e.target.value); setErr(null); }} error={err ?? undefined} hint="The stage keeps its place, gates and history. It cannot be deleted." />
+    <DrawerV2
+      open
+      onClose={onClose}
+      confirmClose={() => !busy}
+      kicker="Pipeline template"
+      title="Add stage"
+      subtitle="Add a stage to this pipeline template without creating a second template."
+      primaryAction={<ButtonV2 icon={<Plus />} loading={busy} disabled={!name.trim() || busy} onClick={() => void save()}>Add stage</ButtonV2>}
+      secondaryAction={<ButtonV2 kind="secondary" disabled={busy} onClick={onClose}>Cancel</ButtonV2>}
+    >
+      <div className="rf2-admin__rules">
+        {missingPresets.length > 0 ? (
+          <div>
+            <p className="rf2-field__label">Quick fill</p>
+            <div className="rf2-admin__vars">
+              {missingPresets.map((preset) => (
+                <button
+                  key={preset.name}
+                  type="button"
+                  className="rf2-admin__var"
+                  onClick={() => {
+                    setName(preset.name);
+                    setStageType(preset.stageType);
+                    setErr(null);
+                  }}
+                >
+                  + {preset.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <InputV2
+          label="Stage name"
+          required
+          placeholder="e.g. Pre-hire or Hired"
+          value={name}
+          disabled={busy}
+          onChange={(e) => { setName(e.target.value); setErr(null); }}
+          error={err ?? undefined}
+        />
+        <SelectV2
+          label="Stage behavior"
+          value={stageType}
+          disabled={busy}
+          onChange={(e) => { setStageType(e.target.value); setErr(null); }}
+        >
+          {STAGE_TYPE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </SelectV2>
+        {stageType !== 'exit' && stages.length > 0 ? (
+          <SelectV2
+            label="Position in flow"
+            value={placement}
+            disabled={busy}
+            onChange={(e) => setPlacement(e.target.value)}
+          >
+            <option value="end">At end of active stages (after {stages[stages.length - 1]?.name})</option>
+            {stages.map((s) => (
+              <option key={s.id} value={s.id}>Before {s.name}</option>
+            ))}
+          </SelectV2>
+        ) : null}
+        {selectedBehavior ? (
+          <p className="rf2-jtable__sub">
+            Drawer: {selectedBehavior.drawer}{selectedBehavior.actions ? ` · Actions: ${selectedBehavior.actions}` : ''}
+          </p>
+        ) : null}
+      </div>
+    </DrawerV2>
+  );
+}
+
+function StageDrawer({
+  stage,
+  stages,
+  exits,
+  templateId,
+  onClose,
+  onDone,
+}: {
+  stage: PipelineStage;
+  stages: PipelineStage[];
+  exits: PipelineStage[];
+  templateId: string;
+  onClose: () => void;
+  onDone: (m: string) => void;
+}) {
+  const [name, setName] = useState(stage.name);
+  const initialType = canonicalStageTypeValue(stage.stageType, stage.isHiredStage);
+  const [stageType, setStageType] = useState(initialType);
+  const initialIndex = stages.findIndex((s) => s.id === stage.id);
+  const [orderIndex, setOrderIndex] = useState(initialIndex >= 0 ? String(initialIndex) : '0');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const nameChanged = name.trim() !== stage.name;
+  const typeChanged = stageType !== initialType;
+  const orderChanged = initialIndex >= 0 && Number(orderIndex) !== initialIndex;
+  const dirty = nameChanged || typeChanged || orderChanged;
+
+  const save = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) return setErr('Enter a name.');
+    setBusy(true);
+    setErr(null);
+    try {
+      if (nameChanged && !typeChanged) {
+        await renameStage(templateId, stage.id, trimmed);
+      } else if (nameChanged || typeChanged) {
+        const isHiredStage = stageType === 'Joined';
+        await updateStage(templateId, stage.id, {
+          ...(nameChanged ? { name: trimmed } : {}),
+          ...(typeChanged ? { stageType, isHiredStage } : {}),
+        });
+      }
+      if (orderChanged && initialIndex >= 0) {
+        const reorderedActive = stages.filter((s) => s.id !== stage.id);
+        reorderedActive.splice(Number(orderIndex), 0, stage);
+        await reorderStages(templateId, [...reorderedActive, ...exits].map((s) => s.id));
+      }
+      onDone(nameChanged && !typeChanged && !orderChanged ? `Stage renamed to “${trimmed}”.` : `Stage “${trimmed}” updated.`);
+    } catch (e) {
+      const fe = toFormErrs(e, { name: 'name', stageType: 'stageType' }, 'Could not save.');
+      setErr(fe.name ?? fe.stageType ?? fe.form ?? 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <DrawerV2
+      open
+      onClose={onClose}
+      confirmClose={() => !busy}
+      kicker="Pipeline template"
+      title={`Edit ${stage.name}`}
+      primaryAction={<ButtonV2 icon={<CircleCheck />} loading={busy} disabled={!dirty || busy} onClick={() => void save()}>Save stage</ButtonV2>}
+      secondaryAction={<ButtonV2 kind="secondary" disabled={busy} onClick={onClose}>Cancel</ButtonV2>}
+    >
+      <div className="rf2-admin__rules">
+        <InputV2 label="Stage name" required value={name} disabled={busy} onChange={(e) => { setName(e.target.value); setErr(null); }} error={err ?? undefined} hint="The stage keeps its gates and history. It cannot be deleted." />
+        <SelectV2 label="Stage behavior" value={stageType} disabled={busy} onChange={(e) => { setStageType(e.target.value); setErr(null); }}>
+          {STAGE_TYPE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </SelectV2>
+        {initialIndex >= 0 && stages.length > 1 ? (
+          <SelectV2 label="Position in flow" value={orderIndex} disabled={busy} onChange={(e) => setOrderIndex(e.target.value)}>
+            {stages.map((_, idx) => (
+              <option key={idx} value={String(idx)}>Step {idx + 1}</option>
+            ))}
+          </SelectV2>
+        ) : null}
+      </div>
     </DrawerV2>
   );
 }

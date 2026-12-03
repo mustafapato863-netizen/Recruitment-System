@@ -534,13 +534,94 @@
 
 [data-ui='v2'] .rf2-intake__tag-add {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
 }
 
 [data-ui='v2'] .rf2-intake__tag-add > *:first-child {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
+}
+
+[data-ui='v2'] .rf2-intake__lang-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-intake__lang-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__lang-picker-label {
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-intake__lang-chip {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 8px 5px 11px;
+}
+
+[data-ui='v2'] .rf2-intake__lang-name {
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-intake__lang-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+[data-ui='v2'] .rf2-intake__lang-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rf2-ink-2);
+  cursor: pointer;
+  transition: transform 110ms ease, color 110ms ease;
+}
+
+[data-ui='v2'] .rf2-intake__lang-star:hover {
+  color: var(--rf2-warning);
+  transform: scale(1.1);
+}
+
+[data-ui='v2'] .rf2-intake__lang-star:focus-visible {
+  outline: 2px solid var(--rf2-focus);
+  outline-offset: 1px;
+}
+
+[data-ui='v2'] .rf2-intake__lang-star[data-filled='true'] {
+  color: var(--rf2-warning);
+}
+
+[data-ui='v2'] .rf2-intake__lang-star[data-filled='true'] svg {
+  fill: currentColor;
+}
+
+[data-ui='v2'] .rf2-intake__lang-level {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-intake__lang-level[data-rated='true'] {
+  padding: 1px 7px;
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning);
+  font-weight: 600;
 }
 
 /* Compact read-only skill pills in parsed CV summary */
@@ -704,10 +785,142 @@
   color: var(--rf2-warning);
 }
 
+[data-ui='v2'] .rf2-intake__kw[data-kind='transfer'] {
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+}
+
 [data-ui='v2'] .rf2-intake__rec-reason {
   margin: 0;
   font-size: var(--rf2-text-caption);
   color: var(--rf2-ink-2);
+}
+
+/* AI duplicate insight + skills gap vs JD panels */
+[data-ui='v2'] .rf2-intake__ai-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid color-mix(in srgb, var(--rf2-action) 30%, var(--rf2-border));
+  background: var(--rf2-info-tint);
+  color: var(--rf2-ink);
+  font-size: var(--rf2-text-caption);
+  line-height: 1.4;
+}
+
+[data-ui='v2'] .rf2-intake__ai-banner svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-intake__dup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-intake__dup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-intake__signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+[data-ui='v2'] .rf2-intake__signal {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--rf2-radius-pill);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-surface);
+  color: var(--rf2-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-intake__gap-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rf2-border);
+}
+
+[data-ui='v2'] .rf2-intake__gap-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-intake__gap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui='v2'] .rf2-intake__gap-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-surface);
+}
+
+[data-ui='v2'] .rf2-intake__gap-item[data-severity='critical'] {
+  border-color: color-mix(in srgb, var(--rf2-danger) 35%, var(--rf2-border));
+  background: var(--rf2-danger-tint);
+}
+
+[data-ui='v2'] .rf2-intake__gap-item[data-severity='moderate'] {
+  border-color: color-mix(in srgb, var(--rf2-warning) 35%, var(--rf2-border));
+  background: var(--rf2-warning-tint);
+}
+
+[data-ui='v2'] .rf2-intake__gap-item[data-kind='transfer'] {
+  border-color: color-mix(in srgb, var(--rf2-action) 30%, var(--rf2-border));
+  background: var(--rf2-info-tint);
+}
+
+[data-ui='v2'] .rf2-intake__gap-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-intake__gap-probe {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-intake__gap-next {
+  margin: 2px 0 0;
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-ink);
 }
 
 /* Duplicate resolution options */

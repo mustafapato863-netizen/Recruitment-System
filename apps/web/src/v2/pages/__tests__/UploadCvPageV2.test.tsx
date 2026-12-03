@@ -211,6 +211,12 @@ describe('Full-page CV upload', () => {
     expect(screen.getByText('AI Clinical Domain')).toBeInTheDocument();
     expect(screen.getByText('Parsing Fidelity')).toBeInTheDocument();
     expect(screen.getByLabelText('Spoken languages list')).toHaveTextContent('Arabic');
+    await u.click(screen.getByRole('button', { name: 'Rate Arabic 5 of 5 (Native)' }));
+    await u.type(screen.getByLabelText('Add spoken language'), 'French');
+    await u.click(screen.getByRole('button', { name: 'New language 3 of 5 (Intermediate)' }));
+    await u.click(screen.getByRole('button', { name: 'Add language' }));
+    expect(screen.getByLabelText('Spoken languages list')).toHaveTextContent('5/5 · Native');
+    expect(screen.getByLabelText('Spoken languages list')).toHaveTextContent('3/5 · Intermediate');
     expect(screen.getAllByRole('button', { name: 'Remove skill ICU Care' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Remove skill Development/ })).not.toBeInTheDocument();
     const nationality = screen.getByRole('combobox', { name: 'Nationality (optional)' });
@@ -229,7 +235,9 @@ describe('Full-page CV upload', () => {
     await u.click(screen.getByRole('button', { name: /Confirm & Apply to ICU Nurse/i }));
     expect(await screen.findByText('CAN-2026-88')).toBeInTheDocument();
     expect(api.postApi).toHaveBeenCalledWith('/candidates', expect.objectContaining({
-      nationality: 'Brazil', skills: ['ICU Care', 'Ventilator Management'],
+      nationality: 'Brazil',
+      skills: ['ICU Care', 'Ventilator Management'],
+      languages: ['Arabic (5/5 · Native)', 'English', 'French (3/5 · Intermediate)'],
     }));
     expect(screen.getByRole('link', { name: /Open screening form/i })).toHaveAttribute(
       'href',

@@ -19,6 +19,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Star,
   Target,
   Tags,
   TriangleAlert,
@@ -27,11 +28,15 @@ import {
 } from 'lucide-react';
 import type { ImportJobSummary, JdCriteriaDefinition, PaginatedResult, Vacancy } from '@recruitflow/contracts';
 import {
+  LANGUAGE_LEVEL_LABELS,
   calculateCandidateFitScore,
   detectClinicalDomain,
+  formatLanguageRating,
   generateAISummary,
   normalizeResumeSkills,
+  parseLanguageRating,
   type CriteriaBreakdown,
+  type LanguageRating,
 } from '@recruitflow/validation';
 import { ButtonV2, DrawerV2, InputV2, SelectV2, StatusChip, TextareaV2 } from '../../components/v2';
 import { NationalitySelect } from '../../components/v2/NationalitySelect';
@@ -41,6 +46,7 @@ import {
   FIELD_LABEL,
   cvFileProblem,
   duplicateCheck,
+  evaluateRoleFitOnServer,
   fetchCandidateSources,
   isReferralSource,
   parseCv,
@@ -51,6 +57,8 @@ import {
   type ExtractedCv,
   type ImportDecision,
   type IntakeWorkflowDecision,
+  type RoleFitSummary,
+  type SkillGapAnalysis,
   type ValidatedCvIntakeResult,
 } from '../api/cvImport';
 import { needsReasonNote, OTHER_NOTE_MIN, rejectionReasons } from '../api/applicationFile';
@@ -64,6 +72,43 @@ import './cv-intake-drawer.css';
 const STEPS = ['Upload', 'Validate & Edit', 'Resolve & Match', 'Confirm'] as const;
 const DEFAULT_SOURCES = ['CV Intake Upload', 'Direct Application', 'LinkedIn', 'Employee Referral', 'Agency', 'Career Portal'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RATING_VALUES = [1, 2, 3, 4, 5] as const;
+
+function LanguageRatingStars({
+  value,
+  groupLabel,
+  buttonLabelPrefix,
+  starSize,
+  onSelect,
+}: {
+  value: LanguageRating | null;
+  groupLabel: string;
+  buttonLabelPrefix: string;
+  starSize: number;
+  onSelect: (star: LanguageRating) => void;
+}) {
+  return (
+    <span className="rf2-intake__lang-stars" role="group" aria-label={groupLabel}>
+      {RATING_VALUES.map((star) => {
+        const filled = value !== null && star <= value;
+        return (
+          <button
+            key={star}
+            type="button"
+            className="rf2-intake__lang-star"
+            data-filled={filled ? 'true' : undefined}
+            aria-pressed={value === star}
+            aria-label={`${buttonLabelPrefix} ${star} of 5 (${LANGUAGE_LEVEL_LABELS[star]})`}
+            title={`${star}/5 — ${LANGUAGE_LEVEL_LABELS[star]}`}
+            onClick={() => onSelect(star)}
+          >
+            <Star size={starSize} aria-hidden="true" />
+          </button>
+        );
+      })}
+    </span>
+  );
+}
 
 type DecisionChoice = 'proceed_to_screening' | 'request_information' | 'stop_with_reason';
 
@@ -174,6 +219,48 @@ function resolveWorkflowLabel(action?: IntakeWorkflowDecision['action']): string
   return 'Ready for Screening';
 }
 
+function gapVerdictLabel(verdict: SkillGapAnalysis['overallVerdict']): { label: string; tone: 'success' | 'info' | 'warning' | 'danger' } {
+  if (verdict === 'strong_match') return { label: 'Strong match', tone: 'success' };
+  if (verdict === 'trainable_gap') return { label: 'Trainable gap', tone: 'info' };
+  if (verdict === 'partial_fit') return { label: 'Partial fit', tone: 'warning' };
+  return { label: 'Significant gap', tone: 'danger' };
+}
+
+function buildClientSkillGapFallback(job: ScoredOpenJob, profile: ExtractedCv): SkillGapAnalysis {
+  const matched = job.fit.breakdown.skills.matched;
+  const missing = job.fit.breakdown.skills.missing;
+  const total = matched.length + missing.length;
+  const overallVerdict: SkillGapAnalysis['overallVerdict'] = total === 0 || missing.length === 0
+    ? 'strong_match'
+    : matched.length >= missing.length
+      ? 'trainable_gap'
+      : matched.length > 0
+        ? 'partial_fit'
+        : 'significant_gap';
+
+  return {
+    engine: 'local',
+    overallVerdict,
+    summary: total === 0
+      ? 'No required skills configured on this JD yet; evaluate experience and domain background.'
+      : missing.length === 0
+        ? `All ${matched.length} JD skills match the candidate profile (${profile.skills?.length ?? 0} total skills listed).`
+        : `${matched.length} of ${total} JD skills matched; ${missing.length} skill gap${missing.length > 1 ? 's' : ''} identified (${missing.slice(0, 3).join(', ')}).`,
+    directMatches: matched,
+    transferableMatches: [],
+    criticalGaps: missing.map((skill) => ({
+      skill,
+      severity: 'critical' as const,
+      reason: `"${skill}" is requested on the JD but missing from the candidate profile.`,
+      interviewProbe: `Ask about prior hands-on exposure or training related to ${skill}.`,
+    })),
+    languageGaps: [],
+    recommendedNextStep: missing.length > 0
+      ? `Validate missing JD skills (${missing.slice(0, 2).join(', ')}) during initial screening.`
+      : 'Skills align cleanly with JD requirements; confirm practical depth in screening.',
+  };
+}
+
 export function CvIntakeEngineCore({
   active = true,
   mode = 'drawer',
@@ -198,6 +285,7 @@ export function CvIntakeEngineCore({
   const [newSkill, setNewSkill] = useState('');
   const [newCert, setNewCert] = useState('');
   const [newLanguage, setNewLanguage] = useState('');
+  const [newLanguageLevel, setNewLanguageLevel] = useState<LanguageRating | null>(null);
   const [nationality, setNationality] = useState('');
   const [summaryFeedback, setSummaryFeedback] = useState<string | null>(null);
 
@@ -214,6 +302,9 @@ export function CvIntakeEngineCore({
   const [checkingDup, setCheckingDup] = useState(false);
   const [dupResult, setDupResult] = useState<DuplicateCheckResult | null>(null);
   const [dupError, setDupError] = useState<string | null>(null);
+  const [serverRoleFit, setServerRoleFit] = useState<RoleFitSummary | null>(null);
+  const [loadingAiGap, setLoadingAiGap] = useState(false);
+  const roleFitCacheRef = useRef<Map<string, RoleFitSummary>>(new Map());
   const [decision, setDecision] = useState<ImportDecision>(
     initialCandidateId ? { kind: 'link', candidateId: initialCandidateId } : { kind: 'create' },
   );
@@ -349,11 +440,15 @@ export function CvIntakeEngineCore({
     setNewSkill('');
     setNewCert('');
     setNewLanguage('');
+    setNewLanguageLevel(null);
     setNationality('');
     setSummaryFeedback(null);
     setCheckingDup(false);
     setDupResult(null);
     setDupError(null);
+    setServerRoleFit(null);
+    setLoadingAiGap(false);
+    roleFitCacheRef.current.clear();
     setDecision(initialCandidateId ? { kind: 'link', candidateId: initialCandidateId } : { kind: 'create' });
     setSelectedVacancyId(initialVacancyId || 'pool');
     setUserPickedVacancy(Boolean(initialVacancyId));
@@ -378,6 +473,12 @@ export function CvIntakeEngineCore({
       return;
     }
     setNationality('');
+    setDupResult(null);
+    setDupError(null);
+    setServerRoleFit(null);
+    setLoadingAiGap(false);
+    setSavedResult(null);
+    setDecision(initialCandidateId ? { kind: 'link', candidateId: initialCandidateId } : { kind: 'create' });
     setFile(picked);
     setParsing(true);
     try {
@@ -445,11 +546,32 @@ export function CvIntakeEngineCore({
   const addLanguage = () => {
     const clean = newLanguage.trim();
     if (!clean || !profile) return;
-    const current = profile.languages ?? [];
-    if (!current.some((l) => l.toLowerCase() === clean.toLowerCase())) {
-      updateProfile({ languages: [...current, clean] });
+    const current = [...(profile.languages ?? [])];
+    for (const part of clean.split(/[,;،؛]+/u)) {
+      const { name, rating } = parseLanguageRating(part);
+      if (!name) continue;
+      const formatted = formatLanguageRating(name, rating ?? newLanguageLevel);
+      const existingIdx = current.findIndex((item) => parseLanguageRating(item).name.toLowerCase() === name.toLowerCase());
+      if (existingIdx >= 0) {
+        current[existingIdx] = formatted;
+      } else {
+        current.push(formatted);
+      }
     }
+    updateProfile({ languages: current });
     setNewLanguage('');
+    setNewLanguageLevel(null);
+  };
+
+  const rateLanguage = (entry: string, rating: LanguageRating) => {
+    if (!profile) return;
+    const parsed = parseLanguageRating(entry);
+    if (!parsed.name) return;
+    const nextRating = parsed.rating === rating ? null : rating;
+    const formatted = formatLanguageRating(parsed.name, nextRating);
+    updateProfile({
+      languages: (profile.languages ?? []).map((item) => (item === entry ? formatted : item)),
+    });
   };
 
   const removeLanguage = (lang: string) => {
@@ -508,10 +630,19 @@ export function CvIntakeEngineCore({
       const res = await duplicateCheck({
         ...(hasValidEmail(profile.email) ? { email: profile.email?.trim() } : {}),
         ...(hasValidPhone(profile.phone) ? { phone: profile.phone?.trim() } : {}),
+        ...(profile.firstName?.trim() ? { firstName: profile.firstName.trim() } : {}),
+        ...(profile.lastName?.trim() ? { lastName: profile.lastName.trim() } : {}),
+        ...(profile.title?.trim() ? { currentTitle: profile.title.trim() } : {}),
+        ...(profile.currentCompany?.trim() ? { currentCompany: profile.currentCompany.trim() } : {}),
+        ...(profile.location?.trim() ? { location: profile.location.trim() } : {}),
+        ...(typeof profile.experienceYears === 'number' ? { experienceYears: profile.experienceYears } : {}),
+        ...(profile.skills?.length ? { skills: profile.skills } : {}),
+        ...(profile.summary?.trim() ? { summary: profile.summary.trim().slice(0, 1500) } : {}),
       });
       setDupResult(res);
-      if (res.isDuplicate && res.matches[0]) {
-        setDecision({ kind: 'link', candidateId: res.matches[0].candidateId });
+      const primaryMatch = res.matches[0];
+      if ((res.isDuplicate || primaryMatch?.aiAnalysis?.verdict === 'likely_duplicate') && primaryMatch) {
+        setDecision({ kind: 'link', candidateId: primaryMatch.candidateId });
       } else {
         setDecision({ kind: 'create' });
       }
@@ -525,6 +656,55 @@ export function CvIntakeEngineCore({
   };
 
   const selectedJob = scoredJobs.find((j) => j.vacancy.id === selectedVacancyId) ?? null;
+
+  useEffect(() => {
+    if (step !== 2 || !profile || !selectedJob) {
+      setServerRoleFit(null);
+      setLoadingAiGap(false);
+      return;
+    }
+    const signature = JSON.stringify({
+      vacancyId: selectedJob.vacancy.id,
+      skills: profile.skills ?? [],
+      certifications: profile.certifications ?? [],
+      languages: profile.languages ?? [],
+      experienceYears: profile.experienceYears ?? null,
+      title: profile.title ?? null,
+    });
+    const cached = roleFitCacheRef.current.get(signature);
+    if (cached) {
+      setServerRoleFit(cached);
+      setLoadingAiGap(false);
+      return;
+    }
+    let alive = true;
+    setLoadingAiGap(true);
+    setServerRoleFit(null);
+    evaluateRoleFitOnServer(selectedJob.vacancy.id, {
+      skills: profile.skills ?? [],
+      certifications: profile.certifications ?? [],
+      languages: profile.languages ?? [],
+      title: profile.title,
+      summary: profile.summary,
+      experienceYears: typeof profile.experienceYears === 'number' ? profile.experienceYears : null,
+      ...(profile.rawText ? { rawText: profile.rawText.slice(0, 50000) } : {}),
+      includeAiGap: true,
+    })
+      .then((res) => {
+        if (!alive || !res) return;
+        roleFitCacheRef.current.set(signature, res);
+        setServerRoleFit(res);
+      })
+      .catch(() => {
+        if (alive) setServerRoleFit(null);
+      })
+      .finally(() => {
+        if (alive) setLoadingAiGap(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [step, profile, selectedJob]);
 
   const confirmAndSave = async () => {
     if (!profile || saving) return;
@@ -1167,44 +1347,70 @@ export function CvIntakeEngineCore({
                   </div>
                 ) : null}
 
-                {/* Spoken Languages */}
-                {isPage ? (
-                  <>
-                    <div className="rf2-intake__tag-add">
-                      <InputV2
-                        label="Add spoken language"
-                        value={newLanguage}
-                        onChange={(e) => setNewLanguage(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            addLanguage();
-                          }
-                        }}
-                        placeholder="e.g. Arabic, English"
-                      />
-                      <ButtonV2 kind="secondary" size="sm" icon={<Languages />} onClick={addLanguage}>
-                        Add language
-                      </ButtonV2>
-                    </div>
-                    {profile.languages && profile.languages.length > 0 ? (
-                      <div className="rf2-intake__tags" aria-label="Spoken languages list">
-                        {profile.languages.map((lang) => (
-                          <span key={lang} className="rf2-intake__tag">
-                            <span>{lang}</span>
-                            <button
-                              type="button"
-                              className="rf2-intake__tag-remove"
-                              aria-label={`Remove language ${lang}`}
-                              onClick={() => removeLanguage(lang)}
-                            >
-                              <X size={12} aria-hidden="true" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </>
+                {/* Spoken Languages & Proficiency Rating */}
+                <div className="rf2-intake__lang-add">
+                  <div className="rf2-intake__tag-add">
+                    <InputV2
+                      label="Add spoken language"
+                      value={newLanguage}
+                      onChange={(e) => setNewLanguage(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addLanguage();
+                        }
+                      }}
+                      placeholder="e.g. Arabic, English"
+                    />
+                    <ButtonV2 kind="secondary" size="sm" icon={<Languages />} onClick={addLanguage}>
+                      Add language
+                    </ButtonV2>
+                  </div>
+                  <div className="rf2-intake__lang-picker">
+                    <span className="rf2-intake__lang-picker-label">Level</span>
+                    <LanguageRatingStars
+                      value={newLanguageLevel}
+                      groupLabel="New language level rating"
+                      buttonLabelPrefix="New language"
+                      starSize={14}
+                      onSelect={(star) => setNewLanguageLevel((prev) => (prev === star ? null : star))}
+                    />
+                    <span className="rf2-intake__lang-level" data-rated={newLanguageLevel ? 'true' : undefined}>
+                      {newLanguageLevel ? `${newLanguageLevel}/5 · ${LANGUAGE_LEVEL_LABELS[newLanguageLevel]}` : 'Optional rating'}
+                    </span>
+                  </div>
+                </div>
+                {profile.languages && profile.languages.length > 0 ? (
+                  <div className="rf2-intake__tags" aria-label="Spoken languages list">
+                    {profile.languages.map((lang) => {
+                      const parsed = parseLanguageRating(lang);
+                      return (
+                        <span key={lang} className="rf2-intake__tag rf2-intake__lang-chip">
+                          <span className="rf2-intake__lang-name">{parsed.name}</span>
+                          <LanguageRatingStars
+                            value={parsed.rating}
+                            groupLabel={`Proficiency rating for ${parsed.name}`}
+                            buttonLabelPrefix={`Rate ${parsed.name}`}
+                            starSize={13}
+                            onSelect={(star) => rateLanguage(lang, star)}
+                          />
+                          {parsed.rating ? (
+                            <span className="rf2-intake__lang-level" data-rated="true">
+                              {parsed.rating}/5 · {LANGUAGE_LEVEL_LABELS[parsed.rating]}
+                            </span>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="rf2-intake__tag-remove"
+                            aria-label={`Remove language ${lang}`}
+                            onClick={() => removeLanguage(lang)}
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
                 ) : null}
 
                 <div className="rf2-intake__section-head">
@@ -1285,42 +1491,88 @@ export function CvIntakeEngineCore({
                 <Link2 aria-hidden="true" />
                 <span>Identity &amp; Duplicate Verification</span>
               </h3>
-              {checkingDup ? (
-                <StatusChip tone="neutral" label="Checking…" />
-              ) : dupResult?.identityConflict ? (
-                <StatusChip tone="danger" label="Identity conflict" />
-              ) : dupResult?.isDuplicate ? (
-                <StatusChip tone="warning" label="Existing match found" />
-              ) : (
-                <StatusChip tone="success" label="Verified unique" />
-              )}
+              <div className="rf2-intake__rec-badges">
+                {dupResult?.aiInsight ? (
+                  <StatusChip
+                    tone={dupResult.aiInsight.engine === 'nvidia' ? 'info' : 'neutral'}
+                    label={dupResult.aiInsight.engine === 'nvidia' ? 'NVIDIA AI Check' : 'Smart Check'}
+                  />
+                ) : null}
+                {checkingDup ? (
+                  <StatusChip tone="neutral" label="Checking…" />
+                ) : dupResult?.identityConflict ? (
+                  <StatusChip tone="danger" label="Identity conflict" />
+                ) : dupResult?.isDuplicate ? (
+                  <StatusChip tone="warning" label="Existing match found" />
+                ) : dupResult?.matches.length ? (
+                  <StatusChip tone="warning" label="Potential match to review" />
+                ) : (
+                  <StatusChip tone="success" label="Verified unique" />
+                )}
+              </div>
             </div>
 
             {checkingDup ? (
-              <p className="rf2-intake__rec-reason">Checking email and phone against existing bank records…</p>
+              <p className="rf2-intake__rec-reason">Checking contact keys and profile identity against existing bank records…</p>
             ) : dupError ? (
               <div className="rf2-intake__alert" data-tone="warning">
                 <TriangleAlert aria-hidden="true" />
                 <span>{dupError}</span>
               </div>
             ) : dupResult?.identityConflict ? (
-              <div className="rf2-intake__alert" data-tone="danger" role="alert">
-                <TriangleAlert aria-hidden="true" />
-                <span>
-                  Email and phone belong to different existing candidates. Return to Validate &amp; Edit to correct contact information before saving.
-                </span>
-              </div>
-            ) : dupResult?.isDuplicate && dupResult.matches.length > 0 ? (
+              <>
+                <div className="rf2-intake__alert" data-tone="danger" role="alert">
+                  <TriangleAlert aria-hidden="true" />
+                  <span>
+                    Email and phone belong to different existing candidates. Return to Validate &amp; Edit to correct contact information before saving.
+                  </span>
+                </div>
+                {dupResult.aiInsight ? (
+                  <div className="rf2-intake__ai-banner" data-engine={dupResult.aiInsight.engine}>
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>{dupResult.aiInsight.summary}</span>
+                  </div>
+                ) : null}
+                {dupResult.matches.length > 0 ? (
+                  <div className="rf2-intake__dup-opts">
+                    {dupResult.matches.map((m) => (
+                      <div key={m.candidateId} className="rf2-intake__dup-opt">
+                        <div>
+                          <p className="rf2-intake__rec-title">
+                            <strong>{m.name}</strong> {m.candidateCode ? `(${m.candidateCode})` : ''}
+                          </p>
+                          <p className="rf2-intake__rec-meta">
+                            Matched by: {m.matchedBy.join(' & ') || 'AI identity check'}
+                          </p>
+                          {m.aiAnalysis?.reason ? (
+                            <p className="rf2-intake__rec-reason">{m.aiAnalysis.reason}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            ) : dupResult && dupResult.matches.length > 0 ? (
               <>
                 <div className="rf2-intake__alert" data-tone="warning">
                   <TriangleAlert aria-hidden="true" />
                   <span>
-                    A candidate with matching contact details is already in the bank. Link this CV to enrich their empty fields and merge skills without creating a duplicate identity.
+                    {dupResult.isDuplicate
+                      ? 'An existing candidate profile closely matches this CV. Link this CV to enrich their empty fields and merge skills without creating a duplicate identity.'
+                      : 'No exact contact key matched, but identity signals suggest checking these existing records before creating a new profile.'}
                   </span>
                 </div>
+                {dupResult.aiInsight ? (
+                  <div className="rf2-intake__ai-banner" data-engine={dupResult.aiInsight.engine}>
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>{dupResult.aiInsight.summary}</span>
+                  </div>
+                ) : null}
                 <div className="rf2-intake__dup-opts" role="radiogroup" aria-label="Duplicate resolution">
                   {dupResult.matches.map((m) => {
                     const selected = decision.kind === 'link' && decision.candidateId === m.candidateId;
+                    const confidenceLabel = m.aiAnalysis ? `${m.aiAnalysis.confidence} confidence` : null;
                     return (
                       <label key={m.candidateId} className="rf2-intake__dup-opt" data-selected={selected ? 'true' : 'false'}>
                         <input
@@ -1329,18 +1581,38 @@ export function CvIntakeEngineCore({
                           checked={selected}
                           onChange={() => setDecision({ kind: 'link', candidateId: m.candidateId })}
                         />
-                        <div>
-                          <p className="rf2-intake__rec-title">
-                            Link &amp; enrich <strong>{m.name}</strong> {m.candidateCode ? `(${m.candidateCode})` : ''}
-                          </p>
+                        <div className="rf2-intake__dup-body">
+                          <div className="rf2-intake__dup-head">
+                            <p className="rf2-intake__rec-title">
+                              Link &amp; enrich <strong>{m.name}</strong> {m.candidateCode ? `(${m.candidateCode})` : ''}
+                            </p>
+                            {confidenceLabel ? (
+                              <StatusChip
+                                tone={m.aiAnalysis?.confidence === 'high' ? 'warning' : 'neutral'}
+                                label={confidenceLabel}
+                              />
+                            ) : null}
+                          </div>
                           <p className="rf2-intake__rec-meta">
-                            Matched by: {m.matchedBy.map((k) => `${k === 'email' ? 'same email' : 'same phone'} (${k === 'email' ? dupResult.normalized.email : dupResult.normalized.phone})`).join(' & ')}
+                            {m.matchedBy.length > 0
+                              ? `Matched by: ${m.matchedBy.map((k) => `${k === 'email' ? 'same email' : 'same phone'} (${k === 'email' ? dupResult.normalized.email : dupResult.normalized.phone})`).join(' & ')}`
+                              : 'Matched via AI name, handle & career overlap'}
                           </p>
+                          {m.aiAnalysis?.reason ? (
+                            <p className="rf2-intake__rec-reason">{m.aiAnalysis.reason}</p>
+                          ) : null}
+                          {m.aiAnalysis?.signals.length ? (
+                            <div className="rf2-intake__signals">
+                              {m.aiAnalysis.signals.map((sig) => (
+                                <span key={sig} className="rf2-intake__signal">{sig}</span>
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
                       </label>
                     );
                   })}
-                  {isPage && !initialCandidateId ? (
+                  {(isPage && !initialCandidateId) || dupResult.matches.every((m) => m.matchKind === 'ai_suspect') ? (
                     <label className="rf2-intake__dup-opt" data-selected={decision.kind === 'create' ? 'true' : 'false'}>
                       <input
                         type="radio"
@@ -1350,20 +1622,32 @@ export function CvIntakeEngineCore({
                       />
                       <div>
                         <p className="rf2-intake__rec-title">Create separate candidate profile</p>
-                        <p className="rf2-intake__rec-meta">Use only if this CV belongs to a distinct person (server rejects duplicate email/phone keys).</p>
+                        <p className="rf2-intake__rec-meta">
+                          {dupResult.matches.every((m) => m.matchKind === 'ai_suspect')
+                            ? 'Choose this if these career overlaps belong to a different person.'
+                            : 'Use only if this CV belongs to a distinct person (server rejects duplicate email/phone keys).'}
+                        </p>
                       </div>
                     </label>
                   ) : null}
                 </div>
               </>
             ) : (
-              <div className="rf2-intake__alert" data-tone="success">
-                <CircleCheck aria-hidden="true" />
-                <span>
-                  No existing candidate matched {profile.email || profile.phone}. A new candidate record will be created for{' '}
-                  <strong>{profile.firstName} {profile.lastName}</strong>.
-                </span>
-              </div>
+              <>
+                <div className="rf2-intake__alert" data-tone="success">
+                  <CircleCheck aria-hidden="true" />
+                  <span>
+                    No existing candidate matched {profile.email || profile.phone}. A new candidate record will be created for{' '}
+                    <strong>{profile.firstName} {profile.lastName}</strong>.
+                  </span>
+                </div>
+                {dupResult?.aiInsight ? (
+                  <div className="rf2-intake__ai-banner" data-engine={dupResult.aiInsight.engine}>
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>{dupResult.aiInsight.summary}</span>
+                  </div>
+                ) : null}
+              </>
             )}
 
             {/* Parsed CV Snapshot Comparison Card */}
@@ -1479,51 +1763,147 @@ export function CvIntakeEngineCore({
               </li>
             </ul>
 
-            {/* 4-Criteria Live Scorecard Breakdown for Selected Job */}
-            {selectedJob ? (
-              <div className="rf2-intake__scorecard">
-                <div className="rf2-intake__section-head">
-                  <span className="rf2-intake__section-title">
-                    <Sparkles aria-hidden="true" />
-                    <span>{selectedJob.title} — 4-Criteria Fit Breakdown</span>
-                  </span>
-                  <span className="rf2-intake__score" data-level={selectedJob.fit.matchLevel}>
-                    {Math.round(selectedJob.fit.score)}% Fit
-                  </span>
-                </div>
-                <div className="rf2-intake__bar">
-                  <div className="rf2-intake__bar-fill" style={{ width: `${Math.round(selectedJob.fit.score)}%` }} />
-                </div>
-                <div className="rf2-intake__criteria-4">
-                  <div className="rf2-intake__crit-tile">
-                    <span className="rf2-intake__eyebrow">Skills</span>
-                    <strong>{selectedJob.fit.breakdown.skills.percentage}%</strong>
-                    <span className="rf2-intake__rec-meta">{selectedJob.fit.breakdown.skills.matched.length} matched</span>
-                  </div>
-                  <div className="rf2-intake__crit-tile">
-                    <span className="rf2-intake__eyebrow">Experience</span>
-                    <strong>{profile.experienceYears === undefined ? '—' : `${profile.experienceYears} yrs`}</strong>
-                    <span className="rf2-intake__rec-meta">
-                      {selectedJob.fit.breakdown.experience.met ? 'Req met' : `Req ${selectedJob.fit.breakdown.experience.required}y`}
+            {/* 4-Criteria Live Scorecard & JD Skills Gap Analysis for Selected Job */}
+            {selectedJob ? (() => {
+              const gapAnalysis = serverRoleFit?.aiGapAnalysis ?? buildClientSkillGapFallback(selectedJob, profile);
+              const verdictMeta = gapVerdictLabel(gapAnalysis.overallVerdict);
+              return (
+                <div className="rf2-intake__scorecard">
+                  <div className="rf2-intake__section-head">
+                    <span className="rf2-intake__section-title">
+                      <Sparkles aria-hidden="true" />
+                      <span>{selectedJob.title} — 4-Criteria Fit Breakdown</span>
+                    </span>
+                    <span className="rf2-intake__score" data-level={selectedJob.fit.matchLevel}>
+                      {Math.round(selectedJob.fit.score)}% Fit
                     </span>
                   </div>
-                  <div className="rf2-intake__crit-tile">
-                    <span className="rf2-intake__eyebrow">Licensure</span>
-                    <strong>{profile.certifications?.length || 0} listed</strong>
-                    <span className="rf2-intake__rec-meta">
-                      {selectedJob.fit.breakdown.certifications.met ? 'Aligned' : 'Review'}
-                    </span>
+                  <div className="rf2-intake__bar">
+                    <div className="rf2-intake__bar-fill" style={{ width: `${Math.round(selectedJob.fit.score)}%` }} />
                   </div>
-                  <div className="rf2-intake__crit-tile">
-                    <span className="rf2-intake__eyebrow">Location</span>
-                    <strong>{selectedJob.vacancy.branch?.name || selectedJob.vacancy.location || '—'}</strong>
-                    <span className="rf2-intake__rec-meta">
-                      {selectedJob.fit.breakdown.location.met ? 'Matched' : 'Relocation'}
-                    </span>
+                  <div className="rf2-intake__criteria-4">
+                    <div className="rf2-intake__crit-tile">
+                      <span className="rf2-intake__eyebrow">Skills</span>
+                      <strong>{selectedJob.fit.breakdown.skills.percentage}%</strong>
+                      <span className="rf2-intake__rec-meta">{selectedJob.fit.breakdown.skills.matched.length} matched</span>
+                    </div>
+                    <div className="rf2-intake__crit-tile">
+                      <span className="rf2-intake__eyebrow">Experience</span>
+                      <strong>{profile.experienceYears === undefined ? '—' : `${profile.experienceYears} yrs`}</strong>
+                      <span className="rf2-intake__rec-meta">
+                        {selectedJob.fit.breakdown.experience.met ? 'Req met' : `Req ${selectedJob.fit.breakdown.experience.required}y`}
+                      </span>
+                    </div>
+                    <div className="rf2-intake__crit-tile">
+                      <span className="rf2-intake__eyebrow">Licensure</span>
+                      <strong>{profile.certifications?.length || 0} listed</strong>
+                      <span className="rf2-intake__rec-meta">
+                        {selectedJob.fit.breakdown.certifications.met ? 'Aligned' : 'Review'}
+                      </span>
+                    </div>
+                    <div className="rf2-intake__crit-tile">
+                      <span className="rf2-intake__eyebrow">Location</span>
+                      <strong>{selectedJob.vacancy.branch?.name || selectedJob.vacancy.location || '—'}</strong>
+                      <span className="rf2-intake__rec-meta">
+                        {selectedJob.fit.breakdown.location.met ? 'Matched' : 'Relocation'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* JD Skills Fit & Gap Analysis */}
+                  <div className="rf2-intake__gap-panel" aria-label="Skills fit and gap vs JD">
+                    <div className="rf2-intake__section-head">
+                      <span className="rf2-intake__section-title">
+                        <Target aria-hidden="true" />
+                        <span>Skills Fit &amp; Gap vs JD</span>
+                      </span>
+                      <div className="rf2-intake__rec-badges">
+                        <StatusChip
+                          tone={gapAnalysis.engine === 'nvidia' ? 'info' : 'neutral'}
+                          label={loadingAiGap ? 'Analyzing with NVIDIA AI…' : gapAnalysis.engine === 'nvidia' ? 'NVIDIA AI' : 'Local Analysis'}
+                        />
+                        <StatusChip tone={verdictMeta.tone} label={verdictMeta.label} />
+                      </div>
+                    </div>
+
+                    <p className="rf2-intake__rec-reason">{gapAnalysis.summary}</p>
+
+                    {gapAnalysis.directMatches.length > 0 ? (
+                      <div className="rf2-intake__gap-group">
+                        <span className="rf2-intake__eyebrow">Direct JD matches ({gapAnalysis.directMatches.length})</span>
+                        <div className="rf2-intake__kw-row">
+                          {gapAnalysis.directMatches.map((skill) => (
+                            <span key={`dm-${skill}`} className="rf2-intake__kw" data-kind="match">✓ {skill}</span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {gapAnalysis.transferableMatches.length > 0 ? (
+                      <div className="rf2-intake__gap-group">
+                        <span className="rf2-intake__eyebrow">Transferable / related capabilities ({gapAnalysis.transferableMatches.length})</span>
+                        <ul className="rf2-intake__gap-list">
+                          {gapAnalysis.transferableMatches.map((t) => (
+                            <li key={`tr-${t.jdSkill}-${t.candidateSkill}`} className="rf2-intake__gap-item" data-kind="transfer">
+                              <div className="rf2-intake__gap-item-head">
+                                <strong>{t.jdSkill}</strong>
+                                <span className="rf2-intake__kw" data-kind="transfer">↔ {t.candidateSkill}</span>
+                              </div>
+                              {t.rationale ? <p className="rf2-intake__rec-reason">{t.rationale}</p> : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    {gapAnalysis.criticalGaps.length > 0 ? (
+                      <div className="rf2-intake__gap-group">
+                        <span className="rf2-intake__eyebrow">Missing skills &amp; JD gaps ({gapAnalysis.criticalGaps.length})</span>
+                        <ul className="rf2-intake__gap-list">
+                          {gapAnalysis.criticalGaps.map((g) => (
+                            <li key={`gap-${g.skill}`} className="rf2-intake__gap-item" data-severity={g.severity}>
+                              <div className="rf2-intake__gap-item-head">
+                                <strong>− {g.skill}</strong>
+                                <StatusChip
+                                  tone={g.severity === 'critical' ? 'danger' : g.severity === 'moderate' ? 'warning' : 'neutral'}
+                                  label={g.severity === 'critical' ? 'Core gap' : g.severity === 'moderate' ? 'Moderate gap' : 'Nice-to-have gap'}
+                                />
+                              </div>
+                              {g.reason ? <p className="rf2-intake__rec-reason">{g.reason}</p> : null}
+                              {g.interviewProbe ? (
+                                <p className="rf2-intake__gap-probe">Screening probe: {g.interviewProbe}</p>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    {gapAnalysis.languageGaps.length > 0 ? (
+                      <div className="rf2-intake__gap-group">
+                        <span className="rf2-intake__eyebrow">Language alignment vs JD</span>
+                        <div className="rf2-intake__kw-row">
+                          {gapAnalysis.languageGaps.map((lg) => (
+                            <span
+                              key={`lg-${lg.language}`}
+                              className="rf2-intake__kw"
+                              data-kind={lg.status === 'met' ? 'match' : lg.status === 'unrated' ? 'transfer' : 'missing'}
+                              title={lg.note}
+                            >
+                              {lg.language}: {lg.note}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <p className="rf2-intake__gap-next">
+                      <strong>Recommended next step:</strong> {gapAnalysis.recommendedNextStep}
+                    </p>
                   </div>
                 </div>
-              </div>
-            ) : null}
+              );
+            })() : null}
 
             <SelectV2
               label="Candidate source"

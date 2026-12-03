@@ -1,16 +1,66 @@
-import { useEffect, useState } from 'react';
-import { CircleCheck, CircleMinus, Info, Plus, RotateCw, Search, Undo2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, CircleCheck, Info, PencilLine, Plus, RotateCw, Search, Trash2, Undo2 } from 'lucide-react';
 import { ButtonV2, DrawerV2, InputV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { toFormErrs } from './formErrors';
 import {
-  CATALOGS, addValue, canSeeBandAmounts, deactivatedStatus, createBand, fetchBands, fetchCatalog, fetchOptions, setValueStatus, updateBand, updateBranchTimezone,
+  CATALOGS, addValue, canSeeBandAmounts, deactivatedStatus, createBand, fetchBands, fetchCatalog, fetchOptions, setValueStatus, updateBand, updateCatalogValue,
   type Band, type CatalogDef, type CatalogValue,
 } from './configApi';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { useCachedResource } from '../api/useCachedResource';
+import { readViewCache, writeViewCache } from '../api/viewCache';
 import '../pages/jobs.css';
 import './admin.css';
+
+export const MASTER_DATA_PAGE_SIZE = 10;
+const MASTER_DATA_STALE_MS = 5 * 60_000;
+
+function usePaginatedCachedSlice<T>(
+  items: readonly T[],
+  page: number,
+  cacheKeyPrefix: string,
+  pageSize = MASTER_DATA_PAGE_SIZE,
+) {
+  const total = items.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(1, page), pageCount);
+  const nextSliceCacheRef = useRef<{ source: readonly T[]; page: number; rows: T[] } | null>(null);
+
+  const pageRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    if (
+      nextSliceCacheRef.current?.source === items &&
+      nextSliceCacheRef.current.page === safePage
+    ) {
+      return nextSliceCacheRef.current.rows;
+    }
+    const cacheHit = readViewCache<T[]>(`${cacheKeyPrefix}:p${safePage}`, MASTER_DATA_STALE_MS);
+    if (cacheHit?.fresh && Array.isArray(cacheHit.data) && cacheHit.data.length === Math.min(pageSize, Math.max(0, total - start))) {
+      const slice = items.slice(start, start + pageSize);
+      const sameIds = slice.every((item, idx) => item === cacheHit.data[idx]);
+      if (sameIds) return cacheHit.data;
+    }
+    return items.slice(start, start + pageSize);
+  }, [items, safePage, pageSize, cacheKeyPrefix, total]);
+
+  useEffect(() => {
+    writeViewCache(`${cacheKeyPrefix}:p${safePage}`, pageRows);
+    if (safePage < pageCount) {
+      const nextPage = safePage + 1;
+      const nextStart = safePage * pageSize;
+      const nextRows = items.slice(nextStart, nextStart + pageSize);
+      nextSliceCacheRef.current = { source: items, page: nextPage, rows: nextRows };
+      writeViewCache(`${cacheKeyPrefix}:p${nextPage}`, nextRows);
+    } else {
+      nextSliceCacheRef.current = null;
+    }
+  }, [items, pageRows, safePage, pageCount, pageSize, cacheKeyPrefix]);
+
+  const start = total ? (safePage - 1) * pageSize + 1 : 0;
+  const end = Math.min(safePage * pageSize, total);
+  return { pageRows, safePage, pageCount, total, start, end };
+}
 
 const fmt = (n: number | null | undefined) => (typeof n === 'number' ? n.toLocaleString('en-GB') : '—');
 
@@ -53,19 +103,27 @@ export function MasterDataV2() {
   );
 }
 
+function branchTimezoneOf(v: CatalogValue): string | null {
+  if (typeof v.timezone === 'string' && v.timezone.trim()) return v.timezone.trim();
+  if (typeof v.metadata?.timezone === 'string' && v.metadata.timezone.trim()) return v.metadata.timezone.trim();
+  return null;
+}
+
 function CatalogCard({ def }: { def: CatalogDef }) {
   const isBranches = def.category === 'branches';
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [timezone, setTimezone] = useState('');
-  const [editingBranch, setEditingBranch] = useState<{ id: string; timezone: string } | null>(null);
+  const [editingItem, setEditingItem] = useState<CatalogValue | null>(null);
   const [nameErr, setNameErr] = useState<string | undefined>();
   const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [page, setPage] = useState(1);
   const res = useCachedResource<CatalogValue[] | null>({
     key: `admin:master-data:${def.category}`,
+    staleMs: MASTER_DATA_STALE_MS,
     attempt,
     fetcher: () => fetchCatalog(def.category),
   });
@@ -83,30 +141,33 @@ function CatalogCard({ def }: { def: CatalogDef }) {
       if (fe.form) setMsg({ tone: 'error', text: fe.form });
     } finally { setBusy(null); }
   };
-  const saveTimezone = async (v: CatalogValue) => {
-    if (!editingBranch || editingBranch.id !== v.id) return;
-    setBusy(v.id);
-    setMsg(null);
-    try {
-      await updateBranchTimezone(v, editingBranch.timezone.trim() || null);
-      setEditingBranch(null);
-      setMsg({ tone: 'success', text: `Updated timezone for “${v.name}”.` });
-      setAttempt((x) => x + 1);
-    } catch (e) {
-      setMsg({ tone: 'error', text: (e as { message?: string })?.message || 'Could not save timezone.' });
-    } finally {
-      setBusy(null);
-    }
-  };
   const flip = async (v: CatalogValue) => {
     const to = v.status === 'Active' ? 'Inactive' : 'Active';
     setBusy(v.id); setMsg(null);
-    try { await setValueStatus(def.category, v, to); setMsg({ tone: 'success', text: `“${v.name}” ${to === 'Inactive' ? (deactivatedStatus(def.category) === 'Archived' ? 'deactivated (archived)' : 'deactivated') : 'reactivated'}.` }); setAttempt((x) => x + 1); }
-    catch (e) { setMsg({ tone: 'error', text: (e as { message?: string })?.message || 'Could not save.' }); } finally { setBusy(null); }
+    try {
+      await setValueStatus(def.category, v, to);
+      setMsg({ tone: 'success', text: `“${v.name}” ${to === 'Inactive' ? (deactivatedStatus(def.category) === 'Archived' ? 'deactivated (archived)' : 'deactivated') : 'reactivated'}.` });
+      setAttempt((x) => x + 1);
+      return true;
+    } catch (e) {
+      setMsg({ tone: 'error', text: (e as { message?: string })?.message || 'Could not save.' });
+      return false;
+    } finally { setBusy(null); }
   };
   const activeCount = rows?.filter((r) => r.status === 'Active').length ?? 0;
   const inactive = rows?.filter((r) => r.status !== 'Active').length ?? 0;
-  const shown = (rows ?? []).filter((r) => showAll || r.status === 'Active').sort((a, b) => Number(b.status === 'Active') - Number(a.status === 'Active') || a.name.localeCompare(b.name));
+  const shown = useMemo(
+    () =>
+      (rows ?? [])
+        .filter((r) => showAll || r.status === 'Active')
+        .sort((a, b) => Number(b.status === 'Active') - Number(a.status === 'Active') || a.name.localeCompare(b.name)),
+    [rows, showAll],
+  );
+  const { pageRows, safePage, pageCount, total, start, end } = usePaginatedCachedSlice(
+    shown,
+    page,
+    `admin:master-data:${def.category}:all=${showAll ? 1 : 0}`,
+  );
   const id = `md-${def.category}`;
   return (
     <section className="rf2-panel rf2-admin__card" aria-labelledby={id}>
@@ -136,51 +197,179 @@ function CatalogCard({ def }: { def: CatalogDef }) {
       ) : null}
       {rows ? (
         <ul className="rf2-admin__values" aria-label={def.title}>
-          {shown.map((v) => {
-            const branchTz = typeof v.timezone === 'string' && v.timezone.trim()
-              ? v.timezone.trim()
-              : typeof v.metadata?.timezone === 'string'
-                ? v.metadata.timezone
-                : null;
-            const isEditingTz = isBranches && editingBranch?.id === v.id;
+          {pageRows.map((v) => {
+            const branchTz = branchTimezoneOf(v);
             return (
               <li key={v.id} data-inactive={v.status !== 'Active' || undefined}>
-                <span>{v.name}{isBranches && branchTz ? ` · ${branchTz}` : ''}</span>
-                <StatusChip tone={v.status === 'Active' ? 'success' : 'neutral'} label={v.status === 'Active' ? 'Active' : v.status === 'Archived' ? 'Archived' : 'Inactive'} />
-                {isBranches && !isEditingTz ? (
+                <span className="rf2-admin__value-name">{v.name}{isBranches && branchTz ? ` · ${branchTz}` : ''}</span>
+                <span className="rf2-admin__value-actions">
+                  <StatusChip tone={v.status === 'Active' ? 'success' : 'neutral'} label={v.status === 'Active' ? 'Active' : v.status === 'Archived' ? 'Archived' : 'Inactive'} />
                   <ButtonV2
                     kind="tertiary"
                     size="sm"
+                    icon={<PencilLine />}
                     disabled={busy !== null}
-                    onClick={() => setEditingBranch({ id: v.id, timezone: branchTz ?? '' })}
-                    aria-label={`Edit timezone for ${v.name}`}
+                    onClick={() => { setEditingItem(v); setMsg(null); }}
+                    aria-label={`Edit ${v.name}`}
                   >
-                    Timezone
+                    Edit
                   </ButtonV2>
-                ) : null}
-                {isEditingTz ? (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <InputV2
-                      label={`Timezone (IANA) for ${v.name}`}
-                      placeholder="e.g. Africa/Cairo"
-                      value={editingBranch.timezone}
-                      onChange={(e) => setEditingBranch({ id: v.id, timezone: e.target.value })}
-                      onKeyDown={(e) => { if (e.key === 'Enter') void saveTimezone(v); }}
-                    />
-                    <ButtonV2 size="sm" loading={busy === v.id} onClick={() => void saveTimezone(v)}>Save</ButtonV2>
-                    <ButtonV2 kind="tertiary" size="sm" disabled={busy !== null} onClick={() => setEditingBranch(null)}>Cancel</ButtonV2>
-                  </div>
-                ) : null}
-                <ButtonV2 kind="tertiary" size="sm" icon={v.status === 'Active' ? <CircleMinus /> : <Undo2 />} loading={busy === v.id} disabled={busy !== null}
-                  onClick={() => void flip(v)} aria-label={`${v.status === 'Active' ? 'Deactivate' : 'Reactivate'} ${v.name}`} />
+                  <ButtonV2
+                    kind="tertiary"
+                    size="sm"
+                    icon={v.status === 'Active' ? <Trash2 /> : <Undo2 />}
+                    loading={busy === v.id}
+                    disabled={busy !== null}
+                    onClick={() => void flip(v)}
+                    aria-label={`${v.status === 'Active' ? 'Deactivate' : 'Reactivate'} ${v.name}`}
+                    title={v.status === 'Active' ? `Remove ${v.name}` : `Reactivate ${v.name}`}
+                  />
+                </span>
               </li>
             );
           })}
           {rows.length === 0 ? <li className="rf2-jtable__sub">Empty — add the first entry.</li> : null}
         </ul>
       ) : null}
-      {inactive ? <ButtonV2 kind="tertiary" size="sm" className="rf2-admin__more" onClick={() => setShowAll((s) => !s)}>{showAll ? 'Hide inactive' : `Show ${inactive} inactive`}</ButtonV2> : null}
+      {inactive || pageCount > 1 ? (
+        <div className="rf2-admin__card-foot">
+          {inactive ? (
+            <ButtonV2 kind="tertiary" size="sm" className="rf2-admin__more" onClick={() => { setShowAll((s) => !s); setPage(1); }}>
+              {showAll ? 'Hide inactive' : `Show ${inactive} inactive`}
+            </ButtonV2>
+          ) : <span />}
+          {pageCount > 1 ? (
+            <div className="rf2-admin__pager" role="navigation" aria-label={`${def.title} pagination`}>
+              <span className="rf2-jtable__sub" aria-live="polite">{start}–{end} of {total}</span>
+              <ButtonV2 kind="secondary" size="sm" icon={<ChevronLeft />} disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} aria-label={`Previous ${def.title} page`}>Previous</ButtonV2>
+              <span className="rf2-admin__pager-page">{safePage} / {pageCount}</span>
+              <ButtonV2 kind="secondary" size="sm" icon={<ChevronRight />} disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)} aria-label={`Next ${def.title} page`}>Next</ButtonV2>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {editingItem ? (
+        <CatalogItemDrawer
+          def={def}
+          item={editingItem}
+          existingRows={rows ?? []}
+          onClose={() => setEditingItem(null)}
+          onUpdated={(m) => { setEditingItem(null); setMsg({ tone: 'success', text: m }); setAttempt((x) => x + 1); }}
+          onToggleStatus={async () => {
+            const ok = await flip(editingItem);
+            if (ok) setEditingItem(null);
+          }}
+        />
+      ) : null}
     </section>
+  );
+}
+
+function CatalogItemDrawer({
+  def,
+  item,
+  existingRows,
+  onClose,
+  onUpdated,
+  onToggleStatus,
+}: {
+  def: CatalogDef;
+  item: CatalogValue;
+  existingRows: readonly CatalogValue[];
+  onClose: () => void;
+  onUpdated: (message: string) => void;
+  onToggleStatus: () => Promise<void>;
+}) {
+  const isBranches = def.category === 'branches';
+  const initialTz = branchTimezoneOf(item) ?? '';
+  const [name, setName] = useState(item.name);
+  const [timezone, setTimezone] = useState(initialTz);
+  const [errs, setErrs] = useState<{ name?: string; form?: string }>({});
+  const [busy, setBusy] = useState<'save' | 'remove' | null>(null);
+
+  const dirty = name.trim() !== item.name || (isBranches && timezone.trim() !== initialTz);
+
+  const save = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) return setErrs({ name: 'Enter a name.' });
+    const dup = existingRows.find((r) => r.id !== item.id && r.name.toLowerCase() === trimmed.toLowerCase());
+    if (dup) return setErrs({ name: `“${trimmed}” already exists in ${def.title}.` });
+
+    setBusy('save');
+    setErrs({});
+    try {
+      await updateCatalogValue(def.category, item, { name: trimmed, timezone: isBranches ? timezone : undefined });
+      onUpdated(`“${trimmed}” updated.`);
+    } catch (e) {
+      const fe = toFormErrs(e, { rows: 'name', name: 'name' }, 'Could not save changes.');
+      setErrs({ name: fe.name, form: fe.form });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleStatus = async () => {
+    setBusy('remove');
+    setErrs({});
+    try {
+      await onToggleStatus();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <DrawerV2
+      open
+      onClose={onClose}
+      confirmClose={() => busy === null}
+      kicker={def.title}
+      title={`Edit ${item.name}`}
+      primaryAction={
+        <ButtonV2 icon={<CircleCheck />} loading={busy === 'save'} disabled={!dirty || busy !== null} onClick={() => void save()}>
+          Save changes
+        </ButtonV2>
+      }
+      secondaryAction={
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <ButtonV2
+            kind="secondary"
+            icon={item.status === 'Active' ? <Trash2 /> : <Undo2 />}
+            loading={busy === 'remove'}
+            disabled={busy !== null}
+            onClick={() => void toggleStatus()}
+          >
+            {item.status === 'Active' ? 'Remove' : 'Reactivate'}
+          </ButtonV2>
+          <ButtonV2 kind="tertiary" disabled={busy !== null} onClick={onClose}>
+            Cancel
+          </ButtonV2>
+        </div>
+      }
+    >
+      <div className="rf2-admin__rules">
+        <InputV2
+          label="Name"
+          required
+          value={name}
+          disabled={busy !== null}
+          onChange={(e) => { setName(e.target.value); setErrs({}); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && dirty) void save(); }}
+          error={errs.name}
+        />
+        {isBranches ? (
+          <InputV2
+            label="Timezone (IANA)"
+            placeholder="e.g. Africa/Cairo"
+            value={timezone}
+            disabled={busy !== null}
+            onChange={(e) => { setTimezone(e.target.value); setErrs({}); }}
+            hint="Used for interview scheduling and reporting cutoffs at this branch."
+          />
+        ) : null}
+        {errs.form ? <p className="rf2-form-error" role="alert">{errs.form}</p> : null}
+      </div>
+    </DrawerV2>
   );
 }
 
@@ -188,10 +377,12 @@ function BandsCard() {
   const { user } = useAuth();
   const mayManage = canSeeBandAmounts(user?.permissions, (user?.roles ?? []).some((r) => r.code === 'ADMINISTRATOR'));
   const [attempt, setAttempt] = useState(0);
+  const [page, setPage] = useState(1);
   const [edit, setEdit] = useState<Band | 'new' | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const bandsRes = useCachedResource<Band[] | null>({
     key: 'admin:bands',
+    staleMs: MASTER_DATA_STALE_MS,
     attempt,
     userId: user?.id ?? null,
     fetcher: fetchBands,
@@ -199,6 +390,11 @@ function BandsCard() {
   const bands = bandsRes.kind === 'ready' ? bandsRes.data : undefined;
   const error = bandsRes.kind === 'error' ? ((bandsRes.error as { message?: string })?.message || 'Could not load.') : null;
   const hidden = !!bands?.length && bands.every((b) => b.minMonthlyBase == null);
+  const { pageRows: bandRows, safePage, pageCount, total, start, end } = usePaginatedCachedSlice(
+    bands ?? [],
+    page,
+    'admin:bands',
+  );
   return (
     <section className="rf2-panel rf2-admin__card" aria-labelledby="md-bands">
       <div className="rf2-row-between rf2-admin__head">
@@ -211,17 +407,30 @@ function BandsCard() {
       {msg ? <p className="rf2-inline-note rf2-admin__pad" data-tone="success" role="status"><CircleCheck aria-hidden="true" /> {msg}</p> : null}
       {hidden ? <p className="rf2-inline-note rf2-admin__pad"><Info aria-hidden="true" /> {mayManage ? 'Amounts are not returned by this server yet (Admins with MASTER_DATA_MANAGE will see them). You can still add bands, replace amounts and change status.' : 'Amounts are hidden: you need MASTER_DATA_MANAGE to see them. You can still change a band’s status.'}</p> : null}
       {bands?.length ? (
-        <table className="rf2-jtable" aria-label="Grade bands">
-          <thead><tr><th scope="col">Grade</th><th scope="col">Site</th><th scope="col">Currency</th><th scope="col" className="rf2-num">Min</th><th scope="col" className="rf2-num">Max</th><th scope="col">Status</th><th scope="col"><span className="rf2-sr-only">Actions</span></th></tr></thead>
-          <tbody>{bands.map((b) => (
-            <tr key={b.id} data-inactive={b.status !== 'Active' || undefined}>
-              <th scope="row">{b.grade?.name ?? '—'}</th><td>{b.site?.name ?? '—'}</td><td>{b.currency}</td>
-              <td className="rf2-num">{fmt(b.minMonthlyBase)}</td><td className="rf2-num">{fmt(b.maxMonthlyBase)}</td>
-              <td><StatusChip tone={b.status === 'Active' ? 'success' : 'neutral'} label={b.status} /></td>
-              <td><ButtonV2 kind="tertiary" size="sm" onClick={() => setEdit(b)} aria-label={`Edit ${b.grade?.name ?? 'band'} ${b.site?.name ?? ''}`}>Edit</ButtonV2></td>
-            </tr>
-          ))}</tbody>
-        </table>
+        <>
+          <table className="rf2-jtable" aria-label="Grade bands">
+            <thead><tr><th scope="col">Grade</th><th scope="col">Site</th><th scope="col">Currency</th><th scope="col" className="rf2-num">Min</th><th scope="col" className="rf2-num">Max</th><th scope="col">Status</th><th scope="col"><span className="rf2-sr-only">Actions</span></th></tr></thead>
+            <tbody>{bandRows.map((b) => (
+              <tr key={b.id} data-inactive={b.status !== 'Active' || undefined}>
+                <th scope="row">{b.grade?.name ?? '—'}</th><td>{b.site?.name ?? '—'}</td><td>{b.currency}</td>
+                <td className="rf2-num">{fmt(b.minMonthlyBase)}</td><td className="rf2-num">{fmt(b.maxMonthlyBase)}</td>
+                <td><StatusChip tone={b.status === 'Active' ? 'success' : 'neutral'} label={b.status} /></td>
+                <td><ButtonV2 kind="tertiary" size="sm" onClick={() => setEdit(b)} aria-label={`Edit ${b.grade?.name ?? 'band'} ${b.site?.name ?? ''}`}>Edit</ButtonV2></td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {pageCount > 1 ? (
+            <div className="rf2-admin__card-foot">
+              <span />
+              <div className="rf2-admin__pager" role="navigation" aria-label="Grade bands pagination">
+                <span className="rf2-jtable__sub" aria-live="polite">{start}–{end} of {total}</span>
+                <ButtonV2 kind="secondary" size="sm" icon={<ChevronLeft />} disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} aria-label="Previous Grade bands page">Previous</ButtonV2>
+                <span className="rf2-admin__pager-page">{safePage} / {pageCount}</span>
+                <ButtonV2 kind="secondary" size="sm" icon={<ChevronRight />} disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)} aria-label="Next Grade bands page">Next</ButtonV2>
+              </div>
+            </div>
+          ) : null}
+        </>
       ) : bands ? <p className="rf2-jtable__sub rf2-admin__pad">No bands yet. Approve is refused with GRADE_BAND_MISSING until a band exists.</p> : null}
       {edit ? <BandDrawer band={edit === 'new' ? null : edit} amountsHidden={hidden} onClose={() => setEdit(null)} onDone={(m) => { setEdit(null); setMsg(m); setAttempt((x) => x + 1); }} /> : null}
     </section>

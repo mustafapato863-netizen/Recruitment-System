@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarCheck, ClipboardCheck, RotateCw, Target, Users } from 'lucide-react';
+import { CalendarCheck, FileSearch, MessageSquareText, RotateCw, Sparkles, Target, UserCheck } from 'lucide-react';
 import { ButtonV2 } from '../../components/v2/Button';
 import { DrawerV2 } from '../../components/v2/Drawer';
 import { SkeletonV2 } from '../../components/v2/PageStates';
@@ -8,7 +8,12 @@ import { cairoMonth, cairoWeek, fetchTargetsForPeriod, monthLabel, weekChoices, 
 import { useCachedResource } from '../api/useCachedResource';
 import { withReturnTo } from '../returnTarget';
 
-const icons = { screenings_completed: ClipboardCheck, interviews_conducted: CalendarCheck, feedback_submitted: ClipboardCheck, seats_joined: Users };
+const metricMeta = {
+  screenings_completed: { Icon: FileSearch, tone: 'info' as const },
+  interviews_conducted: { Icon: CalendarCheck, tone: 'accent' as const },
+  feedback_submitted: { Icon: MessageSquareText, tone: 'warning' as const },
+  seats_joined: { Icon: UserCheck, tone: 'success' as const },
+};
 
 /** Personal targets are independent of the daily task queue and never substitute hiring headcount. */
 export function MyWorkTargets({ today, employeeId, period, onPeriod, returnTo, canOpenFile, refreshKey }: {
@@ -49,14 +54,21 @@ export function MyWorkTargets({ today, employeeId, period, onPeriod, returnTo, c
       {current.status === 'ready' && !items.length ? <p className="rf2-work-targets__message">No targets assigned for this {period === 'monthly' ? 'month' : 'week'}.</p> : null}
       {items.length ? <ul className="rf2-work-targets__grid" aria-label={`${period === 'monthly' ? 'Monthly' : 'Weekly'} targets`}>
         {items.map((item) => {
-          const Icon = icons[item.metric] ?? Target;
+          const { Icon, tone } = metricMeta[item.metric] ?? { Icon: Target, tone: 'info' as const };
           const progress = Math.max(0, Math.min(100, item.progressPercent));
           return <li key={item.id} className="rf2-work-targets__card">
-            <div className="rf2-work-targets__metric"><span aria-hidden="true"><Icon /></span><h3>{item.metricLabel}</h3></div>
+            <div className="rf2-work-targets__metric"><span data-tone={tone} aria-hidden="true"><Icon /></span><h3>{item.metricLabel}</h3></div>
             <p className="rf2-work-targets__value"><strong>{item.achieved}</strong><span> / {item.target}</span></p>
-            <div className="rf2-work-targets__progress" role="progressbar" aria-label={`${item.metricLabel} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${item.achieved} of ${item.target}, ${item.progressPercent}% complete`}><span style={{ width: `${progress}%` }} /></div>
+            <div className="rf2-work-targets__progress" role="progressbar" aria-label={`${item.metricLabel} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${item.achieved} of ${item.target}, ${item.progressPercent}% complete`}><span data-tone={tone} style={{ width: `${progress}%` }} /></div>
             <p className="rf2-work-targets__remaining">{item.remaining} remaining <span>{item.progressPercent}%</span></p>
-            {item.source?<p className="rf2-work-targets__message">{item.source==='monthly'?'Auto from monthly plan':'Existing weekly target'}</p>:null}
+            {item.source ? (
+              <p className="rf2-work-targets__source" data-source={item.source}>
+                {item.source === 'monthly'
+                  ? <Sparkles aria-hidden="true" />
+                  : <CalendarCheck aria-hidden="true" />}
+                <span>{item.source === 'monthly' ? 'Auto from monthly plan' : 'Existing weekly target'}</span>
+              </p>
+            ) : null}
             <div className="rf2-work-targets__foot"><span>{item.jobTitle || 'All my jobs'}</span><ButtonV2 kind="tertiary" size="sm" aria-label={`View records for ${item.metricLabel}${item.jobTitle ? `: ${item.jobTitle}` : ''}`} onClick={() => setOpened(item.id)}>View records</ButtonV2></div>
           </li>;
         })}

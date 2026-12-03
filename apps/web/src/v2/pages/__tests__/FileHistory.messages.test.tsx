@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn() }));
+const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn(), patchApi: vi.fn() }));
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
 
 import { MessagesCard, type WhatsAppSendContext } from '../FileHistory';
@@ -19,6 +19,7 @@ describe('MessagesCard local test', () => {
     urls.length = 0;
     api.getApi.mockReset();
     api.postApi.mockReset();
+    api.patchApi.mockReset();
   });
 
   it('keeps saved attempts and retry without an email template composer', async () => {
@@ -232,6 +233,38 @@ describe('MessagesCard local test', () => {
     render(card(payload([{ ...templates[1], bodyTemplate: '  ' }])));
     expect(screen.getByRole('button', { name: 'Open in WhatsApp' })).toBeDisabled();
     expect(screen.getByRole('status')).toHaveTextContent('template is empty');
+  });
+
+  it('enables Open in WhatsApp inline when missing mobile number (or ***) and interview date are provided', async () => {
+    const user = userEvent.setup();
+    api.patchApi.mockResolvedValueOnce({ id: 'cand-1', phone: '+20 100 123 4567' });
+    render(card(payload(), {
+      candidateId: 'cand-1',
+      phone: '***',
+      candidateName: 'Mariam Nabil',
+      positionTitle: 'Web Developer',
+      organizationName: 'Saudi German Health',
+      stageName: 'Applied',
+      recruiterName: 'Ganna Farid',
+    }));
+
+    expect(screen.queryByText('***')).not.toBeInTheDocument();
+    expect(screen.getByText('No mobile number')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Message type' }), 'interview_invite');
+    expect(screen.getByRole('button', { name: 'Open in WhatsApp' })).toBeDisabled();
+
+    await user.type(screen.getByLabelText('Candidate WhatsApp number'), '+20 100 123 4567');
+    await user.type(screen.getByLabelText('Interview date & time'), 'Tomorrow at 2:00 PM');
+    await user.type(screen.getByLabelText('Interview time'), '2:00 PM');
+
+    const link = screen.getByRole('link', { name: 'Open in WhatsApp' });
+    const url = new URL(link.getAttribute('href')!);
+    expect(url.origin + url.pathname).toBe('https://wa.me/201001234567');
+    expect(url.searchParams.get('text')).toContain('Tomorrow at 2:00 PM');
+
+    await user.click(screen.getByRole('button', { name: 'Save to profile' }));
+    await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/candidates/cand-1', { phone: '+20 100 123 4567' }));
   });
 
 });

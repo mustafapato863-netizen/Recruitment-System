@@ -254,6 +254,9 @@ export function CvUploadCore({
       ...(candidateId ? { candidateId } : {}),
       skills: cv.skills ?? [],
       certifications: cv.certifications ?? [],
+      languages: cv.languages ?? [],
+      ...(cv.title ? { title: cv.title } : {}),
+      ...(cv.summary ? { summary: cv.summary.slice(0, 2000) } : {}),
       experienceYears: typeof cv.experienceYears === 'number' ? cv.experienceYears : null,
       ...(cv.rawText ? { rawText: cv.rawText.slice(0, 50000) } : {}),
     }).catch(() => null);
@@ -1390,10 +1393,19 @@ function ImportRow({
                   <span>Role Fit Evaluation</span>
                 </span>
                 <div className="rf2-jimp__card-badges">
+                  {roleFit.aiGapAnalysis ? (
+                    <StatusChip
+                      tone={roleFit.aiGapAnalysis.engine === 'nvidia' ? 'info' : 'neutral'}
+                      label={roleFit.aiGapAnalysis.engine === 'nvidia' ? 'NVIDIA AI Gap' : 'Gap Check'}
+                    />
+                  ) : null}
                   {row.cv.clinicalDomain ? <StatusChip tone="neutral" label={row.cv.clinicalDomain} /> : null}
                   <StatusChip tone={fitBandTone(roleFit.fitBand)} label={roleFit.fitBand} />
                 </div>
               </div>
+              {roleFit.aiGapAnalysis?.summary ? (
+                <p className="rf2-intake__rec-reason">{roleFit.aiGapAnalysis.summary}</p>
+              ) : null}
               {roleFit.requirementsStatus === 'requirements_needed' ? (
                 <p className="rf2-jtable__sub">Requirements needed on this vacancy before scoring role fit.</p>
               ) : (

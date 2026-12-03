@@ -1461,23 +1461,28 @@ export function TalentPoolPage() {
                       Matched skills <span>({matchedSkills.length}{'/'}{totalSkillsCount})</span>
                     </span>
                     <div className="rf2-ms__skill-chips">
-                      {skillChips.map((chip) => {
+                      {skillChips.slice(0, 6).map((chip) => {
                         const evidence = chip.snippets[0];
                         return (
                           <span
                             key={chip.skill}
                             className="rf2-ms__skill-chip"
                             data-kind="matched"
-                            title={evidence ? `Evidence: ${evidence}` : undefined}
+                            title={evidence ? `${chip.skill} — Evidence: ${evidence}` : chip.skill}
                           >
                             <Check aria-hidden="true" />
-                            <span>{chip.skill}</span>
+                            <span>{chip.skill.length > 42 ? `${chip.skill.slice(0, 39)}…` : chip.skill}</span>
                             {evidence ? (
                               <span className="rf2-ms__evidence-tip" role="tooltip">{evidence}</span>
                             ) : null}
                           </span>
                         );
                       })}
+                      {skillChips.length > 6 ? (
+                        <span className="rf2-ms__skill-chip" data-kind="matched">
+                          <span>+{skillChips.length - 6} more</span>
+                        </span>
+                      ) : null}
                     </div>
                     {profileOnlySkills.length > 0 ? (
                       <p className="rf2-ms__skill-group-label">Needs evidence: {profileOnlySkills.join(', ')}</p>
@@ -1488,11 +1493,16 @@ export function TalentPoolPage() {
                           Missing skills <span>({missingSkills.length})</span>
                         </span>
                         <div className="rf2-ms__skill-chips">
-                          {missingSkills.slice(0, 4).map((skill) => (
-                            <span key={skill} className="rf2-ms__skill-chip" data-kind="missing">
-                              <span>{skill}</span>
+                          {missingSkills.slice(0, 3).map((skill) => (
+                            <span key={skill} className="rf2-ms__skill-chip" data-kind="missing" title={skill}>
+                              <span>{skill.length > 42 ? `${skill.slice(0, 39)}…` : skill}</span>
                             </span>
                           ))}
+                          {missingSkills.length > 3 ? (
+                            <span className="rf2-ms__skill-chip" data-kind="missing">
+                              <span>+{missingSkills.length - 3} more</span>
+                            </span>
+                          ) : null}
                         </div>
                       </>
                     ) : null}

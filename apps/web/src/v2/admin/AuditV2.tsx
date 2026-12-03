@@ -4,6 +4,7 @@ import { ButtonV2, DrawerV2, EmptyStateV2, SelectV2, SkeletonV2, StatusChip, ini
 import { auditArea, downloadCsv, fetchAudit, humanize, namedAuditText, toCsv, type AuditEntry, type AuditPage, type AuditQuery } from './opsApi';
 import { fetchUsers } from './usersApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
+import { loadCachedView, prefetchCachedView } from '../api/viewCache';
 import '../pages/jobs.css';
 import '../pages/team.css';
 import './admin.css';
@@ -61,8 +62,18 @@ export function AuditV2({ now = () => Date.now() }: { now?: () => number } = {})
   const from = days ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(now() - days * 86400000)) : undefined;
   useEffect(() => {
     let live = true; setData(null); setError(null);
-    fetchAudit({ page, from, actor: who === 'all' ? undefined : who })
-      .then((d) => { if (!live) return; setData(d); setActorNames((m) => { const n = new Map(m); for (const r of d.rows) if (r.actorUserId) n.set(r.actorUserId, r.actorDisplayName ?? 'Unknown user'); return n; }); })
+    const actor = who === 'all' ? undefined : who;
+    const key = `admin:audit:${page}:${from ?? 'all'}:${who}`;
+    loadCachedView(key, () => fetchAudit({ page, from, actor }), { force: attempt > 0 })
+      .then((d) => {
+        if (!live) return;
+        setData(d);
+        setActorNames((m) => { const n = new Map(m); for (const r of d.rows) if (r.actorUserId) n.set(r.actorUserId, r.actorDisplayName ?? 'Unknown user'); return n; });
+        const totalPages = Math.max(1, Math.ceil(d.total / d.pageSize));
+        if (page < totalPages) {
+          void prefetchCachedView(`admin:audit:${page + 1}:${from ?? 'all'}:${who}`, () => fetchAudit({ page: page + 1, from, actor }));
+        }
+      })
       .catch((e: { message?: string }) => live && setError(e?.message || 'Something went wrong.'));
     return () => { live = false; };
   }, [attempt, page, from, who]);

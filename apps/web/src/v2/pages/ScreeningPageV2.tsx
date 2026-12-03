@@ -30,65 +30,21 @@ import {
   type ScreeningContext,
 } from '../api/applicationFile';
 import { SYSTEM_REJECTION_REASONS } from '../api/gates';
+import {
+  CURRENCIES,
+  FIT_BADGE,
+  PERIODS,
+  SCREEN_METHODS,
+  SCREEN_NEXT_STEPS,
+  SCREEN_OUTCOMES,
+  computeSalaryFit,
+  formatRange,
+  todayInputDate,
+} from './screeningShared';
 import '../../components/v2/v2-primitives.css';
 import './application-file.css';
 
-const SCREEN_METHODS = ['Phone', 'Video', 'In person', 'WhatsApp', 'Email'] as const;
-const SCREEN_OUTCOMES = ['Passed', 'On Hold', 'Failed'] as const;
-const SCREEN_NEXT_STEPS = ['Move to interview', 'Keep in screening', 'Request information', 'Do not proceed'] as const;
-const CURRENCIES = ['EGP', 'SAR', 'AED', 'USD'] as const;
-const PERIODS = ['Monthly', 'Annual'] as const;
-
-function todayInputDate(): string {
-  try {
-    return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
-
-type SalaryFitStatus = 'below' | 'within' | 'above' | 'not_comparable' | 'range_missing' | 'not_recorded';
-
-export function computeSalaryFit(
-  expectedRaw: string,
-  expectedCurrency: string,
-  expectedPeriod: string,
-  range: ScreeningContext['vacancySalaryRange'] | null | undefined,
-): SalaryFitStatus {
-  const trimmed = expectedRaw.trim();
-  if (!trimmed) return 'not_recorded';
-  const expected = Number(trimmed);
-  if (!Number.isFinite(expected) || expected < 0) return 'not_recorded';
-  if (!range || (range.min == null && range.max == null)) return 'range_missing';
-  const rCurrency = (range.currency ?? '').trim().toUpperCase();
-  const eCurrency = expectedCurrency.trim().toUpperCase();
-  const rPeriod = (range.period ?? '').trim().toLowerCase();
-  const ePeriod = expectedPeriod.trim().toLowerCase();
-  if (!rCurrency || !eCurrency || !rPeriod || !ePeriod || rCurrency !== eCurrency || rPeriod !== ePeriod) {
-    return 'not_comparable';
-  }
-  if (range.min != null && expected < range.min) return 'below';
-  if (range.max != null && expected > range.max) return 'above';
-  return 'within';
-}
-
-const FIT_BADGE: Record<SalaryFitStatus, { tone: 'success' | 'warning' | 'neutral' | 'info'; label: string }> = {
-  within: { tone: 'success', label: 'Within Range' },
-  below: { tone: 'info', label: 'Below Range' },
-  above: { tone: 'warning', label: 'Overscale' },
-  not_comparable: { tone: 'warning', label: 'Incomparable salary data — currency or period differs / incomplete' },
-  range_missing: { tone: 'neutral', label: 'Salary range unavailable or restricted' },
-  not_recorded: { tone: 'neutral', label: 'Expected salary not recorded' },
-};
-
-function formatRange(range: ScreeningContext['vacancySalaryRange'] | null | undefined): string {
-  if (!range || (range.min == null && range.max == null)) return 'Unavailable (not set or restricted)';
-  const minText = range.min != null ? range.min.toLocaleString('en-US') : '—';
-  const maxText = range.max != null ? range.max.toLocaleString('en-US') : '—';
-  const cur = range.currency ? ` ${range.currency}` : '';
-  const period = range.period ? ` / ${range.period}` : '';
-  return `${minText} – ${maxText}${cur}${period}`;
-}
+export { computeSalaryFit };
 
 export function ScreeningPageV2() {
   const { id = '' } = useParams();
@@ -390,7 +346,7 @@ export function ScreeningPageV2() {
     <div className="rf2-file">
       <section className="rf2-file__head rf2-file__header" aria-labelledby="screening-page-title">
         <div className="rf2-file__navline">
-          <button type="button" className="rf2-file__back rf2-link-btn" onClick={handleBack}>
+          <button type="button" className="rf2-screen__back" onClick={handleBack}>
             <ArrowLeft aria-hidden="true" /> Back to application file
           </button>
         </div>
@@ -410,7 +366,7 @@ export function ScreeningPageV2() {
         </div>
       </section>
 
-      <form className="rf2-file__stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
+      <form className="rf2-screen__layout" onSubmit={(e) => void handleSubmit(e)} noValidate>
         <section className="rf2-card" aria-labelledby="screen-details-h">
           <h2 id="screen-details-h" className="rf2-card__title">Screening evidence</h2>
           <StageFormSection title="Call & evidence" icon={ClipboardCheck}>
@@ -456,6 +412,7 @@ export function ScreeningPageV2() {
                 min={0}
                 max={3650}
                 inputMode="numeric"
+                placeholder="e.g. 30"
                 value={notice}
                 onChange={(e) => { setNotice(e.target.value); setDirty(true); }}
               />
@@ -463,149 +420,156 @@ export function ScreeningPageV2() {
             <TextareaV2
               label="Screen note"
               required
-              rows={5}
+              rows={6}
               value={notes}
               onChange={(e) => { setNotes(e.target.value); setDirty(true); }}
               error={errs.notes}
+              placeholder="Document candidate readiness, key skills verified, availability, and takeaways…"
               hint="Summarize qualifications, availability, and screening evidence."
             />
           </StageFormSection>
         </section>
 
-        <section className="rf2-card" aria-labelledby="salary-fit-h">
-          <h2 id="salary-fit-h" className="rf2-card__title">Salary fit</h2>
-          <StageFormSection title="Vacancy salary range vs candidate expectation" icon={DollarSign} tone="success">
-            <dl className="rf2-terms">
-              <dt>Approved vacancy salary range</dt>
-              <dd data-testid="vacancy-salary-range">{formatRange(context.vacancySalaryRange)}</dd>
-              <dt>Comparison</dt>
-              <dd data-testid="salary-fit-status">
-                <StatusChip tone={fitBadge.tone} label={fitBadge.label} />
-              </dd>
-            </dl>
-            <div className="rf2-drawer-form__row">
-              {canViewCurrentSalary ? (
+        <div className="rf2-screen__side">
+          <section className="rf2-card" aria-labelledby="salary-fit-h">
+            <h2 id="salary-fit-h" className="rf2-card__title">Salary fit</h2>
+            <StageFormSection title="Vacancy salary range vs candidate expectation" icon={DollarSign} tone="success">
+              <div className="rf2-screen__salary-band">
+                <dl className="rf2-screen__salary-meta">
+                  <dt>Approved vacancy salary range</dt>
+                  <dd data-testid="vacancy-salary-range">{formatRange(context.vacancySalaryRange)}</dd>
+                </dl>
+                <div data-testid="salary-fit-status">
+                  <StatusChip tone={fitBadge.tone} label={fitBadge.label} />
+                </div>
+              </div>
+              <div className="rf2-screen__salary-grid">
+                {canViewCurrentSalary ? (
+                  <InputV2
+                    label="Current salary"
+                    type="number"
+                    min={0}
+                    step="any"
+                    placeholder="Optional"
+                    value={currentSalary}
+                    onChange={(e) => { setCurrentSalary(e.target.value); setDirty(true); }}
+                    error={errs.currentSalary}
+                    hint="Authorized reviewers only."
+                  />
+                ) : null}
                 <InputV2
-                  label="Current salary"
+                  label="Expected salary"
                   type="number"
                   min={0}
                   step="any"
-                  placeholder="Optional"
-                  value={currentSalary}
-                  onChange={(e) => { setCurrentSalary(e.target.value); setDirty(true); }}
-                  error={errs.currentSalary}
-                  hint="Visible only to authorized reviewers."
+                  required={willMoveToInterview}
+                  placeholder="e.g. 12000"
+                  value={expectedSalary}
+                  onChange={(e) => { setExpectedSalary(e.target.value); setDirty(true); }}
+                  error={errs.expectedSalary}
+                  hint="Required before moving to Interview."
                 />
-              ) : null}
-              <InputV2
-                label="Expected salary"
-                type="number"
-                min={0}
-                step="any"
-                required={willMoveToInterview}
-                placeholder="e.g. 12000"
-                value={expectedSalary}
-                onChange={(e) => { setExpectedSalary(e.target.value); setDirty(true); }}
-                error={errs.expectedSalary}
-                hint="Required before moving to Interview. Out-of-range expectations stay independent of screening outcome."
-              />
-              <SelectV2
-                label="Currency"
-                value={salaryCurrency}
-                onChange={(e) => { setSalaryCurrency(e.target.value); setDirty(true); }}
-                error={errs.salaryCurrency}
-              >
-                <option value="">Select currency…</option>
-                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </SelectV2>
-              <SelectV2
-                label="Salary period"
-                value={salaryPeriod}
-                onChange={(e) => { setSalaryPeriod(e.target.value as 'Monthly' | 'Annual' | ''); setDirty(true); }}
-                error={errs.salaryPeriod}
-              >
-                <option value="">Select period…</option>
-                {PERIODS.map((p) => <option key={p} value={p}>{p}</option>)}
-              </SelectV2>
-            </div>
-          </StageFormSection>
-        </section>
-
-        <section className="rf2-card" aria-labelledby="next-step-h">
-          <h2 id="next-step-h" className="rf2-card__title">Next step</h2>
-          <StageFormSection title="Decision" icon={MessageSquare}>
-            <SelectV2
-              label="Next step"
-              required
-              value={nextStep}
-              onChange={(e) => { setNextStep(e.target.value); setDirty(true); }}
-              error={errs.nextStep}
-            >
-              {screenNextSteps.map((item) => <option key={item} value={item}>{item}</option>)}
-            </SelectV2>
-            {willRequestInfo ? (
-              <div className="rf2-drawer-form__row">
-                <TextareaV2
-                  label="Information requested"
-                  required
-                  rows={2}
-                  value={infoNote}
-                  onChange={(e) => { setInfoNote(e.target.value); setDirty(true); }}
-                  error={errs.infoNote}
-                  placeholder="Clarify missing certificate, notice period, or portfolio link."
-                />
-                <InputV2
-                  label="Follow-up target date"
-                  type="date"
-                  value={followUpDate}
-                  onChange={(e) => { setFollowUpDate(e.target.value); setDirty(true); }}
-                />
-              </div>
-            ) : null}
-            {willReject ? (
-              <>
                 <SelectV2
-                  label="Rejection reason"
-                  required
-                  placeholder="Choose a reason"
-                  value={rejectReason}
-                  onChange={(e) => { setRejectReason(e.target.value); setDirty(true); }}
-                  error={errs.rejectReason}
+                  label="Currency"
+                  value={salaryCurrency}
+                  onChange={(e) => { setSalaryCurrency(e.target.value); setDirty(true); }}
+                  error={errs.salaryCurrency}
                 >
-                  {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                  <option value="">Select currency…</option>
+                  {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </SelectV2>
-                {otherReject ? (
+                <SelectV2
+                  label="Salary period"
+                  value={salaryPeriod}
+                  onChange={(e) => { setSalaryPeriod(e.target.value as 'Monthly' | 'Annual' | ''); setDirty(true); }}
+                  error={errs.salaryPeriod}
+                >
+                  <option value="">Select period…</option>
+                  {PERIODS.map((p) => <option key={p} value={p}>{p}</option>)}
+                </SelectV2>
+              </div>
+              <p className="rf2-screen__policy-note">
+                Out-of-range salary expectations remain informational and do not override your screening outcome.
+              </p>
+            </StageFormSection>
+          </section>
+
+          <section className="rf2-card" aria-labelledby="next-step-h">
+            <h2 id="next-step-h" className="rf2-card__title">Decision &amp; next step</h2>
+            <StageFormSection title="Workflow outcome" icon={MessageSquare}>
+              <SelectV2
+                label="Next step"
+                required
+                value={nextStep}
+                onChange={(e) => { setNextStep(e.target.value); setDirty(true); }}
+                error={errs.nextStep}
+              >
+                {screenNextSteps.map((item) => <option key={item} value={item}>{item}</option>)}
+              </SelectV2>
+              {willRequestInfo ? (
+                <div className="rf2-drawer-form__row">
                   <TextareaV2
-                    label="Rejection note"
+                    label="Information requested"
                     required
                     rows={2}
-                    value={rejectNote}
-                    onChange={(e) => { setRejectNote(e.target.value); setDirty(true); }}
-                    error={errs.rejectNote}
-                    hint='Required for "Other". Saved as "Other: <note>".'
+                    value={infoNote}
+                    onChange={(e) => { setInfoNote(e.target.value); setDirty(true); }}
+                    error={errs.infoNote}
+                    placeholder="Clarify missing certificate, notice period, or portfolio link."
                   />
-                ) : null}
-              </>
-            ) : null}
-          </StageFormSection>
+                  <InputV2
+                    label="Follow-up target date"
+                    type="date"
+                    value={followUpDate}
+                    onChange={(e) => { setFollowUpDate(e.target.value); setDirty(true); }}
+                  />
+                </div>
+              ) : null}
+              {willReject ? (
+                <>
+                  <SelectV2
+                    label="Rejection reason"
+                    required
+                    placeholder="Choose a reason"
+                    value={rejectReason}
+                    onChange={(e) => { setRejectReason(e.target.value); setDirty(true); }}
+                    error={errs.rejectReason}
+                  >
+                    {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </SelectV2>
+                  {otherReject ? (
+                    <TextareaV2
+                      label="Rejection note"
+                      required
+                      rows={2}
+                      value={rejectNote}
+                      onChange={(e) => { setRejectNote(e.target.value); setDirty(true); }}
+                      error={errs.rejectNote}
+                      hint='Required for "Other". Saved as "Other: <note>".'
+                    />
+                  ) : null}
+                </>
+              ) : null}
+            </StageFormSection>
 
-          {draftNotice ? <p className="rf2-inline-note" role="status">{draftNotice}</p> : null}
-          {formError ? <p className="rf2-drawer-form__error" role="alert">{formError}</p> : null}
+            {draftNotice ? <p className="rf2-inline-note" role="status">{draftNotice}</p> : null}
+            {formError ? <p className="rf2-drawer-form__error" role="alert">{formError}</p> : null}
 
-          <div className="rf2-drawer-form__actions">
-            <ButtonV2 type="submit" kind={willReject ? 'danger' : 'primary'} loading={busy} disabled={draftBusy}>
-              {nextQueuedId
-                ? (willReject ? 'Save, reject & next' : willMoveToInterview ? 'Save, move & next candidate' : willRequestInfo ? 'Save, request info & next' : 'Save & next candidate')
-                : (willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to Interview' : willRequestInfo ? 'Save and request information' : 'Save screening')}
-            </ButtonV2>
-            <ButtonV2 type="button" kind="secondary" loading={draftBusy} disabled={busy} onClick={() => void handleSaveDraft()}>
-              Save draft
-            </ButtonV2>
-            <ButtonV2 type="button" kind="tertiary" onClick={handleBack}>
-              Cancel
-            </ButtonV2>
-          </div>
-        </section>
+            <div className="rf2-drawer-form__actions">
+              <ButtonV2 type="submit" kind={willReject ? 'danger' : 'primary'} loading={busy} disabled={draftBusy}>
+                {nextQueuedId
+                  ? (willReject ? 'Save, reject & next' : willMoveToInterview ? 'Save, move & next candidate' : willRequestInfo ? 'Save, request info & next' : 'Save & next candidate')
+                  : (willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to Interview' : willRequestInfo ? 'Save and request information' : 'Save screening')}
+              </ButtonV2>
+              <ButtonV2 type="button" kind="secondary" loading={draftBusy} disabled={busy} onClick={() => void handleSaveDraft()}>
+                Save draft
+              </ButtonV2>
+              <ButtonV2 type="button" kind="tertiary" onClick={handleBack}>
+                Cancel
+              </ButtonV2>
+            </div>
+          </section>
+        </div>
       </form>
 
       <DiscardChangesDialog

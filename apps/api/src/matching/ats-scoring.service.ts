@@ -2,7 +2,9 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type {
   AtsEvaluationResult,
   AtsMatchBreakdown,
@@ -14,11 +16,54 @@ import type {
 } from '@recruitflow/contracts';
 import { PrismaService } from '../database/prisma.service';
 import { AccessControlService } from '../access-control/access-control.service';
-import { eligibleCvText, evidenceSkillKey, findSkillEvidenceSnippet, recordedEducation, uniqueEvidenceSkills } from './skill-evidence';
+import {
+  eligibleCvText,
+  evidenceSkillKey,
+  findDescriptiveSkillMatch,
+  findSkillEvidenceSnippet,
+  recordedEducation,
+  uniqueEvidenceSkills,
+} from './skill-evidence';
+import { evaluateBatchSemanticRequirementsWithNvidia, isNvidiaMatchingEnabled } from './nvidia-matching.helper';
 import { isSkillLinkActive } from './skill-links';
 
 const ATS_VERSION = 'v2-ats-1.2';
 const DEFAULT_WEIGHTS = { skills: 50, experience: 30, education: 10, languages: 10 };
+
+function collectCandidateEvidenceTexts(candidate: {
+  currentTitle?: string | null;
+  summary?: string | null;
+  metadata?: unknown;
+  documents: Array<{ extractionText: string | null }>;
+}): string[] {
+  const texts: string[] = [];
+  for (const doc of candidate.documents) {
+    if (doc.extractionText?.trim()) texts.push(doc.extractionText.trim());
+  }
+  const meta = candidate.metadata && typeof candidate.metadata === 'object' && !Array.isArray(candidate.metadata)
+    ? (candidate.metadata as Record<string, unknown>)
+    : null;
+  if (meta) {
+    if (typeof meta.rawText === 'string' && meta.rawText.trim()) {
+      texts.push(meta.rawText.trim());
+    }
+    if (Array.isArray(meta.workHistory)) {
+      const work = meta.workHistory
+        .map((w) => {
+          if (!w || typeof w !== 'object') return '';
+          const rec = w as Record<string, unknown>;
+          const highlights = Array.isArray(rec.highlights) ? rec.highlights.filter((x) => typeof x === 'string').join('. ') : '';
+          return [rec.jobTitle, rec.organization, rec.summary, highlights].filter((x) => typeof x === 'string' && x.trim()).join(' — ');
+        })
+        .filter(Boolean)
+        .join('\n');
+      if (work) texts.push(work);
+    }
+  }
+  if (candidate.summary?.trim()) texts.push(candidate.summary.trim());
+  if (candidate.currentTitle?.trim()) texts.push(candidate.currentTitle.trim());
+  return texts;
+}
 
 function jobSkills(legacySkills: string[], criteria?: JdCriteriaDefinition | null) {
   const required = uniqueEvidenceSkills(criteria?.mustHaveSkills?.length
@@ -31,25 +76,43 @@ function jobSkills(legacySkills: string[], criteria?: JdCriteriaDefinition | nul
 
 function buildSkillMatcher(candidate: {
   skills?: string[];
+  currentTitle?: string | null;
+  summary?: string | null;
+  metadata?: unknown;
   skillLinks: Array<{ skill: { name: string }; evidence: Array<{ sourceType: string; snippet?: string | null }> }>;
   documents: Array<{ extractionText: string | null }>;
 }) {
-  const linkedEvidence = new Map<string, { sourceType: string; snippet?: string | null }>();
+  const linkedEvidence = new Map<string, { sourceType: string; snippet?: string | null; name: string }>();
   for (const link of candidate.skillLinks) {
     if (!link.evidence.length || !isSkillLinkActive(candidate.skills, link.skill.name, link.evidence)) continue;
     const key = evidenceSkillKey(link.skill.name);
     const evidence = link.evidence.find((entry) => entry.snippet?.trim()) ?? link.evidence[0]!;
-    if (!linkedEvidence.has(key) || evidence.snippet?.trim()) linkedEvidence.set(key, evidence);
+    if (!linkedEvidence.has(key) || evidence.snippet?.trim()) {
+      linkedEvidence.set(key, { ...evidence, name: link.skill.name });
+    }
   }
-  return (skill: string): { sourceType: string; snippet: string | null; fromLink: boolean } | null => {
+  const texts = collectCandidateEvidenceTexts(candidate);
+  const verifiedSkillNames = [...linkedEvidence.values()].map((item) => item.name);
+
+  const matchSkill = (skill: string): { sourceType: string; snippet: string | null; fromLink: boolean } | null => {
     const stored = linkedEvidence.get(evidenceSkillKey(skill));
     if (stored) return { sourceType: stored.sourceType, snippet: stored.snippet ?? null, fromLink: true };
-    for (const document of candidate.documents) {
-      const snippet = findSkillEvidenceSnippet(document.extractionText, skill);
+    for (const text of texts) {
+      const snippet = findSkillEvidenceSnippet(text, skill);
       if (snippet) return { sourceType: 'CV_TEXT', snippet, fromLink: false };
+    }
+    const descriptive = findDescriptiveSkillMatch(skill, texts, verifiedSkillNames);
+    if (descriptive) {
+      return {
+        sourceType: 'CV_TEXT',
+        snippet: descriptive.snippet ?? `Matched requirement term "${descriptive.matchedTerm}" from verified evidence.`,
+        fromLink: false,
+      };
     }
     return null;
   };
+
+  return { matchSkill, texts };
 }
 
 function scoreCriteria(requiredCount: number, requiredMatched: number, preferredCount: number, preferredMatched: number,
@@ -71,7 +134,64 @@ export class AtsScoringService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AccessControlService) private readonly access: AccessControlService,
+    @Optional() @Inject(ConfigService) private readonly configService?: ConfigService,
   ) {}
+
+  private async resolveNvidiaSemanticEvidence(
+    missingRequirements: string[],
+    candidate: {
+      id: string;
+      candidateCode?: string;
+      currentTitle?: string | null;
+      summary?: string | null;
+      skills?: string[];
+    },
+    texts: string[],
+  ): Promise<Map<string, string>> {
+    const hits = new Map<string, string>();
+    const uniqueMissing = uniqueEvidenceSkills(missingRequirements);
+    const hasDocumentEvidenceText = texts.length > 0;
+    if (!uniqueMissing.length || !hasDocumentEvidenceText || !this.configService || !isNvidiaMatchingEnabled(this.configService)) {
+      return hits;
+    }
+    try {
+      const cvExcerpt = texts.join('\n').trim();
+      const semantic = await evaluateBatchSemanticRequirementsWithNvidia(
+        this.configService,
+        uniqueMissing,
+        [
+          {
+            candidateCode: candidate.candidateCode ?? candidate.id,
+            currentTitle: candidate.currentTitle ?? null,
+            skills: Array.isArray(candidate.skills) ? candidate.skills : [],
+            cvExcerpt: cvExcerpt ? cvExcerpt.slice(0, 6000) : null,
+          },
+        ],
+      );
+      for (const item of semantic) {
+        const key = evidenceSkillKey(item.requirement);
+        if (!key || hits.has(key)) continue;
+        let snippet: string | null = null;
+        for (const term of item.matchedTerms) {
+          for (const text of texts) {
+            snippet = findSkillEvidenceSnippet(text, term);
+            if (snippet) break;
+          }
+          if (snippet) break;
+        }
+        hits.set(
+          key,
+          snippet
+            ?? (item.matchedTerms.length > 0
+              ? `${item.rationale} (Matched in CV: ${item.matchedTerms.join(', ')})`
+              : item.rationale),
+        );
+      }
+    } catch {
+      // Graceful fallback to deterministic evidence matching
+    }
+    return hits;
+  }
 
   /**
    * Anti-bias and pay-safety sanitizer.
@@ -162,7 +282,7 @@ export class AtsScoringService {
       };
 
     const candidateExpYears = candidate.experienceYears ?? null;
-    const matchSkill = buildSkillMatcher(candidate);
+    const { matchSkill, texts } = buildSkillMatcher(candidate);
     const { required, preferred } = jobSkills(vacancy.requiredSkills, criteria);
     const profileSkills = new Set((candidate.skills ?? []).map(evidenceSkillKey));
 
@@ -189,11 +309,21 @@ export class AtsScoringService {
     }
     const knockoutsPassed = knockoutFailures.length === 0;
 
-    const skillBreakdown: AtsSkillMatchItem[] = [
+    const allSkills = [
       ...required.map((name) => ({ name, isMustHave: true })),
       ...preferred.map((name) => ({ name, isMustHave: false })),
-    ].map(({ name, isMustHave }) => {
-      const evidence = matchSkill(name);
+    ];
+    const initialMatches = allSkills.map(({ name, isMustHave }) => ({
+      name,
+      isMustHave,
+      evidence: matchSkill(name),
+    }));
+    const missingForAi = initialMatches.filter((m) => !m.evidence).map((m) => m.name);
+    const aiHits = await this.resolveNvidiaSemanticEvidence(missingForAi, candidate, texts);
+
+    const skillBreakdown: AtsSkillMatchItem[] = initialMatches.map(({ name, isMustHave, evidence: localEvidence }) => {
+      const aiSnippet = !localEvidence ? aiHits.get(evidenceSkillKey(name)) : undefined;
+      const evidence = localEvidence ?? (aiSnippet ? { sourceType: 'CV_TEXT', snippet: aiSnippet, fromLink: false } : null);
       const profileOnly = !evidence && profileSkills.has(evidenceSkillKey(name));
       if (isMustHave && profileOnly) manualReviewRequired.add(`${name} is listed on the profile and needs supporting evidence.`);
       return {
@@ -334,21 +464,41 @@ export class AtsScoringService {
     });
 
     const candidateExp = candidate.experienceYears ?? null;
-    const matchSkill = buildSkillMatcher(candidate);
+    const { matchSkill, texts } = buildSkillMatcher(candidate);
+
+    const evaluatedVacancies = openVacancies
+      .map((vac) => {
+        const criteria = (vac.jdCriteria as unknown as JdCriteriaDefinition) || null;
+        const { required, preferred } = jobSkills(vac.requiredSkills ?? [], criteria);
+        if (!required.length && !preferred.length) return null;
+        const localMap = new Map<string, { sourceType: string; snippet: string | null; fromLink: boolean } | null>();
+        const missingLocal: string[] = [];
+        for (const skill of [...required, ...preferred]) {
+          const hit = matchSkill(skill);
+          localMap.set(skill, hit);
+          if (!hit) missingLocal.push(skill);
+        }
+        return { vac, criteria, required, preferred, localMap, missingLocal };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+    const allMissingAcrossVacancies = uniqueEvidenceSkills(
+      evaluatedVacancies.flatMap((entry) => entry.missingLocal),
+    ).slice(0, 30);
+    const aiHits = await this.resolveNvidiaSemanticEvidence(allMissingAcrossVacancies, candidate, texts);
 
     const recommendations: CandidateJobRecommendation[] = [];
 
-    for (const vac of openVacancies) {
-      const criteria = (vac.jdCriteria as unknown as JdCriteriaDefinition) || null;
-      const { required, preferred } = jobSkills(vac.requiredSkills ?? [], criteria);
-      if (!required.length && !preferred.length) continue;
+    for (const { vac, criteria, required, preferred, localMap } of evaluatedVacancies) {
       const matchedKeywords: string[] = [];
       const missingKeywords: string[] = [];
       const keywordEvidence: CandidateJobKeywordEvidence[] = [];
       let matchedCount = 0;
       let preferredMatched = 0;
       for (const skill of [...required, ...preferred]) {
-        const evidence = matchSkill(skill);
+        const localEvidence = localMap.get(skill) ?? null;
+        const aiSnippet = !localEvidence ? aiHits.get(evidenceSkillKey(skill)) : undefined;
+        const evidence = localEvidence ?? (aiSnippet ? { sourceType: 'CV_TEXT', snippet: aiSnippet, fromLink: false } : null);
         const isRequired = required.includes(skill);
         if (!evidence) {
           if (isRequired) missingKeywords.push(skill);

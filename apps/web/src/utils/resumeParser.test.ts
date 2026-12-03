@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractResumeSkills, normalizeResumeSkills } from '@recruitflow/validation';
+import { extractResumeSkills, formatLanguageRating, normalizeResumeSkills, parseLanguageRating } from '@recruitflow/validation';
 import { extractCandidateFromText } from './resumeParser';
 
 describe('extractCandidateFromText', () => {
@@ -306,5 +306,22 @@ describe('CV skill extraction', () => {
     expect(skills).toEqual(expect.arrayContaining(['Git', 'Azure DevOps', 'Audit Logging', 'UAT', 'Change Control', 'VMware']));
     expect(skills).not.toContain('Change');
     expect(skills).not.toContain('Control');
+  });
+
+  it('parses and formats language proficiency ratings within 50 characters and stops summary before TECHNICAL SKILLS', () => {
+    expect(parseLanguageRating('English')).toEqual({ name: 'English', rating: null });
+    expect(parseLanguageRating('Arabic (Native)')).toEqual({ name: 'Arabic', rating: 5 });
+    expect(parseLanguageRating('English (4/5 · Fluent)')).toEqual({ name: 'English', rating: 4 });
+    expect(formatLanguageRating('English', 4)).toBe('English (4/5 · Fluent)');
+    expect(formatLanguageRating('Arabic', null)).toBe('Arabic');
+
+    const extracted = extractCandidateFromText([
+      'Omar Hassan',
+      'PROFESSIONAL SUMMARY',
+      'Software developer with five years of experience.',
+      'TECHNICAL SKILLS',
+      'C#, SQL Server',
+    ].join('\n'), 'omar.pdf');
+    expect(extracted.summary).toBe('Software developer with five years of experience.');
   });
 });

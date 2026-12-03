@@ -764,7 +764,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
           </div>
           <div className="rf2-file__identity-meta">
             <span className="rf2-file__code-pill">{app.applicationCode}</span>
-            {!manager && (app.candidate?.phone || (messages.status === 'ready' && messages.data.whatsappReady)) ? <a href="#msgs-h" className="rf2-file__wa-pill">WhatsApp candidate</a> : null}
+            {!manager && ((app.candidate?.phone && !/^\*+$/.test(app.candidate.phone.trim())) || (messages.status === 'ready' && messages.data.whatsappReady)) ? <a href="#msgs-h" className="rf2-file__wa-pill">WhatsApp candidate</a> : null}
           </div>
         </div>
         <div className="rf2-file__stage">
@@ -979,12 +979,13 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                 read={messages}
                 onReload={() => setMessageAttempt((n) => n + 1)}
                 whatsappContext={{
+                  candidateId: app.candidateId,
                   phone: app.candidate?.phone ?? '',
                   candidateName: name,
                   positionTitle: app.positionTitle ?? '',
                   organizationName: 'Saudi German Health',
                   stageName: app.stage,
-                  interviewType: interviewForMessage?.interviewType ?? 'Any',
+                  interviewType: interviewForMessage?.interviewType ?? '',
                   interviewDate: nextAppointment ? fmt(nextAppointment.scheduledStart) : latestInterview ? fmt(latestInterview.scheduledStart) : '',
                   interviewerName: interviewForMessage?.interviewerName ?? '',
                   roomLink: interviewForMessage?.locationUrl ?? '',

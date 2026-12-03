@@ -232,4 +232,46 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     const listbox = screen.getByRole('listbox', { name: 'Select candidates to compare' });
     expect(within(listbox).getByRole('option', { name: /Heba Salem/i })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('uses a compact direct fit summary by default when comparing many skills and expands full details on toggle', async () => {
+    const manySkillRows = ['SQL Server', 'REST API', 'React', 'Docker', 'HL7/FHIR'].map((name, idx) => ({
+      skill: { id: `sk-${idx}`, name },
+      cells: [
+        { candidateId: CAND_A, status: idx < 2 ? 'evidence' as const : 'missing' as const, evidence: idx < 2 ? [{ id: `ev-${idx}`, sourceType: 'CV_TEXT', sourceRef: null, snippet: `${name} snippet`, addedBy: null, addedAt: '2026-11-01T10:00:00Z' }] : [] },
+        { candidateId: CAND_B, status: 'missing' as const, evidence: [] },
+      ],
+    }));
+
+    const defaults = api.getApi.getMockImplementation()!;
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith(`/vacancies/${JOB_ID}/compare`)) {
+        return {
+          ...structuredClone(liveCompareResponse),
+          rows: manySkillRows,
+          candidates: [
+            { ...liveCompareResponse.candidates[0], certifications: [], profileSkills: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'] },
+            { ...liveCompareResponse.candidates[1], certifications: [], profileSkills: [] },
+          ],
+          infoRows: [
+            { key: 'notice-period', label: 'Notice period', cells: [{ candidateId: CAND_A, value: null, source: null }, { candidateId: CAND_B, value: null, source: null }] },
+            { key: 'fit-note', label: 'Fit note', cells: [{ candidateId: CAND_A, value: 'Strong backend', source: 'screening' }, { candidateId: CAND_B, value: null, source: null }] },
+          ],
+        };
+      }
+      return defaults(path);
+    });
+
+    renderCompare();
+
+    expect(await screen.findByRole('rowheader', { name: 'Matched skills' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Missing / gaps' })).toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: /Docker/i })).toBeNull();
+    expect(screen.queryByRole('rowheader', { name: /Location/i })).toBeNull();
+    expect(screen.queryByRole('rowheader', { name: /Notice period/i })).toBeNull();
+    expect(screen.getByText('+2 more')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Show full details \(5 skills\)/i }));
+    expect(screen.getByRole('rowheader', { name: /Docker/i })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: /Location/i })).toBeInTheDocument();
+  });
 });

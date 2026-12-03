@@ -54,7 +54,10 @@
   background: var(--rf2-card);
   box-shadow: var(--rf2-depth-nested);
 }
-[data-ui='v2'] .rf2-monthly-plan__auto { display: block; margin-top: 4px; color: var(--rf2-ink-2); font-size: var(--rf2-text-caption); }
+[data-ui='v2'] .rf2-monthly-plan__auto { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 2px 8px; border-radius: var(--rf2-radius-pill); background: var(--rf2-info-tint); border: 1px solid color-mix(in srgb, var(--rf2-action) 20%, transparent); color: var(--rf2-ink); font-size: var(--rf2-text-caption); font-weight: 500; }
+[data-ui='v2'] .rf2-monthly-plan__auto svg { width: 12px; height: 12px; flex: none; color: var(--rf2-action); }
+[data-ui='v2'] .rf2-monthly-plan__auto[data-source='legacy-weekly'] { background: var(--rf2-success-tint); border-color: color-mix(in srgb, var(--rf2-success) 24%, transparent); }
+[data-ui='v2'] .rf2-monthly-plan__auto[data-source='legacy-weekly'] svg { color: var(--rf2-success); }
 [data-ui='v2'] .rf2-tres__cell-progress { height: 6px; margin-top: 6px; border-radius: var(--rf2-radius-pill); background: var(--rf2-neutral-tint); overflow: hidden; }
 [data-ui='v2'] .rf2-tres__cell-progress > span { display: block; height: 100%; background: var(--rf2-info); border-radius: inherit; }
 [data-ui='v2'] .rf2-monthly-plan__records { display: grid; gap: 12px; background: var(--rf2-neutral-tint); padding: 16px; border-radius: var(--rf2-radius-card); min-width: 0; }

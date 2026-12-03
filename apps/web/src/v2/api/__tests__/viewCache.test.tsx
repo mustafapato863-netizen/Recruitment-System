@@ -6,6 +6,7 @@ import {
   clearViewCache,
   invalidateViewCache,
   loadCachedView,
+  prefetchCachedView,
   readViewCache,
   setViewCacheEnabled,
   setViewCacheUser,
@@ -141,5 +142,20 @@ describe('viewCache & useCachedResource', () => {
     resolveToday('Today tasks');
     await waitFor(() => expect(screen.getByTestId('value')).toHaveTextContent('Tomorrow tasks'));
     expect(readViewCache('my-work:today')?.data).toBe('Today tasks');
+  });
+
+  it('prefetchCachedView warms the next page cache silently without throwing on failure', async () => {
+    const page2Loader = vi.fn().mockResolvedValue('page-2-rows');
+    await expect(prefetchCachedView('audit:page:2', page2Loader)).resolves.toBe('page-2-rows');
+    expect(readViewCache('audit:page:2')?.data).toBe('page-2-rows');
+
+    // Second prefetch while fresh does not re-fetch
+    await expect(prefetchCachedView('audit:page:2', page2Loader)).resolves.toBe('page-2-rows');
+    expect(page2Loader).toHaveBeenCalledTimes(1);
+
+    // Failures stay silent
+    const brokenLoader = vi.fn().mockRejectedValue(new Error('Network down'));
+    await expect(prefetchCachedView('audit:page:3', brokenLoader)).resolves.toBeUndefined();
+    expect(readViewCache('audit:page:3')).toBeNull();
   });
 });

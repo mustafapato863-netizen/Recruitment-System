@@ -269,7 +269,12 @@ export function CandidateDocumentsPage() {
           {uploadError ? <p className="rf2-docs__notice" data-tone="danger" role="alert">{uploadError}</p> : null}
           <label htmlFor="rf2-document-file">Document file <span aria-hidden="true">*</span></label>
           <input id="rf2-document-file" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            aria-required="true" onChange={(event) => { setSelectedFile(event.target.files?.[0] ?? null); setUploadError(''); }} />
+            aria-required="true" onChange={(event) => {
+              const nextFile = event.target.files?.[0] ?? null;
+              event.target.value = '';
+              setSelectedFile(nextFile);
+              setUploadError('');
+            }} />
           <small>PDF, DOC or DOCX · Maximum 10 MB</small>
           {selectedFile ? <p className="rf2-docs__selected"><UploadCloud aria-hidden="true" /> {selectedFile.name} ({formatSize(selectedFile.size)})</p> : null}
           <label htmlFor="rf2-document-type">Document type</label>

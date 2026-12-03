@@ -187,10 +187,22 @@ export class DocumentsService {
       'application/msword',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     ]);
-    if (!allowedMimeTypes.has(file.mimetype)) throw fileInvalid('CV files must be PDF, DOC, or DOCX.');
-
     const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 200) || 'candidate-cv';
-    const scan = this.scanner.scan(file.buffer, safeName, file.mimetype);
+    const ext = safeName.toLowerCase().split('.').pop() ?? '';
+    const extMimeMap: Record<string, string> = {
+      pdf: 'application/pdf',
+      doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    };
+    const rawMime = (file.mimetype || '').trim().toLowerCase();
+    const resolvedMime = allowedMimeTypes.has(rawMime)
+      ? rawMime
+      : (!rawMime || rawMime === 'application/octet-stream' || rawMime === 'application/x-pdf' || rawMime === 'application/vnd.ms-word')
+        ? (extMimeMap[ext] ?? rawMime)
+        : rawMime;
+    if (!allowedMimeTypes.has(resolvedMime)) throw fileInvalid('CV files must be PDF, DOC, or DOCX.');
+
+    const scan = this.scanner.scan(file.buffer, safeName, resolvedMime);
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
     let stored: { storageKey: string; provider: string } | undefined;
     if (scan.status === 'Clean') {
@@ -204,7 +216,7 @@ export class DocumentsService {
           documentType: dto.documentType.trim() || 'CV',
           fileName: safeName,
           fileSize: file.size,
-          mimeType: file.mimetype,
+          mimeType: resolvedMime,
           storageKey: stored?.storageKey ?? `metadata-only/${organizationId}/${candidate.id}/${randomUUID()}`,
           storageProvider: stored?.provider ?? 'metadata-only',
           sha256,

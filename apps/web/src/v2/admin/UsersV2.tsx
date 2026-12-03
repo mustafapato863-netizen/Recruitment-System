@@ -20,6 +20,7 @@ import {
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { ReportingTreeV2 } from './ReportingTreeV2';
 import { useCachedResource } from '../api/useCachedResource';
+import { writeViewCache } from '../api/viewCache';
 import '../pages/jobs.css';
 import './admin.css';
 
@@ -79,6 +80,13 @@ export function UsersV2() {
   const rows = filteredRows.slice((currentPage - 1) * USER_PAGE_SIZE, currentPage * USER_PAGE_SIZE);
   const firstShown = filteredRows.length ? (currentPage - 1) * USER_PAGE_SIZE + 1 : 0;
   const lastShown = Math.min(currentPage * USER_PAGE_SIZE, filteredRows.length);
+  useEffect(() => {
+    writeViewCache(`admin:users:page:${currentPage}`, rows);
+    if (currentPage < pageCount) {
+      const nextRows = filteredRows.slice(currentPage * USER_PAGE_SIZE, (currentPage + 1) * USER_PAGE_SIZE);
+      writeViewCache(`admin:users:page:${currentPage + 1}`, nextRows);
+    }
+  }, [filteredRows, rows, currentPage, pageCount]);
   const open = users?.find((u) => u.id === params.get('user')) ?? null;
   const drawer = params.get('drawer');
   const view = params.get('view') ?? 'directory';

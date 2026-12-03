@@ -133,7 +133,14 @@ describe('CvIntakeEngineDrawer (4-Step CV Intake & Job Fit Engine)', () => {
     expect(await screen.findByRole('heading', { name: 'Duplicate Check & Open-Job Recommendations' })).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(api.postApi).toHaveBeenCalledWith('/candidates/duplicate-check', { email: 'nadia.kamel@sgh.test' });
+      expect(api.postApi).toHaveBeenCalledWith(
+        '/candidates/duplicate-check',
+        expect.objectContaining({
+          email: 'nadia.kamel@sgh.test',
+          firstName: 'Nadia',
+          lastName: 'Kamel',
+        }),
+      );
     });
     expect(await screen.findByText('Verified unique')).toBeInTheDocument();
 
@@ -254,5 +261,126 @@ describe('CvIntakeEngineDrawer (4-Step CV Intake & Job Fit Engine)', () => {
     );
     await screen.findByRole('heading', { name: 'Validate & Edit Detected Data' });
     expect(screen.getByText(/NVIDIA AI/)).toBeInTheDocument();
+  });
+
+  it('displays NVIDIA AI wise duplicate reasoning and JD skills gap analysis on Step 3', async () => {
+    const user = userEvent.setup();
+
+    api.postFormDataApi.mockImplementation(async (path: string) => {
+      if (path === '/resume/parse') {
+        return {
+          firstName: 'Omar',
+          lastName: 'Hassan',
+          email: 'omar.new@example.com',
+          title: 'Hospital Software Developer',
+          currentCompany: 'Saudi German Health',
+          experienceYears: 5,
+          skills: ['ICU', 'Critical Care', 'Angular'],
+          languages: ['Arabic (5/5 · Native)', 'English (3/5 · Intermediate)'],
+          rawText: 'Omar Hassan Hospital Software Developer ICU Angular',
+          parsingQuality: 'high',
+          parserSource: 'nvidia',
+        };
+      }
+      throw new Error(`Unexpected multipart POST ${path}`);
+    });
+
+    api.postApi.mockImplementation(async (path: string) => {
+      if (path === '/candidates/duplicate-check') {
+        return {
+          normalized: { email: 'omar.new@example.com', phone: null },
+          isDuplicate: false,
+          identityConflict: false,
+          aiInsight: {
+            engine: 'nvidia',
+            summary: 'Possible identity overlap found via transliterated name and matching employer despite new email.',
+            recommendedAction: 'review_manually',
+          },
+          matches: [
+            {
+              candidateId: 'cand-fuzzy-1',
+              candidateCode: 'CAN-777',
+              name: 'Umar Hassan',
+              status: 'Active',
+              matchedBy: [],
+              matchKind: 'ai_suspect',
+              aiAnalysis: {
+                engine: 'nvidia',
+                verdict: 'possible_duplicate',
+                confidence: 'medium',
+                signals: ['Transliterated first name', 'Same employer (Saudi German Health)'],
+                reason: 'Name spelling variant and shared employer history detected.',
+              },
+            },
+          ],
+        };
+      }
+      if (path === '/vacancies/vac-icu/evaluate-fit') {
+        return {
+          requirementsStatus: 'ready',
+          fitBand: 'Partial fit',
+          evidencedRequiredSkills: 1,
+          totalRequiredSkills: 3,
+          evidencedPreferredSkills: 0,
+          totalPreferredSkills: 0,
+          experienceYears: 5,
+          minExperienceYears: 4,
+          experienceStatus: 'evidence_found',
+          evidencedCertifications: 0,
+          totalRequiredCertifications: 0,
+          evidenceFoundCount: 1,
+          confirmationNeededCount: 0,
+          missingCount: 2,
+          criteria: [],
+          aiGapAnalysis: {
+            engine: 'nvidia',
+            overallVerdict: 'trainable_gap',
+            summary: 'Core clinical foundation covered; verify ACLS certification currency.',
+            directMatches: ['ICU'],
+            transferableMatches: [
+              {
+                jdSkill: 'Ventilator Management',
+                candidateSkill: 'Critical Care',
+                rationale: 'Critical care ward duties normally involve mechanical ventilation.',
+              },
+            ],
+            criticalGaps: [
+              {
+                skill: 'ACLS',
+                severity: 'critical',
+                reason: 'Required ACLS credential not detected in CV.',
+                interviewProbe: 'Do you hold a valid AHA ACLS card?',
+              },
+            ],
+            languageGaps: [
+              { language: 'English', status: 'below_level', note: 'English 3/5 (Intermediate) vs Fluent required.' },
+            ],
+            recommendedNextStep: 'Verify ACLS credential and mechanical ventilator hands-on hours.',
+          },
+        };
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    renderDrawer({ initialVacancyId: 'vac-icu' });
+
+    await user.upload(
+      screen.getByLabelText('Choose CV file for intake engine'),
+      new File(['%PDF-1.4 omar'], 'omar.pdf', { type: 'application/pdf' }),
+    );
+    await screen.findByRole('heading', { name: 'Validate & Edit Detected Data' });
+    await user.click(screen.getByRole('button', { name: /Validate & View Job Fit/i }));
+
+    expect(await screen.findByText('NVIDIA AI Check')).toBeInTheDocument();
+    expect(screen.getByText(/Possible identity overlap found/i)).toBeInTheDocument();
+    expect(screen.getByText('Name spelling variant and shared employer history detected.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Create separate candidate profile/i })).toBeInTheDocument();
+
+    const gapPanel = await screen.findByLabelText('Skills fit and gap vs JD');
+    expect(within(gapPanel).getByText('NVIDIA AI')).toBeInTheDocument();
+    expect(within(gapPanel).getByText('Trainable gap')).toBeInTheDocument();
+    expect(within(gapPanel).getByText('↔ Critical Care')).toBeInTheDocument();
+    expect(within(gapPanel).getByText(/Screening probe: Do you hold a valid AHA ACLS card\?/)).toBeInTheDocument();
+    expect(within(gapPanel).getByText(/English: English 3\/5/)).toBeInTheDocument();
   });
 });

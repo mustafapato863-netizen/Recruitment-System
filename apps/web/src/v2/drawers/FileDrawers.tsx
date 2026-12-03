@@ -2,7 +2,7 @@ import type React from 'react';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { CalendarClock, CircleCheck, ClipboardCheck, Clock, Copy, ExternalLink, FileSignature, Info, MessageSquare, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
+import { CalendarClock, CircleCheck, ClipboardCheck, Clock, Copy, DollarSign, ExternalLink, FileSignature, Info, MessageSquare, ShieldCheck, TriangleAlert, Users } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { ButtonV2 } from '../../components/v2/Button';
 import { DrawerV2, type DrawerV2Props } from '../../components/v2/Drawer';
@@ -13,10 +13,14 @@ import { StageFormSection } from './StageFormSection';
 import { sendScorecardReminder } from '../../api/myInterviews';
 import {
   RECOMMENDATIONS, addNote, candidateName, createHiringCase, createOfferDraft, createOfferRevision,
-  gateState, isoDate, loadScreeningDraft, logScreening, moveStage, offerTemplates, recordActualJoining, rejectionReasons, reviseScorecard, saveScreeningDraft, scheduleInterview, sendOffer, setJoiningCheck, setOfferStatus, submitHiringCase, submitOffer, submitScorecard, updateInterview,
-  type ApplicationFile, type FileStage, type InterviewItem, type OfferTemplate, type OfferTerms, type Recommendation, type ScorecardItem, type ScreeningDraftLoad, type SendChannel, type SendOfferResult,
+  fetchScreeningCatalog, gateState, isoDate, loadScreeningContext, loadScreeningDraft, logScreening, moveStage, offerTemplates, recordActualJoining, rejectionReasons, requestApplicationInformation, reviseScorecard, saveScreeningDraft, scheduleInterview, sendOffer, setJoiningCheck, setOfferStatus, submitHiringCase, submitOffer, submitScorecard, updateInterview,
+  type ApplicationFile, type FileStage, type InterviewItem, type OfferTemplate, type OfferTerms, type Recommendation, type ScorecardItem, type ScreeningContext, type ScreeningDraftLoad, type SendChannel, type SendOfferResult,
   needsReasonNote, OTHER_NOTE_MIN,
 } from '../api/applicationFile';
+import {
+  CURRENCIES, FIT_BADGE, PERIODS, SCREEN_METHODS, SCREEN_NEXT_STEPS, SCREEN_OUTCOMES,
+  computeSalaryFit, formatRange, todayInputDate,
+} from '../pages/screeningShared';
 import { bannerError, fieldError, serverFormErrors, NO_SERVER_ERRORS, type ServerFormErrors } from '../forms/serverErrors';
 import { GATE_COPY, JOINING_CHECK_TYPES, SYSTEM_REJECTION_REASONS, WITHDRAWN_BY_CANDIDATE_REASON, domainError } from '../api/gates';
 
@@ -103,18 +107,31 @@ async function advanceTo(cursorRef: { current: StageCursor }, target: FileStage)
 }
 
 /* ── E14 Screen ─────────────────────────────────────────────────────────── */
-const SCREEN_METHODS = ['Phone', 'Video', 'In person'] as const;
-const SCREEN_NEXT_STEPS = ['Move to interview', 'Keep in screening', 'Do not proceed'] as const;
-type DraftField = 'outcome' | 'notes' | 'notice' | 'method' | 'evidenceSource' | 'nextStep';
+type DraftField = 'outcome' | 'notes' | 'notice' | 'method' | 'evidenceSource' | 'nextStep' | 'screenedAt' | 'currentSalary' | 'expectedSalary' | 'salaryCurrency' | 'salaryPeriod' | 'infoNote' | 'followUpDate';
 
 export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
+  const { user } = useAuth();
+  const canViewCurrentSalary = Boolean(
+    user?.permissions?.includes('VIEW_CURRENT_SALARY') || user?.roles?.some((role) => role.code === 'ADMINISTRATOR'),
+  );
   const app = file.workspace.application;
+  const [screenMethods, setScreenMethods] = useState<string[]>([...SCREEN_METHODS]);
+  const [screenOutcomes, setScreenOutcomes] = useState<string[]>([...SCREEN_OUTCOMES]);
+  const [screenNextSteps, setScreenNextSteps] = useState<string[]>([...SCREEN_NEXT_STEPS]);
+  const [screenContext, setScreenContext] = useState<ScreeningContext | null>(null);
   const [outcome, setOutcome] = useState<'Passed' | 'Failed' | 'On Hold'>('Passed');
   const [notes, setNotes] = useState('');
   const [notice, setNotice] = useState('');
   const [method, setMethod] = useState<string>('Phone');
+  const [screenedAt, setScreenedAt] = useState<string>(() => todayInputDate());
   const [evidenceSource, setEvidenceSource] = useState('');
+  const [currentSalary, setCurrentSalary] = useState('');
+  const [expectedSalary, setExpectedSalary] = useState('');
+  const [salaryCurrency, setSalaryCurrency] = useState('');
+  const [salaryPeriod, setSalaryPeriod] = useState<'Monthly' | 'Annual' | ''>('');
   const [nextStep, setNextStep] = useState('');
+  const [infoNote, setInfoNote] = useState('');
+  const [followUpDate, setFollowUpDate] = useState('');
   const [reasons, setReasons] = useState<string[]>(SYSTEM_REJECTION_REASONS);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectNote, setRejectNote] = useState('');
@@ -129,7 +146,10 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   currentAppId.current = app.id;
   const cursorRef = useRef<StageCursor>({ id: app.id, stage: app.stage as FileStage, version: app.version });
   const loggedKeyRef = useRef<string | null>(null);
-  const s = useSubmit(onDone, ['notes', 'noticePeriodDays', 'outcome', 'method', 'evidenceSource', 'nextStep', 'reason', 'note']);
+  const s = useSubmit(onDone, [
+    'notes', 'noticePeriodDays', 'outcome', 'method', 'evidenceSource', 'nextStep',
+    'reason', 'note', 'screenedAt', 'currentSalary', 'expectedSalary', 'salaryCurrency', 'salaryPeriod',
+  ]);
   const canMove = ['Applied', 'Screening'].includes(cursorRef.current.stage);
 
   const gate = gateState(file);
@@ -142,6 +162,17 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
 
   useEffect(() => {
     rejectionReasons().then((list) => setReasons(Array.from(new Set([...list, ...SYSTEM_REJECTION_REASONS])))).catch(() => undefined);
+    Promise.all([
+      fetchScreeningCatalog('screening-methods'),
+      fetchScreeningCatalog('screening-outcomes'),
+      fetchScreeningCatalog('screening-next-actions'),
+    ])
+      .then(([methods, outcomes, actions]) => {
+        if (methods.length > 0) setScreenMethods(methods);
+        if (outcomes.length > 0) setScreenOutcomes(outcomes);
+        if (actions.length > 0) setScreenNextSteps(actions);
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -153,12 +184,40 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
     setNotes('');
     setNotice('');
     setMethod('Phone');
+    setScreenedAt(todayInputDate());
     setEvidenceSource('');
+    setCurrentSalary('');
+    setExpectedSalary('');
+    setSalaryCurrency('');
+    setSalaryPeriod('');
     setNextStep('');
+    setInfoNote('');
+    setFollowUpDate('');
     setRejectReason('');
     setRejectNote('');
     setDraftSaved(false);
   }, [app.id, app.stage, app.version]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadScreeningContext(app.id)
+      .then((ctx) => {
+        if (cancelled) return;
+        setScreenContext(ctx);
+        const edited = dirty.current;
+        const defaultCurrency = ctx.latestExpectedSalary?.currency ?? ctx.vacancySalaryRange?.currency ?? '';
+        const defaultPeriod = ctx.latestExpectedSalary?.period ?? ctx.vacancySalaryRange?.period ?? '';
+        if (!edited.has('salaryCurrency') && defaultCurrency) setSalaryCurrency(defaultCurrency);
+        if (!edited.has('salaryPeriod') && (defaultPeriod === 'Monthly' || defaultPeriod === 'Annual')) setSalaryPeriod(defaultPeriod);
+        if (!edited.has('expectedSalary') && ctx.latestExpectedSalary?.amount != null) {
+          setExpectedSalary(String(ctx.latestExpectedSalary.amount));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setScreenContext(null);
+      });
+    return () => { cancelled = true; };
+  }, [app.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,8 +244,11 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   }, [app.id, draftAttempt, screeningState?.status]);
 
   const willMoveToInterview = canMove && outcome === 'Passed' && (nextStep === '' || nextStep === 'Move to interview');
+  const willRequestInfo = canMove && nextStep === 'Request information';
   const willReject = canMove && nextStep === 'Do not proceed';
   const otherReject = needsReasonNote(rejectReason);
+  const salaryFit = computeSalaryFit(expectedSalary, salaryCurrency, salaryPeriod, screenContext?.vacancySalaryRange);
+  const fitBadge = FIT_BADGE[salaryFit];
 
   const saveDraft = () => {
     if (draftBlocked || draftBusy || s.busy) return;
@@ -223,12 +285,33 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
     if (!nextStep.trim()) next.nextStep = 'Choose the next step.';
     else if (nextStep === 'Move to interview' && outcome !== 'Passed') next.nextStep = 'Only a Passed screen can move to Interview.';
     if (!notes.trim()) next.notes = 'Write the screen note. Interview needs a saved screen note.';
+
+    const parsedSalary = expectedSalary.trim() === '' ? null : Number(expectedSalary);
+    if (parsedSalary !== null && (!Number.isFinite(parsedSalary) || parsedSalary < 0)) {
+      next.expectedSalary = 'Expected salary must be a valid non-negative number.';
+    }
+    const parsedCurrentSalary = currentSalary.trim() === '' ? null : Number(currentSalary);
+    if (canViewCurrentSalary && parsedCurrentSalary !== null && (!Number.isFinite(parsedCurrentSalary) || parsedCurrentSalary < 0)) {
+      next.currentSalary = 'Current salary must be a valid non-negative number.';
+    }
+    if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryCurrency.trim()) {
+      next.salaryCurrency = 'Choose the salary currency explicitly.';
+    }
+    if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryPeriod) {
+      next.salaryPeriod = 'Choose the pay period explicitly.';
+    }
+    if (willRequestInfo && (infoNote.trim() || notes.trim()).length < OTHER_NOTE_MIN) {
+      next.infoNote = 'Specify what information is needed from the candidate.';
+    }
     if (nextStep === 'Do not proceed' && canMove) {
       if (!rejectReason) next.rejectReason = 'Pick a reason. Rejected needs a reason from the list.';
       if (otherReject && rejectNote.trim().length < OTHER_NOTE_MIN) next.rejectNote = 'Say why in a short note (at least 3 characters). "Other" needs it.';
     }
     setErrs(next);
     if (Object.keys(next).length) return;
+    const includeDate = dirty.current.has('screenedAt') && Boolean(screenedAt.trim());
+    const includeCurrentPay = canViewCurrentSalary && parsedCurrentSalary !== null;
+    const includeExpectedPay = parsedSalary !== null;
     const screenKey = JSON.stringify({
       outcome,
       notes: notes.trim(),
@@ -236,6 +319,11 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
       evidenceSource: evidenceSource.trim(),
       nextStep: nextStep.trim(),
       notice: notice.trim(),
+      screenedAt: includeDate ? screenedAt : '',
+      currentSalary: includeCurrentPay ? parsedCurrentSalary : null,
+      expectedSalary: includeExpectedPay ? parsedSalary : null,
+      salaryCurrency: includeCurrentPay || includeExpectedPay ? salaryCurrency : '',
+      salaryPeriod: includeCurrentPay || includeExpectedPay ? salaryPeriod : '',
     });
     const alreadyInFile = file.screening.some((row) =>
       row.outcome === outcome
@@ -253,7 +341,11 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
           method: method.trim(),
           evidenceSource: evidenceSource.trim(),
           nextStep: nextStep.trim(),
+          ...(includeDate ? { screenedAt: new Date(`${screenedAt}T12:00:00Z`).toISOString() } : {}),
           ...(notice ? { noticePeriodDays: Number(notice) } : {}),
+          ...(includeCurrentPay ? { currentSalary: parsedCurrentSalary } : {}),
+          ...(includeExpectedPay ? { expectedSalary: parsedSalary } : {}),
+          ...((includeCurrentPay || includeExpectedPay) ? { salaryCurrency, salaryPeriod: salaryPeriod as 'Monthly' | 'Annual' } : {}),
         });
         loggedKeyRef.current = screenKey;
       } else {
@@ -264,6 +356,16 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
           await advanceTo(cursorRef, 'Interview');
         } catch (err) {
           setPartialNotice('Screening note saved, but moving to Interview did not finish. Retry to complete the stage move without logging a duplicate screen.');
+          throw err;
+        }
+      } else if (willRequestInfo) {
+        try {
+          await requestApplicationInformation(app.id, {
+            note: infoNote.trim() || notes.trim(),
+            ...(followUpDate ? { followUpDate } : {}),
+          });
+        } catch (err) {
+          setPartialNotice('Screening note saved, but requesting candidate information did not finish. Retry to complete the request.');
           throw err;
         }
       } else if (nextStep === 'Do not proceed' && canMove) {
@@ -277,10 +379,16 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
       }
     });
   };
-  const primaryLabel = willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to Interview' : 'Save screen';
+  const primaryLabel = willReject
+    ? 'Save and reject'
+    : willMoveToInterview
+      ? 'Save and move to Interview'
+      : willRequestInfo
+        ? 'Save and request information'
+        : 'Save screen';
   return (
     <ApplicationStagePage open onClose={onClose} kicker="Screen" title={`Log screen — ${candidateName(app)}`} subtitle={`${app.positionTitle ?? ''} · ${cursorRef.current.stage}`}
-      dirty={Boolean(notes.trim())} discardBody="Discard your unsaved screen note?"
+      dirty={Boolean(notes.trim() || expectedSalary.trim() || currentSalary.trim())} discardBody="Discard your unsaved screening changes?"
       primaryAction={<ButtonV2 kind={willReject ? 'danger' : 'primary'} onClick={() => submit()} loading={s.busy} disabled={draftBusy || draftBlocked}>{primaryLabel}</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <form className="rf2-drawer-form rf2-stage-form" onSubmit={submit} noValidate>
@@ -299,40 +407,107 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
         ) : null}
         {draftFailed ? <ButtonV2 kind="secondary" onClick={() => { setDraftRead({ status: 'loading' }); setDraftAttempt((n) => n + 1); }}>Retry screening draft</ButtonV2> : null}
         {partialNotice ? <Note tone="warning">{partialNotice}</Note> : null}
-        <StageFormSection headingLevel={2} title="Screening outcome" icon={ClipboardCheck}>
-          <SelectV2 label="Outcome" value={outcome} onChange={(e) => { touch('outcome'); setOutcome(e.target.value as typeof outcome); }} error={s.at('outcome')}>
-            <option value="Passed">Pass</option><option value="On Hold">On hold</option><option value="Failed">Fail</option>
-          </SelectV2>
-          <SelectV2 label="Method" required value={method} onChange={(e) => { touch('method'); setMethod(e.target.value); }} error={errs.method ?? s.at('method')}>
-            {SCREEN_METHODS.map((item) => <option key={item} value={item}>{item}</option>)}
-          </SelectV2>
-          <InputV2 label="Evidence source" required placeholder="Screening call" maxLength={500} value={evidenceSource} onChange={(e) => { touch('evidenceSource'); setEvidenceSource(e.target.value); }} error={errs.evidenceSource ?? s.at('evidenceSource')} />
-          <SelectV2 label="Next step" required placeholder="Choose next step" value={nextStep} onChange={(e) => { touch('nextStep'); setNextStep(e.target.value); }} error={errs.nextStep ?? s.at('nextStep')}>
-            {SCREEN_NEXT_STEPS.map((item) => <option key={item} value={item}>{item}</option>)}
-          </SelectV2>
-          {willReject ? (
-            <>
-              <SelectV2 label="Rejection reason" required value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Choose a reason" error={errs.rejectReason ?? s.at('reason')}>
-                {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
-              </SelectV2>
-              {otherReject ? (
-                <TextareaV2 label="Rejection note" required rows={2} value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} error={errs.rejectNote ?? s.at('note')}
-                  hint='Required for "Other". Saved with the reason as "Other: <note>".' />
-              ) : null}
-            </>
-          ) : null}
-        </StageFormSection>
-        <StageFormSection headingLevel={2} title="Evidence & availability" icon={MessageSquare} tone="success">
-          <TextareaV2 label="Screen note" required value={notes} onChange={(e) => { touch('notes'); setNotes(e.target.value); }} error={errs.notes ?? s.at('notes')}
-            hint="What you checked and what you found, with evidence. Required to move to Interview." rows={6} />
-          <InputV2 label="Notice period (days)" type="number" min={0} max={3650} inputMode="numeric" value={notice} onChange={(e) => { touch('notice'); setNotice(e.target.value); }} error={s.at('noticePeriodDays')} />
-        </StageFormSection>
-        <ButtonV2 kind="secondary" onClick={saveDraft} loading={draftBusy} disabled={s.busy || draftBlocked}>Save draft</ButtonV2>
+
+        <div className="rf2-screen__layout">
+          <section className="rf2-card" aria-labelledby="drawer-screen-details-h">
+            <h2 id="drawer-screen-details-h" className="rf2-card__title">Screening evidence</h2>
+            <StageFormSection title="Call & evidence" icon={ClipboardCheck}>
+              <div className="rf2-drawer-form__row">
+                <SelectV2 label="Outcome" value={outcome} onChange={(e) => { touch('outcome'); setOutcome(e.target.value as typeof outcome); }} error={s.at('outcome')}>
+                  {screenOutcomes.map((item) => (
+                    <option key={item} value={item}>{item === 'Passed' ? 'Pass' : item}</option>
+                  ))}
+                </SelectV2>
+                <SelectV2 label="Method" required value={method} onChange={(e) => { touch('method'); setMethod(e.target.value); }} error={errs.method ?? s.at('method')}>
+                  {screenMethods.map((item) => <option key={item} value={item}>{item}</option>)}
+                </SelectV2>
+                <InputV2 label="Screening date" type="date" value={screenedAt} onChange={(e) => { touch('screenedAt'); setScreenedAt(e.target.value); }} error={s.at('screenedAt')} />
+              </div>
+              <div className="rf2-drawer-form__row">
+                <InputV2 label="Evidence source" required placeholder="Screening call" maxLength={500} value={evidenceSource} onChange={(e) => { touch('evidenceSource'); setEvidenceSource(e.target.value); }} error={errs.evidenceSource ?? s.at('evidenceSource')} />
+                <InputV2 label="Notice period (days)" type="number" min={0} max={3650} inputMode="numeric" placeholder="e.g. 30" value={notice} onChange={(e) => { touch('notice'); setNotice(e.target.value); }} error={s.at('noticePeriodDays')} />
+              </div>
+              <TextareaV2 label="Screen note" required value={notes} onChange={(e) => { touch('notes'); setNotes(e.target.value); }} error={errs.notes ?? s.at('notes')}
+                placeholder="Document candidate readiness, key skills verified, availability, and takeaways…"
+                hint="What you checked and what you found, with evidence. Required to move to Interview." rows={6} />
+            </StageFormSection>
+          </section>
+
+          <div className="rf2-screen__side">
+            <section className="rf2-card" aria-labelledby="drawer-salary-fit-h">
+              <h2 id="drawer-salary-fit-h" className="rf2-card__title">Salary fit</h2>
+              <StageFormSection title="Vacancy salary range vs candidate expectation" icon={DollarSign} tone="success">
+                <div className="rf2-screen__salary-band">
+                  <dl className="rf2-screen__salary-meta">
+                    <dt>Approved vacancy salary range</dt>
+                    <dd data-testid="drawer-vacancy-salary-range">{formatRange(screenContext?.vacancySalaryRange)}</dd>
+                  </dl>
+                  <div data-testid="drawer-salary-fit-status">
+                    <StatusChip tone={fitBadge.tone} label={fitBadge.label} />
+                  </div>
+                </div>
+                <div className="rf2-screen__salary-grid">
+                  {canViewCurrentSalary ? (
+                    <InputV2 label="Current salary" type="number" min={0} step="any" placeholder="Optional"
+                      value={currentSalary} onChange={(e) => { touch('currentSalary'); setCurrentSalary(e.target.value); }}
+                      error={errs.currentSalary ?? s.at('currentSalary')} hint="Authorized reviewers only." />
+                  ) : null}
+                  <InputV2 label="Expected salary" type="number" min={0} step="any" placeholder="e.g. 12000"
+                    value={expectedSalary} onChange={(e) => { touch('expectedSalary'); setExpectedSalary(e.target.value); }}
+                    error={errs.expectedSalary ?? s.at('expectedSalary')} hint="Optional — compared against vacancy salary range." />
+                  <SelectV2 label="Currency" value={salaryCurrency} onChange={(e) => { touch('salaryCurrency'); setSalaryCurrency(e.target.value); }}
+                    error={errs.salaryCurrency ?? s.at('salaryCurrency')}>
+                    <option value="">Select currency…</option>
+                    {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </SelectV2>
+                  <SelectV2 label="Salary period" value={salaryPeriod} onChange={(e) => { touch('salaryPeriod'); setSalaryPeriod(e.target.value as 'Monthly' | 'Annual' | ''); }}
+                    error={errs.salaryPeriod ?? s.at('salaryPeriod')}>
+                    <option value="">Select period…</option>
+                    {PERIODS.map((p) => <option key={p} value={p}>{p}</option>)}
+                  </SelectV2>
+                </div>
+                <p className="rf2-screen__policy-note">
+                  Out-of-range salary expectations remain informational and do not override your screening outcome.
+                </p>
+              </StageFormSection>
+            </section>
+
+            <section className="rf2-card" aria-labelledby="drawer-next-step-h">
+              <h2 id="drawer-next-step-h" className="rf2-card__title">Decision &amp; next step</h2>
+              <StageFormSection title="Workflow outcome" icon={MessageSquare}>
+                <SelectV2 label="Next step" required placeholder="Choose next step" value={nextStep} onChange={(e) => { touch('nextStep'); setNextStep(e.target.value); }} error={errs.nextStep ?? s.at('nextStep')}>
+                  {screenNextSteps.map((item) => <option key={item} value={item}>{item}</option>)}
+                </SelectV2>
+                {willRequestInfo ? (
+                  <div className="rf2-drawer-form__row">
+                    <TextareaV2 label="Information requested" required rows={2} value={infoNote}
+                      onChange={(e) => { touch('infoNote'); setInfoNote(e.target.value); }}
+                      error={errs.infoNote} placeholder="Clarify missing certificate, notice period, or portfolio link." />
+                    <InputV2 label="Follow-up target date" type="date" value={followUpDate}
+                      onChange={(e) => { touch('followUpDate'); setFollowUpDate(e.target.value); }} />
+                  </div>
+                ) : null}
+                {willReject ? (
+                  <>
+                    <SelectV2 label="Rejection reason" required value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Choose a reason" error={errs.rejectReason ?? s.at('reason')}>
+                      {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                    </SelectV2>
+                    {otherReject ? (
+                      <TextareaV2 label="Rejection note" required rows={2} value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} error={errs.rejectNote ?? s.at('note')}
+                        hint='Required for "Other". Saved with the reason as "Other: <note>".' />
+                    ) : null}
+                  </>
+                ) : null}
+              </StageFormSection>
+            </section>
+          </div>
+        </div>
+
+        <div className="rf2-drawer-form__actions">
+          <ButtonV2 kind="secondary" onClick={saveDraft} loading={draftBusy} disabled={s.busy || draftBlocked}>Save draft</ButtonV2>
+          <Link className="rf2-btn rf2-btn--tertiary rf2-btn--md" to={`/applications/${encodeURIComponent(app.id)}/screening`}>Open full screening page</Link>
+        </div>
         {draftSaved ? <Note>Draft saved. It stays private to you on this application.</Note> : null}
-        <Note>
-          Need to record expected salary and compare against the vacancy range?{' '}
-          <Link className="rf2-link" to={`/applications/${encodeURIComponent(app.id)}/screening`}>Open full screening page</Link>.
-        </Note>
         <FormError text={s.error} />
       </form>
     </ApplicationStagePage>

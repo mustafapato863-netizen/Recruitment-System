@@ -16,7 +16,17 @@ const enc = encodeURIComponent;
 
 // ── Pipeline template ──
 export interface PipelineTemplate { id: string; name: string; isDefault: boolean; status: string; stageCount?: number }
-export interface PipelineStage { id: string; name: string; stageType: string; sortOrder: number; status: string; entryGate?: string | null; exitGate?: string | null }
+export interface PipelineStage {
+  id: string;
+  name: string;
+  stageType: string;
+  sortOrder: number;
+  status: string;
+  entryGate?: string | null;
+  exitGate?: string | null;
+  isHiredStage?: boolean;
+  required?: boolean;
+}
 export async function fetchPipeline(): Promise<{ template: PipelineTemplate; stages: PipelineStage[] } | null> {
   const t = list(await getApi<PipelineTemplate[] | { data: PipelineTemplate[] }>('/pipeline-templates'))[0];
   if (!t) return null;
@@ -24,6 +34,17 @@ export async function fetchPipeline(): Promise<{ template: PipelineTemplate; sta
   return { template: t, stages: [...(full.stages ?? [])].filter((s) => s.status !== 'Archived').sort((a, b) => a.sortOrder - b.sortOrder) };
 }
 export const renameStage = (tid: string, sid: string, name: string) => patchApi(`/pipeline-templates/${enc(tid)}/stages/${enc(sid)}`, { name });
+export const createStage = (
+  tid: string,
+  body: { name: string; stageType: string; sortOrder?: number; isHiredStage?: boolean; required?: boolean },
+) => postApi<PipelineStage>(`/pipeline-templates/${enc(tid)}/stages`, body);
+export const updateStage = (
+  tid: string,
+  sid: string,
+  body: { name?: string; stageType?: string; sortOrder?: number; isHiredStage?: boolean; required?: boolean },
+) => patchApi<PipelineStage>(`/pipeline-templates/${enc(tid)}/stages/${enc(sid)}`, body);
+export const reorderStages = (tid: string, stageIds: string[]) =>
+  patchApi(`/pipeline-templates/${enc(tid)}/stages/reorder`, { stageIds });
 
 export interface WorkflowPosition {
   id: string;
@@ -54,9 +75,43 @@ export const applyWorkflowRule = (positionId: string, profile: 'technical' | 'cl
 export const createPipeline = () => postApi<PipelineTemplate>('/pipeline-templates', { name: 'Default pipeline', isDefault: true });
 export const isSingleTemplate = (e: unknown) => domainError(e)?.code === 'SINGLE_PIPELINE_TEMPLATE';
 const EXIT_TYPES = new Set(['rejected', 'withdrawn', 'declined', 'exit']);
-export const isExit = (s: PipelineStage) => EXIT_TYPES.has(s.stageType.toLowerCase()) || EXIT_TYPES.has(s.name.toLowerCase());
+export const isExit = (s: PipelineStage) => EXIT_TYPES.has(s.stageType.trim().toLowerCase()) || EXIT_TYPES.has(s.name.trim().toLowerCase());
 
-/** What each v2 stage does (Roadmap §7–§8), keyed by stage name; unknown names show "—". */
+export const STAGE_TYPE_OPTIONS: Array<{ value: string; label: string; isHiredStage?: boolean }> = [
+  { value: 'Applied', label: 'Intake (Applied)' },
+  { value: 'Screening', label: 'Screening' },
+  { value: 'Interview', label: 'Interview' },
+  { value: 'Offer', label: 'Offer' },
+  { value: 'Pre-Hire', label: 'Pre-hire (Checklist & approval)' },
+  { value: 'Joined', label: 'Hired / Joined (Target closure)', isHiredStage: true },
+  { value: 'exit', label: 'Exit (Rejected / Withdrawn)' },
+];
+
+export const STAGE_PRESETS: ReadonlyArray<{ name: string; stageType: string; isHiredStage?: boolean }> = [
+  { name: 'Pre-hire', stageType: 'Pre-Hire', isHiredStage: false },
+  { name: 'Hired', stageType: 'Joined', isHiredStage: true },
+  { name: 'Applied', stageType: 'Applied', isHiredStage: false },
+  { name: 'Screening', stageType: 'Screening', isHiredStage: false },
+  { name: 'Interview', stageType: 'Interview', isHiredStage: false },
+  { name: 'Offer', stageType: 'Offer', isHiredStage: false },
+];
+
+export const normStageKey = (value: string) =>
+  value.trim().toLowerCase().replace(/[\s_]+/g, '-').replace('prehire', 'pre-hire');
+
+export function canonicalStageTypeValue(stageType: string, isHiredStage?: boolean): string {
+  const key = normStageKey(stageType);
+  if (isHiredStage || key === 'joined' || key === 'hired') return 'Joined';
+  if (key === 'applied') return 'Applied';
+  if (key === 'screening') return 'Screening';
+  if (key === 'interview') return 'Interview';
+  if (key === 'offer') return 'Offer';
+  if (key === 'pre-hire') return 'Pre-Hire';
+  if (EXIT_TYPES.has(key)) return 'exit';
+  return stageType;
+}
+
+/** What each v2 stage does (Roadmap §7–§8), keyed by stage name or type; unknown names show "—". */
 export const STAGE_INFO: Record<string, { drawer: string; actions: string; gate?: string }> = {
   applied: { drawer: 'Import CVs (single or bulk)', actions: 'Shortlist to Screening · Reject' },
   screening: { drawer: 'Log screening: outcome, notice period, written fit note', actions: 'Move to Interview · Reject', gate: 'Gate: screen note saved before Interview' },
@@ -64,10 +119,15 @@ export const STAGE_INFO: Record<string, { drawer: string; actions: string; gate?
   offer: { drawer: 'Offer draft (no pay) → Manager decision → Send offer → Record answer', actions: 'Approve / Request changes (Manager) · Withdraw', gate: 'Gate: Manager approval before Send offer' },
   'pre-hire': { drawer: 'Pre-hire checklist', actions: 'Submit for final approval · Record actual joining', gate: 'Gate: this job\'s required checks, then final approval' },
   joined: { drawer: '—', actions: 'Counts toward the job target; closes the application' },
+  hired: { drawer: '—', actions: 'Counts toward the job target; closes the application' },
   rejected: { drawer: 'Reject drawer · reason required · the person stays in the Candidates bank', actions: '' },
   withdrawn: { drawer: 'Candidate pulled out or declined the offer · reason required · stays in the bank', actions: '' },
 };
-export const stageInfo = (s: PipelineStage) => STAGE_INFO[s.name.toLowerCase().replace(/\s+/g, '-').replace('prehire', 'pre-hire')] ?? STAGE_INFO[s.stageType.toLowerCase()] ?? null;
+export const stageInfo = (s: PipelineStage) => {
+  const nameKey = normStageKey(s.name);
+  const typeKey = normStageKey(s.stageType);
+  return STAGE_INFO[nameKey] ?? STAGE_INFO[typeKey] ?? (s.isHiredStage ? STAGE_INFO.joined : null);
+};
 
 // ── Templates ──
 export type Channel = 'email' | 'whatsapp';
@@ -117,6 +177,27 @@ export const addValue = (category: string, name: string, extra?: { timezone?: st
   postApi(`/master-data/catalog/${enc(category)}/batch`, {
     rows: [{ name, ...(extra?.timezone?.trim() ? { timezone: extra.timezone.trim() } : {}) }],
   });
+export const updateCatalogValue = (
+  category: string,
+  v: CatalogValue,
+  updates: { name: string; timezone?: string | null },
+) =>
+  postApi(`/master-data/catalog/${enc(category)}/batch`, {
+    rows: [
+      {
+        id: v.id,
+        name: updates.name.trim(),
+        status: v.status,
+        ...(category === 'branches'
+          ? { timezone: updates.timezone?.trim() ?? '' }
+          : {
+              ...(v.code !== undefined ? { code: v.code } : {}),
+              ...(v.metadata !== undefined ? { metadata: v.metadata } : {}),
+            }),
+        ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}),
+      },
+    ],
+  });
 export const updateBranchTimezone = (v: CatalogValue, timezone: string | null) =>
   postApi('/master-data/catalog/branches/batch', {
     rows: [{ id: v.id, name: v.name, timezone: timezone?.trim() ?? '', ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}) }],
@@ -125,15 +206,23 @@ export const updateBranchTimezone = (v: CatalogValue, timezone: string | null) =
  * #21/#23 (B2-21, B2R-7): a deactivated catalog value is `Archived`, sent as DELETE /master-data/catalog/:category/:id
  * (→ {status:'Archived'}, nothing is deleted). PATCH only accepts 'Active'|'Inactive', so it never sends 'Inactive' for these.
  * Exception per master-data.service DEACTIVATE_ONLY: the reason lists (hold/close/rejection/reassign) are deactivate-only;
- * their DELETE and PATCH both store 'Inactive', so they keep PATCH {status:'Inactive'}. Reactivating is PATCH {status:'Active'}.
+ * their DELETE and PATCH both store 'Inactive', so they keep PATCH {status:'Inactive'}. Reactivating is PATCH {status:'Active'}
+ * (or batch save for branches).
  */
 export const REASON_LISTS: ReadonlySet<string> = new Set(['rejection-reasons', 'hold-reasons', 'close-reasons', 'reassign-reasons']);
 export const ARCHIVED_ON_DEACTIVATE = { has: (category: string) => !REASON_LISTS.has(category) } as const;
 export const deactivatedStatus = (category: string): 'Archived' | 'Inactive' => (ARCHIVED_ON_DEACTIVATE.has(category) ? 'Archived' : 'Inactive');
-export const setValueStatus = (category: string, v: CatalogValue, status: 'Active' | 'Inactive') =>
-  status === 'Inactive' && ARCHIVED_ON_DEACTIVATE.has(category)
-    ? deleteApi<{ id: string; deactivated: true; status: 'Archived' }>(`/master-data/catalog/${enc(category)}/${enc(v.id)}`)
-    : patchApi(`/master-data/catalog/${enc(category)}/${enc(v.id)}`, { status });
+export const setValueStatus = (category: string, v: CatalogValue, status: 'Active' | 'Inactive') => {
+  if (status === 'Inactive' && ARCHIVED_ON_DEACTIVATE.has(category)) {
+    return deleteApi<{ id: string; deactivated: true; status: 'Archived' }>(`/master-data/catalog/${enc(category)}/${enc(v.id)}`);
+  }
+  if (category === 'branches' && status === 'Active') {
+    return postApi('/master-data/catalog/branches/batch', {
+      rows: [{ id: v.id, name: v.name, status: 'Active', ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}) }],
+    });
+  }
+  return patchApi(`/master-data/catalog/${enc(category)}/${enc(v.id)}`, { status });
+};
 
 export interface Band { id: string; grade?: { id: string; name: string } | null; site?: { id: string; name: string } | null; currency: string; status: string; minMonthlyBase?: number | null; maxMonthlyBase?: number | null }
 /** CoS: Admins see band amounts when they hold MASTER_DATA_MANAGE (they maintain the bands); the server decides what it returns. */

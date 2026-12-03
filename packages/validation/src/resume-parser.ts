@@ -391,6 +391,66 @@ function detectedLabels(text: string): string[] {
   return normalizeResumeSkills(labels);
 }
 
+export type LanguageRating = 1 | 2 | 3 | 4 | 5;
+
+export const LANGUAGE_LEVEL_LABELS: Readonly<Record<LanguageRating, string>> = {
+  1: 'Basic',
+  2: 'Elementary',
+  3: 'Intermediate',
+  4: 'Fluent',
+  5: 'Native',
+};
+
+const LEVEL_NAME_TO_RATING: ReadonlyArray<[RegExp, LanguageRating]> = [
+  [/\b(?:native|bilingual|mother\s*tongue|c2)\b/i, 5],
+  [/\b(?:fluent|professional(?:\s+working)?|proficient|advanced|full\s+professional|c1)\b/i, 4],
+  [/\b(?:intermediate|conversational|working\s+proficiency|b1|b2)\b/i, 3],
+  [/\b(?:elementary|limited|basic\s+working|a2)\b/i, 2],
+  [/\b(?:basic|beginner|novice|a1)\b/i, 1],
+];
+
+/** Parse a stored language tag like "English (4/5 · Fluent)" or "Arabic (Native)" into name + 1..5 rating. */
+export function parseLanguageRating(entry: string): { name: string; rating: LanguageRating | null } {
+  const cleaned = entry.replace(/\s+/gu, ' ').trim();
+  if (!cleaned) return { name: '', rating: null };
+
+  const numMatch = cleaned.match(/^(.+?)\s*(?:\(|[-–—:]\s*)\s*([1-5])\s*\/\s*5(?:\s*[·•-]\s*[^)]*)?\)?$/i);
+  if (numMatch && numMatch[1] && numMatch[2]) {
+    return { name: numMatch[1].trim(), rating: Number(numMatch[2]) as LanguageRating };
+  }
+
+  const parenMatch = cleaned.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+  if (parenMatch && parenMatch[1] && parenMatch[2]) {
+    for (const [pattern, score] of LEVEL_NAME_TO_RATING) {
+      if (pattern.test(parenMatch[2])) {
+        return { name: parenMatch[1].trim(), rating: score };
+      }
+    }
+  }
+
+  const dashMatch = cleaned.match(/^(.+?)\s*[-–—:]\s*(.+)$/);
+  if (dashMatch && dashMatch[1] && dashMatch[2]) {
+    for (const [pattern, score] of LEVEL_NAME_TO_RATING) {
+      if (pattern.test(dashMatch[2])) {
+        return { name: dashMatch[1].trim(), rating: score };
+      }
+    }
+  }
+
+  return { name: cleaned, rating: null };
+}
+
+/** Format a language + optional 1..5 rating cleanly within Candidate.languages varchar(50). */
+export function formatLanguageRating(name: string, rating: LanguageRating | null): string {
+  const cleanName = name.replace(/\s+/gu, ' ').trim();
+  if (!cleanName) return '';
+  if (!rating) return cleanName.slice(0, 50);
+  const full = `${cleanName} (${rating}/5 · ${LANGUAGE_LEVEL_LABELS[rating]})`;
+  if (full.length <= 50) return full;
+  const compact = `${cleanName} (${rating}/5)`;
+  return compact.length <= 50 ? compact : `${cleanName.slice(0, 44)} (${rating}/5)`;
+}
+
 export function cleanAiExtractedSkills(values: readonly unknown[], limit = 40): string[] {
   const candidates = values
     .map((item) => (typeof item === 'string' ? item.replace(/\s+/gu, ' ').trim() : ''))
@@ -822,7 +882,7 @@ export function extractCandidateFromText(text: string, fallbackFileName: string)
       continue;
     }
     if (inSummarySection) {
-      if (lower.match(/^(experience|education|skills|projects|languages|certifications|work history)/)) {
+      if (lower.match(/^(?:(?:technical|core|professional|key|clinical|work)\s+)?(?:experience|education|skills|competencies|projects|languages|certifications|work history)/)) {
         break;
       }
       summaryLines.push(line);

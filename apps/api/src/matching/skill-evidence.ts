@@ -123,6 +123,145 @@ export function findSkillEvidenceSnippet(text: string | null | undefined, skill:
   return null;
 }
 
+const DESCRIPTIVE_CONCEPT_RULES: ReadonlyArray<{ requirementPattern: RegExp; candidateTerms: readonly string[] }> = [
+  {
+    requirementPattern: /\b(?:database|rdbms|data\s+model(?:ing)?|sql\s+design)\b/i,
+    candidateTerms: ['SQL Server', 'PostgreSQL', 'Postgres', 'MySQL', 'SQL', 'Oracle', 'MongoDB', 'Stored Procedures', 'Query Tuning', 'Database', 'T-SQL', 'PL/SQL'],
+  },
+  {
+    requirementPattern: /\b(?:programming|software\s+(?:development|engineering)|technology\s+stack|standard\s+tech(?:nology)?)\b/i,
+    candidateTerms: ['C#', 'ASP.NET Core', '.NET', 'Entity Framework Core', 'Entity Framework', 'Java', 'Python', 'TypeScript', 'JavaScript', 'PHP', 'Node.js', 'Go', 'Angular', 'React'],
+  },
+  {
+    requirementPattern: /\b(?:api|system\s+integration|web\s+services|microservices)\b/i,
+    candidateTerms: ['REST API', 'REST', 'SOAP', 'GraphQL', 'Postman', 'Swagger', 'OpenAPI', 'API', 'Webhooks', 'HL7 v2', 'FHIR R4'],
+  },
+  {
+    requirementPattern: /\b(?:interoperability|hl7|fhir|healthcare\s+(?:standards|systems)|hospital\s+(?:systems|applications))\b/i,
+    candidateTerms: ['HL7 v2', 'HL7', 'FHIR R4', 'FHIR', 'HIS', 'EMR/EHR', 'EMR', 'EHR', 'LIS', 'RIS', 'DICOM', 'PACS'],
+  },
+  {
+    requirementPattern: /\b(?:sdlc|agile|scrum|software\s+lifecycle)\b/i,
+    candidateTerms: ['SDLC', 'Agile', 'Scrum', 'Azure DevOps', 'Jira', 'Git', 'CI/CD', 'Kanban'],
+  },
+  {
+    requirementPattern: /\b(?:secure[-\s]*coding|application\s+security|cybersecurity|owasp)\b/i,
+    candidateTerms: ['OWASP', 'RBAC', 'Audit Logging', 'OAuth', 'JWT', 'SSO', 'Security', 'Encryption', 'HTTPS'],
+  },
+  {
+    requirementPattern: /\b(?:technical\s+documentation|documentation|diagrams?|specs?)\b/i,
+    candidateTerms: ['Swagger', 'OpenAPI', 'Documentation', 'Confluence', 'Postman', 'Technical Writing', 'SRS', 'UAT'],
+  },
+  {
+    requirementPattern: /\b(?:web\s+development|frontend|front-end|modern\s+framework|markup)\b/i,
+    candidateTerms: ['HTML', 'HTML5', 'CSS', 'JavaScript', 'TypeScript', 'Angular', 'React', 'Vue', 'Bootstrap', 'Tailwind', 'Next.js'],
+  },
+  {
+    requirementPattern: /\b(?:testing|quality\s+assurance|automated\s+tests?)\b/i,
+    candidateTerms: ['xUnit', 'Jest', 'Vitest', 'Playwright', 'Selenium', 'UAT', 'Unit Testing', 'Manual Browser Testing'],
+  },
+  {
+    requirementPattern: /\b(?:clinical|patient|hospital|icu|critical\s+care|nursing)\b/i,
+    candidateTerms: ['ICU', 'Critical Care', 'ACLS', 'BLS', 'Patient Registration', 'Patient Care', 'Triage', 'EMR/EHR', 'Clinical'],
+  },
+];
+
+const REQUIREMENT_STOPWORDS = new Set([
+  'strong', 'skills', 'skill', 'ability', 'produce', 'clear', 'understanding', 'awareness', 'standards',
+  'standard', 'group', 'groups', 'methodologies', 'methodology', 'fundamentals', 'fundamental', 'modern',
+  'framework', 'frameworks', 'design', 'management', 'development', 'system', 'systems', 'healthcare',
+  'with', 'and', 'the', 'for', 'into', 'from', 'experience', 'knowledge', 'basic', 'good', 'excellent',
+]);
+
+export function isDescriptiveSkillPhrase(requirement: string): boolean {
+  const clean = requirement.normalize('NFKC').trim();
+  if (!clean) return false;
+  if (/[()/]/.test(clean)) return true;
+  return clean.split(/[\s-]+/u).length >= 3;
+}
+
+/**
+ * Extract concrete searchable candidate keywords/terms represented by a JD requirement,
+ * including sub-terms inside broken parentheses (e.g. "web development fundamentals (HTML")
+ * and mapped technology/clinical domain concepts.
+ */
+export function expandRequirementMatchTerms(requirement: string): string[] {
+  const clean = requirement.normalize('NFKC').trim();
+  if (!clean) return [];
+  const terms: string[] = [];
+  const seen = new Set<string>();
+  const pushTerm = (term: string) => {
+    const trimmed = term.replace(/^[([{'"`]+|[)\]}'"`.,;:]+$/gu, '').trim();
+    if (!trimmed || trimmed.length < 2) return;
+    const key = evidenceSkillKey(trimmed);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    terms.push(trimmed);
+  };
+
+  pushTerm(clean);
+
+  if (isDescriptiveSkillPhrase(clean)) {
+    const parts = clean
+      .replace(/[()[\]]/gu, ' ')
+      .split(/[/,;]+|\s+(?:and|or)\s+/iu)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    for (const part of parts) {
+      pushTerm(part);
+      for (const word of part.split(/\s+/u)) {
+        const lower = word.toLowerCase().replace(/[^a-z0-9+#.]/gu, '');
+        if (lower.length >= 2 && !REQUIREMENT_STOPWORDS.has(lower)) {
+          pushTerm(word);
+        }
+      }
+    }
+
+    for (const rule of DESCRIPTIVE_CONCEPT_RULES) {
+      if (rule.requirementPattern.test(clean)) {
+        for (const candidateTerm of rule.candidateTerms) pushTerm(candidateTerm);
+      }
+    }
+  }
+
+  return terms;
+}
+
+/**
+ * Match a descriptive/composite JD requirement against candidate CV text and profile skills.
+ * Returns { snippet, matchedTerm } if a positive match is found. Preserves exact matching for short skills.
+ */
+export function findDescriptiveSkillMatch(
+  jdRequirement: string,
+  texts: ReadonlyArray<string | null | undefined>,
+  profileSkills: readonly string[] = [],
+): { snippet: string | null; matchedTerm: string } | null {
+  if (!isDescriptiveSkillPhrase(jdRequirement)) return null;
+  const candidateTerms = expandRequirementMatchTerms(jdRequirement).slice(1); // skip raw phrase (checked earlier)
+  if (!candidateTerms.length) return null;
+
+  const profileKeys = new Map(profileSkills.map((s) => [evidenceSkillKey(s), s]));
+
+  // First prefer a term present in CV documents/text so we get a real contextual snippet
+  for (const term of candidateTerms) {
+    for (const text of texts) {
+      if (!text) continue;
+      const snippet = findSkillEvidenceSnippet(text, term);
+      if (snippet) return { snippet, matchedTerm: term };
+    }
+  }
+
+  // Fallback to matching any concrete skill already listed on candidate.skills
+  for (const term of candidateTerms) {
+    const profileHit = profileKeys.get(evidenceSkillKey(term));
+    if (profileHit) {
+      return { snippet: null, matchedTerm: profileHit };
+    }
+  }
+
+  return null;
+}
+
 /** Use only CVs still eligible for review. Applies to direct reads and background evidence derivation. */
 export function eligibleCvText(now = new Date()) {
   return {

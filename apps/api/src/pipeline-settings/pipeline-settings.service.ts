@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { PrismaService } from '../database/prisma.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
@@ -187,35 +187,65 @@ export class PipelineSettingsService {
   }
 
   async addStage(organizationId: string, templateId: string, dto: CreatePipelineStageDto) {
-    // Check if template belongs to organization
     const template = await this.prisma.pipelineTemplate.findFirst({
       where: { id: templateId, organizationId, status: { not: 'Archived' } }
     });
     if (!template) throw new NotFoundException('Template not found');
 
-    const maxSort = await this.prisma.pipelineStage.findFirst({
-      where: { templateId, status: { not: 'Archived' } },
-      orderBy: { sortOrder: 'desc' }
-    });
-    const nextSort = dto.sortOrder ?? ((maxSort?.sortOrder ?? -1) + 1);
+    const name = dto.name?.trim();
+    if (!name) throw new BadRequestException('Stage name is required.');
+    const stageType = dto.stageType?.trim() || 'custom';
 
-    return this.prisma.pipelineStage.create({
-      data: {
-        templateId,
-        name: dto.name,
-        stageType: dto.stageType,
-        sortOrder: nextSort,
-        slaDays: dto.slaDays ?? null,
-        defaultOwner: dto.defaultOwner ?? null,
-        entryGate: dto.entryGate ?? null,
-        exitGate: dto.exitGate ?? null,
-        required: dto.required ?? false,
-        // Phase C — Stage Automation
-        emailTemplateId: dto.emailTemplateId ?? null,
-        folded: dto.folded ?? false,
-        isHiredStage: dto.isHiredStage ?? false,
-        tooltip: dto.tooltip ?? null,
+    const activeStages = await this.prisma.pipelineStage.findMany({
+      where: { templateId, status: { not: 'Archived' } },
+      orderBy: { sortOrder: 'asc' },
+    });
+
+    if (activeStages.some((s) => s.name.trim().toLowerCase() === name.toLowerCase())) {
+      throw new ConflictException({
+        code: 'DUPLICATE_STAGE_NAME',
+        message: `Stage "${name}" already exists in this pipeline.`,
+      });
+    }
+
+    const isExitStage = stageType.toLowerCase() === 'exit' || ['rejected', 'withdrawn', 'declined'].includes(stageType.toLowerCase());
+    let targetSort = dto.sortOrder;
+    if (targetSort === undefined) {
+      if (isExitStage) {
+        targetSort = (activeStages[activeStages.length - 1]?.sortOrder ?? -1) + 1;
+      } else {
+        const firstExit = activeStages.find((s) => s.stageType.toLowerCase() === 'exit');
+        targetSort = firstExit ? firstExit.sortOrder : ((activeStages[activeStages.length - 1]?.sortOrder ?? -1) + 1);
       }
+    }
+
+    const isHiredStage = dto.isHiredStage ?? /^(joined|hired)$/i.test(stageType);
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.pipelineStage.updateMany({
+        where: { templateId, status: { not: 'Archived' }, sortOrder: { gte: targetSort } },
+        data: { sortOrder: { increment: 1 } },
+      });
+
+      return tx.pipelineStage.create({
+        data: {
+          templateId,
+          name,
+          stageType,
+          sortOrder: targetSort,
+          status: 'Active',
+          slaDays: dto.slaDays ?? null,
+          defaultOwner: dto.defaultOwner ?? null,
+          entryGate: dto.entryGate ?? null,
+          exitGate: dto.exitGate ?? null,
+          required: dto.required ?? false,
+          // Phase C — Stage Automation
+          emailTemplateId: dto.emailTemplateId ?? null,
+          folded: dto.folded ?? false,
+          isHiredStage,
+          tooltip: dto.tooltip ?? null,
+        }
+      });
     });
   }
 
@@ -241,11 +271,39 @@ export class PipelineSettingsService {
     });
     if (!template) throw new NotFoundException('Template not found');
 
+    const existing = await this.prisma.pipelineStage.findFirst({
+      where: { id: stageId, templateId, status: { not: 'Archived' } },
+    });
+    if (!existing) throw new NotFoundException('Stage not found');
+
+    let nextName: string | undefined;
+    if (dto.name !== undefined) {
+      nextName = dto.name.trim();
+      if (!nextName) throw new BadRequestException('Stage name is required.');
+      const duplicate = await this.prisma.pipelineStage.findFirst({
+        where: {
+          templateId,
+          id: { not: stageId },
+          status: { not: 'Archived' },
+          name: { equals: nextName, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new ConflictException({
+          code: 'DUPLICATE_STAGE_NAME',
+          message: `Stage "${nextName}" already exists in this pipeline.`,
+        });
+      }
+    }
+
+    const nextStageType = dto.stageType !== undefined ? dto.stageType.trim() : undefined;
+
     return this.prisma.pipelineStage.update({
       where: { id: stageId, templateId },
       data: {
-        ...(dto.name !== undefined && { name: dto.name.trim() }),
-        ...(dto.stageType !== undefined && { stageType: dto.stageType.trim() }),
+        ...(nextName !== undefined && { name: nextName }),
+        ...(nextStageType !== undefined && { stageType: nextStageType }),
         ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
         ...(dto.slaDays !== undefined && { slaDays: dto.slaDays }),
         ...(dto.defaultOwner !== undefined && { defaultOwner: dto.defaultOwner }),

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, Eye, FileText, MessageCircle, RotateCw } from 'lucide-react';
-import { ApiError, downloadFileApi, getApi, postApi } from '../../api/client';
+import { ApiError, downloadFileApi, getApi, patchApi, postApi } from '../../api/client';
 import { ButtonV2 } from '../../components/v2/Button';
 import { InputV2, SelectV2 } from '../../components/v2/Field';
 import { StatusChip } from '../../components/v2/StatusChip';
@@ -355,6 +355,7 @@ export function DocumentHistory({
 const TONE = { Queued: 'warning', Sent: 'success', Failed: 'danger' } as const;
 
 export interface WhatsAppSendContext {
+  candidateId?: string;
   phone?: string | null;
   candidateName?: string;
   positionTitle?: string;
@@ -366,6 +367,19 @@ export interface WhatsAppSendContext {
   interviewerName?: string;
   roomLink?: string;
   recruiterName?: string;
+}
+
+const INLINE_TEMPLATE_FIELDS: Record<string, { label: string; placeholder: string }> = {
+  interviewDate: { label: 'Interview date & time', placeholder: 'e.g. Tomorrow at 2:00 PM' },
+  interviewTime: { label: 'Interview time', placeholder: 'e.g. 2:00 PM' },
+  interviewType: { label: 'Interview type', placeholder: 'e.g. Technical' },
+  interviewerName: { label: 'Interviewer name', placeholder: 'e.g. Hiring Panel' },
+  roomLink: { label: 'Meeting link', placeholder: 'https://meet.example.com/...' },
+};
+
+function cleanInterviewType(value?: string | null): string {
+  const trimmed = value?.trim() ?? '';
+  return trimmed && trimmed.toLowerCase() !== 'any' ? trimmed : '';
 }
 
 function fillWhatsApp(body: string, ctx: WhatsAppSendContext): string {
@@ -418,16 +432,30 @@ function WhatsAppMessage({
   templates,
   context,
   whatsappReady,
+  onPhoneSaved,
 }: {
   applicationId: string;
   templates?: FileWhatsAppTemplate[];
   context: WhatsAppSendContext;
   whatsappReady?: boolean;
+  onPhoneSaved?: () => void;
 }) {
   const [messageType, setMessageType] = useState('');
   const [templateId, setTemplateId] = useState('');
+  const [manualPhone, setManualPhone] = useState('');
+  const [customVars, setCustomVars] = useState<Record<string, string>>({});
+  const [savingPhone, setSavingPhone] = useState(false);
+  const [phoneSavedNote, setPhoneSavedNote] = useState<string | null>(null);
   const [waBusy, setWaBusy] = useState(false);
   const [waError, setWaError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setManualPhone('');
+    setCustomVars({});
+    setPhoneSavedNote(null);
+    setWaError(null);
+  }, [applicationId]);
+
   const typeTemplates = templates?.filter((template) => template.category === messageType) ?? [];
   const pool = typeTemplates.length ? typeTemplates : templates ?? [];
   const active = pool.find((template) => template.id === templateId) ?? pickWaTemplate(pool, context);
@@ -439,25 +467,73 @@ function WhatsAppMessage({
 
   const types = [...new Set(templates?.map((template) => template.category))];
   const choices = templates?.filter((template) => template.category === active.category);
-  const message = fillWhatsApp(active.bodyTemplate, context);
+
+  const resolvedInterviewType =
+    cleanInterviewType(context.interviewType)
+    || cleanInterviewType(active.interviewType);
+  const baseContext: WhatsAppSendContext = {
+    ...context,
+    interviewType: resolvedInterviewType,
+  };
+  const baseRendered = fillWhatsApp(active.bodyTemplate, baseContext);
+  const baseMissing = [...new Set(Array.from(baseRendered.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g), (match) => match[1]))];
+  const editableMissing = baseMissing.filter((key) => Object.prototype.hasOwnProperty.call(INLINE_TEMPLATE_FIELDS, key));
+
+  const mergedContext: WhatsAppSendContext = {
+    ...baseContext,
+    ...(customVars.interviewDate?.trim() ? { interviewDate: customVars.interviewDate.trim() } : {}),
+    ...(customVars.interviewTime?.trim() ? { interviewTime: customVars.interviewTime.trim() } : {}),
+    ...(customVars.interviewType?.trim() ? { interviewType: customVars.interviewType.trim() } : {}),
+    ...(customVars.interviewerName?.trim() ? { interviewerName: customVars.interviewerName.trim() } : {}),
+    ...(customVars.roomLink?.trim() ? { roomLink: customVars.roomLink.trim() } : {}),
+  };
+
+  const message = fillWhatsApp(active.bodyTemplate, mergedContext);
   const candidateName = context.candidateName?.trim() || 'Candidate';
-  const phone = context.phone?.trim() ?? '';
-  const digits = phone.replace(/[\s().-]/g, '').replace(/^(?:\+|00)/, '');
+  const rawPhone = context.phone?.trim() ?? '';
+  const phone = /^\*+$/.test(rawPhone) ? '' : rawPhone;
+  const effectivePhoneInput = manualPhone.trim() || phone;
+  const digits = effectivePhoneInput.replace(/[\s().-]/g, '').replace(/^(?:\+|00)/, '');
   const phoneReady = /^[1-9]\d{7,14}$/.test(digits);
-  const serverPhoneReady = !phoneReady && Boolean(whatsappReady);
+  const baseDigits = phone.replace(/[\s().-]/g, '').replace(/^(?:\+|00)/, '');
+  const basePhoneReady = /^[1-9]\d{7,14}$/.test(baseDigits);
+  const serverPhoneReady = !basePhoneReady && Boolean(whatsappReady);
+  const needsInlinePhone = !basePhoneReady && !serverPhoneReady;
   const missing = [...new Set(Array.from(message.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g), (match) => match[1]))];
+  const hasCustomMessage = editableMissing.some((key) => Object.prototype.hasOwnProperty.call(customVars, key) && Boolean(customVars[key]?.trim()));
+
   const problem = !phoneReady && !serverPhoneReady
     ? 'Add a valid mobile number with country code in the candidate profile.'
     : missing.length
       ? 'Complete the missing details or ask an admin to update this template: ' + missing.map((key) => key.replace(/([A-Z])/g, ' $1').toLowerCase()).join(', ') + '.'
       : !message.trim() ? 'This template is empty. Choose another template or contact an admin.' : null;
 
+  const saveCandidatePhone = async () => {
+    const trimmed = manualPhone.trim();
+    if (!context.candidateId || !phoneReady || savingPhone) return;
+    setSavingPhone(true);
+    setWaError(null);
+    setPhoneSavedNote(null);
+    try {
+      await patchApi(`/candidates/${encodeURIComponent(context.candidateId)}`, { phone: trimmed });
+      setPhoneSavedNote('Mobile number saved to candidate profile.');
+      onPhoneSaved?.();
+    } catch (e) {
+      setWaError(e instanceof ApiError || e instanceof Error ? e.message : 'Could not save mobile number to the candidate profile.');
+    } finally {
+      setSavingPhone(false);
+    }
+  };
+
   const openAuthorizedWhatsApp = async () => {
     if (waBusy) return;
     setWaBusy(true);
     setWaError(null);
     try {
-      const res = await requestWhatsAppLink(applicationId, { templateId: active.id });
+      const res = await requestWhatsAppLink(applicationId, {
+        templateId: active.id,
+        ...(hasCustomMessage ? { message } : {}),
+      });
       const href = res.waLink || (res as { url?: string }).url;
       if (!href) throw new Error('WhatsApp link could not be generated.');
       window.open(href, '_blank', 'noopener,noreferrer');
@@ -481,7 +557,7 @@ function WhatsAppMessage({
       <div className="rf2-wa-message__chat">
         <div className="rf2-wa-message__chat-head">
           <span className="rf2-wa-message__avatar" aria-hidden="true">{candidateName.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>
-          <p className="rf2-wa-message__recipient"><strong>{candidateName}</strong><span dir="ltr">{phone || (serverPhoneReady ? 'Mobile on file (masked)' : 'No mobile number')}</span></p>
+          <p className="rf2-wa-message__recipient"><strong>{candidateName}</strong><span dir="ltr">{effectivePhoneInput || (serverPhoneReady ? 'Mobile on file (masked)' : 'No mobile number')}</span></p>
           <span className="rf2-wa-message__chat-label"><MessageCircle aria-hidden="true" /> Preview</span>
         </div>
         <div className="rf2-wa-message__chat-body">
@@ -490,6 +566,41 @@ function WhatsAppMessage({
           </div>
         </div>
       </div>
+      {needsInlinePhone || editableMissing.length > 0 ? (
+        <div className="rf2-wa-message__quickfill">
+          {needsInlinePhone ? (
+            <div className="rf2-wa-message__phone-row">
+              <InputV2
+                label="Candidate WhatsApp number"
+                type="tel"
+                inputMode="tel"
+                placeholder="+20 100 123 4567"
+                value={manualPhone}
+                onChange={(event) => { setManualPhone(event.target.value); setPhoneSavedNote(null); setWaError(null); }}
+                hint="Include country code (e.g. +20 or +966) to enable Open in WhatsApp."
+              />
+              {context.candidateId && phoneReady ? (
+                <ButtonV2 kind="secondary" size="sm" loading={savingPhone} onClick={() => void saveCandidatePhone()}>
+                  Save to profile
+                </ButtonV2>
+              ) : null}
+            </div>
+          ) : null}
+          {editableMissing.map((key) => {
+            const meta = INLINE_TEMPLATE_FIELDS[key]!;
+            return (
+              <InputV2
+                key={key}
+                label={meta.label}
+                placeholder={meta.placeholder}
+                value={customVars[key] ?? ''}
+                onChange={(event) => setCustomVars((prev) => ({ ...prev, [key]: event.target.value }))}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+      {phoneSavedNote ? <p className="rf2-file__muted" role="status">{phoneSavedNote}</p> : null}
       {problem ? <p className="rf2-file__muted" role="status">{problem}</p> : null}
       {waError ? <p className="rf2-form-error" role="alert">{waError}</p> : null}
       <div className="rf2-wa-message__footer">
@@ -576,6 +687,7 @@ export function MessagesCard({ applicationId, followUpDate, omitAttempts = false
           templates={payload.whatsappTemplates}
           context={whatsappContext}
           whatsappReady={payload.whatsappReady}
+          onPhoneSaved={reloadRead}
         />
       ) : null}
       {payload ? attemptBlock : null}

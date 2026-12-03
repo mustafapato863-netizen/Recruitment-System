@@ -26,6 +26,18 @@ export function parserSourceLabel(source?: ExtractedCandidate['parserSource'], l
   return lowercaseSuffix ? 'Local extractor' : 'Local Extractor';
 }
 export type MatchedBy = 'email' | 'phone';
+export interface DuplicateMatchAiAnalysis {
+  engine: 'nvidia' | 'local';
+  verdict: 'exact_contact' | 'likely_duplicate' | 'possible_duplicate' | 'unlikely_same_person';
+  confidence: 'high' | 'medium' | 'low';
+  signals: string[];
+  reason: string;
+}
+export interface DuplicateAiInsight {
+  engine: 'nvidia' | 'local';
+  summary: string;
+  recommendedAction: 'link_existing' | 'review_manually' | 'create_new';
+}
 export interface DuplicateMatch {
   candidateId: string;
   candidateCode: string;
@@ -33,12 +45,42 @@ export interface DuplicateMatch {
   status: string;
   matchedBy: MatchedBy[];
   existingApplication?: { id: string; applicationCode: string; stage: string } | null;
+  matchKind?: 'exact_contact' | 'ai_suspect';
+  aiAnalysis?: DuplicateMatchAiAnalysis;
 }
 export interface DuplicateCheckResult {
   normalized: { email: string | null; phone: string | null };
   isDuplicate: boolean;
   identityConflict?: boolean;
   matches: DuplicateMatch[];
+  aiInsight?: DuplicateAiInsight;
+}
+
+export interface SkillGapTransferableMatch {
+  jdSkill: string;
+  candidateSkill: string;
+  rationale: string;
+}
+export interface SkillGapMissingItem {
+  skill: string;
+  severity: 'critical' | 'moderate' | 'minor';
+  reason: string;
+  interviewProbe: string;
+}
+export interface LanguageGapItem {
+  language: string;
+  status: 'met' | 'below_level' | 'missing' | 'unrated';
+  note: string;
+}
+export interface SkillGapAnalysis {
+  engine: 'nvidia' | 'local';
+  overallVerdict: 'strong_match' | 'trainable_gap' | 'partial_fit' | 'significant_gap';
+  summary: string;
+  directMatches: string[];
+  transferableMatches: SkillGapTransferableMatch[];
+  criticalGaps: SkillGapMissingItem[];
+  languageGaps: LanguageGapItem[];
+  recommendedNextStep: string;
 }
 
 export type FitRequirementStatus = 'evidence_found' | 'confirmation_needed' | 'missing';
@@ -66,6 +108,7 @@ export interface RoleFitSummary {
   confirmationNeededCount: number;
   missingCount: number;
   criteria: RoleFitCriterion[];
+  aiGapAnalysis?: SkillGapAnalysis;
 }
 
 export const parseCv = (file: File) => {
@@ -73,12 +116,34 @@ export const parseCv = (file: File) => {
   fd.append('file', file);
   return postFormDataApi<ExtractedCv>('/resume/parse', fd);
 };
-export const duplicateCheck = (body: { email?: string; phone?: string; vacancyId?: string }) =>
+export const duplicateCheck = (body: {
+  email?: string;
+  phone?: string;
+  vacancyId?: string;
+  firstName?: string;
+  lastName?: string;
+  currentTitle?: string;
+  currentCompany?: string;
+  location?: string;
+  experienceYears?: number;
+  skills?: string[];
+  summary?: string;
+}) =>
   postApi<DuplicateCheckResult>('/candidates/duplicate-check', body);
 
 export const evaluateRoleFitOnServer = (
   vacancyId: string,
-  body: { candidateId?: string; skills?: string[]; certifications?: string[]; experienceYears?: number | null; rawText?: string },
+  body: {
+    candidateId?: string;
+    skills?: string[];
+    certifications?: string[];
+    languages?: string[];
+    title?: string;
+    summary?: string;
+    experienceYears?: number | null;
+    rawText?: string;
+    includeAiGap?: boolean;
+  },
 ) => postApi<RoleFitSummary>(`/vacancies/${encodeURIComponent(vacancyId)}/evaluate-fit`, body);
 
 export async function fetchCandidateSources(): Promise<string[]> {
@@ -427,6 +492,8 @@ export async function commitIntakeRow(params: {
     writeStoredImportProgress(scopeKey, file, null);
     invalidateViewCache('team-work');
     invalidateViewCache('my-work');
+    invalidateViewCache('candidates:');
+    invalidateViewCache('open-jobs');
     return {
       candidateId,
       applicationId,
@@ -494,6 +561,8 @@ export async function importRow(
     writeStoredImportProgress(vacancyId, file, null);
     invalidateViewCache('team-work');
     invalidateViewCache('my-work');
+    invalidateViewCache('candidates:');
+    invalidateViewCache('open-jobs');
   } catch (err) {
     const partialState: PartialImportProgress = { candidateId, applicationId, documentId, alreadyOnJob, link };
     writeStoredImportProgress(vacancyId, file, partialState);
@@ -751,6 +820,8 @@ export async function saveValidatedCvIntake(input: ValidatedCvIntakeInput): Prom
 
   invalidateViewCache('team-work');
   invalidateViewCache('my-work');
+  invalidateViewCache('candidates:');
+  invalidateViewCache('open-jobs');
 
   return {
     candidateId,

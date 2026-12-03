@@ -172,3 +172,28 @@ export function loadCachedView<T>(
   }
   return promise;
 }
+
+/**
+ * Proactively warm a cache key in the background (e.g. next page of a paginated view).
+ * Skips when caching is disabled or the entry is already fresh; swallows errors so prefetch
+ * never surfaces as an active-page failure.
+ */
+export async function prefetchCachedView<T>(
+  key: string,
+  loader: () => Promise<T>,
+  opts?: { staleMs?: number },
+): Promise<T | undefined> {
+  if (!cacheEnabled) {
+    return undefined;
+  }
+  const staleMs = opts?.staleMs ?? DEFAULT_VIEW_STALE_MS;
+  const hit = readViewCache<T>(key, staleMs);
+  if (hit?.fresh) {
+    return hit.data;
+  }
+  try {
+    return await loadCachedView(key, loader, { staleMs });
+  } catch {
+    return undefined;
+  }
+}

@@ -99,9 +99,61 @@ function ComparisonGroup({ title, columns, tone }: { title: string; columns: num
   );
 }
 
-function ProfileTags({ items }: { items: string[] }) {
-  if (items.length === 0) return <span className="rf2-jtable__sub">Not recorded</span>;
-  return <ul className="rf2-cstudio__profile-tags" aria-label="Recorded values">{[...new Set(items)].map((item) => <li key={item}>{item}</li>)}</ul>;
+function shortSnippet(text: string | null | undefined, max = 90): string {
+  if (!text) return '';
+  const compact = text.replace(/\s+/g, ' ').trim();
+  return compact.length > max ? `${compact.slice(0, max - 1)}…` : compact;
+}
+
+function ProfileTags({ items, limit = 6 }: { items: string[]; limit?: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const unique = useMemo(() => [...new Set(items)], [items]);
+  if (unique.length === 0) return <span className="rf2-jtable__sub">Not recorded</span>;
+  const visible = expanded || unique.length <= limit ? unique : unique.slice(0, limit);
+  return (
+    <div className="rf2-cstudio__tags-wrap">
+      <ul className="rf2-cstudio__profile-tags" aria-label="Recorded values">
+        {visible.map((item) => <li key={item}>{item}</li>)}
+      </ul>
+      {unique.length > limit ? (
+        <button
+          type="button"
+          className="rf2-cstudio__more-link"
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? 'Show fewer' : `+${unique.length - limit} more`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function RequirementSummaryTags({
+  items,
+  kind,
+  emptyLabel,
+  limit = 6,
+}: {
+  items: string[];
+  kind: 'matched' | 'missing';
+  emptyLabel: string;
+  limit?: number;
+}) {
+  if (items.length === 0) return <span className="rf2-jtable__sub">{emptyLabel}</span>;
+  const shown = items.slice(0, limit);
+  const extra = items.length - shown.length;
+  return (
+    <ul className="rf2-cstudio__summary-pills">
+      {shown.map((item) => (
+        <li key={item} className="rf2-cstudio__summary-pill" data-kind={kind} title={item}>
+          {kind === 'matched' ? '✓ ' : '− '}{shortSnippet(item, 42)}
+        </li>
+      ))}
+      {extra > 0 ? (
+        <li className="rf2-cstudio__summary-pill" data-kind="neutral">+{extra} more</li>
+      ) : null}
+    </ul>
+  );
 }
 
 const INFO_ROW_DISPLAY = {
@@ -393,6 +445,7 @@ function CompareCandidatesStudio() {
   const [movedIds, setMovedIds] = useState<Record<string, boolean>>({});
   const [pipelineNotice, setPipelineNotice] = useState<string | null>(null);
   const [pipelineError, setPipelineError] = useState<string | null>(null);
+  const [showAllDetails, setShowAllDetails] = useState(false);
   const [openMenu, setOpenMenu] = useState<'job' | 'view' | 'add' | null>(null);
   const controlsRef = useRef<HTMLDivElement | null>(null);
 
@@ -545,9 +598,11 @@ function CompareCandidatesStudio() {
       const profile = candidateById.get(cand.id) ?? null;
       const app = cand.application !== undefined ? cand.application : apps.find((a) => a.candidateId === cand.id) ?? null;
       const matchedSkills: string[] = [];
+      const missingSkills: string[] = [];
       for (const row of data.rows) {
         const cell = row.cells.find((x) => x.candidateId === cand.id);
         if (cell?.status === 'evidence') matchedSkills.push(row.skill.name);
+        else missingSkills.push(row.skill.name);
       }
       const matchPct = evidencedSkillPercentage(matchedSkills.length, totalSkills);
       const roleFit = data.roleFits?.[cand.id] ?? null;
@@ -567,6 +622,7 @@ function CompareCandidatesStudio() {
         languages: cand.languages ?? profile?.languages ?? [],
         profileSkills: cand.profileSkills ?? profile?.skills ?? [],
         matchedSkills,
+        missingSkills,
         totalSkills,
         matchPct,
         roleFit,
@@ -888,10 +944,23 @@ function CompareCandidatesStudio() {
                     </Link>
                   </div>
                 ) : null}
-                {(compareState.data.nationalityPreference ?? []).length > 0 ? (
+                {(compareState.data.nationalityPreference ?? []).length > 0 && showAllDetails ? (
                   <p className="rf2-cstudio__context-note rf2-jtable__sub">
                     Nationality preference (profile information only): {compareState.data.nationalityPreference!.join(', ')}.
                   </p>
+                ) : null}
+
+                {compareState.data.rows.length > 2 || screeningRows.length > 0 ? (
+                  <div className="rf2-cstudio__matrix-toolbar">
+                    <span className="rf2-jtable__sub">
+                      {showAllDetails
+                        ? 'Showing full per-skill evidence and profile fields.'
+                        : 'Direct fit summary — key skills, gaps, experience, and screening notes.'}
+                    </span>
+                    <ButtonV2 kind="secondary" size="sm" onClick={() => setShowAllDetails((prev) => !prev)}>
+                      {showAllDetails ? 'Show compact summary' : `Show full details${compareState.data.rows.length > 2 ? ` (${compareState.data.rows.length} skills)` : ''}`}
+                    </ButtonV2>
+                  </div>
                 ) : null}
 
                 <p className="rf2-cstudio__scroll-hint rf2-jtable__sub">Scroll the table sideways to see all candidates.</p>
@@ -977,7 +1046,26 @@ function CompareCandidatesStudio() {
                       </tr>
                       ) : null}
 
-                      {compareState.data.rows.map((row) => (
+                      {hasRequiredSkills && compareState.data.rows.length > 2 && !showAllDetails ? (
+                        <>
+                          <tr>
+                            <th scope="row"><ComparisonLabel icon={<CircleCheck />} tone="green">Matched skills</ComparisonLabel></th>
+                            {comparedCandidates.map((cand) => (
+                              <td key={cand.id}>
+                                <RequirementSummaryTags items={cand.matchedSkills} kind="matched" emptyLabel="No evidenced matches yet" />
+                              </td>
+                            ))}
+                          </tr>
+                          <tr>
+                            <th scope="row"><ComparisonLabel icon={<CircleMinus />} tone="amber">Missing / gaps</ComparisonLabel></th>
+                            {comparedCandidates.map((cand) => (
+                              <td key={cand.id}>
+                                <RequirementSummaryTags items={cand.missingSkills} kind="missing" emptyLabel="No skill gaps" />
+                              </td>
+                            ))}
+                          </tr>
+                        </>
+                      ) : compareState.data.rows.map((row) => (
                         <tr key={row.skill.id ?? row.skill.name}>
                           <th scope="row">
                             <ComparisonLabel icon={<Tags />} hint="Required skill">{row.skill.name}</ComparisonLabel>
@@ -987,11 +1075,11 @@ function CompareCandidatesStudio() {
                             return (
                               <td key={cand.id}>
                                 {cell?.status === 'evidence' ? (
-                                  cell.evidence.map((e) => (
+                                  cell.evidence.slice(0, 1).map((e) => (
                                     <div key={e.id} className="rf2-cmp__cell" data-status="evidence">
                                       <CircleCheck aria-label="Evidence" />
                                       <div>
-                                        <p>{e.snippet ?? `${row.skill.name} evidenced`}</p>
+                                        <p title={e.snippet ?? undefined}>{shortSnippet(e.snippet) || `${row.skill.name} evidenced`}</p>
                                         <p className="rf2-jtable__sub">{sourceLabel(e.sourceType)}{e.addedAt ? ` · ${formatDay(e.addedAt)}` : ''}</p>
                                       </div>
                                     </div>
@@ -1018,6 +1106,7 @@ function CompareCandidatesStudio() {
                             <td key={cand.id}><ProfileTags items={cand.profileSkills} /></td>
                           ))}
                         </tr>
+                        {showAllDetails || comparedCandidates.some((cand) => cand.certifications.length > 0) ? (
                         <tr>
                           <th scope="row"><ComparisonLabel icon={<Award />} tone="green">Certifications</ComparisonLabel></th>
                           {comparedCandidates.map((cand) => (
@@ -1026,7 +1115,8 @@ function CompareCandidatesStudio() {
                             </td>
                           ))}
                         </tr>
-                        {additionalRequirements.map((criterion) => (
+                        ) : null}
+                        {showAllDetails ? additionalRequirements.map((criterion) => (
                           <tr key={criterion.key}>
                             <th scope="row">
                               <ComparisonLabel
@@ -1047,19 +1137,21 @@ function CompareCandidatesStudio() {
                               );
                             })}
                           </tr>
-                        ))}
+                        )) : null}
                     </tbody>
                     ) : null}
 
                     {showExpRows ? (
                         <tbody>
                           <ComparisonGroup title="Experience & profile" columns={columns} tone="green" />
+                          {showAllDetails || comparedCandidates.some((cand) => Boolean(cand.company)) ? (
                           <tr>
                             <th scope="row"><ComparisonLabel icon={<Building2 />} tone="blue">Current employer</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
                               <td key={cand.id}>{cand.company || <span className="rf2-jtable__sub">Not recorded</span>}</td>
                             ))}
                           </tr>
+                          ) : null}
                           <tr>
                             <th scope="row"><ComparisonLabel icon={<BriefcaseBusiness />} tone="green">Experience</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
@@ -1071,6 +1163,7 @@ function CompareCandidatesStudio() {
                               </td>
                             ))}
                           </tr>
+                          {showAllDetails ? (
                           <tr>
                             <th scope="row"><ComparisonLabel icon={<MapPin />} tone="blue">Location</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
@@ -1079,6 +1172,8 @@ function CompareCandidatesStudio() {
                               </td>
                             ))}
                           </tr>
+                          ) : null}
+                          {showAllDetails ? (
                           <tr>
                             <th scope="row"><ComparisonLabel icon={<GraduationCap />} tone="green">Education listed on profile</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
@@ -1087,6 +1182,8 @@ function CompareCandidatesStudio() {
                               </td>
                             ))}
                           </tr>
+                          ) : null}
+                          {showAllDetails || comparedCandidates.some((cand) => cand.languages.length > 0) ? (
                           <tr>
                             <th scope="row"><ComparisonLabel icon={<Languages />} tone="blue">Languages</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
@@ -1095,12 +1192,20 @@ function CompareCandidatesStudio() {
                               </td>
                             ))}
                           </tr>
+                          ) : null}
                         </tbody>
                     ) : null}
-                    {showExpRows && screeningRows.length > 0 ? (
+                    {showExpRows && screeningRows.length > 0 ? (() => {
+                      const visibleScreening = showAllDetails
+                        ? screeningRows
+                        : screeningRows.filter((row) =>
+                            row.key !== 'nationality'
+                            && row.cells.some((c) => c.value !== null && c.value !== ''));
+                      const rowsToRender = visibleScreening.length > 0 ? visibleScreening : screeningRows;
+                      return (
                       <tbody>
                         <ComparisonGroup title="Availability & screening" columns={columns} tone="amber" />
-                        {screeningRows.map((row) => (
+                        {rowsToRender.map((row) => (
                           <tr key={row.key} data-info={row.key}>
                             <th scope="row"><ComparisonLabel {...INFO_ROW_DISPLAY[row.key]}>{row.label}</ComparisonLabel></th>
                             {comparedCandidates.map((cand) => (
@@ -1109,7 +1214,8 @@ function CompareCandidatesStudio() {
                           </tr>
                         ))}
                       </tbody>
-                    ) : null}
+                      );
+                    })() : null}
                   </table>
                 </div>
               </section>

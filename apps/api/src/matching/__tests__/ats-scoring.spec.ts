@@ -424,5 +424,135 @@ describe('AtsScoringService', () => {
       expect(recs[1].matchedSkillsCount).toBe(0);
       expect(recs[1].atsScore).toBeLessThan(recs[0].atsScore);
     });
+
+    it('matches descriptive JD skill phrases in evaluateApplicationAts and getJobRecommendationsForCandidate', async () => {
+      const candidate = {
+        id: 'cand-omar',
+        candidateCode: 'CND-2026-011',
+        experienceYears: 5,
+        currentTitle: 'IT Application Developer',
+        summary: '5 years building C#/.NET, SQL Server, REST API, HL7 v2, and FHIR R4 hospital systems.',
+        skills: ['C#', 'ASP.NET Core', 'SQL Server', 'HTML', 'CSS', 'JavaScript', 'Angular', 'REST API', 'HL7 v2', 'FHIR R4', 'Agile', 'SDLC', 'OWASP'],
+        skillLinks: [],
+        applications: [{ id: 'app-omar', vacancyId: 'vac-web', stage: 'Applied' }],
+        documents: [
+          {
+            extractionText:
+              'IT Application Developer. Skills: C#, ASP.NET Core, .NET, Angular, TypeScript, HTML, CSS, JavaScript, SQL Server, Stored Procedures, Query Tuning, REST API, SOAP, HL7 v2, FHIR R4, Agile, SDLC, OWASP, RBAC.',
+          },
+        ],
+      };
+      const webSkills = [
+        "Strong programming skills in the Group's standard technology stack",
+        'web development fundamentals (HTML',
+        'CSS',
+        'JavaScript and a modern framework)',
+        'database design and management',
+        'understanding of SDLC and Agile methodologies',
+        'API development and system integration',
+        'awareness of healthcare interoperability standards (HL7/FHIR)',
+        'secure-coding awareness',
+      ];
+      mockPrisma.application.findFirst.mockResolvedValue({
+        id: 'app-omar',
+        candidateId: 'cand-omar',
+        vacancyId: 'vac-web',
+        candidate,
+        vacancy: {
+          id: 'vac-web',
+          vacancyCode: 'VAC-2026-002',
+          requiredSkills: webSkills,
+          minExperienceYears: 3,
+          jdCriteria: null,
+        },
+      });
+      mockPrisma.application.update.mockResolvedValue({});
+
+      const ats = await service.evaluateApplicationAts('org-1', 'app-omar');
+      expect(ats.breakdown.mustHaveTotalCount).toBe(webSkills.length);
+      expect(ats.breakdown.mustHaveMatchedCount).toBe(webSkills.length);
+      expect(ats.atsScore).toBe(100);
+      expect(ats.breakdown.missingKeywords).toEqual([]);
+
+      mockPrisma.candidate.findFirst.mockResolvedValue(candidate);
+      mockPrisma.vacancy.findMany.mockResolvedValue([
+        {
+          id: 'vac-web',
+          vacancyCode: 'VAC-2026-002',
+          department: 'IT',
+          position: { title: 'Web Developer' },
+          branch: { name: 'Headquarters' },
+          minExperienceYears: 3,
+          requiredSkills: webSkills,
+          jdCriteria: null,
+          createdAt: new Date(),
+        },
+      ]);
+
+      const recs = await service.getJobRecommendationsForCandidate('org-1', 'cand-omar');
+      expect(recs[0]?.matchedSkillsCount).toBe(webSkills.length);
+      expect(recs[0]?.atsScore).toBe(100);
+    });
+
+    it('uses NVIDIA semantic matching for subtle remaining requirements when configured', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  matches: [
+                    {
+                      candidateCode: 'CND-AI',
+                      requirement: 'executive stakeholder alignment',
+                      matchedTerms: ['quarterly roadmaps', 'department heads'],
+                      rationale: 'CV demonstrates alignment with leadership through quarterly roadmap presentations.',
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+        }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      try {
+        const mockConfig = {
+          get: (key: string) => (key === 'NVIDIA_API_KEY' ? 'nvapi-test-key' : undefined),
+        };
+        const aiService = new AtsScoringService(mockPrisma as never, mockPermissions as never, mockConfig as never);
+        mockPrisma.application.findFirst.mockResolvedValue({
+          id: 'app-ai',
+          candidateId: 'cand-ai',
+          vacancyId: 'vac-ai',
+          candidate: {
+            id: 'cand-ai',
+            candidateCode: 'CND-AI',
+            experienceYears: 4,
+            currentTitle: 'Software Engineer',
+            summary: 'Leads leadership syncs.',
+            skills: ['C#', 'REST API'],
+            skillLinks: [],
+            documents: [{ extractionText: 'Presented quarterly roadmaps and architecture trade-offs to department heads.' }],
+          },
+          vacancy: {
+            id: 'vac-ai',
+            vacancyCode: 'VAC-AI-1',
+            requiredSkills: ['executive stakeholder alignment'],
+            minExperienceYears: 3,
+            jdCriteria: null,
+          },
+        });
+        mockPrisma.application.update.mockResolvedValue({});
+
+        const ats = await aiService.evaluateApplicationAts('org-1', 'app-ai');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(ats.breakdown.mustHaveMatchedCount).toBe(1);
+        expect(ats.atsScore).toBe(100);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });
