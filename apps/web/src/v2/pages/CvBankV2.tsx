@@ -8,7 +8,7 @@ import {
   ShieldCheck, Target, Upload, X,
 } from 'lucide-react';
 import { withReturnTo } from '../returnTarget';
-import { importBankCv, type BankCvImportResult, type ValidatedCvIntakeResult } from '../api/cvImport';
+import { importBankCv, parserSourceLabel, type BankCvImportResult, type ValidatedCvIntakeResult } from '../api/cvImport';
 import { fetchCandidateJobRecommendations } from '../api/ats';
 import { fetchNationalities } from '../api/requisitions';
 import { CvIntakeEngineDrawer } from '../drawers/CvIntakeEngineDrawer';
@@ -852,7 +852,7 @@ export function CVBankPage() {
                         <strong className="text-sm text-[var(--rf2-ink)]">{`${extractedName} · ${item.fileName}`}</strong>
                         {item.cv.parsingQuality ? (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--rf2-well)] text-[var(--rf2-ink)] border border-[var(--rf2-divider)]">
-                            {item.cv.parsingQuality} quality{item.cv.parserSource ? ` · ${item.cv.parserSource === 'affinda' ? 'ATS engine' : 'Local extractor'}` : ''}
+                            {item.cv.parsingQuality} quality{item.cv.parserSource ? ` · ${parserSourceLabel(item.cv.parserSource, true)}` : ''}
                           </span>
                         ) : null}
                       </div>

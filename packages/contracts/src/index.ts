@@ -2396,7 +2396,7 @@ export interface ExtractedCandidate {
   educationHistory?: CandidateEducationItem[] | undefined;
   projectHistory?: CandidateProjectItem[] | undefined;
   evidenceChunks?: CandidateEvidenceChunk[] | undefined;
-  parserSource?: 'affinda' | 'legacy' | undefined;
+  parserSource?: 'affinda' | 'nvidia' | 'legacy' | undefined;
   parsingQuality?: 'high' | 'medium' | 'low' | undefined;
 }
 

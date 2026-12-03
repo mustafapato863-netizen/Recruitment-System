@@ -11,7 +11,7 @@ import {
 import { unwrapFieldValue } from '../../../../../packages/contracts/src/resume/index';
 
 export interface CanonicalAdaptOptions {
-  parserSource?: 'affinda' | 'legacy' | undefined;
+  parserSource?: 'affinda' | 'nvidia' | 'legacy' | undefined;
   parsingQuality?: 'high' | 'medium' | 'low' | undefined;
   rawText?: string | undefined;
   meta?: {
@@ -27,7 +27,7 @@ export interface CanonicalAdaptOptions {
 export class CanonicalToExtractedAdapter {
   public adapt(
     canonical: CanonicalResumeParseResult,
-    sourceOrOptions: 'affinda' | 'legacy' | CanonicalAdaptOptions = 'affinda',
+    sourceOrOptions: 'affinda' | 'nvidia' | 'legacy' | CanonicalAdaptOptions = 'affinda',
   ): ExtractedCandidate {
     const options: CanonicalAdaptOptions =
       typeof sourceOrOptions === 'string'
@@ -103,7 +103,7 @@ export class CanonicalToExtractedAdapter {
 
     // Summary (Affinda mapper leaves summary undefined so SghEnrichmentService synthesizes it)
     let summary: string | undefined;
-    if (canonical.summary && parserSource === 'legacy') {
+    if (canonical.summary && (parserSource === 'legacy' || parserSource === 'nvidia')) {
       summary = unwrapFieldValue(canonical.summary);
     }
 

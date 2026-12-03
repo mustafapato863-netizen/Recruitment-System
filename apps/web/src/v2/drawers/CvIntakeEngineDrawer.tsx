@@ -44,6 +44,7 @@ import {
   fetchCandidateSources,
   isReferralSource,
   parseCv,
+  parserSourceLabel,
   saveValidatedCvIntake,
   splitName,
   type DuplicateCheckResult,
@@ -821,8 +822,8 @@ export function CvIntakeEngineCore({
                     <StatusChip tone="success" label={`Parsed from ${file?.name || 'Manual intake'}`} />
                     {profile.parserSource ? (
                       <StatusChip
-                        tone={profile.parserSource === 'affinda' ? 'info' : 'warning'}
-                        label={`${profile.parserSource === 'affinda' ? 'ATS Engine' : 'Local Extractor'}${profile.parsingQuality ? ` · ${profile.parsingQuality.toUpperCase()}` : ''}`}
+                        tone={profile.parserSource === 'legacy' ? 'warning' : 'info'}
+                        label={`${parserSourceLabel(profile.parserSource)}${profile.parsingQuality ? ` · ${profile.parsingQuality.toUpperCase()}` : ''}`}
                       />
                     ) : null}
                   </div>
@@ -864,7 +865,7 @@ export function CvIntakeEngineCore({
                 {profile.parsingQuality ? (
                   <StatusChip
                     tone={profile.parsingQuality === 'high' ? 'success' : profile.parsingQuality === 'medium' ? 'info' : 'warning'}
-                    label={`${profile.parsingQuality} quality${profile.parserSource ? ` · ${profile.parserSource === 'affinda' ? 'ATS engine' : 'Local extractor'}` : ''}`}
+                    label={`${profile.parsingQuality} quality${profile.parserSource ? ` · ${parserSourceLabel(profile.parserSource, true)}` : ''}`}
                   />
                 ) : null}
               </div>

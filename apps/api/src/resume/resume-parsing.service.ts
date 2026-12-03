@@ -7,6 +7,7 @@ import { SghEnrichmentService } from './sgh-enrichment.service';
 import { ResumeSourceFactory } from './source/resume-source.factory';
 import { AffindaParserProvider } from './providers/affinda-parser.provider';
 import { LegacyParserProvider } from './providers/legacy-parser.provider';
+import { NvidiaParserProvider } from './providers/nvidia-parser.provider';
 import { AffindaCanonicalMapper } from './providers/affinda-canonical.mapper';
 import { CanonicalToExtractedAdapter } from './providers/canonical-to-extracted.adapter';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
@@ -31,24 +32,36 @@ export class ResumeParsingService {
     private readonly canonicalToExtractedAdapter: CanonicalToExtractedAdapter,
     @Optional() private readonly resumeSourceFactory?: ResumeSourceFactory,
     @Optional() private readonly configService?: ConfigService,
+    @Optional() private readonly nvidiaProvider?: NvidiaParserProvider,
   ) {}
+
+  private resolveParserMode(): 'auto' | 'nvidia' | 'affinda' | 'local' {
+    const raw = (this.configService?.get<string>('RESUME_PARSER_PROVIDER') ?? process.env.RESUME_PARSER_PROVIDER ?? '')
+      .trim()
+      .toLowerCase();
+    if (raw === 'nvidia' || raw === 'affinda' || raw === 'local') return raw;
+    return 'auto';
+  }
 
   /**
    * Complete resume intake parsing pipeline:
    * 1. Initialize lazy ResumeSource abstraction (Phase 1)
-   * 2. If ENABLE_PROVIDER_ARCHITECTURE is true, run Provider flow.
-   * 3. Else, preserve direct Affinda mapping, with local extraction on failure.
-   * 4. Enrich with SGH healthcare domain rules & clinical summary
+   * 2. Route to NVIDIA NIM when configured/selected, else Affinda (Phase 2 or direct), with local extraction fallback.
+   * 3. Enrich with SGH healthcare domain rules & clinical summary
    */
   async parseResume(file: UploadedResumeFile): Promise<ExtractedCandidate> {
     this.logger.log(`Starting parsing pipeline for resume: ${file.originalname}`);
 
-    // Phase 1: Initialize ResumeSource abstraction if factory is available and enabled
+    const parserMode = this.resolveParserMode();
+    const useNvidia =
+      Boolean(this.nvidiaProvider?.isConfigured()) &&
+      (parserMode === 'nvidia' || parserMode === 'auto');
+
     const isExtractorEnabled = this.configService?.get<string>('ENABLE_DOCUMENT_EXTRACTOR') === 'true';
     const isProviderArchitectureEnabled = this.configService?.get<string>('ENABLE_PROVIDER_ARCHITECTURE') === 'true';
 
     let resumeSource: ResumeSource | null = null;
-    if (this.resumeSourceFactory && (isExtractorEnabled || isProviderArchitectureEnabled)) {
+    if (this.resumeSourceFactory && (isExtractorEnabled || isProviderArchitectureEnabled || useNvidia || parserMode === 'local')) {
       try {
         resumeSource = this.resumeSourceFactory.createFromUploadedFile(file);
         this.logger.debug(`ResumeSource initialized with binaryChecksum: ${resumeSource.binaryChecksum}`);
@@ -60,7 +73,21 @@ export class ResumeParsingService {
 
     let mapped: ExtractedCandidate;
 
-    if (isProviderArchitectureEnabled && resumeSource) {
+    if (parserMode === 'local') {
+      if (!resumeSource) {
+        throw integrationUnavailable('CV processing is temporarily unavailable. Please retry shortly.');
+      }
+      const fallback = await this.parseLocally(resumeSource);
+      mapped = this.canonicalToExtractedAdapter.adapt(fallback.canonical, {
+        parserSource: 'legacy',
+        rawText: fallback.rawText,
+      });
+    } else if (useNvidia && this.nvidiaProvider) {
+      if (!resumeSource) {
+        throw integrationUnavailable('CV processing is temporarily unavailable. Please retry shortly.');
+      }
+      mapped = await this.parseViaNvidiaWithFallback(resumeSource);
+    } else if (isProviderArchitectureEnabled && resumeSource) {
       // Phase 2 Provider Flow
       this.logger.log('Routing through Phase 2 Provider Architecture');
       
@@ -150,6 +177,50 @@ export class ResumeParsingService {
     }
     // Mapping errors are not provider outages and must not silently trigger fallback.
     return this.candidateMapper.map(rawAffinda);
+  }
+
+  private async parseViaNvidiaWithFallback(source: ResumeSource): Promise<ExtractedCandidate> {
+    const res = await this.nvidiaProvider!.parse(source);
+    if (res.status === 'SUCCESS') {
+      let canonicalResult = res.rawOutput as CanonicalResumeParseResult;
+      const missingContact = !canonicalResult.contact?.email || !canonicalResult.contact?.phone;
+      if (missingContact) {
+        try {
+          const legacyRes = await this.legacyProvider.parse(source);
+          if (legacyRes.status === 'SUCCESS') {
+            canonicalResult = mergeCanonicalResults(
+              canonicalResult,
+              legacyRes.rawOutput as unknown as CanonicalResumeParseResult,
+            );
+          }
+        } catch (legacyErr: unknown) {
+          const msg = legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
+          this.logger.warn(`Legacy fallback enrichment after NVIDIA skipped: ${msg}`);
+        }
+      }
+      const doc = await source.getNormalizedDocument();
+      return this.canonicalToExtractedAdapter.adapt(canonicalResult, {
+        parserSource: 'nvidia',
+        rawText: doc.rawText,
+      });
+    }
+
+    if (res.error.code === 'UNSUPPORTED_FORMAT' && source.fileName.toLowerCase().endsWith('.doc')) {
+      throw integrationUnavailable('This Word (.doc) file needs the CV processing service. Retry later or save it as DOCX or a searchable PDF.');
+    }
+    if (res.error.code === 'CORRUPTED_FILE' || res.error.code === 'UNSUPPORTED_FORMAT') {
+      throw fileInvalid('The CV file could not be read. Upload a valid PDF or Word (.docx) file.');
+    }
+    if (res.error.code === 'EMPTY_TEXT') {
+      throw fileInvalid('No readable text was found in this CV. It may be scanned; upload a searchable PDF or a Word (.docx) copy.');
+    }
+
+    this.logger.warn(`NVIDIA resume parser unavailable (${res.error.code}); falling back to local document extraction.`);
+    const fallback = await this.parseLocally(source);
+    return this.canonicalToExtractedAdapter.adapt(fallback.canonical, {
+      parserSource: 'legacy',
+      rawText: fallback.rawText,
+    });
   }
 
   private async parseLocally(source: ResumeSource): Promise<{

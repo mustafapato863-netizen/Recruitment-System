@@ -35,6 +35,7 @@ import {
   fetchCandidateSources,
   isReferralSource,
   parseCv,
+  parserSourceLabel,
   readStoredImportProgress,
   splitName,
   type DuplicateCheckResult,
@@ -1059,7 +1060,7 @@ function ImportRow({
           {row.status === 'ready' && row.cv?.parsingQuality ? (
             <StatusChip
               tone="info"
-              label={`${row.cv.parsingQuality} quality${row.cv.parserSource ? ` · ${row.cv.parserSource === 'affinda' ? 'ATS engine' : 'Local extractor'}` : ''}`}
+              label={`${row.cv.parsingQuality} quality${row.cv.parserSource ? ` · ${parserSourceLabel(row.cv.parserSource, true)}` : ''}`}
             />
           ) : null}
           {chip}
