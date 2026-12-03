@@ -1241,6 +1241,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     await within(d).findByRole('option', { name: 'Not enough experience' });
     expect(within(d).getByRole('option', { name: 'Withdrawn by candidate' })).toBeInTheDocument();
     await u.selectOptions(within(d).getByLabelText(/Reason/), 'Not enough experience');
+    expect(within(d).getByText(/counts as a completed CV screening/i)).toBeInTheDocument();
     await u.click(within(d).getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/applications/a1/stage', { stage: 'Rejected', expectedStage: 'Screening', expectedVersion: 7, reason: 'Not enough experience' }));
   });
@@ -1253,6 +1254,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const d = await findStageWorkspace();
     await within(d).findByRole('option', { name: 'Not enough experience' });
     await u.selectOptions(within(d).getByLabelText(/Reason/), 'Not enough experience');
+    expect(within(d).getByText(/counts as a completed CV screening/i)).toBeInTheDocument();
     await u.click(within(d).getByRole('button', { name: 'Reject' }));
     expect(await within(d).findByTestId('drawer-error')).toHaveTextContent('Rejected needs a reason from the rejection reasons list.');
   });

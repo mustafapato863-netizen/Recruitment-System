@@ -1289,7 +1289,11 @@ export function RejectDrawer({ file, onClose, onDone }: DrawerProps) {
           <TextareaV2 label={other ? 'Note' : 'Note (optional)'} required={other} rows={3} value={note} onChange={(e) => setNote(e.target.value)} error={noteErr}
             hint={other ? 'Required for "Other". Saved with the reason as "Other: <note>".' : 'Saved as a note on the file.'} />
         </StageFormSection>
-        <Note>The file closes. Its history stays.</Note>
+        <Note>
+          {app.stage === 'Applied' || app.stage === 'Screening'
+            ? `The file closes and its history stays. Rejecting from ${app.stage} for suitability also counts as a completed CV screening.`
+            : 'The file closes. Its history stays.'}
+        </Note>
         <FormError text={s.server.code === 'REASON_REQUIRED' && noteErr ? null : s.error} />
       </div>
     </ApplicationStagePage>

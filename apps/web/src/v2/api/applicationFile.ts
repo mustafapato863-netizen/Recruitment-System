@@ -6,6 +6,7 @@
  */
 import type { ScreeningDraft, UpsertScreeningDraftInput } from '@recruitflow/contracts';
 import { ApiError, downloadFileApi, getApi, patchApi, postApi, putApi } from '../../api/client';
+import { invalidateViewCache } from './viewCache';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { stripPay } from './paySafety';
 import { JOINING_CHECK_TYPES, type JoiningCheckType } from './gates';
@@ -665,8 +666,12 @@ export const OTHER_REASON = 'Other';
 export const OTHER_NOTE_MIN = 3;
 export const needsReasonNote = (reason: string | null | undefined) => (reason ?? '').trim().toLowerCase() === 'other';
 /** = UpdateApplicationStageDto (#21: + note, required with the "Other" rejection reason; stored as "Other: <note>"). */
-export function moveStage(app: Pick<FileApplication, 'id' | 'stage' | 'version'>, stage: FileStage, reason?: string, note?: string) {
-  return patchApi<FileApplication>(`/applications/${enc(app.id)}/stage`, { stage, expectedStage: app.stage, expectedVersion: app.version, ...(reason ? { reason } : {}), ...(note?.trim() ? { note: note.trim() } : {}) });
+export async function moveStage(app: Pick<FileApplication, 'id' | 'stage' | 'version'>, stage: FileStage, reason?: string, note?: string) {
+  const res = await patchApi<FileApplication>(`/applications/${enc(app.id)}/stage`, { stage, expectedStage: app.stage, expectedVersion: app.version, ...(reason ? { reason } : {}), ...(note?.trim() ? { note: note.trim() } : {}) });
+  invalidateViewCache('my-work');
+  invalidateViewCache('team-work');
+  invalidateViewCache('open-jobs');
+  return res;
 }
 /** = CreateApplicationNoteDto. */
 export const addNote = (id: string, content: string) => postApi<NoteItem>(`/applications/${enc(id)}/notes`, { content });
@@ -718,7 +723,7 @@ export const requestApplicationInformation = (applicationId: string, body: { not
   postApi(`/applications/${enc(applicationId)}/request-information`, body);
 
 /** = CreateScreeningLogDto. Next step is stored text; it does not move the stage. */
-export const logScreening = (body: {
+export const logScreening = async (body: {
   applicationId: string;
   outcome: ScreeningItem['outcome'];
   notes: string;
@@ -731,7 +736,12 @@ export const logScreening = (body: {
   salaryCurrency?: string | null;
   salaryPeriod?: 'Monthly' | 'Annual' | null;
   screenedAt?: string | null;
-}) => postApi<ScreeningItem>('/screening', body);
+}) => {
+  const res = await postApi<ScreeningItem>('/screening', body);
+  invalidateViewCache('my-work');
+  invalidateViewCache('team-work');
+  return res;
+};
 
 function emptyToNull(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;

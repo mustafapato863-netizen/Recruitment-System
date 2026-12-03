@@ -50,6 +50,14 @@ const ALLOWED_STAGE_TRANSITIONS: Record<ApplicationStage, ApplicationStage[]> = 
   Withdrawn: [],
 };
 
+const CV_SCREENING_STAGES = new Set<string>(['Applied', 'Screening']);
+const NON_SCREENING_REJECTION_REASONS = new Set<string>([
+  'requisition cancelled',
+  'declined offer',
+  'withdrawn by candidate',
+  'position filled',
+]);
+
 type GateContext = {
   application: Application;
   screeningOutcome: string | null;
@@ -823,6 +831,42 @@ export class ApplicationsService {
           reason: rejectionReason ?? reopenReason ?? dto.reason?.trim() ?? null,
         },
       });
+
+      // Rejecting a candidate in Applied/Screening for suitability counts as a completed CV screening
+      // unless a finalized screening log was already recorded or the closure is administrative.
+      if (
+        dto.stage === 'Rejected' &&
+        CV_SCREENING_STAGES.has(dto.expectedStage) &&
+        actorUserId &&
+        rejectionReason &&
+        !NON_SCREENING_REJECTION_REASONS.has(rejectionReason.trim().toLowerCase())
+      ) {
+        const screeningDelegate = (tx as { screeningLog?: PrismaService['screeningLog'] }).screeningLog;
+        if (typeof screeningDelegate?.findFirst === 'function' && typeof screeningDelegate?.create === 'function') {
+          const existing = await screeningDelegate.findFirst({
+            where: { organizationId, applicationId: id, outcome: { not: '__discarded__' } },
+            select: { id: true },
+          });
+          if (!existing) {
+            const extraNote = dto.note?.trim();
+            const notes = extraNote && !rejectionReason.startsWith('Other:')
+              ? `${rejectionReason} (${extraNote})`
+              : rejectionReason;
+            await screeningDelegate.create({
+              data: {
+                organizationId,
+                applicationId: id,
+                screenerId: actorUserId,
+                outcome: 'Failed',
+                notes,
+                method: 'CV Review',
+                evidenceSource: 'CV / Application Review',
+                nextStep: 'Do not proceed',
+              },
+            });
+          }
+        }
+      }
 
       return tx.application.findUnique({
         where: { id },

@@ -292,4 +292,124 @@ describe('ApplicationsService unified workspace', () => {
       }, user),
     ).rejects.toThrow(/Cannot transition application from Applied to Screening/);
   });
+
+  it('records a completed CV screening log when rejecting from Applied or Screening for suitability', async () => {
+    const { service, prisma } = createService();
+    vi.spyOn(service, 'getWorkspace').mockResolvedValue({
+      application,
+      templateId: 'pipeline-1',
+      templateName: 'Default hiring track',
+      stages: [],
+      nextStage: 'Screening',
+      nextStageRequirements: [],
+      canAdvance: true,
+    });
+    (prisma as Record<string, unknown>).masterDataValue = {
+      findFirst: vi.fn().mockResolvedValue({ name: 'Not qualified' }),
+    };
+    const screeningLogCreate = vi.fn().mockResolvedValue({});
+    const tx = {
+      application: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({
+          ...application,
+          stage: 'Rejected',
+          version: 5,
+          rejectionReason: 'Not qualified',
+          candidate: { ...application.candidate, createdAt: new Date(), updatedAt: new Date() },
+          vacancy: undefined,
+          primaryRecruiter: null,
+          taskOwner: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          appliedAt: new Date(),
+        }),
+      },
+      applicationStatusHistory: { create: vi.fn().mockResolvedValue({}) },
+      screeningLog: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: screeningLogCreate,
+      },
+      vacancy: { findUnique: vi.fn() },
+    };
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as never) as never);
+
+    await service.updateStage('org-1', 'app-1', 'user-1', {
+      stage: 'Rejected',
+      expectedStage: 'Applied',
+      expectedVersion: 4,
+      reason: 'Not qualified',
+    }, user);
+
+    expect(screeningLogCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId: 'org-1',
+        applicationId: 'app-1',
+        screenerId: 'user-1',
+        outcome: 'Failed',
+        notes: 'Not qualified',
+        method: 'CV Review',
+        evidenceSource: 'CV / Application Review',
+        nextStep: 'Do not proceed',
+      }),
+    });
+  });
+
+  it('does not duplicate a ScreeningLog when rejecting an already-screened application or closing for administrative reasons', async () => {
+    const { service, prisma } = createService();
+    vi.spyOn(service, 'getWorkspace').mockResolvedValue({
+      application,
+      templateId: 'pipeline-1',
+      templateName: 'Default hiring track',
+      stages: [],
+      nextStage: 'Screening',
+      nextStageRequirements: [],
+      canAdvance: true,
+    });
+    (prisma as Record<string, unknown>).masterDataValue = {
+      findFirst: vi.fn().mockResolvedValue({ name: 'Not qualified' }),
+    };
+    const screeningLogCreate = vi.fn().mockResolvedValue({});
+    const txExisting = {
+      application: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({
+          ...application,
+          stage: 'Rejected',
+          version: 5,
+          candidate: { ...application.candidate, createdAt: new Date(), updatedAt: new Date() },
+          vacancy: undefined,
+          primaryRecruiter: null,
+          taskOwner: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          appliedAt: new Date(),
+        }),
+      },
+      applicationStatusHistory: { create: vi.fn().mockResolvedValue({}) },
+      screeningLog: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'existing-screen-log' }),
+        create: screeningLogCreate,
+      },
+      vacancy: { findUnique: vi.fn() },
+    };
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(txExisting as never) as never);
+
+    await service.updateStage('org-1', 'app-1', 'user-1', {
+      stage: 'Rejected',
+      expectedStage: 'Applied',
+      expectedVersion: 4,
+      reason: 'Not qualified',
+    }, user);
+    expect(screeningLogCreate).not.toHaveBeenCalled();
+
+    txExisting.screeningLog.findFirst.mockResolvedValue(null);
+    await service.updateStage('org-1', 'app-1', 'user-1', {
+      stage: 'Rejected',
+      expectedStage: 'Applied',
+      expectedVersion: 4,
+      reason: 'Withdrawn by candidate',
+    }, user);
+    expect(screeningLogCreate).not.toHaveBeenCalled();
+  });
 });
