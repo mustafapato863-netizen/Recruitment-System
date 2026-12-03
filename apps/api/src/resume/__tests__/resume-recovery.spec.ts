@@ -56,6 +56,35 @@ describe.each([undefined, 'false', 'true'])('CV recovery with provider flag %s',
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('extracts a job title and employer from the same PDF entry when Affinda rejects its key', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 401 }));
+    const text = [
+      'Name: Fictional Tester',
+      'Email: synthetic@example.com',
+      'Work Experience',
+      'QA Intern | Earlier Studio | 2022 - 2023',
+      'Junior Web Developer | Delta Digital | 2024 - Present',
+    ].join('\n');
+    const parsed = await service(providerFlag, 'test-only-key').parseResume(pdf(text));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(parsed).toMatchObject({ title: 'Junior Web Developer', currentCompany: 'Delta Digital', parserSource: 'legacy' });
+  });
+
+  it('maps the most recent completed job from Affinda in either provider architecture', async () => {
+    const response = {
+      data: {
+        person: { name: { given: 'Fictional', family: 'Tester' } },
+        workExperience: [
+          { jobTitle: 'QA Intern', organization: 'Old Studio', dates: { startDate: '2020', endDate: '2022' } },
+          { jobTitle: 'Junior Web Developer', organization: 'Delta Digital', dates: { startDate: '2023', endDate: '2025' } },
+        ],
+      },
+    };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(response));
+    const parsed = await service(providerFlag, 'test-only-key').parseResume(pdf());
+    expect(parsed).toMatchObject({ title: 'Junior Web Developer', currentCompany: 'Delta Digital', parserSource: 'affinda' });
+  });
+
   it('extracts coherent skills from a real PDF without sending it to a provider', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network forbidden'));
     const text = [

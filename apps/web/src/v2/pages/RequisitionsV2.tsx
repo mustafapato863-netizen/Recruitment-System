@@ -9,7 +9,7 @@ import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, SelectV2, 
 import { useMediaQuery } from '../../components/ui/useMediaQuery';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, mineOrTeam, STATUS_LABEL,
+  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, isLiveEditable, mineOrTeam, STATUS_LABEL,
   type Person, type ReqContext, type ReqStatus, type Requisition,
 } from '../api/requisitions';
 import { RequisitionDrawer, TargetDrawer } from '../drawers/RequisitionDrawers';
@@ -133,11 +133,11 @@ function contextualAction(r: Requisition): { mode: DrawerMode; label: string; ic
 
 type MenuItem = { label: string; aria: string; mode: DrawerMode | 'drawer' };
 
-function overflowActions(r: Requisition, title: string, canActivate: boolean): MenuItem[] {
+function overflowActions(r: Requisition, title: string, canActivate: boolean, canEdit: boolean): MenuItem[] {
   const primary = contextualAction(r);
   const items: MenuItem[] = [];
   if (primary.mode !== 'detail') items.push({ label: 'Details', aria: `View details: ${title}`, mode: 'detail' });
-  if ((isEditable(r.status) || canActivate) && primary.mode !== 'edit') items.push({ label: 'Edit', aria: `Edit requisition: ${title}`, mode: 'edit' });
+  if (canEdit && (isEditable(r.status) || isLiveEditable(r)) && primary.mode !== 'edit') items.push({ label: 'Edit', aria: `Edit requisition: ${title}`, mode: 'edit' });
   const canTarget = isEditable(r.status) || (r.status === 'Approved' && canActivate) || (r.status === 'Converted to Vacancy' && TARGET_UPDATE_LIVE);
   if (canTarget && primary.mode !== 'target') {
     const label = hasTarget(r) ? 'Update target' : 'Add target';
@@ -378,7 +378,8 @@ export function RequisitionsV2() {
   const showDetail = Boolean(current && !showTarget && !showJd && !showEdit && (drawer === 'detail' || viewParam === 'detail'));
   const filtersActive = Boolean(q || status !== 'all' || siteQ || ownerQ || openingQ || employmentQ || sort !== 'due' || params.get('due') || params.get('desk'));
   const outsideScope = Boolean(open && open !== 'new' && data && !current);
-  const canCreate = can('VACANCY_REQUEST_CREATE') && !!data?.ctx;
+  const canEdit = can('VACANCY_REQUEST_CREATE');
+  const canCreate = canEdit && !!data?.ctx;
   const canActivate = can('VACANCY_MANAGE');
   const present = (r: Requisition): ReqView => {
     const name = title(r);
@@ -392,7 +393,7 @@ export function RequisitionsV2() {
       sub: requisitionSubline(r, data?.ctx ?? null),
       family: requisitionFamily(deptOf(r, data?.ctx ?? null), name, specialtyOf(r)),
       action: contextualAction(r),
-      items: overflowActions(r, name, canActivate),
+      items: overflowActions(r, name, canActivate, canEdit),
       progress: progressOf(r),
       who,
       detail: person?.detail ?? null,
@@ -465,10 +466,10 @@ export function RequisitionsV2() {
       {state.kind === 'forbidden' ? <ForbiddenStateV2 body="Your role does not include requisitions." /> : null}
       {state.kind === 'error' ? <div role="alert"><EmptyStateV2 title="Could not load requisitions" body={state.message} action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Try again</ButtonV2>} /></div> : null}
       {data && showDetail && current ? (
-        <RequisitionDetailView key={current.id} current={current} ctx={data.ctx} people={data.people} me={user ? { id: user.id, name: user.displayName } : null} go={go} />
+        <RequisitionDetailView key={current.id} current={current} ctx={data.ctx} people={data.people} canEdit={canEdit} me={user ? { id: user.id, name: user.displayName } : null} go={go} />
       ) : null}
       {data && showEdit && current ? (
-        <EditRequisitionView key={current.id} current={current} ctx={data.ctx} people={data.people} go={go} onDone={done} />
+        <EditRequisitionView key={current.id} current={current} ctx={data.ctx} people={data.people} canEdit={canEdit} go={go} onDone={done} />
       ) : null}
       {data && !showDetail && !showEdit ? (
         <>
@@ -590,7 +591,7 @@ export function RequisitionsV2() {
               style={{ top: menu.top, right: menu.right }}
               onKeyDown={onMenuKey}
             >
-              {overflowActions(menuRow, title(menuRow), canActivate).map((item) => (
+              {overflowActions(menuRow, title(menuRow), canActivate, canEdit).map((item) => (
                 <button
                   key={item.aria}
                   type="button"

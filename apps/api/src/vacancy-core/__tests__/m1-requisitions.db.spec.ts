@@ -109,6 +109,45 @@ describe.skipIf(!url)('M1 requisitions (scratch Postgres)', () => {
     });
   });
 
+  it('edits a live requisition and its job atomically with scoped access and stale-write protection', async () => {
+    const id = await makeRequest(ids.mgr, 'Draft', {
+      targetFillDate: new Date('2031-04-10'), assignedEmployeeId: ids.emp,
+    });
+    const activated = await service.activateRequest(id, ORG, ids.mgr, {});
+    const vacancy = activated.vacancy!;
+    const revision = activated.request.updatedAt;
+    const nextTitle = await prisma.position.findFirstOrThrow({
+      where: { organizationId: ORG, status: 'Active', id: { not: activated.request.positionId } },
+    });
+    await expect(service.updateRequest(id, ORG, { criticality: 'Critical' }, as(ids.stranger)))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(service.updateRequest(id, randomUUID(), { criticality: 'Critical' }, as(ids.mgr)))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(service.updateRequest(id, ORG, { requestedHeadcount: 4 }, as(ids.mgr)))
+      .rejects.toMatchObject({ status: 400, response: { field: 'requestedHeadcount' } });
+
+    const updated = await service.updateRequest(id, ORG, {
+      expectedUpdatedAt: revision,
+      positionId: nextTitle.id,
+      departmentId: ids.dept,
+      criticality: 'Critical',
+      qualifications: 'Updated qualifications',
+      justification: 'Coverage increased',
+    }, as(ids.mgr));
+    expect(updated).toMatchObject({ status: 'Converted to Vacancy', positionId: nextTitle.id, criticality: 'Critical', justification: 'Coverage increased' });
+    expect(await service.getVacancy(ORG, vacancy.id)).toMatchObject({
+      status: 'Open', title: nextTitle.title, priority: 'Critical', qualifications: 'Updated qualifications',
+      department: `Nursing ${tag}`, approvedHeadcount: 2, primaryRecruiterId: ids.emp,
+    });
+    await expect(service.updateRequest(id, ORG, { expectedUpdatedAt: revision, criticality: 'Normal' }, as(ids.mgr)))
+      .rejects.toMatchObject({ status: 409 });
+
+    await prisma.vacancy.update({ where: { id: vacancy.id }, data: { status: 'Closed' } });
+    await expect(service.updateRequest(id, ORG, { qualifications: 'Should roll back' }, as(ids.mgr)))
+      .rejects.toMatchObject({ status: 409 });
+    expect(await service.getRequest(ORG, id)).toMatchObject({ vacancyStatus: 'Closed', qualifications: 'Updated qualifications' });
+  });
+
   it('Manager activates own Draft with a due date and eligible assignee; no sign-off', async () => {
     const noDue = await makeRequest(ids.mgr, 'Draft', { assignedEmployeeId: ids.emp });
     await expect(service.activateRequest(noDue, ORG, ids.mgr, {})).rejects.toMatchObject({ response: { code: 'DUE_DATE_REQUIRED' } });

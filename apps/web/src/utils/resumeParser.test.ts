@@ -120,6 +120,41 @@ describe('extractCandidateFromText', () => {
     expect(titleBeforeName.lastName).toBe('Hassan');
   });
 
+  it('reads the current title and employer from the same work entry', () => {
+    const result = extractCandidateFromText([
+      'Name: Example Candidate',
+      'Trainee',
+      'Experience:',
+      'QA Intern | Old Studio | 2022 - 2023',
+      'Junior Web Developer | Delta Digital | Cairo, Egypt | Jan 2024 - Present',
+      'Education',
+      'Computer Science',
+    ].join('\n'), 'candidate.pdf');
+    expect(result.title).toBe('Junior Web Developer');
+    expect(result.currentCompany).toBe('Delta Digital');
+  });
+
+  it('ranks completed positions by end date and keeps a missing employer empty', () => {
+    const result = extractCandidateFromText([
+      'Experience',
+      'Software Engineer | Earlier Studio | 2020 - 2022',
+      'Junior Web Developer | Feb 2023 - Jan 2026',
+    ].join('\n'), 'candidate.pdf');
+    expect(result.title).toBe('Junior Web Developer');
+    expect(result.currentCompany).toBeUndefined();
+  });
+
+  it('reads an employer on a separate line from a dated role', () => {
+    const result = extractCandidateFromText([
+      'Professional experience',
+      'Junior Web Developer',
+      'Delta Digital',
+      'February 2024 - Present',
+    ].join('\n'), 'candidate.pdf');
+    expect(result.title).toBe('Junior Web Developer');
+    expect(result.currentCompany).toBe('Delta Digital');
+  });
+
   it('extracts clinical subspecialties, medical licenses, and synthesizes executive summary for healthcare professionals', () => {
     const medicalResume = `
       Dr. Tamer Radwan

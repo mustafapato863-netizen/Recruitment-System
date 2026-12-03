@@ -691,12 +691,38 @@ describe('M05–M09 requisition cluster', () => {
     }
   });
 
-  it('a live job edit stays locked', async () => {
+  it('edits an active requisition and sends only the changed live fields', async () => {
+    const u = userEvent.setup();
+    api.patchApi.mockResolvedValue({ id: 'r412' });
     renderAt('/vacancy-requests?req=r412&drawer=edit');
     const impact = await screen.findByRole('region', { name: 'Change impact' });
-    expect(impact).toHaveTextContent('No fields are editable while the status is Job active.');
+    expect(impact).toHaveTextContent('Seats & due date');
+    expect(screen.getByRole('button', { name: 'Update hiring target' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Primary recruiter')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await u.selectOptions(screen.getByRole('combobox', { name: 'Priority' }), 'Critical');
+    await u.type(screen.getByRole('textbox', { name: 'Notes' }), 'Cover payroll launch.');
+    await u.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(api.patchApi).toHaveBeenCalledWith('/vacancy-requests/r412', {
+      expectedUpdatedAt: fx.requisitions[0]!.updatedAt,
+      criticality: 'Critical',
+      justification: 'Cover payroll launch.',
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('HRIS Developer changes saved.');
+  });
+
+  it('keeps historical jobs and view-only users out of the live editor', async () => {
+    serve({ '/vacancy-requests': fx.requisitions.map((r) => r.id === 'r412' ? { ...r, vacancyStatus: 'Closed' } : r) });
+    const { unmount } = renderAt('/vacancy-requests?req=r412&drawer=edit');
+    const impact = await screen.findByRole('region', { name: 'Change impact' });
+    expect(impact).toHaveTextContent('No fields are editable');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    unmount();
+    serve();
+    auth.perms = ['VACANCY_REQUEST_VIEW'];
+    renderAt('/vacancy-requests?req=r412&drawer=edit');
+    expect(await screen.findByText('Your role does not have permission to edit this requisition.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   });
 
   it('create checklist resets a dirty draft and never offers submit', async () => {

@@ -44,3 +44,12 @@ export function vacancyDepartmentNames(
   const primary = jobDepartment || request?.department?.name;
   return [...new Set([...(primary ? [primary] : []), ...(request?.sharedDepartments ?? []).map(({ department }) => department.name)])];
 }
+
+export function sharedDepartmentsUpdate(ids: string[]) {
+  return {
+    deleteMany: { departmentId: { notIn: ids } },
+    ...(ids.length ? {
+      createMany: { data: ids.map((departmentId) => ({ departmentId })), skipDuplicates: true },
+    } : {}),
+  };
+}

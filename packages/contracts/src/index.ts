@@ -224,6 +224,7 @@ export interface VacancyRequest {
   status: VacancyRequestStatus;
   /** B3: display label for status ('Converted to Vacancy' -> 'Active'). */
   statusLabel?: string;
+  vacancyStatus?: VacancyStatus | null;
   /** B4: seats filled (job joined headcount) of the requisition target. */
   targetChip?: TargetChip;
   requestedHeadcount: number;

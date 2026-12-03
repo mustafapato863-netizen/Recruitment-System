@@ -224,6 +224,10 @@ export class CreateVacancyRequestDto {
 
 export class UpdateVacancyRequestDto {
   @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+
+  @IsOptional()
   @IsObject()
   @ValidateNested()
   @Type(() => ReviewedJobRequirementsDto)

@@ -31,12 +31,12 @@ import { bannerError, serverFormErrors } from '../forms/serverErrors';
 import { splitPersonIdentity } from '../userIdentity';
 
 const enc = encodeURIComponent;
-import type { HiringPriority, JdCriteriaDefinition, ReviewedJobRequirements } from '@recruitflow/contracts';
+import type { HiringPriority, JdCriteriaDefinition, ReviewedJobRequirements, VacancyStatus } from '@recruitflow/contracts';
 
 export type ReqStatus = 'Draft' | 'Pending Approval' | 'Changes Requested' | 'Approved' | 'Rejected' | 'Cancelled' | 'Converted to Vacancy';
 export interface TargetChip { title: string; filled: number; target: number; label: string; dueDate: string | null }
 export interface Requisition {
-  id: string; requestCode: string; status: ReqStatus; statusLabel?: string;
+  id: string; requestCode: string; status: ReqStatus; statusLabel?: string; vacancyStatus?: VacancyStatus | null;
   branchId: string; positionId: string; requesterId: string;
   submittedById?: string | null;
   position?: { title: string; specialty?: string | null } | null;
@@ -100,6 +100,10 @@ export const STATUS_TONE: Record<ReqStatus, 'neutral' | 'info' | 'warning' | 'su
   Draft: 'neutral', 'Pending Approval': 'info', 'Changes Requested': 'warning', Approved: 'info', Rejected: 'danger', Cancelled: 'neutral', 'Converted to Vacancy': 'success',
 };
 export const isEditable = (s: ReqStatus) => s === 'Draft' || s === 'Changes Requested';
+export const isLiveEditable = (r: Pick<Requisition, 'status' | 'vacancyStatus'>) =>
+  r.status === 'Converted to Vacancy' &&
+  (r.vacancyStatus === undefined || r.vacancyStatus === 'Open' || r.vacancyStatus === 'Partially Filled' || r.vacancyStatus === 'On Hold');
+
 export const isClosed = (s: ReqStatus) => s === 'Cancelled' || s === 'Rejected' || s === 'Converted to Vacancy';
 
 function sanitizeRequisition(raw: Requisition): Requisition {
@@ -184,7 +188,7 @@ export async function fetchNationalities(): Promise<string[] | null> {
   } catch { return null; }
 }
 export const createRequisition = (f: ReqFields) => postApi<Requisition>('/vacancy-requests', f);
-export const updateRequisition = (id: string, f: Partial<ReqFields>) => patchApi<Requisition>(`/vacancy-requests/${enc(id)}`, f);
+export const updateRequisition = (id: string, f: Partial<ReqFields> & { expectedUpdatedAt?: string }) => patchApi<Requisition>(`/vacancy-requests/${enc(id)}`, f);
 export const activateRequisition = (id: string, assignedEmployeeId: string | null) =>
   postApi<{ request: Requisition; vacancy?: { id: string; vacancyCode?: string } }>(`/vacancy-requests/${enc(id)}/activate`, assignedEmployeeId ? { assignedEmployeeId } : {});
 /** = CancelVacancyRequestDto (#23 2d76bdd): { reason: close-reasons value, note? (required when reason is "Other") }. */
@@ -270,11 +274,11 @@ const CODE_TEXT: Record<string, { field?: 'dueDate' | 'assignee' | 'reason' | 'g
   APPROVAL_MANAGER_MISSING: { text: 'No approving manager is assigned to your account. Ask an administrator to assign your reporting manager in Users & Access.' },
   APPROVAL_ALREADY_DECIDED: { text: 'This approval step has already been decided.' },
 };
-export type ReqField = 'positionId' | 'branchId' | 'seats' | 'dueDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'sharedDepartmentIds' | 'replacedEmployeeName' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod';
+export type ReqField = 'positionId' | 'branchId' | 'seats' | 'dueDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'sharedDepartmentIds' | 'priority' | 'targetStartDate' | 'qualifications' | 'replacedEmployeeName' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod';
 /** API body path → the drawer input that shows it (#23: 400 field/fields go inline). */
 const API_FIELD: Record<string, ReqField> = {
   positionId: 'positionId', branchId: 'branchId', requestedHeadcount: 'seats', dueDate: 'dueDate', targetFillDate: 'dueDate', gradeId: 'grade',
-  assignedEmployeeId: 'assignee', reason: 'reason', justification: 'notes', departmentId: 'departmentId', sharedDepartmentIds: 'sharedDepartmentIds', replacedEmployeeName: 'replacedEmployeeName',
+  assignedEmployeeId: 'assignee', reason: 'reason', justification: 'notes', departmentId: 'departmentId', sharedDepartmentIds: 'sharedDepartmentIds', criticality: 'priority', targetStartDate: 'targetStartDate', qualifications: 'qualifications', replacedEmployeeName: 'replacedEmployeeName',
   budgetMin: 'budgetMin', budgetMax: 'budgetMax', budgetCurrency: 'budgetCurrency', budgetPeriod: 'budgetPeriod',
 };
 /** Codes first; then 400 field/fields inline (`inline`, the banner keeps the rest); otherwise the server's message. */

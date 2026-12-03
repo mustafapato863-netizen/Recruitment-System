@@ -13,7 +13,7 @@ import type {
   VacancyRequest,
   VacancyRequestApproval,
 } from '@recruitflow/contracts';
-import { requisitionDepartmentSelect, vacancyDepartmentNames, type VacancyCoreRepository } from './vacancy-core.repository';
+import { requisitionDepartmentSelect, sharedDepartmentsUpdate, vacancyDepartmentNames, type VacancyCoreRepository } from './vacancy-core.repository';
 
 const requestInclude = {
   approvals: true,
@@ -447,12 +447,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         ...(request.gradeId !== undefined ? { gradeId: request.gradeId } : {}),
         ...(request.departmentId !== undefined ? { departmentId: request.departmentId } : {}),
         ...(sharedDepartmentIds !== undefined ? {
-          sharedDepartments: {
-            deleteMany: { departmentId: { notIn: sharedDepartmentIds } },
-            ...(sharedDepartmentIds.length ? {
-              createMany: { data: sharedDepartmentIds.map((departmentId) => ({ departmentId })), skipDuplicates: true },
-            } : {}),
-          },
+          sharedDepartments: sharedDepartmentsUpdate(sharedDepartmentIds),
         } : {}),
         ...(request.assignedEmployeeId !== undefined ? { assignedEmployeeId: request.assignedEmployeeId } : {}),
         submittedAt: toDateTime(request.submittedAt),
