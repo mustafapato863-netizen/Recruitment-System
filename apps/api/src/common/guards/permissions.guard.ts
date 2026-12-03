@@ -76,7 +76,7 @@ export class PermissionsGuard implements CanActivate {
     }
 
     if (adminOnly) {
-      throw new ForbiddenException({ code: 'ADMIN_ONLY', message: 'Access denied: only administrators can manage templates.' });
+      throw new ForbiddenException({ code: 'ADMIN_ONLY', message: 'Access denied: only administrators can perform this action.' });
     }
 
     const userPermissions = userWithRoles.userRoles.flatMap((ur) =>

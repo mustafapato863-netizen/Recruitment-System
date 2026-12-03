@@ -8,23 +8,7 @@ import type {
   CandidateEvidenceChunk,
 } from '@recruitflow/contracts';
 
-interface AffindaWorkExperience {
-  jobTitle?: string | null;
-  organization?: string | null;
-  isCurrent?: boolean | null;
-  jobDescription?: string | null;
-  description?: string | null;
-  dates?: {
-    startDate?: string | null;
-    endDate?: string | null;
-    isCurrent?: boolean | null;
-  } | null;
-  dateRange?: {
-    start?: { date?: string | null; raw?: string | null } | null;
-    end?: { date?: string | null; raw?: string | null; current?: boolean | null } | null;
-    isCurrent?: boolean | null;
-  } | null;
-}
+import { affindaWorkDates, affindaWorkIdentity, latestAffindaEmployment, type AffindaWorkExperience } from './affinda-work-history';
 
 interface AffindaSkill {
   name?: string | null;
@@ -336,23 +320,12 @@ export class RecruitFlowCandidateMapper {
     for (const entry of workList) {
       const desc = entry.jobDescription?.trim() || entry.description?.trim() || undefined;
 
-      const isCurrent =
-        entry.dateRange?.end?.current === true ||
-        entry.dateRange?.isCurrent === true ||
-        entry.isCurrent === true ||
-        entry.dates?.isCurrent === true ||
-        (entry.dateRange?.start && !entry.dateRange?.end?.date) ||
-        (entry.dates?.startDate && !entry.dates?.endDate) ||
-        (typeof entry.dates?.endDate === 'string' &&
-          ['present', 'current', 'now'].includes(entry.dates.endDate.toLowerCase().trim()));
-
+      const { title, company } = affindaWorkIdentity(entry);
       workHistory.push({
-        jobTitle: entry.jobTitle?.trim() || undefined,
-        organization: entry.organization?.trim() || undefined,
+        jobTitle: title,
+        organization: company,
         description: desc,
-        isCurrent: Boolean(isCurrent),
-        startDate: entry.dateRange?.start?.date || entry.dates?.startDate || undefined,
-        endDate: entry.dateRange?.end?.date || entry.dates?.endDate || undefined,
+        ...affindaWorkDates(entry),
       });
 
       // Collect responsibilities/descriptions across entries
@@ -370,28 +343,10 @@ export class RecruitFlowCandidateMapper {
       }
     }
 
-    // Find the CURRENT entry (primarily: dateRange.end.current === true)
-    let currentEntry: AffindaWorkExperience | undefined = workList.find((w) => {
-      if (w.dateRange?.end?.current === true) return true;
-      if (w.dateRange?.isCurrent === true) return true;
-      if (w.isCurrent === true) return true;
-      if (w.dates?.isCurrent === true) return true;
-      if (w.dateRange?.start && !w.dateRange?.end?.date) return true;
-      if (w.dates?.startDate && !w.dates?.endDate) return true;
-      if (typeof w.dates?.endDate === 'string') {
-        const lowerEnd = w.dates.endDate.toLowerCase().trim();
-        return lowerEnd === 'present' || lowerEnd === 'current' || lowerEnd === 'now';
-      }
-      return false;
-    });
-
-    // If no entry is explicitly marked current, pick the first entry
-    if (!currentEntry) {
-      currentEntry = workList[0];
-    }
-
-    const title = currentEntry?.jobTitle?.trim() || fallbackProfession?.trim() || undefined;
-    const currentCompany = currentEntry?.organization?.trim() || undefined;
+    const currentEntry = latestAffindaEmployment(workList);
+    const current = currentEntry ? affindaWorkIdentity(currentEntry) : undefined;
+    const title = current?.title || fallbackProfession?.trim() || undefined;
+    const currentCompany = current?.company;
 
     return { title, currentCompany, responsibilities, workHistory };
   }

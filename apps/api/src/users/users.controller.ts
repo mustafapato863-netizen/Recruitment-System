@@ -55,6 +55,7 @@ export class UsersController {
   }
 
   @Post('invitations')
+  @RequireAdmin()
   @RequirePermissions('USERS_MANAGE')
   @AuditAction('USER_INVITE')
   createInvitation(@CurrentUser() user: AuthUser, @Body() body: CreateInvitationDto) {
@@ -95,6 +96,7 @@ export class UsersController {
   }
 
   @Post(':id/roles/:roleId')
+  @RequireAdmin()
   @RequirePermissions('USERS_MANAGE')
   @AuditAction('USER_ASSIGN_ROLE')
   @UseGuards(TenantScopedGuard)
@@ -108,6 +110,7 @@ export class UsersController {
   }
 
   @Delete(':id/roles/:roleId')
+  @RequireAdmin()
   @RequirePermissions('USERS_MANAGE')
   @AuditAction('USER_REMOVE_ROLE')
   @UseGuards(TenantScopedGuard)
@@ -122,6 +125,7 @@ export class UsersController {
 
   /** B9 (B2 pattern): users are never deleted. Deactivate with PATCH /users/:id { status: 'Inactive' }. */
   @Delete(':id')
+  @RequireAdmin()
   @RequirePermissions('USERS_MANAGE')
   deleteUser() {
     throw new HttpException({ code: 'USER_DELETE_NOT_ALLOWED', message: 'Users cannot be deleted. Deactivate the user instead (status Inactive).' }, HttpStatus.METHOD_NOT_ALLOWED);

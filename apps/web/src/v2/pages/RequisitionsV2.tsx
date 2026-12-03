@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { hiringPriority, type HiringPriority } from '@recruitflow/contracts';
 import { useSearchParams } from 'react-router-dom';
 import {
   Briefcase, Calendar, CircleCheck, ClipboardList, Clock, Code2, EllipsisVertical, Eye, FileText, FlaskConical, HeartPulse, Info, Pencil, Pill, Plus, RotateCw, ScanLine, Search, Target, Users,
@@ -8,7 +9,7 @@ import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, SelectV2, 
 import { useMediaQuery } from '../../components/ui/useMediaQuery';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, mineOrTeam, STATUS_LABEL,
+  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, isLiveEditable, mineOrTeam, STATUS_LABEL,
   type Person, type ReqContext, type ReqStatus, type Requisition,
 } from '../api/requisitions';
 import { RequisitionDrawer, TargetDrawer } from '../drawers/RequisitionDrawers';
@@ -112,7 +113,8 @@ export function requisitionSubline(r: Requisition, ctx: ReqContext | null): stri
   const specialty = specialtyOf(r);
   const title = cleanText(titleOf(r, ctx));
   const parts: string[] = [];
-  if (department) parts.push(department);
+  const departments = [...new Set([...(department ? [department] : []), ...(r.sharedDepartments ?? []).map(({ name }) => name)])];
+  if (departments.length) parts.push(departments.join(', '));
   if (position && position !== department && (department || position !== title)) parts.push(position);
   if (specialty && !parts.includes(specialty) && specialty !== title) parts.push(specialty);
   return parts.length ? parts.join(' · ') : null;
@@ -131,11 +133,11 @@ function contextualAction(r: Requisition): { mode: DrawerMode; label: string; ic
 
 type MenuItem = { label: string; aria: string; mode: DrawerMode | 'drawer' };
 
-function overflowActions(r: Requisition, title: string, canActivate: boolean): MenuItem[] {
+function overflowActions(r: Requisition, title: string, canActivate: boolean, canEdit: boolean): MenuItem[] {
   const primary = contextualAction(r);
   const items: MenuItem[] = [];
   if (primary.mode !== 'detail') items.push({ label: 'Details', aria: `View details: ${title}`, mode: 'detail' });
-  if ((isEditable(r.status) || canActivate) && primary.mode !== 'edit') items.push({ label: 'Edit', aria: `Edit requisition: ${title}`, mode: 'edit' });
+  if (canEdit && (isEditable(r.status) || isLiveEditable(r)) && primary.mode !== 'edit') items.push({ label: 'Edit', aria: `Edit requisition: ${title}`, mode: 'edit' });
   const canTarget = isEditable(r.status) || (r.status === 'Approved' && canActivate) || (r.status === 'Converted to Vacancy' && TARGET_UPDATE_LIVE);
   if (canTarget && primary.mode !== 'target') {
     const label = hasTarget(r) ? 'Update target' : 'Add target';
@@ -174,6 +176,7 @@ type ReqView = {
   dueLabel: string;
   tone: 'neutral' | 'info' | 'warning' | 'success' | 'danger';
   status: string;
+  priority: HiringPriority;
   cancelReason: string | null;
 };
 
@@ -185,6 +188,7 @@ function ReqIdentity({ view, onOpen }: { view: ReqView; onOpen: () => void }) {
       <div className="rf2-reqs__who-copy">
         <button type="button" className="rf2-link rf2-jtable__name" onClick={onOpen}>{view.name}</button>
         {view.sub ? <p className="rf2-jtable__sub rf2-reqs__sub" title={view.sub}>{view.sub}</p> : null}
+        {view.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
       </div>
     </div>
   );
@@ -355,7 +359,7 @@ export function RequisitionsV2() {
     // Meeting notes 2026-11-25 (item 1): opening-type + employment-type filters.
     if (openingQ && (r.openingType ?? 'New position') !== openingQ) return false;
     if (employmentQ && (r.employmentType ?? '') !== employmentQ) return false;
-    const hay = `${title(r)} ${r.requestCode} ${site(r)} ${owner(r)} ${deptOf(r, data?.ctx ?? null) ?? ''}`;
+    const hay = `${title(r)} ${r.requestCode} ${site(r)} ${owner(r)} ${deptOf(r, data?.ctx ?? null) ?? ''} ${r.sharedDepartments?.map(({ name }) => name).join(' ') ?? ''}`;
     return !q.trim() || hay.toLowerCase().includes(q.trim().toLowerCase());
   }).sort((a, b) => compareReq(a, b, sort, title));
   const counts = {
@@ -374,7 +378,8 @@ export function RequisitionsV2() {
   const showDetail = Boolean(current && !showTarget && !showJd && !showEdit && (drawer === 'detail' || viewParam === 'detail'));
   const filtersActive = Boolean(q || status !== 'all' || siteQ || ownerQ || openingQ || employmentQ || sort !== 'due' || params.get('due') || params.get('desk'));
   const outsideScope = Boolean(open && open !== 'new' && data && !current);
-  const canCreate = can('VACANCY_REQUEST_CREATE') && !!data?.ctx;
+  const canEdit = can('VACANCY_REQUEST_CREATE');
+  const canCreate = canEdit && !!data?.ctx;
   const canActivate = can('VACANCY_MANAGE');
   const present = (r: Requisition): ReqView => {
     const name = title(r);
@@ -388,7 +393,7 @@ export function RequisitionsV2() {
       sub: requisitionSubline(r, data?.ctx ?? null),
       family: requisitionFamily(deptOf(r, data?.ctx ?? null), name, specialtyOf(r)),
       action: contextualAction(r),
-      items: overflowActions(r, name, canActivate),
+      items: overflowActions(r, name, canActivate, canEdit),
       progress: progressOf(r),
       who,
       detail: person?.detail ?? null,
@@ -397,6 +402,7 @@ export function RequisitionsV2() {
       dueLabel: due ? formatDue(due) : '—',
       tone: isFilledReq(r) ? 'success' : ROW_TONE[r.status],
       status: statusLabel(r),
+      priority: hiringPriority(r.criticality),
       cancelReason: r.cancelReason ?? null,
     };
   };
@@ -460,10 +466,10 @@ export function RequisitionsV2() {
       {state.kind === 'forbidden' ? <ForbiddenStateV2 body="Your role does not include requisitions." /> : null}
       {state.kind === 'error' ? <div role="alert"><EmptyStateV2 title="Could not load requisitions" body={state.message} action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Try again</ButtonV2>} /></div> : null}
       {data && showDetail && current ? (
-        <RequisitionDetailView key={current.id} current={current} ctx={data.ctx} people={data.people} me={user ? { id: user.id, name: user.displayName } : null} go={go} />
+        <RequisitionDetailView key={current.id} current={current} ctx={data.ctx} people={data.people} canEdit={canEdit} me={user ? { id: user.id, name: user.displayName } : null} go={go} />
       ) : null}
       {data && showEdit && current ? (
-        <EditRequisitionView key={current.id} current={current} ctx={data.ctx} people={data.people} go={go} onDone={done} />
+        <EditRequisitionView key={current.id} current={current} ctx={data.ctx} people={data.people} canEdit={canEdit} go={go} onDone={done} />
       ) : null}
       {data && !showDetail && !showEdit ? (
         <>
@@ -585,7 +591,7 @@ export function RequisitionsV2() {
               style={{ top: menu.top, right: menu.right }}
               onKeyDown={onMenuKey}
             >
-              {overflowActions(menuRow, title(menuRow), canActivate).map((item) => (
+              {overflowActions(menuRow, title(menuRow), canActivate, canEdit).map((item) => (
                 <button
                   key={item.aria}
                   type="button"

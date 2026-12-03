@@ -212,11 +212,21 @@ export class CreateVacancyRequestDto {
   departmentId?: string | null;
 
   @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID(undefined, { each: true })
+  sharedDepartmentIds?: string[];
+
+  @IsOptional()
   @IsUUID()
   assignedEmployeeId?: string | null;
 }
 
 export class UpdateVacancyRequestDto {
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+
   @IsOptional()
   @IsObject()
   @ValidateNested()
@@ -377,6 +387,12 @@ export class UpdateVacancyRequestDto {
   @IsOptional()
   @IsUUID()
   departmentId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID(undefined, { each: true })
+  sharedDepartmentIds?: string[];
 
   @IsOptional()
   @IsUUID()

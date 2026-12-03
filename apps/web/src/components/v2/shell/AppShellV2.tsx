@@ -7,7 +7,7 @@ import {
 import type { UserProfile } from '@recruitflow/contracts';
 import { getApi } from '../../../api/client';
 import { BreadcrumbProvider, useBreadcrumb } from '../../../context/BreadcrumbContext';
-import { SEAT_LABEL, type Seat, availableWorkspaceSeats, distinctSeatCount } from '../../../v2/seat';
+import { SEAT_LABEL, type Seat, availableWorkspaceSeats } from '../../../v2/seat';
 import { canUseRequisitions, isInterviewerOnly, specialHome, isRecruiterOnly, SEAT_HOME, v2Redirect } from '../../../v2/destinations';
 import { NavItem } from '../NavItem';
 import { canUseMyInterviews } from '../../../auth/interviewer';
@@ -431,25 +431,19 @@ function BackToTopButton() {
 
 /** v2 shell (F4). Wraps the existing pages unchanged. */
 export function AppShellV2(props: AppShellV2Props) {
-  // Production shows the switcher only to users holding >= 2 distinct seats
-  // (single-role admins never see it); dev keeps every seat switchable.
-  const workspaceSwitcherEnabled = import.meta.env.DEV || distinctSeatCount(props.user) >= 2;
-  const availableSeats = useMemo(
-    () => (workspaceSwitcherEnabled ? availableWorkspaceSeats(props.user) : [props.seat]),
-    [workspaceSwitcherEnabled, props.user, props.seat],
-  );
-  const [seat, setSeat] = useState(() => (
-    workspaceSwitcherEnabled
-      ? storedWorkspaceSeat(props.user.id, props.seat, availableSeats)
-      : props.seat
+  const availableSeats = useMemo(() => availableWorkspaceSeats(props.user), [props.user]);
+  const workspaceSwitcherEnabled = availableSeats.length > 1;
+  const [preferredSeat, setPreferredSeat] = useState(() => (
+    workspaceSwitcherEnabled ? storedWorkspaceSeat(props.user.id, props.seat, availableSeats) : props.seat
   ));
+  const seat = workspaceSwitcherEnabled ? preferredSeat : props.seat;
   const [approvalCount, setApprovalCount] = useState<number | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantMounted, setAssistantMounted] = useState(false);
   const [assistantSeedQuestion, setAssistantSeedQuestion] = useState<string | null>(null);
 
   useEffect(() => {
-    setSeat(
+    setPreferredSeat(
       workspaceSwitcherEnabled
         ? storedWorkspaceSeat(props.user.id, props.seat, availableSeats)
         : props.seat,
@@ -477,7 +471,7 @@ export function AppShellV2(props: AppShellV2Props) {
   const switchWorkspace = (next: Seat) => {
     if (!workspaceSwitcherEnabled || !availableSeats.includes(next)) return;
     try { window.localStorage.setItem(`${ACTIVE_WORKSPACE_STORAGE_KEY}.${props.user.id}`, next); } catch { /* preference is optional */ }
-    setSeat(next);
+    setPreferredSeat(next);
   };
 
   return (

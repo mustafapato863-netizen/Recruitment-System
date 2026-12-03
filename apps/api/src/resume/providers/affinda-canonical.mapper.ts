@@ -12,24 +12,7 @@ import type {
 } from '@recruitflow/contracts';
 import * as crypto from 'crypto';
 
-interface AffindaWorkExperience {
-  id?: string | null;
-  jobTitle?: string | null;
-  organization?: string | null;
-  isCurrent?: boolean | null;
-  jobDescription?: string | null;
-  description?: string | null;
-  dates?: {
-    startDate?: string | null;
-    endDate?: string | null;
-    isCurrent?: boolean | null;
-  } | null;
-  dateRange?: {
-    start?: { date?: string | null; raw?: string | null } | null;
-    end?: { date?: string | null; raw?: string | null; current?: boolean | null } | null;
-    isCurrent?: boolean | null;
-  } | null;
-}
+import { affindaWorkDates, affindaWorkIdentity, latestAffindaEmployment, type AffindaWorkExperience } from '../affinda-work-history';
 
 interface AffindaSkill {
   name?: string | null;
@@ -233,18 +216,8 @@ export class AffindaCanonicalMapper {
       for (const entry of workList) {
         const desc = entry.jobDescription?.trim() || entry.description?.trim() || undefined;
 
-        const isCurrent =
-          entry.dateRange?.end?.current === true ||
-          entry.dateRange?.isCurrent === true ||
-          entry.isCurrent === true ||
-          entry.dates?.isCurrent === true ||
-          (entry.dateRange?.start && !entry.dateRange?.end?.date) ||
-          (entry.dates?.startDate && !entry.dates?.endDate) ||
-          (typeof entry.dates?.endDate === 'string' &&
-            ['present', 'current', 'now'].includes(entry.dates.endDate.toLowerCase().trim()));
-
-        const startDate = entry.dateRange?.start?.date || entry.dates?.startDate || undefined;
-        const endDate = entry.dateRange?.end?.date || entry.dates?.endDate || undefined;
+        const { isCurrent, startDate, endDate } = affindaWorkDates(entry);
+        const { title, company } = affindaWorkIdentity(entry);
 
         const resps: Array<ExtractedField<string>> = [];
         if (desc) {
@@ -259,8 +232,8 @@ export class AffindaCanonicalMapper {
 
         const workItem: CanonicalWorkExperienceItem = {
           id: entry.id || crypto.randomUUID(),
-          extractedTitle: entry.jobTitle?.trim() ? this.createExtracted(entry.jobTitle.trim()) : undefined,
-          extractedCompany: entry.organization?.trim() ? this.createExtracted(entry.organization.trim()) : undefined,
+          extractedTitle: title ? this.createExtracted(title) : undefined,
+          extractedCompany: company ? this.createExtracted(company) : undefined,
           startDate: startDate ? this.createExtracted(startDate) : undefined,
           endDate: endDate ? this.createExtracted(endDate) : undefined,
           isCurrent: this.createExtracted(Boolean(isCurrent)),
@@ -271,27 +244,10 @@ export class AffindaCanonicalMapper {
         workHistory.push(workItem);
       }
 
-      // Find current entry
-      let currentEntry: AffindaWorkExperience | undefined = workList.find((w) => {
-        if (w.dateRange?.end?.current === true) return true;
-        if (w.dateRange?.isCurrent === true) return true;
-        if (w.isCurrent === true) return true;
-        if (w.dates?.isCurrent === true) return true;
-        if (w.dateRange?.start && !w.dateRange?.end?.date) return true;
-        if (w.dates?.startDate && !w.dates?.endDate) return true;
-        if (typeof w.dates?.endDate === 'string') {
-          const lowerEnd = w.dates.endDate.toLowerCase().trim();
-          return lowerEnd === 'present' || lowerEnd === 'current' || lowerEnd === 'now';
-        }
-        return false;
-      });
-
-      if (!currentEntry) {
-        currentEntry = workList[0];
-      }
-
-      const title = currentEntry?.jobTitle?.trim() || data.profession?.trim() || undefined;
-      const currentCompany = currentEntry?.organization?.trim() || undefined;
+      const currentEntry = latestAffindaEmployment(workList);
+      const current = currentEntry ? affindaWorkIdentity(currentEntry) : undefined;
+      const title = current?.title || data.profession?.trim() || undefined;
+      const currentCompany = current?.company;
 
       if (title) {
         professional.currentJobTitle = this.createExtracted(title);

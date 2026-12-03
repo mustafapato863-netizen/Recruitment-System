@@ -23,7 +23,7 @@ export class AffindaResumeParser {
    * Fully synchronous, stateless, no polling, no v3 document API, no required workspace.
    */
   async parse(file: UploadedResumeFile): Promise<Record<string, unknown>> {
-    const apiKey = this.configService.get<string>('AFFINDA_API_KEY');
+    const apiKey = this.configService.get<string>('AFFINDA_API_KEY')?.trim();
     if (!apiKey) {
       throw new Error('AFFINDA_API_KEY is not configured on the server.');
     }
@@ -31,10 +31,6 @@ export class AffindaResumeParser {
     const apiUrl =
       this.configService.get<string>('AFFINDA_API_URL') ||
       'https://resume-parser.affinda.com/v1/resumes/parse';
-
-    this.logger.log(
-      `Sending file "${file.originalname}" (${file.buffer.length} bytes) to Affinda at ${apiUrl}`,
-    );
 
     const formData = new FormData();
     const fileBlob = new Blob([new Uint8Array(file.buffer)], {
@@ -52,17 +48,12 @@ export class AffindaResumeParser {
     });
 
     if (!response.ok) {
-      let errorDetail: string;
-      try {
-        const errorJson = (await response.json()) as Record<string, unknown>;
-        errorDetail = JSON.stringify(errorJson);
-      } catch {
-        errorDetail = await response.text().catch(() => '');
-      }
-      this.logger.error(`Affinda API returned status ${response.status}: ${errorDetail}`);
-      throw new Error(
-        `Affinda API failed with status ${response.status}: ${errorDetail || response.statusText}`,
-      );
+      const status = response.status;
+      const reason = status === 401 ? 'API key rejected' : status === 402 ? 'parse credits unavailable'
+        : status === 403 ? 'account access denied' : 'request unsuccessful';
+      const message = `Affinda API returned HTTP ${status} (${reason}).`;
+      this.logger.warn(message);
+      throw new Error(message);
     }
 
     const result = (await response.json()) as Record<string, unknown>;

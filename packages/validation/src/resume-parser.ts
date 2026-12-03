@@ -486,6 +486,85 @@ export const KNOWN_COUNTRIES = [
   'Germany', 'France', 'Australia', 'Turkey', 'India', 'Pakistan',
 ];
 
+const EXPERIENCE_HEADING = /^(?:experience|(?:professional|work|employment|career|relevant)\s+(?:experience|history)|employment)[\s:–—-]*$/iu;
+const OTHER_CV_SECTION = /^(?:(?:technical|core|professional)\s+skills|(?:professional|career)\s+summary|skills|education|projects|certifications|languages|training|references|awards|volunteer(?:ing| experience)?|publications|interests)[\s:–—-]*$/iu;
+const EMPLOYMENT_DATE = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:0?[1-9]/|1[0-2]/)?(?:19|20)\d{2}(?:-(?:0[1-9]|1[0-2])(?:-[0-3]\d)?)?`;
+const EMPLOYMENT_PERIOD = new RegExp(String.raw`\b(${EMPLOYMENT_DATE})\s*(?:[-–—]|\bto\b)\s*(present|current|now|ongoing|${EMPLOYMENT_DATE})\b`, 'iu');
+const PRESENT_JOB = /^(?:present|current|now|ongoing)$/iu;
+const TITLE_LABEL = /^(?:(?:current|job)\s+)?(?:title|position|role)\s*:\s*/iu;
+const EMPLOYER_LABEL = /^(?:(?:current|previous)\s+)?(?:employer|company|organization|workplace|at)\s*:\s*/iu;
+const WORK_HEADER_SEPARATOR = /\s*\|\s*|\s+[•·–—-]\s+|\s+at\s+/iu;
+
+export function isResumeJobTitle(value: string): boolean {
+  const words = value.trim().split(/\s+/);
+  if (!value || words.length > 9 || /[.!?;@\d]/u.test(value)) return false;
+  const last = normalizeRoleWord(words.at(-1) ?? '');
+  return ROLE_WORDS.has(last) || KNOWN_TITLES.some((title) => title.toLowerCase() === value.toLowerCase());
+}
+
+function extractLatestEmployment(lines: string[], fullName: string): { title?: string; company?: string } {
+  const workLines: string[] = [];
+  let inExperience = false;
+  for (const line of lines) {
+    if (EXPERIENCE_HEADING.test(line)) {
+      inExperience = true;
+    } else if (OTHER_CV_SECTION.test(line)) {
+      inExperience = false;
+    } else if (inExperience) {
+      workLines.push(line);
+    }
+  }
+
+  const usableEmployer = (value: string): boolean => {
+    const lower = value.toLowerCase();
+    return value.length >= 2 && value.length <= 100 && /\p{L}/u.test(value) &&
+      !/[!?;@/]/u.test(value) && !TITLE_LABEL.test(value) && !isResumeJobTitle(value) &&
+      !/\b(?:19|20)\d{2}\b/u.test(value) &&
+      !/^(?:[-•*]|https?:|worked\b|built\b|developed\b|managed\b|responsible\b)/iu.test(value) &&
+      lower !== fullName.toLowerCase() && !EXPERIENCE_HEADING.test(value) && !OTHER_CV_SECTION.test(value) &&
+      !KNOWN_CITIES.some((city) => lower === city.toLowerCase() || lower.startsWith(`${city.toLowerCase()},`)) &&
+      !KNOWN_COUNTRIES.some((country) => lower === country.toLowerCase());
+  };
+
+  const timestamp = (date: string | undefined) => Date.parse(date ?? '') || 0;
+  const dateTextRemoved = (line: string) => line.replace(EMPLOYMENT_PERIOD, '').replace(/^[\s,|:()–—-]+|[\s,|:()–—-]+$/gu, '');
+  const namePrefix = new RegExp(`^${escapeRegExp(fullName)}\\s+`, 'iu');
+  const source = workLines.length ? workLines : lines.slice(0, 12);
+  const entries = source.flatMap((line, index) => {
+    if (/^[-•*]\s/.test(line)) return [];
+    const parts = dateTextRemoved(line).split(WORK_HEADER_SEPARATOR).map((part) => part.trim()).filter(Boolean);
+    const titleAt = parts.findIndex((part) => !EMPLOYER_LABEL.test(part) &&
+      (TITLE_LABEL.test(part) || isResumeJobTitle(part.replace(namePrefix, ''))));
+    if (titleAt < 0) return [];
+    const title = (parts[titleAt] ?? '').replace(namePrefix, '').replace(TITLE_LABEL, '').trim();
+    if (!title) return [];
+    const next = source[index + 1] ?? '';
+    const afterNext = source[index + 2] ?? '';
+    const nextEmployer = dateTextRemoved(next).split(WORK_HEADER_SEPARATOR)[0]?.trim() ?? '';
+    const dateOnNext = next.match(EMPLOYMENT_PERIOD);
+    const dateOnThird = usableEmployer(nextEmployer) || EMPLOYER_LABEL.test(nextEmployer) ? afterNext.match(EMPLOYMENT_PERIOD) : null;
+    const period = line.match(EMPLOYMENT_PERIOD) ?? dateOnNext ?? dateOnThird;
+    const namedCompany = parts
+      .filter((_, i) => i !== titleAt)
+      .map((part) => part.replace(EMPLOYER_LABEL, '').trim())
+      .find(usableEmployer);
+    const adjacentCompany = EMPLOYER_LABEL.test(nextEmployer) || (workLines.length && (dateOnNext || dateOnThird))
+      ? nextEmployer.replace(EMPLOYER_LABEL, '').trim()
+      : '';
+    const company = namedCompany || (usableEmployer(adjacentCompany) ? adjacentCompany : undefined);
+    if (!workLines.length && !period && !namedCompany && !EMPLOYER_LABEL.test(nextEmployer)) return [];
+    return [{ title, company, current: PRESENT_JOB.test(period?.[2] ?? ''), start: timestamp(period?.[1]), end: timestamp(period?.[2]) }];
+  });
+
+  const latest = entries.sort((a, b) =>
+    Number(b.current) - Number(a.current) || b.end - a.end || b.start - a.start)[0];
+  if (latest) return { title: latest.title, ...(latest.company ? { company: latest.company } : {}) };
+
+  const explicitCompany = lines.slice(0, 15).find((line) => EMPLOYER_LABEL.test(line));
+  const company = explicitCompany?.replace(EMPLOYER_LABEL, '').trim();
+  return company && usableEmployer(company) ? { company } : {};
+}
+
 /**
  * Parse structured candidate information from document raw text
  */
@@ -577,121 +656,9 @@ export function extractCandidateFromText(text: string, fallbackFileName: string)
     }
   }
 
-  // 5. Extract Current / Recent Company
-  let currentCompany: string | undefined;
-
-  // First check the EXPERIENCE / WORK EXPERIENCE section
-  let inExperience = false;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (!line) continue;
-    const upper = line.toUpperCase();
-    if (
-      upper === 'EXPERIENCE' ||
-      upper === 'WORK EXPERIENCE' ||
-      upper === 'PROFESSIONAL EXPERIENCE' ||
-      upper === 'WORK HISTORY'
-    ) {
-      inExperience = true;
-      continue;
-    }
-    if (
-      inExperience &&
-      (upper === 'EDUCATION' ||
-        upper === 'SKILLS' ||
-        upper === 'PROJECTS' ||
-        upper === 'CERTIFICATIONS' ||
-        upper === 'LANGUAGES')
-    ) {
-      break;
-    }
-
-    if (inExperience) {
-      const explicitMatch = line.match(/(?:at|company|organization|employer|workplace)\s*[:|-]\s*([a-zA-Z0-9\s&,.-]+)/i);
-      if (explicitMatch?.[1] && explicitMatch[1].trim().length >= 3 && explicitMatch[1].trim().length <= 60) {
-        currentCompany = explicitMatch[1].trim();
-        break;
-      }
-      if (line.includes('|')) {
-        const parts = line.split('|').map((p) => p.trim()).filter(Boolean);
-        for (const part of parts) {
-          const cleanedPart = part
-            .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\s*[-–—to]+\s*(?:Present|Current|Now|\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})/i, '')
-            .replace(/\b(?:20\d\d|19\d\d)\s*[-–—to]+\s*(?:Present|Current|Now|20\d\d|19\d\d)/i, '')
-            .trim();
-
-          const lowerCleaned = cleanedPart.toLowerCase();
-          const lowerName = fullName.toLowerCase();
-          const firstNameLower = firstName.toLowerCase();
-          const isTitle = KNOWN_TITLES.some((t) => t.toLowerCase() === lowerCleaned);
-          const isCityExact = KNOWN_CITIES.some((c) => lowerCleaned === c.toLowerCase() || lowerCleaned.startsWith(`${c.toLowerCase()},`));
-          const isCountryExact = KNOWN_COUNTRIES.some((c) => lowerCleaned === c.toLowerCase());
-
-          if (
-            cleanedPart.length >= 3 &&
-            cleanedPart.length <= 60 &&
-            !isTitle &&
-            !isCityExact &&
-            !isCountryExact &&
-            !lowerCleaned.includes(lowerName) &&
-            !lowerCleaned.includes(firstNameLower) &&
-            !lowerCleaned.includes('official internal title') &&
-            !lowerCleaned.includes('phone') &&
-            !lowerCleaned.includes('@')
-          ) {
-            currentCompany = cleanedPart;
-            break;
-          }
-        }
-        if (currentCompany) break;
-      }
-    }
-  }
-
-  // Fallback: search anywhere outside experience section if still not found
-  if (!currentCompany) {
-    for (const line of lines) {
-      if (!line) continue;
-      const companyMatch = line.match(/(?:at|company|organization|employer|workplace)\s*[:|-]\s*([a-zA-Z0-9\s&,.-]+)/i);
-      if (companyMatch?.[1] && companyMatch[1].trim().length >= 3 && companyMatch[1].trim().length <= 60) {
-        currentCompany = companyMatch[1].trim();
-        break;
-      }
-      if (line.includes('|')) {
-        const parts = line.split('|').map((p) => p.trim()).filter(Boolean);
-        for (const part of parts) {
-          const cleanedPart = part
-            .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\s*[-–—to]+\s*(?:Present|Current|Now|\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})/i, '')
-            .replace(/\b(?:20\d\d|19\d\d)\s*[-–—to]+\s*(?:Present|Current|Now|20\d\d|19\d\d)/i, '')
-            .trim();
-
-          const lowerCleaned = cleanedPart.toLowerCase();
-          const lowerName = fullName.toLowerCase();
-          const firstNameLower = firstName.toLowerCase();
-          const isTitle = KNOWN_TITLES.some((t) => t.toLowerCase() === lowerCleaned);
-          const isCityExact = KNOWN_CITIES.some((c) => lowerCleaned === c.toLowerCase() || lowerCleaned.startsWith(`${c.toLowerCase()},`));
-          const isCountryExact = KNOWN_COUNTRIES.some((c) => lowerCleaned === c.toLowerCase());
-
-          if (
-            cleanedPart.length >= 3 &&
-            cleanedPart.length <= 60 &&
-            !isTitle &&
-            !isCityExact &&
-            !isCountryExact &&
-            !lowerCleaned.includes(lowerName) &&
-            !lowerCleaned.includes(firstNameLower) &&
-            !lowerCleaned.includes('official internal title') &&
-            !lowerCleaned.includes('phone') &&
-            !lowerCleaned.includes('@')
-          ) {
-            currentCompany = cleanedPart;
-            break;
-          }
-        }
-        if (currentCompany) break;
-      }
-    }
-  }
+  const employment = extractLatestEmployment(lines, fullName);
+  title = employment.title ?? title;
+  const currentCompany = employment.company;
 
   // 6. Extract Experience Years
   let experienceYears: number | undefined;

@@ -2,6 +2,9 @@ import { ForbiddenException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it } from 'vitest';
+import { AccessControlController } from '../../access-control/access-control.controller';
+import { RolesController } from '../../roles/roles.controller';
+import { UsersController } from '../../users/users.controller';
 import { PermissionsGuard } from './permissions.guard';
 import type { PrismaService } from '../../database/prisma.service';
 import { EmailTemplatesController } from '../../email-templates/email-templates.controller';
@@ -44,5 +47,17 @@ describe('B1 follow-up #5: template management is admin-only', () => {
 
   it.each(read)('%o.%s: reading/sending still works for non-admins', async (cls, method) => {
     await expect(new PermissionsGuard(new Reflector(), prismaWith('RECRUITER', ['APPLICATION_VIEW'])).canActivate(ctx(cls, method))).resolves.toBe(true);
+  });
+});
+
+describe('account and permission changes require the Administrator role', () => {
+  it.each([
+    [UsersController, 'createInvitation'], [UsersController, 'assignRole'], [UsersController, 'removeRole'],
+    [RolesController, 'createPermission'], [RolesController, 'updatePermission'], [RolesController, 'assignPermission'],
+    [AccessControlController, 'updateUserResponsibility'], [AccessControlController, 'updateRlsPolicies'],
+  ] as Array<[{ prototype: object }, string]>)('%o.%s applies the role check even with delegated permissions', async (cls, method) => {
+    const guard = new PermissionsGuard(new Reflector(), prismaWith('TALENT_MANAGER', ['USERS_MANAGE', 'ROLES_MANAGE']));
+    await expect(guard.canActivate(ctx(cls, method))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(new PermissionsGuard(new Reflector(), prismaWith('ADMINISTRATOR', [])).canActivate(ctx(cls, method))).resolves.toBe(true);
   });
 });

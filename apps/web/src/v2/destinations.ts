@@ -145,6 +145,7 @@ export function canOpenRoute(pathname: string, permissions: readonly string[] | 
   }
   if (UNSUPPORTED_IMPORT_BATCH_ROUTE.test(path) || isInvalidImportQuery(path, query)) return false;
   if (isAdministrator) return true;
+  if (/^\/(users|roles|access-control)\/?$/.test(path)) return false;
   if (/^\/import\/?$/.test(path) && query) {
     const params = new URLSearchParams(query);
     const dataset = params.get('dataset')?.trim() || null;

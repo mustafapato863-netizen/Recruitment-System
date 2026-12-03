@@ -18,7 +18,7 @@ import {
 } from './access-control.dto';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { RequireAdmin, RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuditAction } from '../common/decorators/audit-action.decorator';
 import type { AuthUser } from '@recruitflow/contracts';
@@ -53,6 +53,7 @@ export class AccessControlController {
   }
 
   @Put('navigation')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('NAVIGATION_SETTINGS_UPDATE')
   updateNavigation(
@@ -63,6 +64,7 @@ export class AccessControlController {
   }
 
   @Put('navigation/roles/:roleCode')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('ROLE_NAVIGATION_VISIBILITY_UPDATE')
   updateRoleNavigation(
@@ -80,6 +82,7 @@ export class AccessControlController {
   }
 
   @Put('rls-policies')
+  @RequireAdmin()
   @RequirePermissions('ROLES_MANAGE')
   @AuditAction('RLS_POLICY_UPDATE')
   updateRlsPolicies(
@@ -105,6 +108,7 @@ export class AccessControlController {
   }
 
   @Put('user-responsibilities/:userId')
+  @RequireAdmin()
   @RequirePermissions('USERS_MANAGE')
   @AuditAction('USER_RESPONSIBILITIES_UPDATE')
   updateUserResponsibility(
