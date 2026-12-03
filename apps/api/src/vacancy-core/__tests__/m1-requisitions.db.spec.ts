@@ -72,6 +72,43 @@ describe.skipIf(!url)('M1 requisitions (scratch Postgres)', () => {
     expect(await service.updateRequest(id, ORG, { departmentId: ids.dept })).toMatchObject({ departmentId: ids.dept });
   });
 
+  it('preserves shared departments and Critical priority across draft edits and activation', async () => {
+    const finance = await prisma.masterDataValue.create({
+      data: { organizationId: ORG, category: 'departments', code: `DF-${tag}`, name: `Finance ${tag}` },
+    });
+    const context = await service.getContext(ORG, ids.mgr);
+    expect(context.departments).toContainEqual({ id: finance.id, name: finance.name });
+    expect(context.departments?.some((department) => department.id === ids.grade)).toBe(false);
+
+    const request = await service.createRequest(ORG, ids.mgr, {
+      branchId: context.branch!.id,
+      positionId: context.position!.id,
+      requestedHeadcount: 1,
+      departmentId: ids.dept,
+      sharedDepartmentIds: [ids.dept, finance.id, finance.id],
+      criticality: 'Critical',
+      dueDate: '2031-04-10',
+      budgetMin: 10000,
+      budgetMax: 14000,
+      budgetCurrency: 'EGP',
+      assignedEmployeeId: ids.emp,
+    });
+    expect(request).toMatchObject({ departmentId: ids.dept, sharedDepartmentIds: [finance.id], criticality: 'Critical' });
+    await expect(service.updateRequest(request.id, ORG, { sharedDepartmentIds: [ids.grade] }))
+      .rejects.toMatchObject({ response: { code: 'DEPARTMENT_NOT_FOUND', field: 'sharedDepartmentIds' } });
+    await expect(service.updateRequest(request.id, ORG, { justification: 'Shared coverage' })).resolves.toMatchObject({
+      sharedDepartments: [{ id: finance.id, name: finance.name }], criticality: 'Critical',
+    });
+    await expect(service.updateRequest(request.id, ORG, { sharedDepartmentIds: [] })).resolves.toMatchObject({ sharedDepartments: [] });
+    await service.updateRequest(request.id, ORG, { sharedDepartmentIds: [finance.id] });
+
+    const activated = await service.activateRequest(request.id, ORG, ids.mgr, {});
+    expect(activated.vacancy).toMatchObject({
+      departments: [`Nursing ${tag}`, finance.name],
+      priority: 'Critical',
+    });
+  });
+
   it('Manager activates own Draft with a due date and eligible assignee; no sign-off', async () => {
     const noDue = await makeRequest(ids.mgr, 'Draft', { assignedEmployeeId: ids.emp });
     await expect(service.activateRequest(noDue, ORG, ids.mgr, {})).rejects.toMatchObject({ response: { code: 'DUE_DATE_REQUIRED' } });

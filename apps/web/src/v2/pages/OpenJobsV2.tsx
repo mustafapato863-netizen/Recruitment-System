@@ -94,12 +94,18 @@ function myJobToDetail(j: MyJobRow): JobDetail {
     title: j.title,
     branch: j.site ? { id: j.siteId ?? '', name: j.site } : null,
     department: j.department,
+    departments: j.departments,
+    priority: j.priority,
     approvedHeadcount: j.seats.target,
     joinedHeadcount: j.seats.filled,
     targetStartDate: j.dueDate,
     holdUntil: j.holdUntil,
     heldAt: j.heldAt ?? null,
   };
+}
+
+function jobDepartments(job: { department?: string | null; departments?: string[] }): string[] {
+  return job.departments?.length ? job.departments : job.department ? [job.department] : [];
 }
 
 /** E08 Open jobs (Employee seat). */
@@ -160,7 +166,7 @@ export function OpenJobsV2() {
   const rows = useMemo(() => {
     if (state.kind !== 'ready') return [];
     const t = q.trim().toLowerCase();
-    return state.data.mine.filter((j) => FILTERS[filter].match(j.status) && (!site || j.site === site) && (!dept || j.department === dept) && (!t || `${j.title} ${j.code} ${j.department ?? ''}`.toLowerCase().includes(t)));
+    return state.data.mine.filter((j) => FILTERS[filter].match(j.status) && (!site || j.site === site) && (!dept || jobDepartments(j).includes(dept)) && (!t || `${j.title} ${j.code} ${jobDepartments(j).join(' ')}`.toLowerCase().includes(t)));
   }, [state, q, filter, site, dept]);
 
   const totalOpenJobs = state.kind === 'ready' ? state.data.mine.filter(job => FILTERS.open.match(job.status)).length : 0;
@@ -291,7 +297,7 @@ export function OpenJobsV2() {
               </SelectV2>
               <SelectV2 label="Department" fieldClassName="rf2-jobs__select rf2-sr-label" value={dept} onChange={(e) => writeQuery({ dept: e.target.value })}>
                 <option value="">All departments</option>
-                {[...new Set(state.data.mine.flatMap(job => job.department ? [job.department] : []))].sort().map(department => <option key={department}>{department}</option>)}
+                {[...new Set(state.data.mine.flatMap(jobDepartments))].sort().map(department => <option key={department}>{department}</option>)}
               </SelectV2>
               <span
                 className="rf2-open__reset-link"
@@ -456,10 +462,11 @@ function JobCards({ rows, returnTo, onCalibrateJd, onStatusChange }: { rows: MyJ
             <article className="rf2-jcard" data-tone={STATUS_TONE[j.status]} aria-labelledby={`job-${j.id}-title`}>
               <header className="rf2-jcard__top">
                 <span className="rf2-jcard__mark" aria-hidden="true"><Mark /></span>
-                <p className="rf2-jcard__code">{[j.code, j.department].filter(Boolean).join(' · ')}</p>
+                <p className="rf2-jcard__code">{[j.code, jobDepartments(j).join(', ')].filter(Boolean).join(' · ')}</p>
                 <StatusChip tone={STATUS_TONE[j.status]} label={STATUS_LABEL[j.status]} />
               </header>
               <h3 id={`job-${j.id}-title`} className="rf2-jcard__title">{j.title}</h3>
+              {j.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
               <p className="rf2-jcard__meta">
                 <span><MapPin aria-hidden="true" /> {j.site ?? 'Site not set'}</span>
                 {j.dueDate ? <span>Due {formatDay(j.dueDate)}</span> : null}
@@ -599,6 +606,7 @@ function OtherCards({ rows, returnTo }: { rows: OtherJobRow[]; returnTo: string 
                 </div>
               </header>
 
+              {isOpen && o.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
               <div className="rf2-jcard__v2-info">
                 <p className="rf2-jcard__v2-line">
                   <MapPin aria-hidden="true" />
@@ -606,7 +614,7 @@ function OtherCards({ rows, returnTo }: { rows: OtherJobRow[]; returnTo: string 
                 </p>
                 <p className="rf2-jcard__v2-line" aria-hidden="true">
                   <Building2 aria-hidden="true" />
-                  <span>{o.department ?? '—'}</span>
+                  <span>{jobDepartments(o).join(', ') || '—'}</span>
                 </p>
               </div>
 
@@ -718,9 +726,10 @@ function OtherTable({ rows, returnTo }: { rows: OtherJobRow[]; returnTo: string 
                     <Lock aria-hidden="true" /> Read-only
                   </span>
                 )}
+                {isOpen && o.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
               </td>
               <td>{o.site ?? '—'}</td>
-              <td className="rf2-open__td-muted" aria-hidden="true">{o.department ?? '—'}</td>
+              <td className="rf2-open__td-muted" aria-hidden="true">{jobDepartments(o).join(', ') || '—'}</td>
               <td className="rf2-num rf2-open__td-strong">
                 {isOpen ? `${o.seats.filled} of ${o.seats.target}` : `${o.seats.target} seats`}
               </td>
@@ -765,7 +774,8 @@ function JobsTable({ rows, returnTo, onCalibrateJd, onStatusChange }: { rows: My
             <td>
               <div className="rf2-jtable__id">
                 <p className="rf2-jtable__name">{j.title}</p>
-                <p className="rf2-jtable__sub">{[j.department, `Owner: ${j.ownerName || 'No owner'}`].filter(Boolean).join(' · ')}</p>
+                {j.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
+                <p className="rf2-jtable__sub">{[jobDepartments(j).join(', '), `Owner: ${j.ownerName || 'No owner'}`].filter(Boolean).join(' · ')}</p>
                 {j.attention ? <p className="rf2-jtable__sub">{j.attention}</p> : null}
               </div>
             </td>

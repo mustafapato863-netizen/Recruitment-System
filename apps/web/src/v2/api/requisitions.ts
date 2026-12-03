@@ -31,7 +31,7 @@ import { bannerError, serverFormErrors } from '../forms/serverErrors';
 import { splitPersonIdentity } from '../userIdentity';
 
 const enc = encodeURIComponent;
-import type { JdCriteriaDefinition, ReviewedJobRequirements } from '@recruitflow/contracts';
+import type { HiringPriority, JdCriteriaDefinition, ReviewedJobRequirements } from '@recruitflow/contracts';
 
 export type ReqStatus = 'Draft' | 'Pending Approval' | 'Changes Requested' | 'Approved' | 'Rejected' | 'Cancelled' | 'Converted to Vacancy';
 export interface TargetChip { title: string; filled: number; target: number; label: string; dueDate: string | null }
@@ -75,10 +75,12 @@ export interface Requisition {
   replacedEmployeeName?: string | null;
   nationalityPreference?: string[] | null;
   reason?: string | null;
+  criticality?: string | null;
   /** Coming from Backend (CoS): server-filled names and department. Optional; client fill is the fallback. */
   positionTitle?: string | null; branchName?: string | null; assignedEmployeeName?: string | null; requesterName?: string | null;
   /** #21 (B2-16): the job's owner once activated, else the assigned employee. Present = the server named them (null = nobody). */
   primaryRecruiter?: { id: string; name: string } | null;
+  sharedDepartmentIds?: string[]; sharedDepartments?: Array<{ id: string; name: string }>;
   departmentId?: string | null; department?: { id: string; name: string } | string | null; departmentName?: string | null;
   specialty?: string | null; specialtyName?: string | null;
   targetChip?: TargetChip; activatedAt?: string | null; cancelledAt?: string | null; cancelReason?: string | null;
@@ -142,6 +144,8 @@ export async function fetchPeople(): Promise<Person[] | null> {
 
 /** The fields M1 edits, including the requisition salary range (Ticket 01). */
 export interface ReqFields {
+  sharedDepartmentIds?: string[];
+  criticality?: HiringPriority;
   departmentId?: string | null; positionId: string; branchId: string; requestedHeadcount: number; dueDate: string | null; gradeId: string | null; assignedEmployeeId: string | null; justification: string | null;
   /** Ticket 01: minimum/maximum salary, currency, period, budget status, and timing. */
   budgetStatus?: string | null;
@@ -155,7 +159,7 @@ export interface ReqFields {
   qualifications?: string | null;
   /** Meeting notes 2026-11-25 (items 1–2). */
   employmentType?: string | null; openingType?: string | null; replacedEmployeeId?: string | null; replacedEmployeeName?: string | null;
-  nationalityPreference?: string[] | null; reason?: string | null; reasonNote?: string | null;
+  nationalityPreference?: string[] | null;
 }
 
 export const SALARY_CURRENCIES = ['EGP', 'AED', 'SAR', 'USD'] as const;
@@ -173,15 +177,12 @@ export const OPENING_TYPE_LABELS: Record<string, string> = {
 export const openingTypeLabel = (value?: string | null): string =>
   OPENING_TYPE_LABELS[value ?? 'New position'] ?? (value?.trim() || 'Additional');
 
-/** Meeting notes 2026-11-25 (items 1–2): active names of a master-data catalog (null = unavailable). */
-async function fetchCatalogNames(category: string): Promise<string[] | null> {
+export async function fetchNationalities(): Promise<string[] | null> {
   try {
-    const rows = list(await getApi<Array<{ name?: string; status?: string }> | { data: Array<{ name?: string; status?: string }> }>(`/master-data/catalog/${category}`));
+    const rows = list(await getApi<Array<{ name?: string; status?: string }> | { data: Array<{ name?: string; status?: string }> }>('/master-data/catalog/nationalities'));
     return rows.filter((r) => r.name?.trim() && (r.status ?? 'Active') === 'Active').map((r) => r.name!.trim());
   } catch { return null; }
 }
-export const fetchNationalities = () => fetchCatalogNames('nationalities');
-export const fetchOpeningReasons = () => fetchCatalogNames('opening-reasons');
 export const createRequisition = (f: ReqFields) => postApi<Requisition>('/vacancy-requests', f);
 export const updateRequisition = (id: string, f: Partial<ReqFields>) => patchApi<Requisition>(`/vacancy-requests/${enc(id)}`, f);
 export const activateRequisition = (id: string, assignedEmployeeId: string | null) =>
@@ -269,11 +270,11 @@ const CODE_TEXT: Record<string, { field?: 'dueDate' | 'assignee' | 'reason' | 'g
   APPROVAL_MANAGER_MISSING: { text: 'No approving manager is assigned to your account. Ask an administrator to assign your reporting manager in Users & Access.' },
   APPROVAL_ALREADY_DECIDED: { text: 'This approval step has already been decided.' },
 };
-export type ReqField = 'positionId' | 'branchId' | 'seats' | 'dueDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'replacedEmployeeName' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod';
+export type ReqField = 'positionId' | 'branchId' | 'seats' | 'dueDate' | 'assignee' | 'grade' | 'reason' | 'notes' | 'departmentId' | 'sharedDepartmentIds' | 'replacedEmployeeName' | 'budgetMin' | 'budgetMax' | 'budgetCurrency' | 'budgetPeriod';
 /** API body path → the drawer input that shows it (#23: 400 field/fields go inline). */
 const API_FIELD: Record<string, ReqField> = {
   positionId: 'positionId', branchId: 'branchId', requestedHeadcount: 'seats', dueDate: 'dueDate', targetFillDate: 'dueDate', gradeId: 'grade',
-  assignedEmployeeId: 'assignee', reason: 'reason', justification: 'notes', departmentId: 'departmentId', replacedEmployeeName: 'replacedEmployeeName',
+  assignedEmployeeId: 'assignee', reason: 'reason', justification: 'notes', departmentId: 'departmentId', sharedDepartmentIds: 'sharedDepartmentIds', replacedEmployeeName: 'replacedEmployeeName',
   budgetMin: 'budgetMin', budgetMax: 'budgetMax', budgetCurrency: 'budgetCurrency', budgetPeriod: 'budgetPeriod',
 };
 /** Codes first; then 400 field/fields inline (`inline`, the banner keeps the rest); otherwise the server's message. */

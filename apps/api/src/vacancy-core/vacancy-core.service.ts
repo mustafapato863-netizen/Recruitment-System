@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import * as XLSX from 'xlsx';
+import { hiringPriority } from '@recruitflow/contracts';
 import type {
   ApplicationStage,
   CreateVacancyRequestInput,
@@ -36,6 +37,8 @@ import type {
 } from './vacancy-core.dto';
 import {
   VACANCY_CORE_REPOSITORY,
+  requisitionDepartmentSelect,
+  vacancyDepartmentNames,
   type VacancyCoreRepository,
 } from './vacancy-core.repository';
 // Runtime service imports must remain value imports for Nest DI metadata reflection.
@@ -522,7 +525,7 @@ export class VacancyCoreService {
             include: { user: { select: { id: true, displayName: true } } },
           },
           applications: { select: { stage: true, updatedAt: true } },
-          vacancyRequest: { select: { targetFillDate: true } },
+          vacancyRequest: { select: { targetFillDate: true, criticality: true, ...requisitionDepartmentSelect } },
           statusHistory: { where: { toStatus: 'On Hold', OR: [{ fromStatus: null }, { fromStatus: { not: 'On Hold' } }] }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
         },
       }),
@@ -585,7 +588,9 @@ export class VacancyCoreService {
         nextAction,
         // The requisition fill date, else the job's target start (plain YYYY-MM-DD), and department.
         dueDate: (vacancy.vacancyRequest?.targetFillDate ?? vacancy.targetStartDate)?.toISOString().slice(0, 10) ?? null,
-        department: vacancy.department ?? null,
+        department: vacancy.department ?? vacancy.vacancyRequest?.department?.name ?? null,
+        departments: vacancyDepartmentNames(vacancy.department, vacancy.vacancyRequest),
+        priority: hiringPriority(vacancy.vacancyRequest?.criticality),
         holdUntil: vacancy.holdUntil ? vacancy.holdUntil.toISOString().slice(0, 10) : null,
         heldAt: vacancy.status === 'On Hold'
           ? (vacancy.statusHistory?.[0]?.createdAt.toISOString() ?? vacancy.updatedAt.toISOString())
@@ -637,7 +642,7 @@ export class VacancyCoreService {
       budgetMax: input.budgetMax ?? null,
       budgetCurrency: input.budgetCurrency ?? null,
       budgetPeriod: input.budgetPeriod ?? null,
-      criticality: input.criticality ?? null,
+      criticality: input.criticality ?? 'Normal',
       targetStartDate: input.targetStartDate ?? null,
       targetFillDate: input.targetFillDate ?? null,
       recruitmentTiming: input.recruitmentTiming ?? null,
@@ -651,6 +656,7 @@ export class VacancyCoreService {
       benefits: input.benefits ?? null,
       gradeId: input.gradeId ?? null,
       departmentId: input.departmentId ?? null,
+      sharedDepartmentIds: await this.resolveSharedDepartments(organizationId, input.departmentId, input.sharedDepartmentIds ?? []),
       assignedEmployeeId: input.assignedEmployeeId ?? null,
     };
     // v2 §7: "due date" is the requisition's targetFillDate; accept either name.
@@ -737,6 +743,23 @@ export class VacancyCoreService {
       if (current === managerId) return;
     }
     throw new BadRequestException({ code: 'ASSIGNEE_NOT_IN_TEAM', field: 'assignedEmployeeId', message: 'Pick someone from your own team (your reports and their reports).' });
+  }
+
+  private async resolveSharedDepartments(
+    organizationId: string,
+    departmentId: string | null | undefined,
+    sharedDepartmentIds: string[],
+  ): Promise<string[]> {
+    const ids = [...new Set(sharedDepartmentIds.map((id) => id.toLowerCase()))]
+      .filter((id) => id !== departmentId?.toLowerCase());
+    if (!ids.length) return ids;
+    const found = await this.prisma.masterDataValue.count({
+      where: { id: { in: ids }, organizationId, category: 'departments', status: 'Active' },
+    });
+    if (found !== ids.length) {
+      throw new BadRequestException({ code: 'DEPARTMENT_NOT_FOUND', field: 'sharedDepartmentIds', message: 'Choose active departments from Master data.' });
+    }
+    return ids;
   }
 
   /** B3: grade from master data; assigned employee active and non-admin. */
@@ -858,6 +881,12 @@ export class VacancyCoreService {
     if (input.dueDate !== undefined) request.targetFillDate = input.dueDate;
     if (input.gradeId !== undefined) request.gradeId = input.gradeId;
     if (input.departmentId !== undefined) request.departmentId = input.departmentId;
+    const sharedDepartmentIds = input.sharedDepartmentIds !== undefined || input.departmentId !== undefined
+      ? await this.resolveSharedDepartments(organizationId, request.departmentId, input.sharedDepartmentIds !== undefined
+        ? input.sharedDepartmentIds ?? []
+        : request.sharedDepartmentIds ?? [])
+      : undefined;
+    if (sharedDepartmentIds !== undefined) request.sharedDepartmentIds = sharedDepartmentIds;
     if (input.assignedEmployeeId !== undefined) request.assignedEmployeeId = input.assignedEmployeeId;
     this.validateRequestPlan(request, false);
     await this.assertRequisitionRefs(organizationId, request);
@@ -866,7 +895,7 @@ export class VacancyCoreService {
 
     const reviewedCriteria = input.reviewedRequirements ? reviewedJobCriteria(input.reviewedRequirements, request.jdCriteria) : undefined;
     if (reviewedCriteria) request.jdCriteria = reviewedCriteria;
-    return this.repository.saveRequest(request, undefined, reviewedCriteria);
+    return this.repository.saveRequest(request, undefined, reviewedCriteria, sharedDepartmentIds);
   }
 
   async submitRequest(

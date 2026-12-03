@@ -1,4 +1,4 @@
-import { buildTargetChip, vacancyRequestStatusLabel } from '@recruitflow/contracts';
+import { buildTargetChip, hiringPriority, vacancyRequestStatusLabel } from '@recruitflow/contracts';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@recruitflow/database';
@@ -13,17 +13,21 @@ import type {
   VacancyRequest,
   VacancyRequestApproval,
 } from '@recruitflow/contracts';
-import type { VacancyCoreRepository } from './vacancy-core.repository';
+import { requisitionDepartmentSelect, vacancyDepartmentNames, type VacancyCoreRepository } from './vacancy-core.repository';
 
-type RequestWithApprovals = Prisma.VacancyRequestGetPayload<{
-  include: { approvals: true; replacedEmployee: { select: { id: true; displayName: true } } };
-}>;
+const requestInclude = {
+  approvals: true,
+  replacedEmployee: { select: { id: true, displayName: true } },
+  vacancy: { select: { joinedHeadcount: true } },
+  ...requisitionDepartmentSelect,
+} as const;
 
-// Meeting notes 2026-11-25 (item 1): replaced-employee display for request mappers.
-const replacedEmployeeInclude = { replacedEmployee: { select: { id: true, displayName: true } } } as const;
+type RequestWithApprovals = Prisma.VacancyRequestGetPayload<{ include: typeof requestInclude }>;
 
-// B4: requisition fields needed for the target chip.
-const chipRequestSelect = { select: { requestedHeadcount: true, targetFillDate: true } } as const;
+const chipRequestSelect = {
+  select: { requestedHeadcount: true, targetFillDate: true, criticality: true, ...requisitionDepartmentSelect },
+} as const;
+type JobRequisition = Prisma.VacancyRequestGetPayload<typeof chipRequestSelect>;
 
 const holdHistoryInclude = {
   where: { toStatus: 'On Hold', OR: [{ fromStatus: null }, { fromStatus: { not: 'On Hold' } }] },
@@ -70,7 +74,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       );
     }
 
-    const [branch, position, requester, allBranches, allPositions] = await Promise.all([
+    const [branch, position, requester, allBranches, allPositions, departments] = await Promise.all([
       this.prisma.branch.findFirst({
         where: { organizationId: organization.id, status: 'Active' },
         orderBy: { createdAt: 'asc' },
@@ -93,6 +97,11 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         where: { organizationId: organization.id, status: 'Active' },
         orderBy: { title: 'asc' },
       }),
+      this.prisma.masterDataValue.findMany({
+        where: { organizationId: organization.id, category: 'departments', status: 'Active' },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
     ]);
 
     if (!requester) {
@@ -108,13 +117,14 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       requester: { id: requester.id, displayName: requester.displayName },
       branches: allBranches.map((b) => ({ id: b.id, name: b.name })),
       positions: allPositions.map((p) => ({ id: p.id, title: p.title })),
+      departments,
     };
   }
 
   async listRequests(organizationId: string): Promise<VacancyRequest[]> {
     const requests = await this.prisma.vacancyRequest.findMany({
       where: { organizationId },
-      include: { approvals: true, ...replacedEmployeeInclude, vacancy: { select: { joinedHeadcount: true } } },
+      include: requestInclude,
       orderBy: { createdAt: 'desc' },
     });
 
@@ -124,13 +134,13 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async getRequest(organizationId: string, id: string): Promise<VacancyRequest | null> {
     const request = await this.prisma.vacancyRequest.findUnique({
       where: { id },
-      include: { approvals: true, ...replacedEmployeeInclude, vacancy: { select: { joinedHeadcount: true } } },
+      include: requestInclude,
     });
 
     return request && request.organizationId === organizationId ? this.toVacancyRequest(request) : null;
   }
 
-  async saveRequest(request: VacancyRequest, pendingApprovalId?: string, reviewedCriteria?: JdCriteriaDefinition): Promise<VacancyRequest> {
+  async saveRequest(request: VacancyRequest, pendingApprovalId?: string, reviewedCriteria?: JdCriteriaDefinition, sharedDepartmentIds?: string[]): Promise<VacancyRequest> {
     await this.assertRequestReferences(request);
     return this.prisma.$transaction(async (transaction) => {
       if (pendingApprovalId) {
@@ -143,7 +153,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
           throw new ConflictException({ code: 'APPROVAL_ALREADY_DECIDED', message: 'This approval has already been decided.' });
         }
       }
-      return this.saveRequestInTransaction(transaction, request, reviewedCriteria);
+      return this.saveRequestInTransaction(transaction, request, reviewedCriteria, sharedDepartmentIds);
     });
   }
 
@@ -221,12 +231,15 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         benefits: input.benefits ?? null,
         gradeId: input.gradeId ?? null,
         departmentId: input.departmentId ?? null,
+        ...(input.sharedDepartmentIds?.length ? {
+          sharedDepartments: { createMany: { data: input.sharedDepartmentIds.map((departmentId) => ({ departmentId })) } },
+        } : {}),
         assignedEmployeeId: input.assignedEmployeeId ?? null,
         submittedAt: null,
         submittedById: null,
         approvalRevision: 1,
       },
-      include: { approvals: true, ...replacedEmployeeInclude, vacancy: { select: { joinedHeadcount: true } } },
+      include: requestInclude,
     });
 
     return this.toVacancyRequest(request);
@@ -329,7 +342,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
               },
             }),
       },
-      include: { approvals: true, ...replacedEmployeeInclude, vacancy: { select: { joinedHeadcount: true } } },
+      include: requestInclude,
     });
     // Ticket 16: never show a user their own submitted/requested requisition or one
     // where they already decided an earlier step in the current revision.
@@ -362,7 +375,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       include: {
         assignments: { include: assignmentInclude },
         vacancyRequest: {
-          include: { approvals: true, ...replacedEmployeeInclude, vacancy: { select: { joinedHeadcount: true } } },
+          include: requestInclude,
         },
         organization: true,
         branch: true,
@@ -396,6 +409,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
     transaction: Prisma.TransactionClient,
     request: VacancyRequest,
     reviewedCriteria?: JdCriteriaDefinition,
+    sharedDepartmentIds?: string[],
   ): Promise<VacancyRequest> {
     await transaction.vacancyRequest.update({
       where: { id: request.id },
@@ -432,6 +446,14 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         benefits: request.benefits,
         ...(request.gradeId !== undefined ? { gradeId: request.gradeId } : {}),
         ...(request.departmentId !== undefined ? { departmentId: request.departmentId } : {}),
+        ...(sharedDepartmentIds !== undefined ? {
+          sharedDepartments: {
+            deleteMany: { departmentId: { notIn: sharedDepartmentIds } },
+            ...(sharedDepartmentIds.length ? {
+              createMany: { data: sharedDepartmentIds.map((departmentId) => ({ departmentId })), skipDuplicates: true },
+            } : {}),
+          },
+        } : {}),
         ...(request.assignedEmployeeId !== undefined ? { assignedEmployeeId: request.assignedEmployeeId } : {}),
         submittedAt: toDateTime(request.submittedAt),
         ...(request.submittedById !== undefined ? { submittedById: request.submittedById } : {}),
@@ -469,7 +491,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
 
     const saved = await transaction.vacancyRequest.findUnique({
       where: { id: request.id },
-      include: { approvals: true, ...replacedEmployeeInclude, vacancy: { select: { joinedHeadcount: true } } },
+      include: requestInclude,
     });
 
     if (!saved) {
@@ -599,6 +621,9 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       dueDate: toDateOnlyString(request.targetFillDate),
       gradeId: request.gradeId,
       departmentId: request.departmentId,
+      department: request.department,
+      sharedDepartmentIds: request.sharedDepartments.map(({ department }) => department.id),
+      sharedDepartments: request.sharedDepartments.map(({ department }) => department),
       assignedEmployeeId: request.assignedEmployeeId,
       activatedAt: toIsoString(request.activatedAt),
       cancelledAt: toIsoString(request.cancelledAt),
@@ -628,7 +653,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
     };
   }
 
-  private toVacancy(vacancy: NonNullable<VacancyWithAssignments> & { vacancyRequest?: { requestedHeadcount: number; targetFillDate: Date | null } | null; blockerOwner?: { displayName: string } | null }): Vacancy {
+  private toVacancy(vacancy: NonNullable<VacancyWithAssignments> & { vacancyRequest?: JobRequisition | null; blockerOwner?: { displayName: string } | null }): Vacancy {
     const position = vacancy.position
       ? { id: vacancy.position.id, title: vacancy.position.title, code: vacancy.position.code }
       : null;
@@ -645,7 +670,9 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       branch,
       title: position?.title ?? null,
       location: vacancy.location ?? branch?.name ?? null,
-      department: vacancy.department,
+      department: vacancy.department ?? vacancy.vacancyRequest?.department?.name ?? null,
+      departments: vacancyDepartmentNames(vacancy.department, vacancy.vacancyRequest),
+      priority: hiringPriority(vacancy.vacancyRequest?.criticality),
       jobSummary: vacancy.jobSummary,
       description: vacancy.description,
       responsibilities: vacancy.responsibilities,

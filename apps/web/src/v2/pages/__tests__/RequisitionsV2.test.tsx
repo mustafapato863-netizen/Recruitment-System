@@ -277,7 +277,7 @@ describe('M03 requisition drawer', () => {
     await u.click(within(d).getByRole('button', { name: 'Activate job' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/vacancy-requests/r-new/activate', { assignedEmployeeId: 'u-youssef' }));
     expect(api.postApi).toHaveBeenCalledWith('/vacancy-requests', expect.objectContaining({
-      positionId: 'p-payroll', branchId: 'b-riyadh', requestedHeadcount: 1, dueDate: '2099-11-20', gradeId: null, assignedEmployeeId: 'u-youssef', justification: null, openingType: 'New position', employmentType: null, reason: null, reasonNote: null, nationalityPreference: [],
+      positionId: 'p-payroll', branchId: 'b-riyadh', requestedHeadcount: 1, dueDate: '2099-11-20', gradeId: null, assignedEmployeeId: 'u-youssef', justification: null, openingType: 'New position', employmentType: null, criticality: 'Normal', nationalityPreference: [],
     }));
     expect(api.postApi).not.toHaveBeenCalledWith(expect.stringMatching(/\/submit$/), expect.anything());
     expect(await screen.findByRole('status')).toHaveTextContent('Job active — Payroll Systems Analyst is now in Youssef Ibrahim’s Open jobs.');
@@ -405,12 +405,12 @@ describe('M1 CoS follow-ups', () => {
     expect(draftActivateRefused(new ApiError(403, 'no'))).toBe(true);
     expect(draftActivateRefused(new ApiError(400, 'x', { code: 'DUE_DATE_REQUIRED' }, { code: 'DUE_DATE_REQUIRED' }))).toBe(false);
   });
-  it('server names and department win; department shows only when the API has it, and is sent', async () => {
+  it('shows the catalog and saves a shared opening as Critical without an opening reason', async () => {
     const u = userEvent.setup();
     api.postApi.mockResolvedValue({ id: 'r-new' });
     serve({
       '/vacancy-requests': fx.requisitions.map((r) => (r.id === 'r412' ? { ...r, positionTitle: 'HRIS Developer II', branchName: 'Cairo HQ', assignedEmployeeName: 'M. Farag', departmentName: 'IT Applications' } : r)),
-      '/vacancy-requests/context': { ...fx.context, departments: [{ id: 'd-it', name: 'IT Applications' }] },
+      '/vacancy-requests/context': { ...fx.context, departments: [{ id: 'd-it', name: 'IT Applications' }, { id: 'd-finance', name: 'Finance' }, { id: 'd-hr', name: 'Human Resources' }] },
     });
     renderAt();
     const table = await screen.findByRole('table');
@@ -419,21 +419,34 @@ describe('M1 CoS follow-ups', () => {
     expect(rows[1]).toHaveTextContent(/HRIS Developer II.*IT Applications.*Cairo HQ.*M\. Farag/);
     await u.click(screen.getByRole('button', { name: 'New requisition' }));
     const d = await screen.findByRole('region', { name: 'New requisition' });
-    await u.selectOptions(within(d).getByLabelText(/^Department/), 'd-it');
+    await u.selectOptions(within(d).getByRole('combobox', { name: 'Department' }), 'd-it');
+    const shared = within(d).getByRole('combobox', { name: 'Add shared department' });
+    expect(within(shared).queryByRole('option', { name: 'IT Applications' })).not.toBeInTheDocument();
+    await u.selectOptions(shared, 'd-finance');
+    await u.selectOptions(shared, 'd-hr');
+    await u.click(within(d).getByRole('button', { name: 'Remove shared department Human Resources' }));
+    await u.selectOptions(within(d).getByRole('combobox', { name: 'Priority' }), 'Critical');
+    expect(within(d).queryByLabelText('Opening reason')).not.toBeInTheDocument();
     await u.selectOptions(within(d).getByLabelText(/^Title/), 'p-payroll');
     await u.selectOptions(within(d).getByLabelText(/^Site/), 'b-riyadh');
     await u.type(within(d).getByLabelText(/^Due date/), '2099-11-20');
     await u.click(within(d).getByRole('button', { name: 'Save draft' }));
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/vacancy-requests', expect.objectContaining({ departmentId: 'd-it' })));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/vacancy-requests', expect.objectContaining({
+      departmentId: 'd-it', sharedDepartmentIds: ['d-finance'], criticality: 'Critical',
+    })));
+    const payload = api.postApi.mock.calls.find(([route]) => route === '/vacancy-requests')?.[1];
+    expect(payload).not.toHaveProperty('reason');
+    expect(payload).not.toHaveProperty('reasonNote');
   });
-  it('no department from the API → no column, no field, not sent', async () => {
+  it('explains how to enable department selection when the catalog is unavailable', async () => {
     const u = userEvent.setup();
     api.postApi.mockResolvedValue({ id: 'r-new' });
     renderAt();
     expect(within(await screen.findByRole('table')).getAllByRole('row')[0]).not.toHaveTextContent('Department');
     await u.click(screen.getByRole('button', { name: 'New requisition' }));
     const d = await screen.findByRole('region', { name: 'New requisition' });
-    expect(within(d).queryByLabelText(/^Department/)).toBeNull();
+    expect(within(d).getByRole('combobox', { name: 'Department' })).toBeDisabled();
+    expect(within(d).getByText(/add active departments in master data/i)).toBeInTheDocument();
   });
   it('live target update posts seats, due and reason, and refuses a cut below joined hires', async () => {
     expect(TARGET_UPDATE_LIVE).toBe(true);

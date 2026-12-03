@@ -261,7 +261,8 @@ export function JobPipelineV2() {
               <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} />
               {job.status === 'On Hold' ? <HoldDurationBadge heldAt={job.heldAt} /> : null}
               {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
-              {job.department ? <span>{job.department}</span> : null}
+              {job.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
+              {job.departments?.length ? <span>{job.departments.join(', ')}</span> : job.department ? <span>{job.department}</span> : null}
               {owner?.name ? <span><UserRound aria-hidden="true" />Owner · {owner.name}</span> : null}
               {job.nationalityPreference?.length ? <span>Prefers: {job.nationalityPreference.join(', ')}</span> : null}
             </div>

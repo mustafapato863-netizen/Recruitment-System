@@ -13,6 +13,7 @@
  * Error codes: the registry is the normalizer allowlist now, so B3/B5/B6 codes arrive as `code`. No message matching.
  * Nothing here carries pay; every response goes through stripPay() anyway.
  */
+import type { HiringPriority } from '@recruitflow/contracts';
 import { getApi, patchApi, postApi } from '../../api/client';
 import { stripPay } from './paySafety';
 import { fetchAllPages } from './paged';
@@ -59,6 +60,8 @@ export interface JobWorkQueueItem {
   /** B3/E3: requisition due date (YYYY-MM-DD) and department. */
   dueDate?: string | null;
   department?: string | null;
+  departments?: string[];
+  priority?: HiringPriority;
   /** B3: optional hold-until date (data only; nothing auto-reopens). */
   holdUntil?: string | null;
   /** Latest timestamp when the vacancy entered On Hold (ISO-8601), null unless On Hold. */
@@ -74,6 +77,8 @@ export interface JobDetail {
   position?: { id: string; title: string } | null;
   branch?: { id: string; name: string } | null;
   department?: string | null;
+  departments?: string[];
+  priority?: HiringPriority;
   approvedHeadcount: number;
   joinedHeadcount: number;
   targetStartDate: string | null;
@@ -205,6 +210,7 @@ export function cardFileHref(app: Pick<BoardApplication, 'id' | 'stage' | 'gates
 export interface MyJobRow {
   id: string; code: string; title: string; status: JobStatus;
   site: string | null; siteId: string | null; department: string | null; ownerName: string | null;
+  departments?: string[]; priority?: HiringPriority;
   seats: { filled: number; target: number }; dueDate: string | null; holdUntil: string | null; heldAt?: string | null;
   pipelineCounts: Record<string, number>; active: number;
   /** Files that need a recruiter step. Separate from `active`, which is the open-stage total. */
@@ -213,7 +219,7 @@ export interface MyJobRow {
   attention?: string | null;
 }
 /** `full`: the server sent the whole job (#23 603d44d: a manager sees their reports' jobs), so it links to the board. */
-export interface OtherJobRow { id: string; title: string; site: string | null; seats: { filled: number; target: number }; full?: boolean; ownerName?: string | null; status?: JobStatus; department?: string | null; active?: number; dueDate?: string | null; heldAt?: string | null }
+export interface OtherJobRow { id: string; title: string; site: string | null; seats: { filled: number; target: number }; full?: boolean; ownerName?: string | null; status?: JobStatus; department?: string | null; departments?: string[]; priority?: HiringPriority; active?: number; dueDate?: string | null; heldAt?: string | null }
 export interface OpenJobs { mine: MyJobRow[]; others: OtherJobRow[]; othersError?: string | null }
 
 const ACTIVE_STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire'];
@@ -239,7 +245,7 @@ export async function fetchOpenJobs(): Promise<OpenJobs> {
     const counts = raw.pipelineCounts ?? {};
     mine.push({
       id: raw.id, code: raw.code, title: raw.title, status: raw.status,
-      site: raw.branch?.name ?? null, siteId: raw.branch?.id ?? null, department: raw.department ?? null, ownerName: raw.owner?.displayName ?? null,
+      site: raw.branch?.name ?? null, siteId: raw.branch?.id ?? null, department: raw.department ?? null, departments: raw.departments, priority: raw.priority, ownerName: raw.owner?.displayName ?? null,
       seats: { filled: raw.headcount.joined, target: raw.headcount.approved }, dueDate: raw.dueDate ?? null, holdUntil: raw.holdUntil ?? null, heldAt: raw.heldAt ?? null,
       pipelineCounts: counts, active: ACTIVE_STAGES.reduce((n, s) => n + (counts[s] ?? 0), 0),
       needsAction: raw.needsActionCount ?? 0,
@@ -250,7 +256,7 @@ export async function fetchOpenJobs(): Promise<OpenJobs> {
   const others: OtherJobRow[] = stripPay(allData ?? []).filter((raw) => !mineIds.has(raw.id)).map((raw) => (isRedactedJob(raw)
     ? { id: raw.id, title: raw.title, site: raw.site?.name ?? null, seats: raw.seats }
     : { id: raw.id, title: raw.title, site: raw.branch?.name ?? null, seats: { filled: raw.headcount.joined, target: raw.headcount.approved }, full: true, ownerName: raw.owner?.displayName ?? null,
-      status: raw.status, department: raw.department ?? null, active: raw.pipelineCounts ? ACTIVE_STAGES.reduce((n, stage) => n + (raw.pipelineCounts[stage] ?? 0), 0) : undefined, dueDate: raw.dueDate ?? null, heldAt: raw.heldAt ?? null }));
+      status: raw.status, department: raw.department ?? null, departments: raw.departments, priority: raw.priority, active: raw.pipelineCounts ? ACTIVE_STAGES.reduce((n, stage) => n + (raw.pipelineCounts[stage] ?? 0), 0) : undefined, dueDate: raw.dueDate ?? null, heldAt: raw.heldAt ?? null }));
   mine.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.title.localeCompare(b.title));
   return othersError ? { mine, others, othersError } : { mine, others };
 }

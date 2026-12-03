@@ -207,6 +207,12 @@ export interface VacancyRequestApproval {
   createdAt: string;
 }
 
+export type HiringPriority = 'Normal' | 'Critical';
+
+export function hiringPriority(criticality: string | null | undefined): HiringPriority {
+  return criticality?.trim().toLowerCase() === 'critical' ? 'Critical' : 'Normal';
+}
+
 export interface VacancyRequest {
   position?: { title: string } | null;
   id: string;
@@ -258,6 +264,8 @@ export interface VacancyRequest {
   gradeId?: string | null;
   /** M1: master-data department. */
   departmentId?: string | null;
+  sharedDepartmentIds?: string[];
+  sharedDepartments?: { id: string; name: string }[];
   /** M1 (GET /vacancy-requests): display fields. */
   title?: string;
   site?: { id: string; name: string };
@@ -289,6 +297,8 @@ export interface Vacancy {
   title?: string | null;
   location?: string | null;
   department?: string | null;
+  departments?: string[];
+  priority?: HiringPriority;
   requiredSkills?: string[] | null;
   /** Meeting notes 2026-11-25: copied from the requisition at activation (soft preference). */
   nationalityPreference?: string[] | null;
@@ -382,6 +392,8 @@ export interface JobWorkQueueItem {
   /** B3/E3: requisition due date (YYYY-MM-DD, plain fact) and department. */
   dueDate?: string | null;
   department?: string | null;
+  departments?: string[];
+  priority?: HiringPriority;
   /** B3: optional hold-until date (data only). */
   holdUntil?: string | null;
   /** ISO timestamp of the active On Hold status transition, when paused. */
@@ -425,6 +437,7 @@ export interface CreateVacancyRequestInput {
   gradeId?: string | null;
   /** M1: master-data department. */
   departmentId?: string | null;
+  sharedDepartmentIds?: string[];
   assignedEmployeeId?: string | null;
 }
 
@@ -439,6 +452,7 @@ export interface VacancyCoreContext {
   requester: { id: string; displayName: string };
   branches?: { id: string; name: string }[];
   positions?: { id: string; title: string }[];
+  departments?: { id: string; name: string }[];
 }
 
 export interface UpdateVacancyRequestInput {
@@ -475,6 +489,7 @@ export interface UpdateVacancyRequestInput {
   gradeId?: string | null;
   /** M1: master-data department. */
   departmentId?: string | null;
+  sharedDepartmentIds?: string[];
   assignedEmployeeId?: string | null;
 }
 

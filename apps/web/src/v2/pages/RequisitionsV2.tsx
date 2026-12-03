@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { hiringPriority, type HiringPriority } from '@recruitflow/contracts';
 import { useSearchParams } from 'react-router-dom';
 import {
   Briefcase, Calendar, CircleCheck, ClipboardList, Clock, Code2, EllipsisVertical, Eye, FileText, FlaskConical, HeartPulse, Info, Pencil, Pill, Plus, RotateCw, ScanLine, Search, Target, Users,
@@ -112,7 +113,8 @@ export function requisitionSubline(r: Requisition, ctx: ReqContext | null): stri
   const specialty = specialtyOf(r);
   const title = cleanText(titleOf(r, ctx));
   const parts: string[] = [];
-  if (department) parts.push(department);
+  const departments = [...new Set([...(department ? [department] : []), ...(r.sharedDepartments ?? []).map(({ name }) => name)])];
+  if (departments.length) parts.push(departments.join(', '));
   if (position && position !== department && (department || position !== title)) parts.push(position);
   if (specialty && !parts.includes(specialty) && specialty !== title) parts.push(specialty);
   return parts.length ? parts.join(' · ') : null;
@@ -174,6 +176,7 @@ type ReqView = {
   dueLabel: string;
   tone: 'neutral' | 'info' | 'warning' | 'success' | 'danger';
   status: string;
+  priority: HiringPriority;
   cancelReason: string | null;
 };
 
@@ -185,6 +188,7 @@ function ReqIdentity({ view, onOpen }: { view: ReqView; onOpen: () => void }) {
       <div className="rf2-reqs__who-copy">
         <button type="button" className="rf2-link rf2-jtable__name" onClick={onOpen}>{view.name}</button>
         {view.sub ? <p className="rf2-jtable__sub rf2-reqs__sub" title={view.sub}>{view.sub}</p> : null}
+        {view.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
       </div>
     </div>
   );
@@ -355,7 +359,7 @@ export function RequisitionsV2() {
     // Meeting notes 2026-11-25 (item 1): opening-type + employment-type filters.
     if (openingQ && (r.openingType ?? 'New position') !== openingQ) return false;
     if (employmentQ && (r.employmentType ?? '') !== employmentQ) return false;
-    const hay = `${title(r)} ${r.requestCode} ${site(r)} ${owner(r)} ${deptOf(r, data?.ctx ?? null) ?? ''}`;
+    const hay = `${title(r)} ${r.requestCode} ${site(r)} ${owner(r)} ${deptOf(r, data?.ctx ?? null) ?? ''} ${r.sharedDepartments?.map(({ name }) => name).join(' ') ?? ''}`;
     return !q.trim() || hay.toLowerCase().includes(q.trim().toLowerCase());
   }).sort((a, b) => compareReq(a, b, sort, title));
   const counts = {
@@ -397,6 +401,7 @@ export function RequisitionsV2() {
       dueLabel: due ? formatDue(due) : '—',
       tone: isFilledReq(r) ? 'success' : ROW_TONE[r.status],
       status: statusLabel(r),
+      priority: hiringPriority(r.criticality),
       cancelReason: r.cancelReason ?? null,
     };
   };
