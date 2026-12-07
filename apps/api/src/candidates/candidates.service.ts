@@ -1,6 +1,7 @@
 import { resolveCandidateNationality } from './candidate-nationality';
 import { contactKeys } from './contact-keys';
 import { linkCandidateSkills, syncCandidateSkills } from '../matching/skill-links';
+import { uniqueCatalogNames } from '../master-data/catalog-normalization';
 import {
   ConflictException,
   BadRequestException,
@@ -388,7 +389,7 @@ export class CandidatesService {
           source,
           referrerName,
           status: 'Active',
-          skills: dto.skills ?? [],
+          skills: uniqueCatalogNames(dto.skills ?? []),
           experienceYears: dto.experienceYears ?? null,
           location: dto.location?.trim() ?? null,
           // Meeting notes 2026-11-25 (item 2): nationality is validated against the catalog and worldwide list.
@@ -467,7 +468,8 @@ export class CandidatesService {
       dataToUpdate.referrerName = nextReferrer;
     }
     if (dto.status) dataToUpdate.status = dto.status;
-    if (dto.skills !== undefined) dataToUpdate.skills = dto.skills;
+    const cleanedSkills = dto.skills !== undefined ? uniqueCatalogNames(dto.skills) : undefined;
+    if (cleanedSkills !== undefined) dataToUpdate.skills = cleanedSkills;
     if (dto.experienceYears !== undefined) dataToUpdate.experienceYears = dto.experienceYears;
     if (dto.location !== undefined) dataToUpdate.location = dto.location?.trim() ?? null;
     // Meeting notes 2026-11-25 (item 2): nationality is validated against the catalog and worldwide list.
@@ -498,7 +500,7 @@ export class CandidatesService {
       }
       throw error;
     }
-    if (dto.skills !== undefined) await syncCandidateSkills(this.prisma, organizationId, id, dto.skills);
+    if (cleanedSkills !== undefined) await syncCandidateSkills(this.prisma, organizationId, id, cleanedSkills);
 
     return this.toCandidate(updated, { viewPii: true });
   }

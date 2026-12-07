@@ -339,15 +339,17 @@ export function CandidateDetailPage() {
 
   const handleAddTag = async (e: FormEvent) => {
     e.preventDefault();
-    if (!canEditCandidate || !id || !candidate || !newTag.trim()) return;
+    const cleaned = newTag.replace(/[\u00a0\u2007\u202f]/g, ' ').trim().replace(/\s+/g, ' ');
+    if (!canEditCandidate || !id || !candidate || !cleaned) return;
 
     setTagSubmitting(true);
     setTagError(null);
-    const trimmed = newTag.trim();
     const currentSkills = candidate.skills ?? [];
-    const updatedSkills = currentSkills.includes(trimmed)
-      ? currentSkills
-      : [...currentSkills, trimmed];
+    const cleanedKey = cleaned.toLowerCase();
+    const alreadyPresent = currentSkills.some(
+      (s) => s.replace(/[\u00a0\u2007\u202f]/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase() === cleanedKey,
+    );
+    const updatedSkills = alreadyPresent ? currentSkills : [...currentSkills, cleaned];
 
     try {
       const updated = stripPay(await patchApi<Candidate>(`/candidates/${id}`, {

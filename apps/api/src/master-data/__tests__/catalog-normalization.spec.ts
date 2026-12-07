@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { catalogKey, normalizeBranchCity, normalizeCatalogText, uniqueCatalogNames } from '../catalog-normalization';
 import { MasterDataService } from '../master-data.service';
@@ -54,5 +55,39 @@ describe('catalog normalization', () => {
     // B6: an admin-deactivated skill is never reactivated by saving a job.
     expect(tx.masterDataValue.update).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'BLS', category: 'skills' }) }));
+  });
+
+  it('rejects duplicate position titles with extra spaces or different casing on single create and same batch', async () => {
+    const tx = {
+      $executeRaw: vi.fn(),
+      position: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'p-1', code: 'POS-0001', title: 'Web Developer' },
+        ]),
+        create: vi.fn().mockResolvedValue({ id: 'p-2', code: 'POS-0002', title: 'QA Engineer' }),
+        updateMany: vi.fn(),
+        findUniqueOrThrow: vi.fn(),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    };
+    const service = new MasterDataService(prisma as never);
+
+    await expect(
+      service.createPositionInTransaction(tx as never, 'org-1', { title: '  Web\u00a0  Developer  ' }),
+    ).rejects.toThrow(ConflictException);
+
+    // Same-batch duplicates ("QA Engineer" and "QA   Engineer") also get rejected before second insert
+    await expect(
+      service.saveCatalogBatch('org-1', 'job-titles', [
+        { name: '  QA   Engineer ' },
+        { name: 'qa   engineer' },
+      ]),
+    ).rejects.toThrow(ConflictException);
+    expect(tx.position.create).toHaveBeenCalledTimes(1);
+    expect(tx.position.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ title: 'QA Engineer' }) }),
+    );
   });
 });

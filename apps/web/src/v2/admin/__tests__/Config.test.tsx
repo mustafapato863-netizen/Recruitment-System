@@ -426,9 +426,15 @@ describe('A06 Master data', () => {
     const positions = await screen.findByRole('region', { name: 'Positions' });
     expect(within(positions).getByText('1 active')).toBeInTheDocument();
 
-    // Add Position
+    // Add Position: blocks space/case duplicates and cleans spaces before POST
     await u.click(within(positions).getByRole('button', { name: 'Add to Positions' }));
-    await u.type(within(positions).getByLabelText('New position'), 'ER Physician');
+    await u.type(within(positions).getByLabelText('New position'), '  icu   nurse  ');
+    await u.click(within(positions).getByRole('button', { name: 'Save' }));
+    expect(within(positions).getByText('“icu nurse” is already on the list.')).toBeInTheDocument();
+    expect(api.postApi).not.toHaveBeenCalled();
+
+    await u.clear(within(positions).getByLabelText('New position'));
+    await u.type(within(positions).getByLabelText('New position'), '  ER   Physician  ');
     await u.click(within(positions).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/job-titles/batch', {

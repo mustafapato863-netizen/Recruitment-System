@@ -174,10 +174,16 @@ export async function fetchCatalog(category: string): Promise<CatalogValue[] | n
   try { return list(await getApi<CatalogValue[] | { data: CatalogValue[] }>(`/master-data/catalog/${enc(category)}`)); }
   catch (e) { const s = (e as { statusCode?: number })?.statusCode; if (s === 404 || s === 400) return null; throw e; }
 }
-export const addValue = (category: string, name: string, extra?: { timezone?: string }) =>
-  postApi(`/master-data/catalog/${enc(category)}/batch`, {
-    rows: [{ name, ...(extra?.timezone?.trim() ? { timezone: extra.timezone.trim() } : {}) }],
+export const normalizeCatalogText = (value: string) =>
+  value.replace(/[\u00a0\u2007\u202f]/g, ' ').trim().replace(/\s+/g, ' ');
+export const catalogKey = (value: string) => normalizeCatalogText(value).toLowerCase();
+
+export const addValue = (category: string, name: string, extra?: { timezone?: string }) => {
+  const cleanName = normalizeCatalogText(name);
+  return postApi(`/master-data/catalog/${enc(category)}/batch`, {
+    rows: [{ name: cleanName, ...(extra?.timezone?.trim() ? { timezone: extra.timezone.trim() } : {}) }],
   });
+};
 export const updateCatalogValue = (
   category: string,
   v: CatalogValue,
@@ -187,7 +193,7 @@ export const updateCatalogValue = (
     rows: [
       {
         id: v.id,
-        name: updates.name.trim(),
+        name: normalizeCatalogText(updates.name),
         status: v.status,
         ...(category === 'branches'
           ? { timezone: updates.timezone?.trim() ?? '' }

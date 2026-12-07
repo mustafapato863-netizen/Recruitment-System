@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, CircleCheck, Info, PencilLine, Plus, RotateC
 import { ButtonV2, DrawerV2, InputV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { toFormErrs } from './formErrors';
 import {
-  CATALOGS, addValue, canSeeBandAmounts, deactivatedStatus, createBand, fetchBands, fetchCatalog, fetchOptions, setValueStatus, updateBand, updateCatalogValue,
+  CATALOGS, addValue, canSeeBandAmounts, catalogKey, deactivatedStatus, createBand, fetchBands, fetchCatalog, fetchOptions, normalizeCatalogText, setValueStatus, updateBand, updateCatalogValue,
   type Band, type CatalogDef, type CatalogValue,
 } from './configApi';
 import { useAuth } from '../../auth/AuthContext';
@@ -130,9 +130,10 @@ function CatalogCard({ def }: { def: CatalogDef }) {
   const rows = res.kind === 'ready' ? res.data : undefined;
   const error = res.kind === 'error' ? ((res.error as { message?: string })?.message || 'Could not load.') : null;
   const add = async () => {
-    const n = name.trim();
+    const n = normalizeCatalogText(name);
     if (!n) return setMsg({ tone: 'error', text: 'Enter a name.' });
-    if (rows?.some((r) => r.name.toLowerCase() === n.toLowerCase())) return setMsg({ tone: 'error', text: `“${n}” is already on the list${rows.find((r) => r.name.toLowerCase() === n.toLowerCase())?.status !== 'Active' ? ' (inactive — reactivate it)' : ''}.` });
+    const existingDup = rows?.find((r) => catalogKey(r.name) === catalogKey(n));
+    if (existingDup) return setMsg({ tone: 'error', text: `“${n}” is already on the list${existingDup.status !== 'Active' ? ' (inactive — reactivate it)' : ''}.` });
     setBusy('add');
     try { await addValue(def.category, n, isBranches ? { timezone } : undefined); setName(''); setTimezone(''); setAdding(false); setMsg({ tone: 'success', text: `“${n}” added.` }); setAttempt((x) => x + 1); }
     catch (e) {
@@ -287,12 +288,12 @@ function CatalogItemDrawer({
   const [errs, setErrs] = useState<{ name?: string; form?: string }>({});
   const [busy, setBusy] = useState<'save' | 'remove' | null>(null);
 
-  const dirty = name.trim() !== item.name || (isBranches && timezone.trim() !== initialTz);
+  const dirty = normalizeCatalogText(name) !== item.name || (isBranches && timezone.trim() !== initialTz);
 
   const save = async () => {
-    const trimmed = name.trim();
+    const trimmed = normalizeCatalogText(name);
     if (!trimmed) return setErrs({ name: 'Enter a name.' });
-    const dup = existingRows.find((r) => r.id !== item.id && r.name.toLowerCase() === trimmed.toLowerCase());
+    const dup = existingRows.find((r) => r.id !== item.id && catalogKey(r.name) === catalogKey(trimmed));
     if (dup) return setErrs({ name: `“${trimmed}” already exists in ${def.title}.` });
 
     setBusy('save');

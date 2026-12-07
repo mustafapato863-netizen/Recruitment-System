@@ -145,6 +145,15 @@ export class MasterDataService {
       // Serialize catalog writes so two administrators cannot create values
       // that differ only by case or invisible whitespace at the same time.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`master-data:${organizationId}:${category}`}))`;
+      const branchValues = category === 'branches'
+        ? await tx.branch.findMany({ where: { organizationId }, select: { id: true, code: true, name: true } })
+        : [];
+      const positionValues = category === 'job-titles'
+        ? await tx.position.findMany({ where: { organizationId }, select: { id: true, code: true, title: true } })
+        : [];
+      const existingValues = category !== 'branches' && category !== 'job-titles'
+        ? await tx.masterDataValue.findMany({ where: { organizationId, category }, select: { id: true, code: true, name: true } })
+        : [];
       const results: unknown[] = [];
       for (const row of rows) {
         const name = normalizeCatalogText(row.name);
@@ -155,7 +164,6 @@ export class MasterDataService {
         if (category === 'skills' && status === 'Inactive') status = 'Archived';
         if (category === 'branches') {
           const country = this.normalizeBranchCountry(row.country);
-          const branchValues = await tx.branch.findMany({ where: { organizationId }, select: { id: true, code: true, name: true } });
           const duplicate = branchValues.find((value) =>
             value.id !== row.id &&
             ((Boolean(row.code?.trim()) && value.code === row.code?.trim()) || catalogKey(value.name) === catalogKey(name)),
@@ -177,7 +185,10 @@ export class MasterDataService {
               version: { increment: 1 },
             } });
             if (result.count !== 1) throw new ConflictException(`Branch ${name} changed since it was loaded. Reload before saving.`);
-            results.push(await tx.branch.findUniqueOrThrow({ where: { id: row.id } }));
+            const savedBranch = await tx.branch.findUniqueOrThrow({ where: { id: row.id } });
+            const idx = branchValues.findIndex((b) => b.id === savedBranch.id);
+            if (idx >= 0) branchValues[idx] = { id: savedBranch.id, code: savedBranch.code, name: savedBranch.name };
+            results.push(savedBranch);
           } else {
             const city = normalizeBranchCity(row.city);
             const nextTz = typeof row.timezone === 'string'
@@ -185,17 +196,18 @@ export class MasterDataService {
               : typeof row.metadata?.timezone === 'string'
                 ? row.metadata.timezone.trim() || undefined
                 : undefined;
-            results.push(await this.createBranchInTransaction(tx, organizationId, {
+            const createdBranch = await this.createBranchInTransaction(tx, organizationId, {
               ...(row.code?.trim() ? { code: row.code.trim() } : {}),
               name,
               country,
               ...(city ? { city } : {}),
               ...(nextTz ? { timezone: nextTz } : {}),
-            }));
+            });
+            branchValues.push({ id: createdBranch.id, code: createdBranch.code, name: createdBranch.name });
+            results.push(createdBranch);
           }
         } else if (category === 'job-titles') {
           const positionMetadata = row.metadata ?? {};
-          const positionValues = await tx.position.findMany({ where: { organizationId }, select: { id: true, code: true, title: true } });
           const duplicate = positionValues.find((value) =>
             value.id !== row.id &&
             ((Boolean(row.code?.trim()) && value.code === row.code?.trim()) || catalogKey(value.title) === catalogKey(name)),
@@ -211,18 +223,22 @@ export class MasterDataService {
               version: { increment: 1 },
             } });
             if (result.count !== 1) throw new ConflictException(`Job title ${name} changed since it was loaded. Reload before saving.`);
-            results.push(await tx.position.findUniqueOrThrow({ where: { id: row.id } }));
+            const savedPosition = await tx.position.findUniqueOrThrow({ where: { id: row.id } });
+            const idx = positionValues.findIndex((p) => p.id === savedPosition.id);
+            if (idx >= 0) positionValues[idx] = { id: savedPosition.id, code: savedPosition.code, title: savedPosition.title };
+            results.push(savedPosition);
           } else {
-            results.push(await this.createPositionInTransaction(tx, organizationId, {
+            const createdPosition = await this.createPositionInTransaction(tx, organizationId, {
               ...(row.code?.trim() ? { code: row.code.trim() } : {}),
               title: name,
               ...(typeof row.metadata?.description === 'string' ? { description: row.metadata.description } : {}),
               ...(row.metadata ? { metadata: positionMetadata } : {}),
-            }));
+            });
+            positionValues.push({ id: createdPosition.id, code: createdPosition.code, title: createdPosition.title });
+            results.push(createdPosition);
           }
         } else {
           const existing = row.id ? await tx.masterDataValue.findFirst({ where: { id: row.id, organizationId, category } }) : null;
-          const existingValues = await tx.masterDataValue.findMany({ where: { organizationId, category }, select: { id: true, code: true, name: true } });
           const duplicate = existingValues.find((value) =>
             value.id !== row.id &&
             ((Boolean(row.code?.trim()) && value.code === row.code?.trim()) || catalogKey(value.name) === catalogKey(name)),
@@ -230,22 +246,27 @@ export class MasterDataService {
           if (duplicate) throw new ConflictException(`${category} code or name already exists in this organization.`);
           if (row.id) {
             if (!existing || (row.expectedVersion !== undefined && existing.version !== row.expectedVersion)) throw new ConflictException(`${name} changed since it was loaded. Reload before saving.`);
-            results.push(await tx.masterDataValue.update({ where: { id: row.id }, data: {
+            const savedValue = await tx.masterDataValue.update({ where: { id: row.id }, data: {
               code: row.code?.trim() || null,
               name,
               metadata: row.metadata == null ? Prisma.JsonNull : row.metadata as Prisma.InputJsonValue,
               status,
               version: { increment: 1 },
-            } }));
+            } });
+            const idx = existingValues.findIndex((v) => v.id === savedValue.id);
+            if (idx >= 0) existingValues[idx] = { id: savedValue.id, code: savedValue.code, name: savedValue.name };
+            results.push(savedValue);
           } else {
-            results.push(await tx.masterDataValue.create({ data: {
+            const createdValue = await tx.masterDataValue.create({ data: {
               organizationId,
               category,
               code: row.code?.trim() || null,
               name,
               metadata: row.metadata == null ? Prisma.JsonNull : row.metadata as Prisma.InputJsonValue,
               status,
-            } }));
+            } });
+            existingValues.push({ id: createdValue.id, code: createdValue.code, name: createdValue.name });
+            results.push(createdValue);
           }
         }
       }
@@ -536,6 +557,10 @@ export class MasterDataService {
     const r = await this.prisma.position.findFirst({ where: { id, organizationId } });
     if (!r) throw new NotFoundException('Position not found.');
     if (r.status === 'Active') throw new BadRequestException('Position is already active.');
+    const peers = await this.prisma.position.findMany({ where: { organizationId, id: { not: id } }, select: { id: true, title: true } });
+    if (peers.some((p) => catalogKey(p.title) === catalogKey(r.title))) {
+      throw new ConflictException('Another position with the same title already exists in this organization.');
+    }
     const updated = await this.prisma.position.update({ where: { id }, data: { status: 'Active', version: { increment: 1 } } });
     return {
       id: updated.id,
@@ -579,8 +604,13 @@ export class MasterDataService {
     organizationId: string,
     data: CreateBranchDto,
   ) {
-    const name = data.name.trim();
+    const name = normalizeCatalogText(data.name);
     if (!name) throw new BadRequestException('Branch name is required.');
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`master-data:${organizationId}:branch`}))`;
+    const existing = await tx.branch.findMany({ where: { organizationId }, select: { id: true, name: true } });
+    if (existing.some((item) => catalogKey(item.name) === catalogKey(name))) {
+      throw new ConflictException('Branch code or name already exists in this organization.');
+    }
     const country = this.normalizeBranchCountry(data.country);
     const code = await this.resolveCode(tx, organizationId, 'branch', 'BR', data.code);
     return tx.branch.create({
@@ -609,8 +639,13 @@ export class MasterDataService {
     organizationId: string,
     data: CreatePositionDto,
   ) {
-    const title = data.title.trim();
+    const title = normalizeCatalogText(data.title);
     if (!title) throw new BadRequestException('Position title is required.');
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`master-data:${organizationId}:position`}))`;
+    const existing = await tx.position.findMany({ where: { organizationId }, select: { id: true, title: true } });
+    if (existing.some((item) => catalogKey(item.title) === catalogKey(title))) {
+      throw new ConflictException('Position title already exists in this organization.');
+    }
     const code = await this.resolveCode(tx, organizationId, 'position', 'POS', data.code);
     return tx.position.create({
       data: {

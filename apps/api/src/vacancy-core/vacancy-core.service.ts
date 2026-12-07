@@ -25,6 +25,7 @@ import type {
 } from '@recruitflow/contracts';
 import type { Prisma } from '@recruitflow/database';
 import { findWorldNationality } from '../../../../packages/validation/src/nationalities';
+import { catalogKey, normalizeCatalogText, uniqueCatalogNames } from '../master-data/catalog-normalization';
 import { HAS_VACANCY_OWNER } from '../common/schema-features';
 import type {
   CreateVacancyRequestDto,
@@ -1884,7 +1885,7 @@ export class VacancyCoreService {
       const normalizedRequiredSkills = dto.requiredSkills !== undefined
         ? this.masterData
           ? await this.masterData.syncSkillsInTransaction(tx, organizationId, dto.requiredSkills)
-          : dto.requiredSkills
+          : uniqueCatalogNames(dto.requiredSkills)
         : undefined;
       if (
         dto.approvedHeadcount !== undefined ||
@@ -1920,9 +1921,22 @@ export class VacancyCoreService {
       }
 
       if (dto.title !== undefined) {
+        const cleanTitle = normalizeCatalogText(dto.title);
+        if (!cleanTitle) {
+          throw new BadRequestException('Position title is required.');
+        }
+        if (typeof tx.position.findMany === 'function') {
+          const others = await tx.position.findMany({
+            where: { organizationId, id: { not: vacancy.positionId } },
+            select: { id: true, title: true },
+          });
+          if (others.some((p) => catalogKey(p.title) === catalogKey(cleanTitle))) {
+            throw new ConflictException('Position title already exists in this organization.');
+          }
+        }
         await tx.position.update({
           where: { id: vacancy.positionId },
-          data: { title: dto.title },
+          data: { title: cleanTitle },
         });
       }
     });

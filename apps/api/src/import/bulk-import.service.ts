@@ -840,11 +840,11 @@ export class BulkImportService {
         if (dataset === 'branches') {
           const country = text(raw.country).trim().toUpperCase() || 'EGY';
           if (existingId && row.result === 'Duplicate' && row.decision === 'Update') {
-            await tx.branch.update({ where: { id: existingId }, data: { name: String(raw.name), country, city: normalizeBranchCity(raw.city ? String(raw.city) : null), status } });
+            await tx.branch.update({ where: { id: existingId }, data: { name: normalizeCatalogText(String(raw.name)), country, city: normalizeBranchCity(raw.city ? String(raw.city) : null), status } });
             updated++;
             await tx.candidateImportRow.update({ where: { id: row.id }, data: { details: `Branch ${existingId} updated by recruiter.` } });
           } else {
-            const data: CreateBranchDto = { name: String(raw.name), country };
+            const data: CreateBranchDto = { name: normalizeCatalogText(String(raw.name)), country };
             if (raw.code) data.code = String(raw.code);
             const city = normalizeBranchCity(raw.city ? String(raw.city) : null);
             if (city) data.city = city;
@@ -871,7 +871,7 @@ export class BulkImportService {
           };
           if (existingId && row.result === 'Duplicate' && row.decision === 'Update') {
             await tx.position.update({ where: { id: existingId }, data: {
-              title: String(raw.title),
+              title: normalizeCatalogText(String(raw.title)),
               description: raw.description ? String(raw.description) : null,
               metadata: importedMetadata as Prisma.InputJsonValue,
               status,
@@ -880,7 +880,7 @@ export class BulkImportService {
             updated++;
             await tx.candidateImportRow.update({ where: { id: row.id }, data: { details: `Position ${existingId} updated by recruiter.` } });
           } else {
-            const data: CreatePositionDto = { title: String(raw.title) };
+            const data: CreatePositionDto = { title: normalizeCatalogText(String(raw.title)) };
             if (raw.code) data.code = String(raw.code);
             if (raw.description) data.description = String(raw.description);
             data.metadata = importedMetadata;
@@ -890,11 +890,12 @@ export class BulkImportService {
             await tx.candidateImportRow.update({ where: { id: row.id }, data: { details: `Position ${position.code} created.` } });
           }
         } else {
-          const nameKey = catalogKey(String(raw.name));
+          const cleanName = normalizeCatalogText(String(raw.name));
+          const nameKey = catalogKey(cleanName);
           const codeKey = raw.code ? catalogKey(String(raw.code)) : '';
           const conflictingId = catalogByName.get(nameKey) ?? (codeKey ? catalogByCode.get(codeKey) : undefined);
           if (conflictingId && conflictingId !== existingId) {
-            throw importInvalid(`Master Data changed after this workbook was reviewed. ${String(raw.name)} now conflicts with an existing value; upload the file again.`);
+            throw importInvalid(`Master Data changed after this workbook was reviewed. ${cleanName} now conflicts with an existing value; upload the file again.`);
           }
           const existingMetadata = raw.masterExistingMetadata && typeof raw.masterExistingMetadata === 'object' && !Array.isArray(raw.masterExistingMetadata)
             ? raw.masterExistingMetadata as Record<string, unknown>
@@ -912,7 +913,7 @@ export class BulkImportService {
           if (existingId && row.result === 'Duplicate' && row.decision === 'Update') {
             await tx.masterDataValue.update({ where: { id: existingId }, data: {
               ...(raw.code ? { code: String(raw.code) } : {}),
-              name: String(raw.name),
+              name: cleanName,
               metadata: Object.keys(importedMetadata).length > 0 ? importedMetadata as Prisma.InputJsonValue : Prisma.JsonNull,
               status,
               version: { increment: 1 },
@@ -926,7 +927,7 @@ export class BulkImportService {
               organizationId,
               category: dataset,
               code: raw.code ? String(raw.code) : null,
-              name: String(raw.name),
+              name: cleanName,
               metadata: Object.keys(importedMetadata).length > 0 ? importedMetadata as Prisma.InputJsonValue : Prisma.JsonNull,
               status,
             } });

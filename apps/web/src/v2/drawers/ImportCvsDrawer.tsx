@@ -957,13 +957,16 @@ function ImportRow({
     if (!row.cv) return;
     const incoming = parseSkillInput(newSkill);
     if (incoming.length === 0) return;
+    const normSkill = (value: string) => value.replace(/[\u00a0\u2007\u202f]/g, ' ').trim().replace(/\s+/g, ' ');
     const sourceLabel = newSkillSource.trim() || 'Recruiter CV review';
     const snippet = newSkillSnippet.trim() || `Confirmed during CV intake review (${sourceLabel})`;
     const current = row.cv.skills ?? [];
-    const existingKeys = new Set(current.map((s) => s.toLowerCase()));
+    const existingKeys = new Set(current.map((s) => normSkill(s).toLowerCase()).filter(Boolean));
     const next = [...current];
     const nextEvidence = [...(row.recruiterEvidence ?? [])];
-    for (const item of incoming) {
+    for (const rawItem of incoming) {
+      const item = normSkill(rawItem);
+      if (!item) continue;
       if (!existingKeys.has(item.toLowerCase())) {
         existingKeys.add(item.toLowerCase());
         next.push(item);
