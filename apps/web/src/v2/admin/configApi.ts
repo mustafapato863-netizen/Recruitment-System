@@ -157,6 +157,7 @@ export interface CatalogDef { category: string; title: string; hint: string }
 export const CATALOGS: CatalogDef[] = [
   { category: 'skills', title: 'Skills', hint: 'Skill library for matching and Compare' },
   { category: 'departments', title: 'Departments', hint: 'Owning department on a requisition' },
+  { category: 'job-titles', title: 'Positions', hint: 'Standard positions available on requisitions' },
   { category: 'branches', title: 'Branches & Sites', hint: 'Hospital branches and clinic locations' },
   { category: 'nationalities', title: 'Nationalities', hint: 'Optional soft preference on requisitions and bank profiles' },
   { category: 'opening-reasons', title: 'Opening reasons', hint: 'Structured reasons for opening a requisition' },
@@ -190,10 +191,12 @@ export const updateCatalogValue = (
         status: v.status,
         ...(category === 'branches'
           ? { timezone: updates.timezone?.trim() ?? '' }
-          : {
-              ...(v.code !== undefined ? { code: v.code } : {}),
-              ...(v.metadata !== undefined ? { metadata: v.metadata } : {}),
-            }),
+          : category === 'job-titles'
+            ? { ...(v.code ? { code: v.code } : {}) }
+            : {
+                ...(v.code !== undefined ? { code: v.code } : {}),
+                ...(v.metadata !== undefined ? { metadata: v.metadata } : {}),
+              }),
         ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}),
       },
     ],
@@ -216,9 +219,17 @@ export const setValueStatus = (category: string, v: CatalogValue, status: 'Activ
   if (status === 'Inactive' && ARCHIVED_ON_DEACTIVATE.has(category)) {
     return deleteApi<{ id: string; deactivated: true; status: 'Archived' }>(`/master-data/catalog/${enc(category)}/${enc(v.id)}`);
   }
-  if (category === 'branches' && status === 'Active') {
-    return postApi('/master-data/catalog/branches/batch', {
-      rows: [{ id: v.id, name: v.name, status: 'Active', ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}) }],
+  if ((category === 'branches' || category === 'job-titles') && status === 'Active') {
+    return postApi(`/master-data/catalog/${enc(category)}/batch`, {
+      rows: [
+        {
+          id: v.id,
+          name: v.name,
+          status: 'Active',
+          ...(category === 'job-titles' && v.code ? { code: v.code } : {}),
+          ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}),
+        },
+      ],
     });
   }
   return patchApi(`/master-data/catalog/${enc(category)}/${enc(v.id)}`, { status });

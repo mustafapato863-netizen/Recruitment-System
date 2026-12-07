@@ -34,6 +34,7 @@ const serve = (extra: Record<string, unknown> = {}) => {
     '/pipeline-templates': [tpl], '/pipeline-templates/t1': { ...tpl, stages }, '/email-templates': email, '/whatsapp-templates': wa,
     '/master-data/catalog/skills': [v('k1', 'SQL'), v('k2', 'Laravel'), v('k3', 'COBOL', 'Archived')],
     '/master-data/catalog/departments': [v('d1', 'IT — HR Systems')],
+    '/master-data/catalog/job-titles': [{ id: 'p1', code: 'POS-0001', name: 'ICU Nurse', status: 'Active', version: 1 }],
     '/master-data/catalog/rejection-reasons': [v('r1', 'Skills gap (write the evidence)'), v('r2', 'Terms not aligned')],
     '/master-data/catalog/hold-reasons': [v('h1', 'Hiring manager on leave')], '/master-data/catalog/close-reasons': [v('c1', 'Filled')],
     '/master-data/catalog/reassign-reasons': new ApiError(404, 'Unknown category'),
@@ -406,6 +407,60 @@ describe('A06 Master data', () => {
     await waitFor(() =>
       expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/branches/batch', {
         rows: [{ id: 'b2', name: 'SGH Riyadh', status: 'Active', expectedVersion: 3 }],
+      }),
+    );
+    expect(await axeViolations(container)).toEqual([]);
+  });
+  it('supports Positions card like Departments: add, edit, archive, and batch reactivate', async () => {
+    const u = userEvent.setup();
+    api.postApi.mockResolvedValue({ saved: 1 });
+    api.deleteApi.mockResolvedValue({ id: 'p1', deactivated: true, status: 'Archived' });
+    serve({
+      '/master-data/catalog/job-titles': [
+        { id: 'p1', code: 'POS-0001', name: 'ICU Nurse', status: 'Active', version: 2, metadata: { description: 'Critical care', workflowProfile: 'clinical' } },
+        { id: 'p2', code: 'POS-0002', name: 'Ward Clerk', status: 'Archived', version: 4 },
+      ],
+    });
+
+    const { container } = renderAt('/master-data');
+    const positions = await screen.findByRole('region', { name: 'Positions' });
+    expect(within(positions).getByText('1 active')).toBeInTheDocument();
+
+    // Add Position
+    await u.click(within(positions).getByRole('button', { name: 'Add to Positions' }));
+    await u.type(within(positions).getByLabelText('New position'), 'ER Physician');
+    await u.click(within(positions).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/job-titles/batch', {
+        rows: [{ name: 'ER Physician' }],
+      }),
+    );
+
+    // Edit Position keeps metadata clean (omits synthesized description metadata)
+    api.postApi.mockClear();
+    await u.click(within(positions).getByRole('button', { name: 'Edit ICU Nurse' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit ICU Nurse' });
+    const nameInput = within(drawer).getByLabelText(/^Name/);
+    await u.clear(nameInput);
+    await u.type(nameInput, 'Senior ICU Nurse');
+    await u.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/job-titles/batch', {
+        rows: [{ id: 'p1', name: 'Senior ICU Nurse', status: 'Active', code: 'POS-0001', expectedVersion: 2 }],
+      }),
+    );
+
+    // Archive Position via DELETE
+    await u.click(within(positions).getByRole('button', { name: 'Deactivate ICU Nurse' }));
+    await waitFor(() => expect(api.deleteApi).toHaveBeenCalledWith('/master-data/catalog/job-titles/p1'));
+
+    // Reactivate Archived Position via batch
+    api.postApi.mockClear();
+    await u.click(within(positions).getByRole('button', { name: 'Show 1 inactive' }));
+    await u.click(within(positions).getByRole('button', { name: 'Reactivate Ward Clerk' }));
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/job-titles/batch', {
+        rows: [{ id: 'p2', name: 'Ward Clerk', status: 'Active', code: 'POS-0002', expectedVersion: 4 }],
       }),
     );
     expect(await axeViolations(container)).toEqual([]);
