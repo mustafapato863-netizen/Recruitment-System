@@ -12,7 +12,7 @@ mirror-to-github:
     - apk add --no-cache git
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - git fetch --no-tags origin '+refs/heads/*:refs/mirror/*'
-    - git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/mustafapato863-netizen/Recruitment-System.git" "refs/mirror/${CI_COMMIT_REF_NAME}:refs/heads/${CI_COMMIT_REF_NAME}"
+    - git push "https://x-access-token:${GITHUB_TOKEN}@github.com/mustafapato863-netizen/Recruitment-System.git" "refs/mirror/${CI_COMMIT_REF_NAME}:refs/heads/${CI_COMMIT_REF_NAME}"
     - git fetch --tags origin '+refs/tags/*:refs/tags/*'
     - git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/mustafapato863-netizen/Recruitment-System.git" --tags
     - echo "mirrored ${CI_COMMIT_REF_NAME} to github.com/mustafapato863-netizen/Recruitment-System"
