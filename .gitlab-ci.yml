@@ -19,8 +19,8 @@ mirror-to-github:
 
 # Optional reverse sync: pull GitHub main into GitLab main on a schedule.
 # Why: GitLab pull mirroring is Premium-only; this runs as a scheduled pipeline instead.
-# Enable after review: CI/CD > Schedules > New schedule, target main, interval daily,
-# CI/CD variable SYNC_FROM_GITHUB=1. The job is inert in normal push pipelines.
+# Enable: CI/CD > Schedules > New schedule, target main, interval daily.
+# The job is inert in normal push and merge request pipelines.
 # Pushing with CI_JOB_TOKEN does not trigger a new pipeline, so there is no mirror loop.
 sync-from-github:
   image: alpine:3.20
@@ -28,7 +28,7 @@ sync-from-github:
     GIT_STRATEGY: fetch
     GIT_DEPTH: "0"
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC_FROM_GITHUB == "1"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
   script:
     - apk add --no-cache git
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
