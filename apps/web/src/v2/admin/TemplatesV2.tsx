@@ -1,7 +1,8 @@
 import { toFormErrs } from './formErrors';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, CircleCheck, Info, MessageCircle, Plus, RotateCw, Save, Search } from 'lucide-react';
-import { ButtonV2, DangerConfirmButton, EmptyStateV2, InputV2, SelectV2, SkeletonV2, TextareaV2 } from '../../components/v2';
+import { ButtonV2, DangerConfirmButton, EmptyStateV2, InputV2, SelectV2, SkeletonV2, TextareaV2, WorkspaceHeaderV2 } from '../../components/v2';
+import { useAuth } from '../../auth/AuthContext';
 import { CATEGORIES, VARIABLES, archiveTemplate, fetchTemplates, render, saveTemplate, unknownVars, type MessageTemplate } from './configApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import '../pages/jobs.css';
@@ -13,6 +14,8 @@ const toDraft = (t: MessageTemplate): Draft => ({ id: t.id, name: t.name, catego
 
 /** WhatsApp templates used when writing to a candidate. Email templates remain stored for v3 and are not edited here. */
 export function TemplatesV2() {
+  const { user } = useAuth();
+  const canManage = Boolean(user?.roles?.some((role) => role.code === 'ADMINISTRATOR'));
   const [items, setItems] = useState<MessageTemplate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -30,14 +33,14 @@ export function TemplatesV2() {
   }, [attempt]);
   const set = (k: keyof Draft) => (v: string) => { setDraft((d) => d && { ...d, [k]: v }); setErrs({}); };
   const insert = (key: string) => {
-    if (!draft) return;
+    if (!canManage || !draft) return;
     const el = body.current; const tok = `{{${key}}}`;
     const at = el?.selectionStart ?? draft.bodyTemplate.length;
     set('bodyTemplate')(draft.bodyTemplate.slice(0, at) + tok + draft.bodyTemplate.slice(el?.selectionEnd ?? at));
   };
   const unknown = useMemo(() => (draft ? unknownVars(draft.bodyTemplate) : []), [draft]);
   const save = async () => {
-    if (!draft) return;
+    if (!canManage || !draft) return;
     const e: Record<string, string> = {};
     if (!draft.name.trim()) e.name = 'Enter a name.';
     if (!draft.bodyTemplate.trim()) e.body = 'Write the message.';
@@ -49,7 +52,7 @@ export function TemplatesV2() {
     } catch (x) { setErrs(toFormErrs(x, { name: 'name', bodyTemplate: 'body', body: 'body', category: 'category' }, 'Could not save.')); } finally { setBusy(false); }
   };
   const archive = async () => {
-    if (!draft?.id) return;
+    if (!canManage || !draft?.id) return;
     const name = draft.name.trim() || 'Template';
     setBusy(true);
     try {
@@ -65,12 +68,14 @@ export function TemplatesV2() {
     return (items ?? []).filter((t) => `${t.name} ${used(t.category)} ${t.bodyTemplate}`.toLowerCase().includes(q));
   }, [items, search]);
   return (
-    <div className="rf2-jobs rf2-admin">
-      <AdminWorkspaceHeader
-        group="Recruitment Setup"
-        title="WhatsApp templates"
-        subtitle="Configure message templates and approved placeholders for candidate outreach."
-      />
+    <div className="rf2-jobs rf2-admin rf2-templates">
+      {canManage ? (
+        <AdminWorkspaceHeader group="Recruitment Setup" title="WhatsApp templates"
+          subtitle="Configure message templates and approved placeholders for candidate outreach." />
+      ) : (
+        <WorkspaceHeaderV2 title="WhatsApp templates"
+          description="Preview templates used for candidate messages. You can edit the message when contacting a candidate." />
+      )}
       {note ? <p className="rf2-inline-note" data-tone="success" role="status"><CircleCheck aria-hidden="true" /> {note}</p> : null}
       {!items && !error ? <SkeletonV2 lines={6} label="Loading templates…" /> : null}
       {error ? <div role="alert"><EmptyStateV2 title="Could not load templates" body={error} action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Try again</ButtonV2>} /></div> : null}
@@ -78,7 +83,8 @@ export function TemplatesV2() {
         <div className="rf2-admin__split">
           <nav className="rf2-panel rf2-admin__card" aria-label="WhatsApp templates">
             <div className="rf2-row-between rf2-admin__head"><h2 className="rf2-jtable__name">WhatsApp templates</h2>
-              <ButtonV2 kind="secondary" size="sm" icon={<Plus />} onClick={() => { setDraft(blank()); setNote(null); }}>New</ButtonV2></div>
+              {canManage ? <ButtonV2 kind="secondary" size="sm" icon={<Plus />} onClick={() => { setDraft(blank()); setNote(null); }}>New</ButtonV2> : null}
+            </div>
             <div className="rf2-admin__tpl-search">
               <InputV2 label="Search templates" fieldClassName="rf2-sr-label" placeholder="Search templates…" leadingIcon={<Search />} value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
@@ -91,9 +97,9 @@ export function TemplatesV2() {
               {visibleItems.length === 0 ? <li className="rf2-jtable__sub rf2-admin__pad">{items.length === 0 ? 'No templates yet.' : 'No templates match your search.'}</li> : null}
             </ul>
           </nav>
-          <section className="rf2-panel rf2-admin__card rf2-admin__editor" aria-label="Template editor">
+          {canManage || draft.id ? <section className="rf2-panel rf2-admin__card rf2-admin__editor" aria-label={canManage ? 'Template editor' : 'Selected template'}>
             <div className="rf2-admin__editor-layout">
-              <div className="rf2-admin__editor-main">
+              {canManage ? <div className="rf2-admin__editor-main">
                 <div className="rf2-req__row">
                   <InputV2 label="Name" required value={draft.name} onChange={(e) => set('name')(e.target.value)} error={errs.name} />
                   <SelectV2 label="Used by" value={draft.category} onChange={(e) => set('category')(e.target.value)} error={errs.category}>
@@ -110,7 +116,13 @@ export function TemplatesV2() {
                   <ButtonV2 icon={<Save />} loading={busy} onClick={() => void save()}>{draft.id ? 'Save template' : 'Create template'}</ButtonV2>
                   {draft.id && draft.isDefault ? <p className="rf2-jtable__sub" data-testid="default-no-archive">Default templates can’t be archived.</p> : draft.id ? <DangerConfirmButton icon={<Archive />} confirmLabel="Confirm archive" disabled={busy} onConfirm={() => void archive()}>Archive</DangerConfirmButton> : null}
                 </div>
-              </div>
+              </div> : (
+                <div className="rf2-admin__editor-main">
+                  <h2 className="rf2-jtable__name">{draft.name}</h2>
+                  <p className="rf2-jtable__sub">{used(draft.category)}</p>
+                  <p className="rf2-admin__pre">{draft.bodyTemplate}</p>
+                </div>
+              )}
               <div className="rf2-admin__editor-side">
                 <div className="rf2-admin__preview" aria-label="Preview">
                   <div className="wa-phone">
@@ -132,7 +144,7 @@ export function TemplatesV2() {
                 </div>
               </div>
             </div>
-          </section>
+          </section> : null}
         </div>
       ) : null}
     </div>

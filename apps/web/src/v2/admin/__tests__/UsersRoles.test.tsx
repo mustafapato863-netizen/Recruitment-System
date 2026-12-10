@@ -355,6 +355,40 @@ describe('A03 Reporting tree', () => {
 });
 
 describe('A04 Roles', () => {
+  it('lets an admin rename an organization role and keeps shared system roles read-only', async () => {
+    const u = userEvent.setup();
+    const customRole = fx.roles.find((role) => role.id === 'r-x')!;
+    api.patchApi.mockRejectedValueOnce(new ApiError(500, 'Could not save'))
+      .mockResolvedValueOnce({ ...customRole, name: 'Recruitment operations' });
+    renderAt('/roles');
+    const table = await screen.findByRole('table', { name: 'Production roles' });
+    const adminRole = within(table).getByRole('row', { name: /Administrator/ });
+    expect(adminRole).toHaveTextContent('Read-only');
+    expect(within(adminRole).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Interviewer by role' })).getByRole('checkbox', { name: 'Administrator' })).toBeDisabled();
+    await u.click(within(table).getByRole('button', { name: 'Edit Ops custom role' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit Ops custom role' });
+    const name = within(dialog).getByRole('textbox', { name: 'Role name' });
+    await u.clear(name);
+    await u.type(name, 'Recruitment operations');
+    await u.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not save');
+    expect(name).toHaveValue('Recruitment operations');
+    await u.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await within(table).findByRole('row', { name: /Recruitment operations/ })).toBeInTheDocument();
+    expect(api.patchApi).toHaveBeenLastCalledWith('/roles/r-x', { name: 'Recruitment operations' });
+  });
+  it('adds an organization role with the code assigned by the API', async () => {
+    const u = userEvent.setup();
+    api.postApi.mockResolvedValueOnce({ id: 'r-new', name: 'Recruitment support', code: 'CUSTOM_RECRUITMENT_SUPPORT', status: 'Active', scope: 'organization', permissions: [] });
+    renderAt('/roles');
+    await u.click(await screen.findByRole('button', { name: 'New organization role' }));
+    const dialog = screen.getByRole('dialog', { name: 'New organization role' });
+    await u.type(within(dialog).getByRole('textbox', { name: 'Role name' }), 'Recruitment support');
+    await u.click(within(dialog).getByRole('button', { name: 'Create role' }));
+    expect(await screen.findByRole('row', { name: /Recruitment support.*CUSTOM_RECRUITMENT_SUPPORT/ })).toBeInTheDocument();
+    expect(api.postApi).toHaveBeenLastCalledWith('/roles', { name: 'Recruitment support' });
+  });
   it('policy matrix + capability grants as permissions; toggling posts/deletes the role permission; axe', async () => {
     const u = userEvent.setup();
     api.postApi.mockResolvedValue({}); api.deleteApi.mockResolvedValue({});

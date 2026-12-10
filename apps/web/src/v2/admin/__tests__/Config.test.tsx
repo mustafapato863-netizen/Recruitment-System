@@ -4,15 +4,17 @@ import { Suspense } from 'react';
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
+import { PermissionGate } from '../../../auth/PermissionGate';
 import { axeViolations } from '../../../components/v2/__tests__/axe';
 import { readViewCache, setViewCacheEnabled } from '../../api/viewCache';
+import { TEMPLATE_VIEW_PERMISSIONS } from '../../destinations';
 
 const api = vi.hoisted(() => ({ getApi: vi.fn(), patchApi: vi.fn(), postApi: vi.fn(), deleteApi: vi.fn() }));
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
 const shell = vi.hoisted(() => ({ value: { seat: 'admin' } as null | { seat: string } }));
 vi.mock('../../../components/v2/shell/AppShellV2', () => ({ useV2Shell: () => shell.value }));
-const auth = vi.hoisted(() => ({ perms: ['MASTER_DATA_VIEW'] as string[] }));
-vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-admin', displayName: 'Omar Khalil', permissions: auth.perms, roles: [] } }) }));
+const auth = vi.hoisted(() => ({ perms: ['MASTER_DATA_VIEW'] as string[], role: '' }));
+vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-admin', displayName: 'Omar Khalil', permissions: auth.perms, roles: auth.role ? [{ code: auth.role }] : [] } }) }));
 import { MasterDataRoute, PipelineRoute, TemplatesRoute } from '../AdminRoutes';
 
 const st = (id: string, name: string, stageType: string, sortOrder: number) => ({ id, name, stageType, sortOrder, status: 'Active' });
@@ -49,11 +51,26 @@ const renderAt = (path: string) => {
   return render(<MemoryRouter initialEntries={[path]}><Suspense fallback="…"><Routes>
     <Route path="/pipeline-settings" element={<PipelineRoute />} />
     <Route path="/email-templates" element={<Navigate to="/whatsapp-templates" replace />} />
-    <Route path="/whatsapp-templates" element={<TemplatesRoute />} />
+    <Route path="/whatsapp-templates" element={<PermissionGate requiredAnyPermission={TEMPLATE_VIEW_PERMISSIONS}><TemplatesRoute /></PermissionGate>} />
     <Route path="/master-data" element={<MasterDataRoute />} />
   </Routes></Suspense></MemoryRouter>);
 };
-beforeEach(() => { vi.clearAllMocks(); shell.value = { seat: 'admin' }; serve(); });
+beforeEach(() => { vi.clearAllMocks(); auth.role = ''; auth.perms = ['MASTER_DATA_VIEW']; shell.value = { seat: 'admin' }; serve(); });
+
+it('lets a recruiter browse and preview WhatsApp templates with application access', async () => {
+  auth.role = 'RECRUITER';
+  auth.perms = ['APPLICATION_VIEW'];
+  shell.value = { seat: 'employee' };
+  const u = userEvent.setup();
+  renderAt('/whatsapp-templates');
+  await u.click(await screen.findByRole('button', { name: /Interview reminder/ }));
+  const selected = screen.getByRole('region', { name: 'Selected template' });
+  expect(within(selected).getByText('Hi {{candidateName}}')).toBeInTheDocument();
+  expect(within(selected).getByText('Hi Ahmed Embaby')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /New|Save template|Archive/ })).not.toBeInTheDocument();
+  expect(api.getApi).toHaveBeenCalledWith('/whatsapp-templates');
+  expect(api.patchApi).not.toHaveBeenCalled();
+});
 
 describe('A05 Pipeline template (single)', () => {
   it('shows the one template: stages in order with drawers, gates; exits apart; no new/duplicate/delete; axe', async () => {
@@ -135,7 +152,8 @@ describe('A05 Pipeline template (single)', () => {
   });
 });
 
-describe('A07 Templates (admin-only)', () => {
+describe('A07 Template management', () => {
+  beforeEach(() => { auth.role = 'ADMINISTRATOR'; });
   it('opens WhatsApp templates from the old email address, with no mail editor or SMTP note', async () => {
     const u = userEvent.setup();
     api.patchApi.mockResolvedValue({ id: 'w2' });

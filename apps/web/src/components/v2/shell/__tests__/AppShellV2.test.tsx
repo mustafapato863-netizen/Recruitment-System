@@ -68,8 +68,8 @@ describe('nav per seat', () => {
   });
 
   it.each([
-    ['employee', ['My Work', 'Open jobs', 'Candidates', 'Match Skills', 'Interviews', 'Reports']],
-    ['manager', ['Team work', 'My Work', 'Requisitions', 'Approvals', 'Open jobs', 'Candidates', 'Joining', 'Interviews', 'Team result']],
+    ['employee', ['My Work', 'Open jobs', 'Candidates', 'Match Skills', 'Interviews', 'WhatsApp templates', 'Reports']],
+    ['manager', ['Team work', 'My Work', 'Requisitions', 'Approvals', 'Open jobs', 'Candidates', 'Joining', 'Interviews', 'WhatsApp templates', 'Team result']],
     ['admin', ['Users & Access', 'Pipeline template', 'Master data', 'WhatsApp templates', 'Reports', 'Audit', 'Integrations']],
   ] as const)('%s lists its seat destinations', (seat, labels) => {
     const profile = user(ALL, [seat === 'manager' ? 'HIRING_MANAGER' : seat === 'admin' ? 'ADMINISTRATOR' : 'RECRUITER']);
@@ -88,7 +88,7 @@ describe('nav per seat', () => {
   it('hides unavailable items and omits retired classic pages', () => {
     renderShell('employee', user(['VACANCY_VIEW']));
     const nav = screen.getByRole('navigation', { name: SEAT_NAV.employee.heading });
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['My Work', 'Open jobs']);
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['My Work', 'Open jobs', 'WhatsApp templates']);
     expect(within(nav).queryByRole('link', { name: 'All interviews' })).toBeNull();
     expect(within(nav).queryByRole('link', { name: 'Interview calendar' })).toBeNull();
     expect(within(nav).queryByRole('link', { name: 'Job exports' })).toBeNull();
@@ -236,13 +236,13 @@ describe('nav per seat', () => {
     renderShell('admin', user(['APPLICATION_VIEW'], ['CUSTOM_ADMIN']), '/reports');
     const nav = screen.getByRole('navigation', { name: SEAT_NAV.admin.heading });
     expect(screen.queryByRole('button', { name: 'More (classic)' })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole('link', { name: 'WhatsApp templates' })).not.toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'WhatsApp templates' })).toHaveAttribute('href', '/whatsapp-templates');
     expect(within(nav).queryByRole('link', { name: 'Roles' })).not.toBeInTheDocument();
     expect(within(nav).queryByRole('link', { name: 'Hiring cases' })).not.toBeInTheDocument();
   });
 
   it('manager Approvals is a destination, and Interviews needs vacancy view', () => {
-    expect(permittedNavItems('manager', ['VACANCY_REQUEST_VIEW', 'APPLICATION_VIEW', 'APPROVE_OFFERS', 'VACANCY_REQUEST_APPROVE']).map((i) => i.key)).toEqual(['team-work', 'my-work', 'requisitions', 'approvals', 'joinings', 'team-result']);
+    expect(permittedNavItems('manager', ['VACANCY_REQUEST_VIEW', 'APPLICATION_VIEW', 'APPROVE_OFFERS', 'VACANCY_REQUEST_APPROVE']).map((i) => i.key)).toEqual(['team-work', 'my-work', 'requisitions', 'approvals', 'joinings', 'templates', 'team-result']);
     expect(SEAT_NAV.manager.items.some((i) => i.label === 'Approvals')).toBe(true);
     expect(permittedNavItems('manager', ['VACANCY_VIEW', 'VACANCY_REQUEST_VIEW', 'APPLICATION_VIEW'], false, false, false).map((i) => i.label)).toContain('Interviews');
   });
@@ -263,7 +263,7 @@ describe('nav per seat', () => {
     renderShell('employee', user(['VACANCY_VIEW']));
     const nav = screen.getByRole('navigation', { name: SEAT_NAV.employee.heading });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/my-work', '/vacancies']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/my-work', '/vacancies', '/whatsapp-templates']);
     links[0].focus();
     await u.tab();
     expect(links[1]).toHaveFocus();

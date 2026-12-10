@@ -20,10 +20,10 @@ export const users = [
 const P = (id: string, code: string) => ({ id, code, name: code, description: null });
 export const perms = [P('p-users', 'USERS_VIEW'), P('p-app', 'APPLICATION_VIEW'), P('p-int', 'INTERVIEW_PARTICIPATE'), P('p-lic', 'LICENSE_CHECK')];
 export const roles = [
-  { ...ADMIN, status: 'Active', permissions: [perms[0]] },
-  { ...HM, status: 'Active', permissions: [perms[1], perms[2]] },
-  { ...REC, status: 'Active', permissions: [perms[1]] },
-  { ...R('r-int', 'INTERVIEWER', 'Interviewer'), status: 'Active', permissions: [perms[1]] },
-  { ...R('r-lic', 'LICENSE_SPECIALIST', 'License Specialist'), status: 'Active', permissions: [] },
-  { ...R('r-x', 'CUSTOM_OPS', 'Ops custom'), status: 'Active', permissions: [] },
+  { ...ADMIN, status: 'Active', scope: 'system', permissions: [perms[0]] },
+  { ...HM, status: 'Active', scope: 'organization', permissions: [perms[1], perms[2]] },
+  { ...REC, status: 'Active', scope: 'organization', permissions: [perms[1]] },
+  { ...R('r-int', 'INTERVIEWER', 'Interviewer'), status: 'Active', scope: 'system', permissions: [perms[1]] },
+  { ...R('r-lic', 'LICENSE_SPECIALIST', 'License Specialist'), status: 'Active', scope: 'system', permissions: [] },
+  { ...R('r-x', 'CUSTOM_OPS', 'Ops custom'), status: 'Active', scope: 'organization', permissions: [] },
 ];

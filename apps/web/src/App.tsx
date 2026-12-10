@@ -9,6 +9,7 @@ import { ThemeProvider } from './theme/ThemeContext';
 import { ToastProvider } from './components/ui/ToastContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PageLoadingFallback } from './components/Spinner';
+import { TEMPLATE_VIEW_PERMISSIONS } from './v2/destinations';
 
 import './App.css';
 import './styles/tokens.css';
@@ -131,8 +132,8 @@ function App() {
                   <Route path="/master-data" element={<PermissionGate requiredPermission="MASTER_DATA_VIEW"><MasterDataRoute /></PermissionGate>} />
                   <Route path="/audit-log" element={<PermissionGate requiredPermission="AUDIT_VIEW"><AuditRoute /></PermissionGate>} />
                   <Route path="/pipeline-settings" element={<PermissionGate requiredPermission="MASTER_DATA_VIEW"><PipelineRoute /></PermissionGate>} />
-                  <Route path="/email-templates" element={<PermissionGate requiredAnyPermission={['MASTER_DATA_MANAGE', 'MASTER_DATA_VIEW']}><Navigate to="/whatsapp-templates" replace /></PermissionGate>} />
-                  <Route path="/whatsapp-templates" element={<PermissionGate requiredAnyPermission={['MASTER_DATA_MANAGE', 'MASTER_DATA_VIEW']}><TemplatesRoute /></PermissionGate>} />
+                  <Route path="/email-templates" element={<PermissionGate requiredAnyPermission={TEMPLATE_VIEW_PERMISSIONS}><Navigate to="/whatsapp-templates" replace /></PermissionGate>} />
+                  <Route path="/whatsapp-templates" element={<PermissionGate requiredAnyPermission={TEMPLATE_VIEW_PERMISSIONS}><TemplatesRoute /></PermissionGate>} />
                   <Route path="/integrations" element={<PermissionGate requiredPermission="MASTER_DATA_VIEW"><IntegrationsRoute /></PermissionGate>} />
 
                   {/* 404 Catch All */}

@@ -9,17 +9,19 @@ import type { Seat } from './seat';
  * guards the data; this is routing only.
  */
 export const SEAT_HOME: Record<Seat, string> = { employee: '/my-work', manager: '/team-work', admin: '/users' };
+export const TEMPLATE_VIEW_PERMISSIONS = ['MASTER_DATA_MANAGE', 'MASTER_DATA_VIEW', 'APPLICATION_VIEW', 'VACANCY_VIEW'];
 
 /** Everyone: the shell's own menus (profile, notifications page, search). */
 const COMMON = ['/profile', '/notifications', '/search'];
+const TEMPLATE_ROUTES = ['/whatsapp-templates', '/email-templates'];
 
 /** Path prefixes per seat ("/x" allows "/x" and "/x/…"). Keep in step with navConfig + the v2 pages. */
 export const SEAT_DESTINATIONS: Record<Seat, string[]> = {
-  employee: ['/offers/:id', '/my-work', '/my-result', '/interviews', '/interviews/:id/scorecard', '/reports', '/vacancies', '/vacancies/:id', '/vacancies/:id/upload-cv', '/candidates', '/candidates/upload-cv', '/candidates/compare', '/applications/:id', '/applications/:id/screening', '/sourcing-match'],
+  employee: ['/offers/:id', '/my-work', '/my-result', '/interviews', '/interviews/:id/scorecard', '/reports', '/vacancies', '/vacancies/:id', '/vacancies/:id/upload-cv', '/candidates', '/candidates/upload-cv', '/candidates/compare', '/applications/:id', '/applications/:id/screening', '/sourcing-match', ...TEMPLATE_ROUTES],
   // '/interviews/:id' stays for the Manager's own scorecard (Team work → Waiting on you → Submit scorecard).
   // v2 default: '/vacancy-requests' is the list only (the drawers carry ?req= / ?req=new); detail and create URLs redirect.
-  manager: ['/offers/:id', '/my-work', '/team-work', '/vacancy-requests', '/approvals', '/team-interviews', '/interviews/:id/scorecard', '/reports', '/applications/:id', '/applications/:id/screening', '/vacancies', '/vacancies/:id', '/vacancies/:id/upload-cv', '/candidates', '/candidates/upload-cv', '/joinings'],
-  admin: ['/users', '/roles', '/licenses', '/pipeline-settings', '/master-data', '/email-templates', '/whatsapp-templates', '/reports', '/audit-log', '/integrations'],
+  manager: ['/offers/:id', '/my-work', '/team-work', '/vacancy-requests', '/approvals', '/team-interviews', '/interviews/:id/scorecard', '/reports', '/applications/:id', '/applications/:id/screening', '/vacancies', '/vacancies/:id', '/vacancies/:id/upload-cv', '/candidates', '/candidates/upload-cv', '/joinings', ...TEMPLATE_ROUTES],
+  admin: ['/users', '/roles', '/licenses', '/pipeline-settings', '/master-data', ...TEMPLATE_ROUTES, '/reports', '/audit-log', '/integrations'],
 };
 
 /**
@@ -92,7 +94,7 @@ const ROUTE_GATES: Array<[RegExp, Gate]> = [
   [/^\/audit-log\/?$/, { all: ['AUDIT_VIEW'] }],
   [/^\/pipeline-settings\/?$/, { all: ['MASTER_DATA_VIEW'] }],
   [/^\/classic\/pipeline-settings\/?$/, { all: ['OVERRIDE_WORKFLOW'] }],
-  [/^\/(email|whatsapp)-templates\/?$/, { any: ['MASTER_DATA_MANAGE', 'MASTER_DATA_VIEW'] }],
+  [/^\/(email|whatsapp)-templates\/?$/, { any: TEMPLATE_VIEW_PERMISSIONS }],
   [/^\/settings\/targets\/?$/, { any: ['VACANCY_REQUEST_APPROVE', 'USERS_MANAGE', 'VACANCY_MANAGE', 'VACANCY_ASSIGN', 'VACANCY_REASSIGN', 'MASTER_DATA_VIEW'] }],
   [/^\/settings\/?$/, { any: ['USERS_VIEW', 'MASTER_DATA_VIEW', 'OVERRIDE_WORKFLOW', 'AUDIT_VIEW'] }],
 ];
@@ -243,6 +245,7 @@ export function v2Redirect(seat: Seat, pathname: string, opts: { requisitions?: 
     return home;
   }
   if (isInvalidImportQuery(cleanPath, query)) return home;
+  if (seat !== 'admin' && opts.home && opts.home !== SEAT_HOME[seat] && TEMPLATE_ROUTES.some((route) => matches(route, cleanPath))) return home;
   const rawReturn = query ? new URLSearchParams(query).get('returnTo') : null;
   const validatedReturn = rawReturn ? allowedReturn(rawReturn, { seat, ...opts }) : null;
   let to = v2RedirectByPath(seat, cleanPath, { ...opts, home });
