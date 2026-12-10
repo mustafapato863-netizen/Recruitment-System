@@ -1,4 +1,5 @@
 import type { Seat } from '../../../v2/seat';
+import { TEMPLATE_VIEW_PERMISSIONS } from '../../../v2/destinations';
 
 export type NavIconName =
   | 'my-work' | 'jobs' | 'candidates' | 'interviews' | 'my-interviews'
@@ -47,6 +48,7 @@ export const SEAT_NAV: Record<Seat, { heading: string; searchPlaceholder: string
       { key: 'candidates', label: 'Candidates', to: '/candidates', icon: 'candidates', requires: ['CANDIDATE_VIEW'] },
       { key: 'match-skills', label: 'Match Skills', to: '/sourcing-match', icon: 'result', requires: ['CANDIDATE_VIEW'] },
       { key: 'interviews', label: 'Interviews', to: '/interviews', icon: 'interviews', requires: ['VACANCY_VIEW', 'APPLICATION_VIEW'] },
+      { key: 'templates', label: 'WhatsApp templates', to: '/whatsapp-templates', icon: 'templates', requiresAny: TEMPLATE_VIEW_PERMISSIONS },
       { key: 'reports', label: 'Reports', to: '/reports', icon: 'reports', requires: ['APPLICATION_VIEW'] },
       { key: 'my-interviews', label: 'My interviews', to: '/my-interviews', icon: 'my-interviews', requires: ['VACANCY_VIEW'], interviewerOnly: true },
     ],
@@ -63,6 +65,7 @@ export const SEAT_NAV: Record<Seat, { heading: string; searchPlaceholder: string
       { key: 'candidates', label: 'Candidates', to: '/candidates', icon: 'candidates', requires: ['CANDIDATE_VIEW'] },
       { key: 'joinings', label: 'Joining', to: '/joinings', icon: 'joinings', requires: ['APPLICATION_VIEW'] },
       { key: 'interviews', label: 'Interviews', to: '/team-interviews', icon: 'interviews', requires: ['VACANCY_VIEW'] },
+      { key: 'templates', label: 'WhatsApp templates', to: '/whatsapp-templates', icon: 'templates', requiresAny: TEMPLATE_VIEW_PERMISSIONS },
       { key: 'my-interviews', label: 'My interviews', to: '/my-interviews', icon: 'my-interviews', requires: ['VACANCY_VIEW'], interviewerOnly: true },
       { key: 'team-result', label: 'Team result', to: '/reports', icon: 'result', requires: ['APPLICATION_VIEW'] },
     ],
@@ -74,7 +77,7 @@ export const SEAT_NAV: Record<Seat, { heading: string; searchPlaceholder: string
       { key: 'users-access', label: 'Users & Access', to: '/users', icon: 'users', group: 'Users & Access', requiresAny: ['USERS_VIEW', 'ROLES_VIEW'] },
       { key: 'pipeline', label: 'Pipeline template', to: '/pipeline-settings', icon: 'pipeline', group: 'Recruitment Setup', requires: ['MASTER_DATA_VIEW'] },
       { key: 'master-data', label: 'Master data', to: '/master-data', icon: 'master-data', group: 'Organization', requires: ['MASTER_DATA_VIEW'] },
-      { key: 'templates', label: 'WhatsApp templates', to: '/whatsapp-templates', icon: 'templates', group: 'Recruitment Setup', requiresAny: ['MASTER_DATA_MANAGE', 'MASTER_DATA_VIEW'] },
+      { key: 'templates', label: 'WhatsApp templates', to: '/whatsapp-templates', icon: 'templates', group: 'Recruitment Setup', requiresAny: TEMPLATE_VIEW_PERMISSIONS },
       { key: 'reports', label: 'Reports', to: '/reports', icon: 'reports', group: 'Reports', requires: ['APPLICATION_VIEW'] },
       { key: 'audit', label: 'Audit', to: '/audit-log', icon: 'audit', group: 'Settings', requires: ['AUDIT_VIEW'] },
       { key: 'integrations', label: 'Integrations', to: '/integrations', icon: 'integrations', group: 'Settings', requires: ['MASTER_DATA_VIEW'] },
@@ -115,7 +118,7 @@ export const ADMIN_GROUP_ROUTES: readonly AdminGroupRouteEntry[] = [
   { key: 'sessions', label: 'Sessions', to: '/settings/sessions', group: 'Users & Access', status: 'planned', requires: ['USERS_MANAGE'] },
   { key: 'master-data', label: 'Master data', to: '/master-data', group: 'Organization', status: 'supported', requires: ['MASTER_DATA_VIEW'] },
   { key: 'pipeline', label: 'Pipeline template', to: '/pipeline-settings', group: 'Recruitment Setup', status: 'supported', requires: ['MASTER_DATA_VIEW'] },
-  { key: 'templates', label: 'WhatsApp templates', to: '/whatsapp-templates', group: 'Recruitment Setup', status: 'supported', requiresAny: ['MASTER_DATA_MANAGE', 'MASTER_DATA_VIEW'] },
+  { key: 'templates', label: 'WhatsApp templates', to: '/whatsapp-templates', group: 'Recruitment Setup', status: 'supported', requiresAny: TEMPLATE_VIEW_PERMISSIONS },
   { key: 'evaluations', label: 'Evaluation forms', to: '/recruitment-setup/evaluations', group: 'Recruitment Setup', status: 'planned', requires: ['MASTER_DATA_VIEW'] },
   { key: 'reports', label: 'Reports', to: '/reports', group: 'Reports', status: 'supported', requires: ['APPLICATION_VIEW'] },
   { key: 'import', label: 'Bulk import', to: '/import', group: 'Data', status: 'planned', requiresAny: ['CANDIDATE_VIEW', 'VACANCY_REQUEST_VIEW', 'MASTER_DATA_VIEW', 'CANDIDATE_CREATE', 'VACANCY_REQUEST_CREATE', 'MASTER_DATA_MANAGE'] },

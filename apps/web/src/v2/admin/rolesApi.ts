@@ -5,11 +5,11 @@
  * Names confirmed by CoS (Oct 10): INTERVIEW_PARTICIPATE and LICENSE_CHECK (BACKEND_GAP R1). Until the catalog has them, today's stand-ins are the
  * INTERVIEWER and LICENSE_SPECIALIST roles; the page says so and offers no toggle.
  */
-import { deleteApi, getApi, postApi } from '../../api/client';
+import { deleteApi, getApi, patchApi, postApi } from '../../api/client';
 import { PROVISIONAL_ROLE_SEATS, isSeat, type Seat } from '../seat';
 
 export interface Permission { id: string; code: string; name: string; description: string | null }
-export interface AdminRole { id: string; code: string; name: string; status: string; permissions: Permission[]; seat?: string | null }
+export interface AdminRole { id: string; code: string; name: string; status: string; permissions: Permission[]; seat?: string | null; scope?: 'system' | 'organization' }
 export const CAPABILITIES = [
   { key: 'interviewer', code: 'INTERVIEW_PARTICIPATE', legacyRole: 'INTERVIEWER', label: 'Interviewer', what: 'Read the CV of a candidate they interview and submit that scorecard.' },
   { key: 'licence', code: 'LICENSE_CHECK', legacyRole: 'LICENSE_SPECIALIST', label: 'Licence check', what: 'Tick the SCFHS licence item on the pre-hire checklist.' },
@@ -20,6 +20,9 @@ export async function fetchRoles(): Promise<AdminRole[]> {
   return list(await getApi<AdminRole[] | { data: AdminRole[] }>('/roles')).map((r) => ({ ...r, permissions: r.permissions ?? [] }));
 }
 export const fetchPermissions = async () => list(await getApi<Permission[] | { data: Permission[] }>('/roles/permissions'));
+export const saveRoleName = (id: string | null, name: string) => id
+  ? patchApi<AdminRole>(`/roles/${encodeURIComponent(id)}`, { name })
+  : postApi<AdminRole>('/roles', { name });
 export const grant = (roleId: string, permissionId: string) => postApi(`/roles/${encodeURIComponent(roleId)}/permissions/${encodeURIComponent(permissionId)}`);
 /** B2: removing a permission from a role unlinks it (history kept); it never deletes the permission. */
 export const revoke = (roleId: string, permissionId: string) => deleteApi(`/roles/${encodeURIComponent(roleId)}/permissions/${encodeURIComponent(permissionId)}`);
@@ -43,7 +46,8 @@ export const POLICY: Array<{ group: string; rows: PolicyRow[] }> = [
     { label: 'Add target, Reassign, Team result', employee: H, manager: ['yes', 'Direct reports'], admin: H, interviewer: H },
   ] },
   { group: 'Administration', rows: [
-    { label: 'Users, Roles, Pipeline template, Master data, Templates, Integrations', employee: H, manager: H, admin: ['yes', 'Yes'], interviewer: H },
+    { label: 'Users, Roles, Pipeline template, Master data, Integrations', employee: H, manager: H, admin: ['yes', 'Yes'], interviewer: H },
+    { label: 'WhatsApp templates', employee: ['info', 'Preview'], manager: ['info', 'Preview'], admin: ['yes', 'Manage'], interviewer: H },
     { label: 'Reports and Audit', employee: H, manager: ['info', 'Team result only'], admin: ['yes', 'Yes'], interviewer: H },
     { label: 'Licence check (pre-hire)', employee: ['info', 'When granted'], manager: ['info', 'When granted'], admin: H, interviewer: H },
     { label: 'Delete anything', employee: ['no', 'Not available'], manager: ['no', 'Not available'], admin: ['no', 'Not available'], interviewer: ['no', 'Not available'] },

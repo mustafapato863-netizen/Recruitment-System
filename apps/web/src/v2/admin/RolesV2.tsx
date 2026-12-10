@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { CircleCheck, CircleMinus, Info, KeyRound, Layers, RotateCw, ShieldCheck } from 'lucide-react';
-import { ButtonV2, DrawerV2, EmptyStateV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { CircleCheck, CircleMinus, Info, KeyRound, Layers, Plus, RotateCw, ShieldCheck } from 'lucide-react';
+import { ButtonV2, DrawerV2, EmptyStateV2, InputV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { SEAT_LABEL } from '../seat';
-import { CAPABILITIES, POLICY, fetchPermissions, fetchRoles, grant, revoke, roleSeat, type AdminRole, type Permission } from './rolesApi';
+import { CAPABILITIES, POLICY, fetchPermissions, fetchRoles, grant, revoke, roleSeat, saveRoleName, type AdminRole, type Permission } from './rolesApi';
 import { fetchUsers } from './usersApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { useCachedResource } from '../api/useCachedResource';
@@ -21,16 +21,18 @@ export function RolesV2() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [pending, setPending] = useState<{ role: AdminRole; perm: Permission; on: boolean; label: string; count: number } | null>(null);
+  const [roleDraft, setRoleDraft] = useState<{ role: AdminRole | null; name: string } | null>(null);
+  const [roleError, setRoleError] = useState<string | null>(null);
   const rolesRes = useCachedResource<{ roles: AdminRole[]; perms: Permission[] }>({
     key: 'admin:roles',
     attempt,
-    fetcher: () => Promise.all([fetchRoles(), fetchPermissions().catch(() => [] as Permission[])]).then(([roles, perms]) => ({ roles, perms })),
+    fetcher: () => Promise.all([fetchRoles(), fetchPermissions()]).then(([roles, perms]) => ({ roles, perms })),
   });
   const data = rolesRes.kind === 'ready' ? rolesRes.data : null;
   const error = rolesRes.kind === 'error' ? ((rolesRes.error as { message?: string })?.message || 'Something went wrong.') : null;
   const roles = (data?.roles ?? []).filter((r) => r.status === 'Active').sort((a, b) => a.name.localeCompare(b.name));
   const ask = async (role: AdminRole, perm: Permission, on: boolean, label: string) => {
-    if (busy || pending) return;
+    if (role.scope !== 'organization' || busy || pending) return;
     setBusy(`${role.id}:${perm.id}`); setMsg(null);
     try {
       const users = await fetchUsers();
@@ -51,6 +53,30 @@ export function RolesV2() {
     } catch (e) { setMsg({ tone: 'error', text: (e as { message?: string })?.message || 'Could not save.' }); }
     finally { setBusy(null); }
   };
+  const openRoleEditor = (role: AdminRole | null) => {
+    setRoleError(null);
+    setRoleDraft({ role, name: role?.name ?? '' });
+  };
+  const saveRole = async () => {
+    if (!roleDraft || !data || busy) return;
+    const name = roleDraft.name.trim();
+    if (!name) {
+      setRoleError('Enter a role name.');
+      return;
+    }
+    setBusy('role'); setRoleError(null); setMsg(null);
+    try {
+      const saved = await saveRoleName(roleDraft.role?.id ?? null, name);
+      rolesRes.setData({
+        ...data,
+        roles: [...data.roles.filter((role) => role.id !== saved.id), saved],
+      });
+      setRoleDraft(null);
+      setMsg({ tone: 'success', text: `${saved.name} ${roleDraft.role ? 'updated' : 'created'}.` });
+    } catch (error) {
+      setRoleError((error as Error)?.message || 'Could not save this role.');
+    } finally { setBusy(null); }
+  };
 
   return (
     <div className="rf2-jobs rf2-admin">
@@ -58,6 +84,7 @@ export function RolesV2() {
         group="Users & Access"
         title="Roles"
         subtitle="Review role capabilities, permission grants and seat mapping."
+        actions={data ? <ButtonV2 icon={<Plus />} disabled={busy !== null || pending !== null} onClick={() => openRoleEditor(null)}>New organization role</ButtonV2> : undefined}
       />
       <ul className="rf2-admin-kpis rf2-admin-kpis--3" aria-label="Roles overview">
         <li className="rf2-admin-kpi">
@@ -121,10 +148,10 @@ export function RolesV2() {
                     return (
                       <li key={r.id}>
                         <label className="rf2-check">
-                          <input type="checkbox" checked={on} disabled={busy !== null || pending !== null} onChange={() => void ask(r, perm, !on, cap.label)} />
+                          <input type="checkbox" checked={on} disabled={r.scope !== 'organization' || busy !== null || pending !== null} onChange={() => void ask(r, perm, !on, cap.label)} />
                           <span>{r.name}</span>
                         </label>
-                        <span className="rf2-jtable__sub">{roleSeat(r) ? SEAT_LABEL[roleSeat(r)!] : 'Seat not mapped'}</span>
+                        <span className="rf2-jtable__sub">{r.scope === 'system' ? 'Shared system role' : roleSeat(r) ? SEAT_LABEL[roleSeat(r)!] : 'Seat not mapped'}</span>
                       </li>
                     );
                   })}
@@ -140,11 +167,16 @@ export function RolesV2() {
       {data ? (
         <section className="rf2-panel rf2-admin__card" aria-labelledby="map-h">
           <div className="rf2-row-between rf2-admin__head"><h2 id="map-h" className="rf2-jtable__name">Production roles → seat</h2><span className="rf2-jtable__sub">{roles.length} active roles</span></div>
+          <p className="rf2-jtable__sub">Shared system roles are read-only. You can rename organization roles and change their configurable capabilities.</p>
           <table className="rf2-jtable" aria-label="Production roles">
-            <thead><tr><th scope="col">Role</th><th scope="col">Code</th><th scope="col">Seat</th><th scope="col">Permissions</th></tr></thead>
+            <thead><tr><th scope="col">Role</th><th scope="col">Code</th><th scope="col">Seat</th><th scope="col">Permissions</th><th scope="col">Actions</th></tr></thead>
             <tbody>{roles.map((r) => (
               <tr key={r.id}><th scope="row">{r.name}</th><td><code className="rf2-admin__code">{r.code}</code></td>
-                <td>{roleSeat(r) ? SEAT_LABEL[roleSeat(r)!] : <StatusChip tone="warning" label="Not mapped" />}</td><td className="rf2-num">{r.permissions.length}</td></tr>
+                <td>{roleSeat(r) ? SEAT_LABEL[roleSeat(r)!] : <StatusChip tone="warning" label="Not mapped" />}</td><td className="rf2-num">{r.permissions.length}</td>
+                <td>{r.scope === 'organization'
+                  ? <ButtonV2 kind="secondary" disabled={busy !== null || pending !== null} onClick={() => openRoleEditor(r)} aria-label={`Edit ${r.name} role`}>Edit</ButtonV2>
+                  : <span className="rf2-jtable__sub">Read-only</span>}</td>
+              </tr>
             ))}</tbody>
           </table>
           <p className="rf2-jtable__sub">Seat comes from the server when it sends one; otherwise the provisional map (final map waits for the admin export, Roadmap §11).</p>
@@ -155,6 +187,19 @@ export function RolesV2() {
         <DrawerV2 open onClose={() => setPending(null)} kicker="Roles" title={capabilityChange(pending.count, pending.role.name)} subtitle={pending.label}
           primaryAction={<ButtonV2 onClick={() => void commit()}>Confirm</ButtonV2>}
           secondaryAction={<ButtonV2 kind="secondary" onClick={() => setPending(null)}>Cancel</ButtonV2>} />
+      ) : null}
+      {roleDraft ? (
+        <DrawerV2 open onClose={() => setRoleDraft(null)} confirmClose={() => busy !== 'role'}
+          title={roleDraft.role ? `Edit ${roleDraft.role.name} role` : 'New organization role'}>
+          <form className="rf2-drawer-form" onSubmit={(event) => { event.preventDefault(); void saveRole(); }}>
+            <InputV2 label="Role name" value={roleDraft.name} required disabled={busy === 'role'}
+              onChange={(event) => { setRoleDraft({ ...roleDraft, name: event.target.value }); setRoleError(null); }} />
+            {roleError ? <p className="rf2-form-error" role="alert">{roleError}</p> : null}
+            <div className="rf2-drawer-form__actions">
+              <ButtonV2 type="submit" loading={busy === 'role'}>{roleDraft.role ? 'Save changes' : 'Create role'}</ButtonV2>
+            </div>
+          </form>
+        </DrawerV2>
       ) : null}
     </div>
   );

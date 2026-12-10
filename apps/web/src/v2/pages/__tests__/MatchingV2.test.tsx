@@ -18,6 +18,7 @@ import { CandidatesV2 } from '../CandidatesV2';
 import { CompareV2 } from '../CompareV2';
 import { CandidatesListRoute } from '../CandidatesRoute';
 import { fetchCompare, fetchSuggestions, matchErrorFromError, stripScores } from '../../api/matching';
+import type { RoleFitSummary } from '../../api/cvImport';
 
 let responses: Record<string, unknown> = {};
 function serve(extra: Record<string, unknown> = {}) {
@@ -80,33 +81,75 @@ describe('E23 bank adapter', () => {
 });
 
 describe('E10 Suggest from bank', () => {
-  it('drawer from the board: required skills, ordering note, evidence lines, no %/score/pay/contact; axe', async () => {
+  it('shortlists evidenced matches who are new to the job and opens the full breakdown; axe', async () => {
     const u = userEvent.setup();
     const { baseElement } = renderAt('/vacancies/v1');
     await u.click(await screen.findByRole('button', { name: 'Suggest from bank' }));
-    const d = await screen.findByRole('dialog', { name: 'People in the bank who match this job' });
+    const d = await screen.findByRole('dialog', { name: 'Candidate matches' });
     expect(screen.getByTestId('loc')).toHaveTextContent('drawer=suggest');
-    const cards = await within(d).findAllByRole('listitem', {}, { timeout: 2000 }).then(() => within(d).getByRole('list', { name: 'Suggestions' }).children);
-    expect(cards).toHaveLength(4);
-    expect(cards[3]).toHaveTextContent(/Nourhan Sami.*On this job · Screening/);
-    expect(within(cards[3] as HTMLElement).queryByRole('button', { name: /Add Nourhan Sami/ })).toBeNull();
-    expect(cards[3]).toHaveTextContent('Already on this job in Screening; cannot be added again.');
-    expect(cards[0]).toHaveTextContent(/Heba Mansour.*CAN-2026-0031 · Payroll Specialist · Cairo/);
-    expect(cards[0]).toHaveTextContent('“Owned HRIS master data for 2,000 staff.” — screening note');
-    expect(cards[1]).toHaveTextContent('Payroll — no evidence');
-    expect(cards[2]).toHaveTextContent('Oracle — missing');
-    expect(d).toHaveTextContent('Not in the skill library, so not matched: Arabic payroll law.');
-    expect(d).toHaveTextContent(/Ordered by: required skills with at least one piece of evidence/);
-    expect(d.textContent).not.toMatch(NO_SCORE);
+    const cards = (await within(d).findByRole('list', { name: 'Suggestions' })).children;
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toHaveTextContent(/Heba Mansour.*75% JD fit.*HRIS.*Payroll.*Oracle/);
+    expect(cards[1]).toHaveTextContent(/Youssef Nabil.*50% JD fit.*HRIS.*Oracle/);
+    expect(d).not.toHaveTextContent(/CAN-2026|Payroll Specialist|Owned HRIS|Arabic payroll law|Amr Fathy|Nourhan Sami|93%/);
+    expect(within(d).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(d.textContent).not.toMatch(NO_PAY);
     expect(d.textContent).not.toMatch(NO_PII);
     expect(await axeViolations(baseElement)).toEqual([]);
+
+    await u.click(within(d).getByRole('button', { name: 'View full matching' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const page = await screen.findByRole('region', { name: 'Candidate matching' });
+    expect(within(page).getByRole('heading', { level: 1 })).toHaveFocus();
+    const first = (within(page).getByRole('list', { name: 'Suggestions' }).children[0]) as HTMLElement;
+    const breakdown = within(first).getByText('Requirement breakdown');
+    await u.click(breakdown);
+    expect(breakdown.closest('details')).toHaveAttribute('open');
+    expect(within(first).getByText(/Owned HRIS master data for 2,000 staff/)).toBeVisible();
+    expect(within(first).getByText('Arabic payroll law')).toBeVisible();
+    expect(await axeViolations(baseElement)).toEqual([]);
+    await u.click(within(page).getByRole('button', { name: 'Back to suggestions' }));
+    expect(await screen.findByRole('dialog', { name: 'Candidate matches' })).toBeInTheDocument();
+    expect(api.getApi.mock.calls.filter(([url]) => url === '/vacancies/v1/suggestions')).toHaveLength(1);
   });
+
+  it('counts mandatory JD criteria, caps skill previews at three, and filters below half before rounding', async () => {
+    const roleFit = (covered: number, total: number): RoleFitSummary => ({
+      requirementsStatus: 'ready',
+      fitBand: covered * 2 >= total ? 'Good fit' : 'Partial fit',
+      evidencedRequiredSkills: covered - 1, totalRequiredSkills: total - 2,
+      evidencedPreferredSkills: 1, totalPreferredSkills: 1,
+      experienceYears: 5, minExperienceYears: 3, experienceStatus: 'evidence_found',
+      evidencedCertifications: 0, totalRequiredCertifications: 1,
+      evidenceFoundCount: covered + 1, confirmationNeededCount: 0, missingCount: total - covered,
+      criteria: [
+        ...Array.from({ length: total - 2 }, (_, index): RoleFitSummary['criteria'][number] => ({
+          key: `skill-${index}`, label: `Skill ${index + 1}`, kind: 'required_skill',
+          status: index < covered - 1 ? 'evidence_found' : 'missing', detail: '', evidence: [],
+        })),
+        { key: 'experience', label: 'Experience', kind: 'experience', status: 'evidence_found', detail: '', evidence: [] },
+        { key: 'certificate', label: 'Required certificate', kind: 'certification', status: 'missing', detail: '', evidence: [] },
+        { key: 'preferred', label: 'Preferred skill', kind: 'preferred_skill', status: 'evidence_found', detail: '', evidence: [] },
+      ],
+    });
+    const [heba, youssef] = mfx.suggestions.suggestions;
+    serve({ '/vacancies/v1/suggestions': { ...mfx.suggestions, suggestions: [
+      { ...youssef, roleFit: roleFit(50, 101) },
+      { ...heba, roleFit: roleFit(5, 6) },
+      { ...heba, candidate: { ...heba!.candidate, id: 'existing', name: 'Previously rejected' }, applicationId: 'app-rejected', roleFit: roleFit(5, 6) },
+    ] } });
+    renderAt('/vacancies/v1?drawer=suggest');
+    const list = await screen.findByRole('list', { name: 'Suggestions' });
+    expect(list.children).toHaveLength(1);
+    expect(list).toHaveTextContent(/Heba Mansour.*83% JD fit.*Skill 1.*Skill 2.*Skill 3/);
+    expect(list).not.toHaveTextContent(/Skill 4|Preferred skill|Youssef Nabil|Previously rejected/);
+  });
+
   it('Add to this job → POST /applications; already applied shows the server message', async () => {
     const u = userEvent.setup();
     api.postApi.mockResolvedValueOnce({ id: 'new' }).mockRejectedValueOnce(new ApiError(409, 'Candidate Youssef Nabil has already applied to vacancy VAC-2026-0041.', undefined, { code: 'CONFLICT' }));
-    renderAt('/vacancies/v1?drawer=suggest');
-    const d = await screen.findByRole('dialog');
+    renderAt('/vacancies/v1?drawer=matching');
+    const d = await screen.findByRole('region', { name: 'Candidate matching' });
     await u.click(await within(d).findByRole('button', { name: 'Add Heba Mansour to this job' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/applications', { vacancyId: 'v1', candidateId: 'c-heba', source: 'Suggested from bank' }));
     expect(await within(d).findByText('Added to Applied')).toBeInTheDocument();
@@ -117,18 +160,18 @@ describe('E10 Suggest from bank', () => {
     const u = userEvent.setup();
     serve({ '/applications@v1': { data: [{ id: 'app-heba', candidateId: 'c-heba', vacancyId: 'v1' }], total: 1 } });
     api.postApi.mockRejectedValueOnce(new ApiError(409, 'Candidate Heba Mansour has already applied to vacancy VAC-1.', { statusCode: 409, code: 'APPLICATION_EXISTS', message: 'x' }, { code: 'APPLICATION_EXISTS' }));
-    renderAt('/vacancies/v1?drawer=suggest');
-    const d = await screen.findByRole('dialog');
+    renderAt('/vacancies/v1?drawer=matching');
+    const d = await screen.findByRole('region', { name: 'Candidate matching' });
     await u.click(await within(d).findByRole('button', { name: 'Add Heba Mansour to this job' }));
-    expect(await within(d).findByTestId('application-exists')).toHaveAttribute('href', `/applications/app-heba?returnTo=${encodeURIComponent('/vacancies/v1?drawer=suggest')}`);
+    expect(await within(d).findByRole('link', { name: 'Already on this job · open the file' })).toHaveAttribute('href', `/applications/app-heba?returnTo=${encodeURIComponent('/vacancies/v1?drawer=matching')}`);
   });
   it('select 2–4 → Compare link to E24; held job disables Add', async () => {
     const u = userEvent.setup();
     serve({ '/vacancies/v1': jfx.jobDetail('On Hold') });
-    renderAt('/vacancies/v1?drawer=suggest');
-    const d = await screen.findByRole('dialog');
+    renderAt('/vacancies/v1?drawer=matching');
+    const d = await screen.findByRole('region', { name: 'Candidate matching' });
     expect(await within(d).findByRole('button', { name: 'Add Heba Mansour to this job' })).toBeDisabled();
-    expect(within(d).getByRole('button', { name: 'Compare on skills' })).toBeDisabled();
+    expect(within(d).queryByRole('link', { name: /Compare .* on skills/ })).not.toBeInTheDocument();
     await u.click(within(d).getByRole('checkbox', { name: 'Select Heba Mansour to compare' }));
     await u.click(within(d).getByRole('checkbox', { name: 'Select Youssef Nabil to compare' }));
     expect(within(d).getByRole('link', { name: 'Compare 2 on skills' })).toHaveAttribute('href', '/candidates/compare?job=v1&ids=c-heba,c-youssef');
@@ -136,7 +179,18 @@ describe('E10 Suggest from bank', () => {
   it('403 NOT_JOB_OWNER → clear message', async () => {
     serve({ '/vacancies/v1/suggestions': new ApiError(403, 'Only the job owner, their manager or a full-access user can suggest or compare for this job.', undefined, { code: 'FORBIDDEN' }) });
     renderAt('/vacancies/v1?drawer=suggest');
-    expect(await screen.findByText('Only the job owner can see suggestions')).toBeInTheDocument();
+    expect(await screen.findByText('Suggestions are restricted for this job')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View full matching' })).not.toBeInTheDocument();
+  });
+  it('retries a failed request and shows the clean empty state', async () => {
+    const u = userEvent.setup();
+    serve({ '/vacancies/v1/suggestions': new ApiError(500, 'Unavailable') });
+    renderAt('/vacancies/v1?drawer=suggest');
+    const d = await screen.findByRole('dialog');
+    expect(await within(d).findByRole('alert')).toHaveTextContent('Unavailable');
+    serve({ '/vacancies/v1/suggestions': { ...mfx.suggestions, suggestions: [] } });
+    await u.click(within(d).getByRole('button', { name: 'Try again' }));
+    expect(await within(d).findByText('No new candidate matches')).toBeInTheDocument();
   });
 });
 

@@ -81,6 +81,7 @@ export function JobPipelineV2() {
   const pageReturn = usePageReturn();
   const [params, setParams] = useSearchParams();
   const drawer = params.get('drawer');
+  const fullMatching = drawer === 'matching';
   const q = params.get('q') ?? '';
   const stageFilter = params.get('filterStage') ?? '';
   const blockerFilter = params.get('blocked') ?? '';
@@ -247,7 +248,7 @@ export function JobPipelineV2() {
     : matchingApps;
   const columns = Object.fromEntries(BOARD_STAGES.map((stage) => [stage, filteredApps.filter((a) => a.stage === stage)])) as Record<BoardStage, BoardApplication[]>;
 
-  return (
+  const pipeline = fullMatching ? null : (
     <div className="rf2-jobs rf2-pipeline">
       <section className="rf2-panel rf2-jobhead" aria-label="Job summary">
         <nav aria-label="Job navigation" className="rf2-crumbs">
@@ -456,8 +457,17 @@ export function JobPipelineV2() {
           }}
         />
       ) : null}
-      {drawer === 'suggest' ? <SuggestDrawer job={job} accepting={accepting} onClose={() => setDrawer(null)} onAdded={reload} /> : null}
     </div>
+  );
+  return (
+    <>
+      {pipeline}
+      {drawer === 'suggest' || fullMatching ? (
+        <SuggestDrawer key={job.id} job={job} accepting={accepting} fullPage={fullMatching}
+          onClose={() => setDrawer(fullMatching ? 'suggest' : null)}
+          onOpenFullPage={() => setDrawer('matching')} onAdded={reload} />
+      ) : null}
+    </>
   );
 }
 

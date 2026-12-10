@@ -37,12 +37,15 @@ describe('all public and signed-in screen paths are inventoried', () => {
     expect(catalog.toSorted()).toEqual(declared.toSorted());
   });
 
-  it('does not advertise WhatsApp templates to a user rejected by their route gate', () => {
-    const links = permittedNavItems('admin', ['APPLICATION_VIEW'], false);
-    expect(links.some((item) => item.to === '/whatsapp-templates')).toBe(false);
-    expect(permittedNavItems('admin', ['MASTER_DATA_VIEW'], false).some(
-      (item) => item.to === '/whatsapp-templates',
-    )).toBe(true);
+  it('opens WhatsApp templates from recruiting seats with the same permissions as the API', () => {
+    for (const seat of ['employee', 'manager'] as const) {
+      for (const permission of ['APPLICATION_VIEW', 'VACANCY_VIEW']) {
+        expect(permittedNavItems(seat, [permission], false).some((item) => item.to === '/whatsapp-templates')).toBe(true);
+        expect(v2Redirect(seat, '/whatsapp-templates', { permissions: [permission] })).toBeNull();
+      }
+      expect(permittedNavItems(seat, ['CANDIDATE_VIEW'], false).some((item) => item.to === '/whatsapp-templates')).toBe(false);
+      expect(v2Redirect(seat, '/whatsapp-templates', { permissions: ['CANDIDATE_VIEW'] })).toBeTruthy();
+    }
   });
 
   it('classifies every registered route with zero remaining legacy retained screens', () => {

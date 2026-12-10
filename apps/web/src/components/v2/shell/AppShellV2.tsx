@@ -218,7 +218,7 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
   const allItems = permittedNavItems(seat, user.permissions, isAdministrator, isRecruiterOnly(user.roles), canUseMyInterviews(user));
   const sidebarItems = allItems.filter((item) =>
     (!interviewerOnly || item.key === 'my-work' || item.key === 'my-interviews')
-    && (!dedicatedHome || item.key !== 'match-skills'));
+    && (!dedicatedHome || (item.key !== 'match-skills' && item.key !== 'templates')));
   const allNavigation = sidebarItems;
   const activeKey = activeNavKey(allNavigation, location.pathname, location.hash);
   const activeItem = allNavigation.find((item) => item.key === activeKey);
