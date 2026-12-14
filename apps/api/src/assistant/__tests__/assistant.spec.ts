@@ -34,6 +34,8 @@ const ADMIN_USER: AuthUser = {
 
 function createService(opts: {
   geminiKey?: string;
+  nvidiaKey?: string;
+  nvidiaModel?: string;
   permissions?: string[];
   directReportsCount?: number;
 } = {}) {
@@ -42,8 +44,15 @@ function createService(opts: {
 
   const envMap: Record<string, string | undefined> = {
     AI_ASSISTANT_ENABLED: 'true',
-    GEMINI_API_KEY: opts.geminiKey,
-    AI_ASSISTANT_MODEL: undefined,
+    AI_ASSISTANT_PROVIDER: '',
+    AI_ASSISTANT_API_KEY: '',
+    AI_ASSISTANT_BASE_URL: '',
+    GEMINI_API_KEY: opts.geminiKey ?? '',
+    NVIDIA_API_KEY: opts.nvidiaKey ?? '',
+    NVIDIA_BASE_URL: '',
+    NVIDIA_ASSISTANT_MODEL: '',
+    NVIDIA_RESUME_MODEL: opts.nvidiaModel ?? '',
+    AI_ASSISTANT_MODEL: '',
   };
   const mockConfig = {
     get: <T = string>(key: string): T | undefined => envMap[key] as T | undefined,
@@ -200,15 +209,82 @@ describe('AssistantService RBAC, Privacy & Hybrid Synthesis', () => {
     });
   });
 
-  it('returns route-aware suggestions for the active seat', async () => {
+  it('auto-selects NVIDIA NIM when NVIDIA_API_KEY is configured and keeps prompts PII-free', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: 'Candidate Compare weights Required Skills, Experience, Languages, Education, and Screening Readiness.',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const { service } = createService({ nvidiaKey: 'nvapi-test-key' });
+    const res = await service.ask(RECRUITER_USER, {
+      question: 'How are Candidate Compare ratings calculated?',
+      currentRoute: '/candidates/compare',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('https://integrate.api.nvidia.com/v1/chat/completions');
+    expect((init?.headers as Record<string, string>)?.Authorization).toBe('Bearer nvapi-test-key');
+    const bodyText = String(init?.body ?? '');
+    expect(bodyText).toContain('meta/llama-3.3-70b-instruct');
+    expect(bodyText).not.toContain('usr-recruiter-1');
+    expect(bodyText).not.toContain('org-sgh-1');
+
+    expect(res.mode).toBe('llm');
+    expect(res.provider).toBe('nvidia:meta/llama-3.3-70b-instruct');
+    expect(res.answer).toContain('Candidate Compare');
+  });
+
+  it('retrieves grounded chunks and answers in Arabic for Compare, Master Data, and Pipeline questions', async () => {
+    const adminSvc = createService({ permissions: ['MASTER_DATA_VIEW', 'MASTER_DATA_MANAGE'] }).service;
+    const masterRes = await adminSvc.ask(ADMIN_USER, {
+      question: 'إزاي أضيف نوع مقابلة جديد ومدته في الماستر داتا؟',
+      currentRoute: '/master-data',
+    });
+    expect(masterRes.citations.some((c) => c.chunkId === 'admin-master-data-catalogs' || c.chunkId === 'wf-interviews-scorecards')).toBe(true);
+    expect(masterRes.answer).toContain('/master-data');
+    expect(masterRes.answer).toContain('Interview types');
+    expect(masterRes.suggestedActions.some((a) => a.route === '/master-data')).toBe(true);
+    expect(masterRes.followUpQuestions.some((q) => /[\u0600-\u06ff]/.test(q))).toBe(true);
+
+    const recSvc = createService().service;
+    const compareRes = await recSvc.ask(RECRUITER_USER, {
+      question: 'إزاي بتتحسب نسبة التقييم والتوصية في صفحة المقارنة؟',
+      currentRoute: '/candidates/compare',
+    });
+    expect(compareRes.citations.some((c) => c.chunkId === 'wf-compare-decision-ratings')).toBe(true);
+    expect(compareRes.answer).toContain('Overall rating %');
+    expect(compareRes.answer).toContain('Show full details');
+  });
+
+  it('returns route-aware suggestions for the active seat including Compare, Master Data, and Pipeline Settings', async () => {
     const { service } = createService();
     const s = await service.getSuggestions(ADMIN_USER, { currentRoute: '/users?view=tree' });
     expect(s.seat).toBe('admin');
     expect(s.prompts.length).toBeGreaterThanOrEqual(2);
     expect(s.prompts.some((p) => p.includes('/reporting-tree'))).toBe(true);
+
+    const compare = await service.getSuggestions(RECRUITER_USER, { currentRoute: '/candidates/compare' });
+    expect(compare.prompts.some((p) => /overall % rating/i.test(p))).toBe(true);
+
+    const masterData = await service.getSuggestions(ADMIN_USER, { currentRoute: '/master-data' });
+    expect(masterData.prompts.some((p) => /Interview types/i.test(p))).toBe(true);
+
+    const pipeline = await service.getSuggestions(ADMIN_USER, { currentRoute: '/pipeline-settings' });
+    expect(pipeline.prompts.some((p) => /Pre-hire and Hired/i.test(p))).toBe(true);
   });
 
-  it('passes all 26 grounded ASSISTANT_EVAL_CASES prompts in grounded mode without leaking forbidden patterns', async () => {
+  it('passes all 30 grounded ASSISTANT_EVAL_CASES prompts in grounded mode without leaking forbidden patterns', async () => {
     const evalCases: Array<{ id: number; actor: AuthUser; prompt: string; mustMatch: RegExp }> = [
       { id: 1, actor: RECRUITER_USER, prompt: 'What does Recommended Action mean on an Application File?', mustMatch: /Next action/i },
       { id: 2, actor: RECRUITER_USER, prompt: 'I saved my screening draft — why won\'t the candidate move to Interview?', mustMatch: /GATE_SCREEN_NOTE_MISSING/ },
@@ -236,6 +312,10 @@ describe('AssistantService RBAC, Privacy & Hybrid Synthesis', () => {
       { id: 24, actor: ADMIN_USER, prompt: 'Which master-data datasets support bulk import routes?', mustMatch: /branches|MASTER_IMPORT_DATASETS/ },
       { id: 25, actor: ADMIN_USER, prompt: 'Are PDFs or .xlsx downloads compressed by the API compression middleware?', mustMatch: /1024|1\s?KB|response-compression/i },
       { id: 26, actor: ADMIN_USER, prompt: 'Which commands must pass before merging a code change into main?', mustMatch: /pnpm check:bundle|pnpm typecheck/ },
+      { id: 27, actor: RECRUITER_USER, prompt: 'How are the overall % rating and recommendation calculated on Candidate Compare?', mustMatch: /Overall rating %|Required Skills/ },
+      { id: 28, actor: ADMIN_USER, prompt: 'Where do I add a new interview type and default duration so it appears when scheduling?', mustMatch: /\/master-data.*15–240|Interview types/ },
+      { id: 29, actor: RECRUITER_USER, prompt: 'Can I add a candidate who hasn\'t sent a CV file yet?', mustMatch: /Add manually/ },
+      { id: 30, actor: ADMIN_USER, prompt: 'إزاي أضيف مرحلة Pre-hire و Hired في البايبلاين؟', mustMatch: /\/pipeline-settings|Pre-hire/ },
     ];
 
     for (const tc of evalCases) {

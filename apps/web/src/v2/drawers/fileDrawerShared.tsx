@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { CircleCheck, Clock, Info } from 'lucide-react';
+import { CircleCheck, Clock, Info, Sparkles } from 'lucide-react';
 import { DrawerV2, type DrawerV2Props } from '../../components/v2/Drawer';
 import { moveStage, type ApplicationFile, type FileStage } from '../api/applicationFile';
 import { bannerError, fieldError, serverFormErrors, NO_SERVER_ERRORS, type ServerFormErrors } from '../forms/serverErrors';
 import { GATE_COPY, JOINING_CHECK_TYPES, domainError } from '../api/gates';
+import { openGuideAssistant } from '../assistant/openAssistant';
 
 export type DrawerKey = 'stage' | 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting' | 'send' | 'answer' | 'prehire' | 'reject';
 export const DRAWER_KEYS: DrawerKey[] = ['stage', 'screen', 'schedule', 'scorecard', 'offer', 'waiting', 'send', 'answer', 'prehire', 'reject'];
@@ -47,22 +48,63 @@ export function errorText(error: unknown): string {
 export function useSubmit(onDone: () => void, shown: readonly string[] = []) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [server, setServer] = useState<ServerFormErrors>(NO_SERVER_ERRORS);
   const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true); setError(null); setServer(NO_SERVER_ERRORS);
+    setBusy(true); setError(null); setErrorCode(null); setServer(NO_SERVER_ERRORS);
     try { await fn(); onDone(); } catch (e) {
       const f = serverFormErrors(e);
       const inline = Object.keys(f.byField).length > 0;
       setServer(f);
+      setErrorCode(domainError(e)?.code ?? f.code ?? null);
       setError(inline ? bannerError(f, shown) : errorText(e));
     } finally { setBusy(false); }
   };
   const at = (...names: string[]) => fieldError(server, ...names);
-  return { busy, error, run, setError, server, at };
+  return { busy, error, errorCode, run, setError, server, at };
 }
 
-export function FormError({ text }: { text: string | null }) {
-  return text ? <p className="rf2-drawer-form__error" role="alert" data-testid="drawer-error">{text}</p> : null;
+function inferSafeErrorCode(text: string, explicitCode?: string | null): string | undefined {
+  if (explicitCode && /^[A-Z][A-Z0-9_]{3,}$/.test(explicitCode.trim())) {
+    return explicitCode.trim();
+  }
+  const inlineCode = text.match(/\b(?:GATE|OFFER|FILE|ADMIN|REOPEN|ROOM|DUE|SEATS|REASSIGN|LICENCE|SCORECARD|GRADE|JOB)_[A-Z0-9_]+\b/)?.[0];
+  if (inlineCode) return inlineCode;
+  if (/screen note/i.test(text)) return 'GATE_SCREEN_NOTE_MISSING';
+  if (/scorecard/i.test(text)) return 'GATE_SCORECARD_NOT_SUBMITTED';
+  if (/accepted offer/i.test(text)) return 'GATE_OFFER_NOT_ACCEPTED';
+  if (/scfhs|joining check/i.test(text)) return 'GATE_JOINING_CHECKS_INCOMPLETE';
+  if (/rejection reason/i.test(text)) return 'GATE_REJECT_REASON_REQUIRED';
+  if (/outside.*band|grade band/i.test(text)) return 'OFFER_PAY_OUTSIDE_BAND';
+  if (/template/i.test(text)) return 'OFFER_SEND_REQUIRES_TEMPLATE';
+  if (/file is closed|cannot move/i.test(text)) return 'FILE_CLOSED';
+  return undefined;
+}
+
+export function FormError({ text, errorCode }: { text: string | null; errorCode?: string | null }) {
+  if (!text) return null;
+  const code = inferSafeErrorCode(text, errorCode);
+  return (
+    <div className="rf2-drawer-form__error" role="alert" data-testid="drawer-error">
+      <span className="rf2-drawer-form__error-text">{text}</span>
+      <button
+        type="button"
+        className="rf2-drawer-form__help"
+        onClick={() =>
+          openGuideAssistant({
+            question: code
+              ? `Why did this action fail with ${code} and what is my Next action?`
+              : 'Why was this workflow action blocked and what is my Next action?',
+            ...(code ? { errorCode: code } : {}),
+            autoSubmit: true,
+          })
+        }
+      >
+        <Sparkles size={13} aria-hidden="true" />
+        <span>Ask AI Guide</span>
+      </button>
+    </div>
+  );
 }
 
 export function Note({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'warning' }) {

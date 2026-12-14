@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { ButtonV2, StatusChip } from '../../components/v2';
+import { openGuideAssistant } from '../assistant/openAssistant';
 import { getInitials } from '../userIdentity';
 import { withReturnTo } from '../returnTarget';
 import type {
@@ -183,6 +184,19 @@ export function CompareDecisionBanner({
               </li>
             ))}
           </ul>
+          <button
+            type="button"
+            className="rf2-cstudio__weights-help"
+            onClick={() =>
+              openGuideAssistant({
+                question: 'How are the overall % rating and recommendation calculated on Candidate Compare?',
+                autoSubmit: true,
+              })
+            }
+          >
+            <Sparkles size={13} aria-hidden="true" />
+            <span>How ratings work</span>
+          </button>
         </div>
       ) : null}
 

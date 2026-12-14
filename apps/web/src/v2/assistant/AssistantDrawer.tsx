@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, BookOpen, Bot, ChartNoAxesColumn, RefreshCw, Send, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, Bot, ChartNoAxesColumn, Check, Copy, RefreshCw, Send, Sparkles, X } from 'lucide-react';
 import type {
   AssistantActionLink,
   AssistantAnswerMode,
@@ -30,6 +30,8 @@ export interface AssistantDrawerProps {
   open: boolean;
   seat: AssistantSeat;
   initialQuestion?: string | null;
+  initialErrorCode?: string | null;
+  autoSubmit?: boolean;
   onInitialQuestionConsumed?: () => void;
   onClose: () => void;
 }
@@ -39,6 +41,38 @@ const SEAT_DISPLAY: Record<AssistantSeat, string> = {
   manager: 'Manager Workspace',
   admin: 'Admin Workspace',
 };
+
+function pageLabelForPath(pathname: string): string | null {
+  if (pathname.startsWith('/candidates/compare')) return 'Candidate Compare';
+  if (pathname.startsWith('/candidates/upload-cv') || /^\/vacancies\/[^/]+\/upload-cv/.test(pathname)) return 'CV Intake';
+  if (pathname.startsWith('/cv-bank')) return 'CV Bank';
+  if (pathname.startsWith('/candidates')) return 'Candidates';
+  if (pathname.startsWith('/sourcing-match')) return 'Smart Match';
+  if (/^\/applications\/[^/]+\/screening/.test(pathname)) return 'Screening';
+  if (pathname.startsWith('/applications')) return 'Application File';
+  if (/^\/interviews\/[^/]+\/scorecard/.test(pathname)) return 'Scorecard';
+  if (pathname.startsWith('/my-interviews')) return 'My Interviews';
+  if (pathname.startsWith('/team-interviews')) return 'Team Interviews';
+  if (pathname.startsWith('/interviews')) return 'Interviews';
+  if (pathname.startsWith('/vacancies')) return 'Jobs';
+  if (pathname.startsWith('/vacancy-requests')) return 'Requisitions';
+  if (pathname.startsWith('/approvals')) return 'Approvals';
+  if (pathname.startsWith('/offers')) return 'Offers';
+  if (pathname.startsWith('/hires') || pathname.startsWith('/joinings')) return 'Hires & Joining';
+  if (pathname.startsWith('/licenses')) return 'Medical Licenses';
+  if (pathname.startsWith('/reports')) return 'Reports';
+  if (pathname.startsWith('/master-data')) return 'Master Data';
+  if (pathname.startsWith('/pipeline-settings')) return 'Pipeline Settings';
+  if (pathname.startsWith('/whatsapp-templates')) return 'WhatsApp Templates';
+  if (pathname.startsWith('/users')) return 'Users & Access';
+  if (pathname.startsWith('/roles')) return 'Roles & Permissions';
+  if (pathname.startsWith('/audit-log')) return 'Audit Log';
+  if (pathname.startsWith('/integrations')) return 'Integrations';
+  if (pathname.startsWith('/my-work')) return 'My Work';
+  if (pathname.startsWith('/team-work')) return 'Team Work';
+  if (pathname.startsWith('/my-result')) return 'My Result';
+  return null;
+}
 
 function renderInlineMarkdown(line: string): ReactNode[] {
   const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
@@ -114,6 +148,8 @@ export function AssistantDrawer({
   open,
   seat,
   initialQuestion,
+  initialErrorCode,
+  autoSubmit = false,
   onInitialQuestionConsumed,
   onClose,
 }: AssistantDrawerProps) {
@@ -126,16 +162,23 @@ export function AssistantDrawer({
   const suggestionRequest = useRef(0);
   const turnSequence = useRef(0);
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const consumedSeedRef = useRef<string | null>(null);
+  const onInitialQuestionConsumedRef = useRef(onInitialQuestionConsumed);
+  useEffect(() => { onInitialQuestionConsumedRef.current = onInitialQuestionConsumed; }, [onInitialQuestionConsumed]);
 
   const [question, setQuestion] = useState('');
+  const [pendingErrorCode, setPendingErrorCode] = useState<string | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [prompts, setPrompts] = useState<string[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [suggestionsError, setSuggestionsError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [askError, setAskError] = useState<{ message: string; lastQuestion: string } | null>(null);
+  const [askError, setAskError] = useState<{ message: string; lastQuestion: string; lastErrorCode?: string } | null>(null);
+  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
 
   const currentRoute = `${location.pathname}${location.search}`;
+  const pageLabel = pageLabelForPath(location.pathname);
 
   const loadSuggestions = useCallback(async () => {
     const request = ++suggestionRequest.current;
@@ -189,24 +232,17 @@ export function AssistantDrawer({
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open || !initialQuestion) return;
-    setQuestion(initialQuestion);
-    onInitialQuestionConsumed?.();
-  }, [open, initialQuestion, onInitialQuestionConsumed]);
-
-  useEffect(() => {
-    if (turns.length > 0 && typeof threadEndRef.current?.scrollIntoView === 'function') {
-      threadEndRef.current.scrollIntoView({ block: 'end' });
-    }
-  }, [turns, sending]);
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   const submitQuestion = useCallback(
-    async (rawText: string, retry = false) => {
+    async (rawText: string, retry = false, explicitErrorCode?: string) => {
       const trimmed = rawText.trim();
       if (trimmed.length < 2 || submitting.current) return;
       submitting.current = true;
 
+      const resolvedErrorCode = explicitErrorCode ?? pendingErrorCode ?? undefined;
       const userTurn: ChatTurn = {
         id: `u-${++turnSequence.current}`,
         role: 'user',
@@ -218,6 +254,7 @@ export function AssistantDrawer({
 
       if (!retry) setTurns((prev) => [...prev, userTurn]);
       setQuestion('');
+      setPendingErrorCode(null);
       setAskError(null);
       setSending(true);
 
@@ -227,6 +264,7 @@ export function AssistantDrawer({
           currentRoute,
           seat,
           history,
+          ...(resolvedErrorCode ? { errorCode: resolvedErrorCode } : {}),
         });
         const botTurn: ChatTurn = {
           id: `a-${++turnSequence.current}`,
@@ -246,14 +284,54 @@ export function AssistantDrawer({
           apiErr?.statusCode === 429
             ? `Rate limit reached. Please wait ${apiErr.retryAfterSeconds ?? 30}s before asking again.`
             : apiErr?.message || 'Unable to reach the RecruitFlow Guide Assistant right now.';
-        setAskError({ message, lastQuestion: trimmed });
+        setAskError({ message, lastQuestion: trimmed, ...(resolvedErrorCode ? { lastErrorCode: resolvedErrorCode } : {}) });
       } finally {
         submitting.current = false;
         setSending(false);
       }
     },
-    [currentRoute, seat, turns],
+    [currentRoute, pendingErrorCode, seat, turns],
   );
+
+  const submitQuestionRef = useRef(submitQuestion);
+  useEffect(() => { submitQuestionRef.current = submitQuestion; }, [submitQuestion]);
+
+  useEffect(() => {
+    if (!open || !initialQuestion) {
+      consumedSeedRef.current = null;
+      return;
+    }
+    const seedKey = `${initialQuestion}::${initialErrorCode ?? ''}::${autoSubmit ? '1' : '0'}`;
+    if (consumedSeedRef.current === seedKey) return;
+    consumedSeedRef.current = seedKey;
+
+    const seedQuestion = initialQuestion;
+    const seedCode = initialErrorCode ?? undefined;
+    onInitialQuestionConsumedRef.current?.();
+    if (autoSubmit) {
+      void submitQuestionRef.current(seedQuestion, false, seedCode);
+      return;
+    }
+    setQuestion(seedQuestion);
+    setPendingErrorCode(seedCode ?? null);
+  }, [open, initialQuestion, initialErrorCode, autoSubmit]);
+
+  useEffect(() => {
+    if (turns.length > 0 && typeof threadEndRef.current?.scrollIntoView === 'function') {
+      threadEndRef.current.scrollIntoView({ block: 'end' });
+    }
+  }, [turns, sending]);
+
+  const copyAnswer = async (turn: ChatTurn) => {
+    try {
+      await navigator.clipboard?.writeText(turn.text);
+      setCopiedTurnId(turn.id);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedTurnId(null), 2000);
+    } catch {
+      /* clipboard permission is optional */
+    }
+  };
 
   const onFormSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -295,6 +373,9 @@ export function AssistantDrawer({
               </h2>
               <div className="rf2-assistant-meta">
                 <span className="rf2-assistant-badge">{SEAT_DISPLAY[seat]}</span>
+                {pageLabel ? (
+                  <span className="rf2-assistant-badge rf2-assistant-badge--context">{pageLabel}</span>
+                ) : null}
               </div>
             </div>
           </div>
@@ -314,7 +395,7 @@ export function AssistantDrawer({
         <div className="rf2-assistant-body">
           {turns.length === 0 ? (
             <div className="rf2-assistant-prompts" aria-label="Suggested questions">
-              <p className="rf2-assistant-intro">Ask how to finish a hiring step, check an error, or find a number in Reports.</p>
+              <p className="rf2-assistant-intro">Ask in English or Arabic how to finish a hiring step, resolve an error, or check live numbers in Reports.</p>
               <p className="rf2-assistant-section-label">Suggested questions</p>
               {loadingSuggestions ? (
                 <SkeletonV2 lines={3} label="Loading guide prompts..." />
@@ -357,10 +438,44 @@ export function AssistantDrawer({
                   <span dir="auto">{turn.text}</span>
                 ) : (
                   <>
-                    <span className="rf2-assistant-answer-type" data-live={turn.mode === 'live-report' || undefined}>
-                      {turn.mode === 'live-report' ? <ChartNoAxesColumn size={14} aria-hidden="true" /> : <BookOpen size={14} aria-hidden="true" />}
-                      {turn.mode === 'live-report' ? 'Live report' : 'Workflow guidance'}
-                    </span>
+                    <div className="rf2-assistant-turn-head">
+                      <span
+                        className="rf2-assistant-answer-type"
+                        data-live={turn.mode === 'live-report' || undefined}
+                        data-ai={turn.mode === 'llm' || undefined}
+                      >
+                        {turn.mode === 'live-report' ? (
+                          <ChartNoAxesColumn size={14} aria-hidden="true" />
+                        ) : turn.mode === 'llm' ? (
+                          <Sparkles size={14} aria-hidden="true" />
+                        ) : (
+                          <BookOpen size={14} aria-hidden="true" />
+                        )}
+                        {turn.mode === 'live-report'
+                          ? 'Live report'
+                          : turn.mode === 'llm'
+                            ? 'AI Guide'
+                            : 'Workflow guidance'}
+                      </span>
+                      <button
+                        type="button"
+                        className="rf2-assistant-copy"
+                        aria-label={copiedTurnId === turn.id ? 'Copied answer' : 'Copy answer'}
+                        onClick={() => void copyAnswer(turn)}
+                      >
+                        {copiedTurnId === turn.id ? (
+                          <>
+                            <Check size={13} aria-hidden="true" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={13} aria-hidden="true" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                     <AssistantResponse turn={turn} />
 
                     {turn.warnings?.length ? (
@@ -432,7 +547,7 @@ export function AssistantDrawer({
                   <button
                     type="button"
                     className="rf2-btn rf2-btn--secondary rf2-btn--sm"
-                    onClick={() => void submitQuestion(askError.lastQuestion, true)}
+                    onClick={() => void submitQuestion(askError.lastQuestion, true, askError.lastErrorCode)}
                   >
                     <RefreshCw size={14} aria-hidden="true" />
                     Retry question

@@ -9,10 +9,11 @@ Grounded user & support reference derived from live `v0.2.0` UI routes, server e
 ### Recruiter (`employee` seat)
 - **Daily Queue (`/my-work`):** Triage urgent tasks, follow-up due dates, and stalled candidate files (`J`/`K` keyboard shortcuts supported).
 - **Review Open Jobs (`/vacancies` → `/vacancies/:id`):** Track open seats, open `Import CVs` drawer (`?drawer=import`) for job-scoped extraction and role-fit evaluation, or switch to Kanban/List pipeline (`JobPipelineV2`). Note: Recruiters cannot access `/vacancy-requests`.
-- **Source & Match Talent (`/candidates`, `/cv-bank`, `/sourcing-match`):**
+- **Source, Intake & Compare Talent (`/candidates`, `/candidates/upload-cv`, `/cv-bank`, `/sourcing-match`, `/candidates/compare`):**
+  - Upload CVs with NVIDIA AI skill extraction, language ratings (`1/5`–`5/5`), wise duplicate detection, and JD skill-gap analysis — or click **Add manually** to register a candidate without a CV.
   - Paginate `15` rows/page on `/candidates` (switch `Cards` / `List` views or Active vs Bank tabs).
-  - Select a target job on `/sourcing-match`, inspect `Best / Good / Potential / Low match` tiers (`15` cards/page), pick `2–4` candidates for `/candidates/compare`, or add to pipeline.
-- **Advance a File (`/applications/:id`):** Always perform the **Next action** shown on the smart action bar (e.g., save a Screening note before moving to `Interview`, confirm at least one submitted Scorecard before moving to `Offer`).
+  - Select a target job on `/sourcing-match`, inspect `Best / Good / Potential / Low match` tiers (`15` cards/page), pick `2–4` candidates for `/candidates/compare`, review the **Decision summary**, weighted **Overall rating %** rings, and per-perspective `%` breakdown (use **Show full details** if you need raw evidence rows), or shortlist directly into the pipeline.
+- **Advance a File (`/applications/:id`, `/applications/:id/screening`):** Always perform the **Next action** shown on the smart action bar (secondary options live under **More actions**). Use `/applications/:id/screening` for full screening notes and editable WhatsApp info-request messages. If a file was rejected and the candidate submits a stronger CV, update the CV / reapply or (if you are the file owner or direct manager) reopen with a reason (`REOPEN_REASON_REQUIRED`).
 
 ### Hiring Manager (`manager` seat)
 - **Team Oversight (`/team-work`, `/team-interviews`, `/reports`):** Monitor direct reports' files, upcoming interviews, and team monthly KPIs (`/results/team`).
@@ -29,7 +30,7 @@ Grounded user & support reference derived from live `v0.2.0` UI routes, server e
 
 ### Administrator (`admin` seat)
 - **User Directory & Visual Org Chart (`/users` & `/users?view=tree`):** Create/invite users, assign roles, review unassigned employees (`Needs manager`), and maintain reporting lines on the 4-level interactive SVG tree (`ReportingTreeV2`). *(Direct visits to `/reporting-tree` redirect to `/users`.)*
-- **Configuration & Governance (`/roles`, `/master-data`, `/pipeline-settings`, `/whatsapp-templates`, `/integrations`, `/audit-log`):** Maintain grade bands, rejection reason catalogs, canonical 8-stage pipeline order, WhatsApp templates, external integrations, and immutable audit logs. Admins **cannot** change vacancy status or reassign job/file owners.
+- **Configuration & Governance (`/roles`, `/master-data`, `/pipeline-settings`, `/whatsapp-templates`, `/integrations`, `/audit-log`):** Maintain Master Data catalogs (`Skills`, `Departments`, `Positions`, `Branches & Sites`, `Interview types` with default durations `15–240` min, `Grades`, `Screening outcomes`, rejection reasons — 10 rows/card with Edit & archive/deactivate), customize pipeline stages (including quick-adding `Pre-hire` and `Hired` while keeping all 5 server gates intact), configure WhatsApp templates, integrations, and immutable audit logs. Admins **cannot** change vacancy status or reassign job/file owners.
 
 ### External Candidate (`/careers/:organizationCode/jobs`, `/portal`, `/schedule/:token`)
 - Browse public openings and submit applications under `/careers/:organizationCode/jobs`.

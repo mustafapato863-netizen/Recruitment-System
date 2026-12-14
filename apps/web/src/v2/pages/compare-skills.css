@@ -1280,6 +1280,35 @@
   color: var(--rf2-ink);
 }
 
+[data-ui='v2'] .rf2-cstudio__weights-help {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--rf2-border);
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-ink);
+  font-family: var(--rf2-font);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-ui='v2'] .rf2-cstudio__weights-help:hover {
+  border-color: var(--rf2-action);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-cstudio__weights-help:focus-visible {
+  outline: var(--rf2-focus-width) solid var(--rf2-focus-color);
+  outline-offset: var(--rf2-focus-offset);
+}
+
 /* Candidate Decision Scorecards Grid */
 [data-ui='v2'] .rf2-cstudio__cards-grid {
   display: grid;

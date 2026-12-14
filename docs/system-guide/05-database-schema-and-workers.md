@@ -1,25 +1,25 @@
 # 05 — Database Schema, Seed & Background Workers
 
-PostgreSQL (`database/prisma/schema.prisma`) is the system of record across **60 Prisma models** (`@recruitflow/database`), paired with `apps/worker` (`9` modules) handling encrypted async email delivery and 5 concurrent SLA/compliance sweepers.
+PostgreSQL (`database/prisma/schema.prisma`) is the system of record across **64 Prisma models** (`@recruitflow/database`), paired with `apps/worker` (`9` modules) handling encrypted async email delivery and 5 concurrent SLA/compliance sweepers.
 
 ---
 
-## 1. All 60 Prisma Models by Domain (`database/prisma/schema.prisma`)
+## 1. All 64 Prisma Models by Domain (`database/prisma/schema.prisma`)
 
 | Domain Group | Count | Exact Model Names |
 |---|---:|---|
 | **Organization & Master Data** | 5 | `Organization`, `Branch`, `Position`, `MasterDataValue`, `GradeBand` |
 | **Identity, Auth & RBAC** | 7 | `User`, `Role`, `Permission`, `UserRole`, `RolePermission`, `AuthToken`, `AuthRateLimit` |
-| **Vacancies & Requisitions** | 5 | `VacancyRequest`, `VacancyRequestApproval`, `Vacancy`, `VacancyAssignment`, `VacancyStatusHistory` |
-| **Candidates, Documents & Skills** | 7 | `Candidate`, `CandidateDocument`, `VacancyDocument`, `TalentPool`, `TalentPoolCandidate`, `CandidateSkill`, `CandidateSkillEvidence` |
-| **Pipeline, Screening & Interviews** | 8 | `Application`, `ApplicationStatusHistory`, `ApplicationNote`, `ScreeningLog`, `ScreeningDraft`, `Interview`, `InterviewAttendee`, `InterviewScorecard`, `InterviewScorecardRating` *(9 total — see split note below)* |
-| **Offers & Hiring / Joining** | 9 | `Offer`, `OfferVersion`, `OfferComponent`, `OfferApproval`, `OfferVersionDecision`, `HiringCase`, `ComplianceRequirement`, `HiringCaseApproval`, `JoiningCheck` |
+| **Vacancies & Requisitions** | 6 | `VacancyRequest`, `VacancyRequestDepartment`, `VacancyRequestApproval`, `Vacancy`, `VacancyAssignment`, `VacancyStatusHistory` |
+| **Candidates, Documents & Skills** | 8 | `Candidate`, `CandidateDocument`, `CandidateOutreach`, `VacancyDocument`, `TalentPool`, `TalentPoolCandidate`, `CandidateSkill`, `CandidateSkillEvidence` |
+| **Pipeline, Screening & Interviews** | 9 | `Application`, `ApplicationStatusHistory`, `ApplicationNote`, `ScreeningLog`, `ScreeningDraft`, `Interview`, `InterviewAttendee`, `InterviewScorecard`, `InterviewScorecardRating` |
+| **Offers & Hiring / Joining** | 11 | `Offer`, `OfferVersion`, `OfferComponent`, `OfferApproval`, `OfferVersionDecision`, `OfferSendEvent`, `HiringCase`, `ComplianceRequirement`, `HiringCaseApproval`, `JoiningCheck`, `JoiningPostponement` |
 | **Ownership, Targets & Results** | 4 | `FileReassignment`, `RecruiterTarget`, `EmployeeActivityTarget`, `EmployeeActivityTargetRevision` |
-| **Import, Templates, Notifications & Tasks** | 7 | `CandidateImportJob`, `CandidateImportRow`, `EmailTemplate`, `WhatsAppTemplate`, `PipelineTemplate`, `PipelineStage`, `Notification`, `Task`, `DueDateReminder` *(9 total)* |
+| **Import, Templates, Notifications & Tasks** | 9 | `CandidateImportJob`, `CandidateImportRow`, `EmailTemplate`, `WhatsAppTemplate`, `PipelineTemplate`, `PipelineStage`, `Notification`, `Task`, `DueDateReminder` |
 | **Integrations, Outbox & Audit** | 5 | `Integration`, `ServiceHeartbeat`, `EmailOutbox`, `AuditLog`, `CodeSequence` |
 
-Exact alphabetical check confirms **60 `model` declarations** in `database/prisma/schema.prisma`:
-`Application`, `ApplicationNote`, `ApplicationStatusHistory`, `AuditLog`, `AuthRateLimit`, `AuthToken`, `Branch`, `Candidate`, `CandidateDocument`, `CandidateImportJob`, `CandidateImportRow`, `CandidateSkill`, `CandidateSkillEvidence`, `CodeSequence`, `ComplianceRequirement`, `DueDateReminder`, `EmailOutbox`, `EmailTemplate`, `EmployeeActivityTarget`, `EmployeeActivityTargetRevision`, `FileReassignment`, `GradeBand`, `HiringCase`, `HiringCaseApproval`, `Integration`, `Interview`, `InterviewAttendee`, `InterviewScorecard`, `InterviewScorecardRating`, `JoiningCheck`, `MasterDataValue`, `Notification`, `Offer`, `OfferApproval`, `OfferComponent`, `OfferVersion`, `OfferVersionDecision`, `Organization`, `Permission`, `PipelineStage`, `PipelineTemplate`, `Position`, `RecruiterTarget`, `Role`, `RolePermission`, `ScreeningDraft`, `ScreeningLog`, `ServiceHeartbeat`, `TalentPool`, `TalentPoolCandidate`, `Task`, `User`, `UserRole`, `Vacancy`, `VacancyAssignment`, `VacancyDocument`, `VacancyRequest`, `VacancyRequestApproval`, `VacancyStatusHistory`, `WhatsAppTemplate`.
+Exact alphabetical check confirms **64 `model` declarations** in `database/prisma/schema.prisma`:
+`Application`, `ApplicationNote`, `ApplicationStatusHistory`, `AuditLog`, `AuthRateLimit`, `AuthToken`, `Branch`, `Candidate`, `CandidateDocument`, `CandidateImportJob`, `CandidateImportRow`, `CandidateOutreach`, `CandidateSkill`, `CandidateSkillEvidence`, `CodeSequence`, `ComplianceRequirement`, `DueDateReminder`, `EmailOutbox`, `EmailTemplate`, `EmployeeActivityTarget`, `EmployeeActivityTargetRevision`, `FileReassignment`, `GradeBand`, `HiringCase`, `HiringCaseApproval`, `Integration`, `Interview`, `InterviewAttendee`, `InterviewScorecard`, `InterviewScorecardRating`, `JoiningCheck`, `JoiningPostponement`, `MasterDataValue`, `Notification`, `Offer`, `OfferApproval`, `OfferComponent`, `OfferSendEvent`, `OfferVersion`, `OfferVersionDecision`, `Organization`, `Permission`, `PipelineStage`, `PipelineTemplate`, `Position`, `RecruiterTarget`, `Role`, `RolePermission`, `ScreeningDraft`, `ScreeningLog`, `ServiceHeartbeat`, `TalentPool`, `TalentPoolCandidate`, `Task`, `User`, `UserRole`, `Vacancy`, `VacancyAssignment`, `VacancyDocument`, `VacancyRequest`, `VacancyRequestApproval`, `VacancyRequestDepartment`, `VacancyStatusHistory`, `WhatsAppTemplate`.
 
 ---
 

@@ -20,15 +20,67 @@ const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const FILTERS = { site: 'branchId', dept: 'departmentId', owner: 'ownerId', job: 'vacancyId' } as const;
 const PAGE = '/reports?report=monthly';
 
+function isArabicText(text: string): boolean {
+  return /[\u0600-\u06FF]/.test(text);
+}
+
+function normalizeArabicDigitsAndLetters(text: string): string {
+  return text
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/[ىئ]/g, 'ي');
+}
+
+function followUpsForTopic(topic: Topic, arabic: boolean): string[] {
+  if (arabic) {
+    switch (topic) {
+      case 'vacancies':
+        return ['إيه العوائق الحالية في التوظيف؟', 'كام شخص متوقع ينضم الشهر الجاي؟'];
+      case 'hires':
+        return ['كام شاغر مفتوح أو متبقي الشهر ده؟', 'اعرض مسار التوظيف والتحويل للشهر اللي فات'];
+      case 'joiners':
+        return ['كام شخص اتعين الشهر ده؟', 'إيه العوائق الحالية في التوظيف؟'];
+      case 'funnel':
+        return ['كام مرشح في البايبلاين حالياً؟', 'كام شخص اتعين الشهر ده؟'];
+      case 'pipeline':
+        return ['اعرض مسار التوظيف والتحويل للشهر الحالي', 'إيه العوائق الحالية في التوظيف؟'];
+      case 'blockers':
+        return ['كام شاغر مفتوح أو متبقي الشهر ده؟', 'كام شخص متوقع ينضم الشهر الجاي؟'];
+      case 'roles':
+        return ['كام شخص اتعين الشهر ده؟', 'كام شاغر مفتوح أو متبقي الشهر ده؟'];
+    }
+  }
+  switch (topic) {
+    case 'vacancies':
+      return ['What are the current hiring blockers?', 'How many people are expected to join next month?'];
+    case 'hires':
+      return ['How many seats are filled or still needed this month?', 'Show the recruiter funnel for last month'];
+    case 'joiners':
+      return ['How many people were hired this month?', 'What are the current hiring blockers?'];
+    case 'funnel':
+      return ['How many applications are currently in the pipeline?', 'How many people were hired this month?'];
+    case 'pipeline':
+      return ['Show the recruiter funnel for this month', 'What are the current hiring blockers?'];
+    case 'blockers':
+      return ['How many seats are filled or still needed this month?', 'How many people are expected to join next month?'];
+    case 'roles':
+      return ['How many seats are filled or still needed this month?', 'How many people were hired this month?'];
+  }
+}
+
 function reportTopic(question: string): Topic | null {
+  const norm = normalizeArabicDigitsAndLetters(question);
   if (/\b(?:GATE_|OFFER_PAY_|DUE_DATE_REQUIRED)|^(?:where (?:can|do|is)|how (?:can|do|does|is) (?:i\b|we\b|the system)|what (?:does|is the definition))/i.test(question)) return null;
-  if (/\brole.by.entity\b/i.test(question) || (/\b(?:by|which|what) (?:job )?(?:role|position)s?\b/i.test(question) && /\b(?:fill\w*|hire\w*|join\w*|start\w*)\b/i.test(question))) return 'roles';
-  if (/\b(?:blocker|challenge|bottleneck|delay reason)s?\b|\bwhat (?:is |was )?blocking\b/i.test(question)) return 'blockers';
-  if (/\b(?:conversion|conversions|funnel|drop.off|dropping out|drop out|weakest stage|recruiter performance)\b/i.test(question)) return 'funnel';
-  if (/\b(?:in process|in the pipeline|active applications|pipeline count|pipeline as of)\b/i.test(question) && !/\boffers in process\b/i.test(question)) return 'pipeline';
-  if (/\b(?:hired|hires|actual join|accepted offer|offers accepted|started work|filled positions)\w*|^how many\b.*\bhire\b/i.test(question)) return 'hires';
-  if (/\b(?:expected to join|expected join|planned join|joining forecast|joiners next month)\w*/i.test(question)) return 'joiners';
-  if (/\b(?:vacanc(?:y|ies) (?:coverage|status)|still needed|(?:filled|planned|remaining|open|on hold) seats|seats are filled|slots to fill|offers in (?:process|progress))\b/i.test(question)) return 'vacancies';
+  if (/^(?:ازاي|كيف|فين|ما معني|يعني ايه)\b/i.test(norm.trim()) && !/(?:كام|كم|عدد|احصائ|تقرير)/.test(norm)) return null;
+
+  if (/\brole.by.entity\b/i.test(question) || (/\b(?:by|which|what) (?:job )?(?:role|position)s?\b/i.test(question) && /\b(?:fill\w*|hire\w*|join\w*|start\w*)\b/i.test(question)) || /(?:ايه|اي|ما هي) (?:الوظايف|المسميات) .*(?:اتقفلت|اتعينت|تم تعيين|انضمت)/.test(norm)) return 'roles';
+  if (/\b(?:blocker|challenge|bottleneck|delay reason)s?\b|\bwhat (?:is |was )?blocking\b/i.test(question) || /(?:عوائق|عائق|مشاكل|تاخير|معوقات) (?:التوظيف|الوظايف|التعيين)?|(?:ايه|ما) (?:العوائق|المعوقات)/.test(norm)) return 'blockers';
+  if (/\b(?:conversion|conversions|funnel|drop.off|dropping out|drop out|weakest stage|recruiter performance)\b/i.test(question) || /(?:مسار التوظيف|نسبه التحويل|معدل التحويل|اداء الركروتر|اداء فريق التوظيف|تسرب المرشحين)/.test(norm)) return 'funnel';
+  if ((/\b(?:in process|in the pipeline|active applications|pipeline count|pipeline as of)\b/i.test(question) && !/\boffers in process\b/i.test(question)) || /(?:كام|كم|عدد) .*(?:في البايبلاين|قيد الاجراء|ملفات نشطه|مرشح في البايبلاين)/.test(norm)) return 'pipeline';
+  if (/\b(?:hired|hires|actual join|accepted offer|offers accepted|started work|filled positions)\w*|^how many\b.*\bhire\b/i.test(question) || /(?:كام|كم|عدد) .*(?:اتعين|تم تعيين|تعيينات|انضم|بدا العمل|اوفر مقبول|عروض مقبوله)/.test(norm)) return 'hires';
+  if (/\b(?:expected to join|expected join|planned join|joining forecast|joiners next month)\w*/i.test(question) || /(?:متوقع ينضم|توقعات الانضمام|هينضم|منضمين الشهر الجاي|الانضمام المتوقع)/.test(norm)) return 'joiners';
+  if (/\b(?:vacanc(?:y|ies) (?:coverage|status)|still needed|(?:filled|planned|remaining|open|on hold) seats|seats are filled|slots to fill|offers in (?:process|progress))\b/i.test(question) || /(?:كام|كم|عدد|تغطيه|حاله) .*(?:شاغر|شواغر|وظايف مفتوحه|مقاعد|مقعد|محتاجين|متبقي)/.test(norm)) return 'vacancies';
   return null;
 }
 
@@ -63,13 +115,14 @@ function periodFor(question: string, context: URLSearchParams, now: Date): Perio
     return { from: from.firstDay, to: cairoToday(new Date(to.to.getTime() - 1)) };
   }
   if (months[0]) return { month: months[0] };
-  if (/\b(?:last|previous) month\b/i.test(question)) {
+  const normQ = normalizeArabicDigitsAndLetters(question);
+  if (/\b(?:last|previous) month\b/i.test(question) || /(?:الشهر اللي فات|الشهر الماضي|الشهر السابق)/.test(normQ)) {
     const date = new Date(`${current}-01T12:00:00Z`);
     date.setUTCMonth(date.getUTCMonth() - 1);
     return { month: date.toISOString().slice(0, 7) };
   }
-  if (/\btoday\b/i.test(question)) return { from: cairoToday(now), to: cairoToday(now) };
-  if (/\b(?:this month|next month|current(?:ly| month)?)\b/i.test(question)) return { month: current };
+  if (/\btoday\b/i.test(question) || /(?:النهارده|اليوم)/.test(normQ)) return { from: cairoToday(now), to: cairoToday(now) };
+  if (/\b(?:this month|next month|current(?:ly| month)?)\b/i.test(question) || /(?:الشهر ده|الشهر الحالي|هذا الشهر|الشهر الجاي|الشهر القادم|حاليا)/.test(normQ)) return { month: current };
   const years = [...new Set(question.match(/\b20\d{2}\b/g) ?? [])];
   if (years.length) {
     const year = years[0]!;
@@ -116,13 +169,14 @@ export class RecruitmentReportingAssistant {
   async answer(user: AuthUser, seat: AssistantSeat, permitted: boolean, question: string, currentRoute?: string): Promise<AssistantAskResponse | null> {
     const topic = reportTopic(question);
     if (!topic) return null;
-    const reply = (answer: string, route?: string): AssistantAskResponse => ({
+    const arabic = isArabicText(question);
+    const reply = (answer: string, route?: string, withFollowUps = false): AssistantAskResponse => ({
       answer, seat, mode: 'live-report',
       citations: route ? [{ chunkId: 'monthly-manager-report', title: 'Monthly Manager Report', topic: 'Recruitment data', sourceDoc: 'RecruitFlow reporting records', routes: [route], errorCodes: [] }] : [],
-      suggestedActions: route ? [{ label: 'Open source report', route }] : [],
-      followUpQuestions: [],
+      suggestedActions: route ? [{ label: arabic ? 'افتح التقرير المصدر' : 'Open source report', route }] : [],
+      followUpQuestions: withFollowUps ? followUpsForTopic(topic, arabic) : [],
     });
-    if (!permitted) return reply('Your current permissions do not include recruitment reporting.');
+    if (!permitted) return reply(arabic ? 'صلاحياتك الحالية لا تشمل عرض تقارير التوظيف.' : 'Your current permissions do not include recruitment reporting.');
 
     const now = new Date();
     const context = currentRoute?.split('?')[0] === '/reports'
@@ -197,7 +251,7 @@ export class RecruitmentReportingAssistant {
 
     const country = context.get('country');
     if (country && !/^[A-Z]{3}$/.test(country)) return reply('Choose a valid report country and ask again.', PAGE);
-    if (/\b(?:UAE|United Arab Emirates)\b/i.test(question)) filters.country = 'ARE';
+    if (/\b(?:UAE|United Arab Emirates)\b/i.test(question) || /(?:الامارات)/.test(normalizeArabicDigitsAndLetters(question))) filters.country = 'ARE';
     else if (country) filters.country = country;
     const route = scopedLink(filters);
     const selectedCurrentMonth = period.month === cairoToday(now).slice(0, 7);
@@ -288,6 +342,6 @@ export class RecruitmentReportingAssistant {
         break;
       }
     }
-    return reply(`${scope}\n\n${answer}`, route);
+    return reply(`${scope}\n\n${answer}`, route, true);
   }
 }

@@ -13,6 +13,7 @@ vi.mock('../../../api/client', () => ({
 }));
 
 import { AssistantDrawer } from '../AssistantDrawer';
+import { FormError } from '../../drawers/fileDrawerShared';
 
 function renderDrawer(props: Partial<React.ComponentProps<typeof AssistantDrawer>> = {}, initialPath = '/applications/a1') {
   document.documentElement.setAttribute('data-ui', 'v2');
@@ -27,6 +28,8 @@ function renderDrawer(props: Partial<React.ComponentProps<typeof AssistantDrawer
               open={props.open ?? true}
               seat={props.seat ?? 'employee'}
               initialQuestion={props.initialQuestion}
+              initialErrorCode={props.initialErrorCode}
+              autoSubmit={props.autoSubmit}
               onInitialQuestionConsumed={props.onInitialQuestionConsumed}
               onClose={onClose}
             />
@@ -158,5 +161,70 @@ describe('AssistantDrawer', () => {
 
     await u.keyboard('{Escape}');
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('displays active-page context badge, copies AI answers, and auto-submits error handoffs with errorCode', async () => {
+    getApi.mockResolvedValue({ seat: 'employee', mode: 'llm', prompts: [] });
+    postApi.mockResolvedValue({
+      answer: 'Save a non-empty Screening note first, then move the file to Interview.',
+      mode: 'llm',
+      seat: 'employee',
+      provider: 'nvidia:meta/llama-3.3-70b-instruct',
+      citations: [],
+      suggestedActions: [],
+      followUpQuestions: [],
+    });
+
+    const onConsumed = vi.fn();
+    const u = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    renderDrawer(
+      {
+        seat: 'employee',
+        initialQuestion: 'Why did this action fail with GATE_SCREEN_NOTE_MISSING and what is my Next action?',
+        initialErrorCode: 'GATE_SCREEN_NOTE_MISSING',
+        autoSubmit: true,
+        onInitialQuestionConsumed: onConsumed,
+      },
+      '/candidates/compare?job=job-1',
+    );
+
+    expect(await screen.findByText('Candidate Compare')).toBeInTheDocument();
+    expect(await screen.findByText('AI Guide')).toBeInTheDocument();
+    expect(await screen.findByText(/Save a non-empty Screening note first/)).toBeInTheDocument();
+    expect(onConsumed).toHaveBeenCalledTimes(1);
+    expect(postApi).toHaveBeenCalledWith(
+      '/assistant/ask',
+      expect.objectContaining({
+        seat: 'employee',
+        currentRoute: '/candidates/compare?job=job-1',
+        errorCode: 'GATE_SCREEN_NOTE_MISSING',
+      }),
+    );
+
+    await u.click(screen.getByRole('button', { name: 'Copy answer' }));
+    expect(writeText).toHaveBeenCalledWith('Save a non-empty Screening note first, then move the file to Interview.');
+    expect(await screen.findByRole('button', { name: 'Copied answer' })).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('FormError dispatches a PII-free rf2:open-assistant event with inferred gate code', async () => {
+    const events: unknown[] = [];
+    const listener = (ev: Event) => events.push((ev as CustomEvent).detail);
+    window.addEventListener('rf2:open-assistant', listener);
+    try {
+      const u = userEvent.setup();
+      render(<FormError text="Interview needs a saved screen note. Missing: screen note. Log the screen with a note first." />);
+      await u.click(screen.getByRole('button', { name: /Ask AI Guide/i }));
+      expect(events).toEqual([
+        {
+          question: 'Why did this action fail with GATE_SCREEN_NOTE_MISSING and what is my Next action?',
+          errorCode: 'GATE_SCREEN_NOTE_MISSING',
+          autoSubmit: true,
+        },
+      ]);
+    } finally {
+      window.removeEventListener('rf2:open-assistant', listener);
+    }
   });
 });
