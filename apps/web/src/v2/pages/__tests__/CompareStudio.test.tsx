@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
+import { axeViolations } from '../../../components/v2/__tests__/axe';
 import { CompareV2 } from '../CompareV2';
 
 const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn(), patchApi: vi.fn(), postFormDataApi: vi.fn() }));
@@ -122,21 +123,101 @@ beforeEach(() => {
 });
 
 describe('Ticket 15 — Compare candidates uses only real backend data', () => {
-  it('renders live backend candidates, never shows hardcoded sample names, and marks missing fields as Not recorded', async () => {
-    renderCompare();
+  it('renders decision summary, overall and per-perspective % ratings, clear labels, and marks missing fields as Not provided', async () => {
+    const { container } = renderCompare();
 
     expect(await screen.findByRole('button', { name: 'Add Heba Salem to Applied' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add Tariq Mansour to Applied' })).toBeInTheDocument();
     expect(screen.queryByText(/Nabil Ahmed|Sara Ahmed|Mariam Fathy|Omar Ali/)).toBeNull();
-    expect(screen.getByText('100% (1/1 evidenced)')).toBeInTheDocument();
-    expect(screen.getByText('0% (0/1 evidenced)')).toBeInTheDocument();
+
+    const summary = screen.getByRole('region', { name: 'Decision summary and ratings' });
+    expect(within(summary).getByRole('heading', { name: /Recommended: Heba Salem/i })).toBeInTheDocument();
+    expect(within(summary).getByText('Overall rating weights:')).toBeInTheDocument();
+    expect(within(summary).getByRole('article', { name: 'Heba Salem rating summary' })).toBeInTheDocument();
+    expect(within(summary).getByRole('article', { name: 'Tariq Mansour rating summary' })).toBeInTheDocument();
+
+    expect(screen.getByText('100% (1/1 verified)')).toBeInTheDocument();
+    expect(screen.getByText('0% (0/1 verified)')).toBeInTheDocument();
     const certifications = screen.getByRole('rowheader', { name: 'Certifications' }).closest('tr')!;
     expect(within(certifications).getByText('BLS')).toBeInTheDocument();
     expect(within(certifications).getByText('ACLS')).toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: 'Skills & qualifications' })).toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: 'Experience & profile' })).toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: 'Availability & screening' })).toBeInTheDocument();
-    expect(screen.getAllByText(/Not recorded/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('rowheader', { name: /Job Skills/i })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: /Experience Years of work & background/i })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: /Years of experience/i })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: /Qualifications & Languages/i })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: /Availability & Readiness/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Not provided/i).length).toBeGreaterThan(0);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('surfaces screening outcomes, submitted interview ratings, and language ratings in the comparison matrix', async () => {
+    const defaults = api.getApi.getMockImplementation()!;
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith(`/vacancies/${JOB_ID}/compare`)) {
+        return {
+          ...structuredClone(liveCompareResponse),
+          vacancyRequirements: {
+            minExperienceYears: 5,
+            requiredCertifications: [],
+            requiredEducation: [],
+            requiredLanguages: [],
+            preferredSkills: [],
+          },
+          candidates: [
+            {
+              ...liveCompareResponse.candidates[0],
+              languages: ['Arabic (5/5 - Native)', 'English (4/5 - Fluent)'],
+              application: { id: 'app-a', stage: 'Interview' },
+              screening: {
+                outcome: 'Passed',
+                method: 'Phone',
+                note: 'Strong ICU ownership',
+                noticePeriodDays: 14,
+                screenedAt: '2026-12-01T10:00:00Z',
+                by: { id: 'u1', name: 'Mariam Farag' },
+              },
+              interviews: {
+                evaluationCount: 2,
+                averageRating: 4.5,
+                maxRating: 5,
+                recommendations: ['Strong Hire', 'Hire'],
+                hrRecommendations: ['Recommend'],
+                technicalRecommendations: ['Recommend'],
+                finalDecisions: ['Select'],
+                strengths: ['Calm under critical care load'],
+                concerns: [],
+              },
+            },
+            {
+              ...liveCompareResponse.candidates[1],
+              languages: ['English'],
+              application: { id: 'app-b', stage: 'Screening' },
+              screening: {
+                outcome: 'On Hold',
+                method: 'Phone',
+                note: 'Needs ICU certification check',
+                noticePeriodDays: 60,
+                screenedAt: '2026-12-01T10:00:00Z',
+                by: { id: 'u1', name: 'Mariam Farag' },
+              },
+              interviews: null,
+            },
+          ],
+        };
+      }
+      return defaults(path);
+    });
+
+    renderCompare();
+
+    const matrix = await screen.findByRole('region', { name: 'Candidate comparison matrix' });
+    expect(within(matrix).getByRole('rowheader', { name: /Screening & Interviews/i })).toBeInTheDocument();
+    expect(within(matrix).getByText('Passed')).toBeInTheDocument();
+    expect(within(matrix).getByText('4.5/5 (90%)')).toBeInTheDocument();
+    expect(within(matrix).getByText('Select')).toBeInTheDocument();
+    expect(within(matrix).getByText(/Calm under critical care load/)).toBeInTheDocument();
+    expect(within(matrix).getByText('5/5')).toBeInTheDocument();
+    expect(within(matrix).getByText('4/5')).toBeInTheDocument();
   });
 
   it('uses the scoped comparison profile and membership when the candidates are outside the first bank page', async () => {
@@ -177,7 +258,7 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     api.getApi.mockImplementation(async (path: string) =>
       path.startsWith(`/vacancies/${JOB_ID}/compare`) ? response : defaults(path));
     renderCompare();
-    expect(await screen.findByText('50% (1/2 evidenced)')).toBeInTheDocument();
+    expect(await screen.findByText('50% (1/2 verified)')).toBeInTheDocument();
   });
 
   it('shows Requirements needed instead of 0% when the vacancy has no required skills', async () => {
@@ -192,8 +273,8 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     renderCompare();
     expect(await screen.findByRole('note')).toHaveTextContent('Required skills aren’t set for this job');
     expect(screen.getByRole('link', { name: 'View job' })).toHaveAttribute('href', expect.stringContaining(`/vacancies/${JOB_ID}`));
-    expect(screen.queryByRole('rowheader', { name: 'Required skill coverage' })).toBeNull();
-    expect(screen.queryByText('0% (0/0 evidenced)')).toBeNull();
+    expect(screen.queryByRole('rowheader', { name: 'Required skills match' })).toBeNull();
+    expect(screen.queryByText('0% (0/0 verified)')).toBeNull();
   });
 
   it('shows a retryable error state when loading fails and never falls back to fake sample data', async () => {
@@ -264,7 +345,7 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     renderCompare();
 
     expect(await screen.findByRole('rowheader', { name: 'Matched skills' })).toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: 'Missing / gaps' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Missing skills' })).toBeInTheDocument();
     expect(screen.queryByRole('rowheader', { name: /Docker/i })).toBeNull();
     expect(screen.queryByRole('rowheader', { name: /Location/i })).toBeNull();
     expect(screen.queryByRole('rowheader', { name: /Notice period/i })).toBeNull();
