@@ -32,6 +32,32 @@ export interface CompareCell { candidateId: string; status: CompareStatus; evide
 /** notice-period: days (number) or profile availability text; fit-note: this job's screening note. null = not recorded. */
 export interface CompareInfoCell { candidateId: string; value: number | string | null; source: 'screening' | 'profile' | null; by?: { id: string; name: string } | null; at?: string | null }
 export interface CompareInfoRow { key: 'notice-period' | 'fit-note' | 'nationality' | 'experience' | 'certifications' | 'preferred-skills'; label: string; cells: CompareInfoCell[] }
+export interface CompareCandidateScreening {
+  outcome: string | null;
+  method: string | null;
+  note: string | null;
+  noticePeriodDays: number | null;
+  screenedAt: string | null;
+  by: { id: string; name: string } | null;
+}
+export interface CompareCandidateInterviews {
+  evaluationCount: number;
+  averageRating: number | null;
+  maxRating: number;
+  recommendations: string[];
+  hrRecommendations: string[];
+  technicalRecommendations: string[];
+  finalDecisions: string[];
+  strengths: string[];
+  concerns: string[];
+}
+export interface CompareVacancyRequirements {
+  minExperienceYears: number | null;
+  requiredCertifications: string[];
+  requiredEducation: string[];
+  requiredLanguages: Array<{ language: string; minProficiency?: string }>;
+  preferredSkills: string[];
+}
 export interface ComparisonCandidate extends SuggestionCandidate {
   currentCompany?: string | null;
   certifications?: string[];
@@ -39,8 +65,19 @@ export interface ComparisonCandidate extends SuggestionCandidate {
   languages?: string[];
   profileSkills?: string[];
   application?: { id: string; stage: string } | null;
+  screening?: CompareCandidateScreening | null;
+  interviews?: CompareCandidateInterviews | null;
 }
-export interface CompareResponse { unmappedRequiredSkills?: string[]; vacancyId: string; nationalityPreference?: string[]; candidates: ComparisonCandidate[]; roleFits?: Record<string, RoleFitSummary>; rows: Array<{ skill: SkillRef; cells: CompareCell[] }>; infoRows?: CompareInfoRow[] }
+export interface CompareResponse {
+  unmappedRequiredSkills?: string[];
+  vacancyId: string;
+  nationalityPreference?: string[];
+  vacancyRequirements?: CompareVacancyRequirements;
+  candidates: ComparisonCandidate[];
+  roleFits?: Record<string, RoleFitSummary>;
+  rows: Array<{ skill: SkillRef; cells: CompareCell[] }>;
+  infoRows?: CompareInfoRow[];
+}
 /** Server sends addable; older servers did not list people on the job at all, so missing = addable. */
 export const canAdd = (s: Suggestion) => s.addable !== false && !s.alreadyOnJob;
 
