@@ -5,7 +5,8 @@ import { ButtonV2, DangerConfirmButton, EmptyStateV2, InputV2, SelectV2, Skeleto
 import { useAuth } from '../../auth/AuthContext';
 import { CATEGORIES, VARIABLES, archiveTemplate, fetchTemplates, render, saveTemplate, unknownVars, type MessageTemplate } from './configApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
-import '../pages/jobs.css';
+import { useCachedResource } from '../api/useCachedResource';
+import '../styles/v2-layout.css';
 import './admin.css';
 
 type Draft = { id: string | null; name: string; category: string; bodyTemplate: string; isDefault?: boolean };
@@ -16,8 +17,6 @@ const toDraft = (t: MessageTemplate): Draft => ({ id: t.id, name: t.name, catego
 export function TemplatesV2() {
   const { user } = useAuth();
   const canManage = Boolean(user?.roles?.some((role) => role.code === 'ADMINISTRATOR'));
-  const [items, setItems] = useState<MessageTemplate[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -25,12 +24,19 @@ export function TemplatesV2() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const body = useRef<HTMLTextAreaElement>(null);
+  const templatesRes = useCachedResource<MessageTemplate[]>({
+    key: 'admin:templates:whatsapp',
+    attempt,
+    fetcher: () => fetchTemplates('whatsapp'),
+  });
+  const items = templatesRes.kind === 'ready' ? templatesRes.data : null;
+  const error = templatesRes.kind === 'error'
+    ? ((templatesRes.error as { message?: string })?.message || 'Something went wrong.')
+    : null;
   useEffect(() => {
-    let live = true; setItems(null); setError(null);
-    fetchTemplates('whatsapp').then((t) => { if (!live) return; setItems(t); setDraft((d) => (d && d.id && t.some((x) => x.id === d.id) ? toDraft(t.find((x) => x.id === d.id)!) : t[0] ? toDraft(t[0]) : blank())); })
-      .catch((e: { message?: string }) => live && setError(e?.message || 'Something went wrong.'));
-    return () => { live = false; };
-  }, [attempt]);
+    if (!items) return;
+    setDraft((d) => (d && d.id && items.some((x) => x.id === d.id) ? toDraft(items.find((x) => x.id === d.id)!) : items[0] ? toDraft(items[0]) : blank()));
+  }, [items]);
   const set = (k: keyof Draft) => (v: string) => { setDraft((d) => d && { ...d, [k]: v }); setErrs({}); };
   const insert = (key: string) => {
     if (!canManage || !draft) return;

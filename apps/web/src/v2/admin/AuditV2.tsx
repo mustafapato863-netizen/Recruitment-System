@@ -5,8 +5,7 @@ import { auditArea, downloadCsv, fetchAudit, humanize, namedAuditText, toCsv, ty
 import { fetchUsers } from './usersApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { loadCachedView, prefetchCachedView } from '../api/viewCache';
-import '../pages/jobs.css';
-import '../pages/team.css';
+import '../styles/v2-layout.css';
 import './admin.css';
 
 const PERIODS: Array<[string, string, number]> = [['7', 'Last 7 days', 7], ['30', 'Last 30 days', 30], ['all', 'Everything', 0]];

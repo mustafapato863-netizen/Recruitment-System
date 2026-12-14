@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Send } from 'lucide-react';
 import type { PublicApplicationResponse, PublicJob } from '@recruitflow/contracts';
 import { getApi, postApi, postFormDataApi } from '../api/client';
-import { Icon } from '../components/Icon';
-import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
-import { FormField } from '../components/ui/FormField';
-import { Input } from '../components/ui/Input';
-import { PageState } from '../components/ui/PageState';
+import { ButtonV2, EmptyStateV2, InputV2, SkeletonV2 } from '../components/v2';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { PublicSiteLayout } from './PublicSiteLayout';
 import { applyDraftOwner, clearApplyDraft, readApplyDraft, writeApplyDraft } from './public-apply-draft';
-import { useDocumentMeta } from '../hooks/useDocumentMeta';
 
 interface ApplicationForm {
   firstName: string;
@@ -84,7 +79,11 @@ export function PublicApplyPage() {
 
   const loadJob = useCallback(async () => {
     try {
-      setJob(await getApi<PublicJob>(`/public/organizations/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}`));
+      setJob(
+        await getApi<PublicJob>(
+          `/public/organizations/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}`,
+        ),
+      );
       setStatus('ready');
     } catch (reason) {
       setStatus('error');
@@ -92,7 +91,9 @@ export function PublicApplyPage() {
     }
   }, [organizationCode, vacancyCode]);
 
-  useEffect(() => { void loadJob(); }, [loadJob]);
+  useEffect(() => {
+    void loadJob();
+  }, [loadJob]);
 
   const update = <K extends keyof ApplicationForm>(key: K, value: ApplicationForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -128,13 +129,19 @@ export function PublicApplyPage() {
         if (form.source) formData.append('source', form.source);
         formData.append('consentAccepted', String(form.consentAccepted));
         formData.append('cv', cvFile);
-        response = await postFormDataApi<PublicApplicationResponse>(`/public/organizations/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}/apply`, formData);
+        response = await postFormDataApi<PublicApplicationResponse>(
+          `/public/organizations/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}/apply`,
+          formData,
+        );
       } else {
-        response = await postApi<PublicApplicationResponse>(`/public/organizations/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}/apply`, {
-          ...form,
-          email: email || null,
-          skills: form.skills.split(',').map((skill) => skill.trim()).filter(Boolean),
-        });
+        response = await postApi<PublicApplicationResponse>(
+          `/public/organizations/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}/apply`,
+          {
+            ...form,
+            email: email || null,
+            skills: form.skills.split(',').map((skill) => skill.trim()).filter(Boolean),
+          },
+        );
       }
       clearApplyDraft(window.sessionStorage, applyDraftOwner(window.sessionStorage), organizationCode, vacancyCode);
       setConfirmation(response);
@@ -147,101 +154,151 @@ export function PublicApplyPage() {
 
   return (
     <PublicSiteLayout organizationCode={organizationCode} organizationName={job?.organizationName}>
-      <main className="mx-auto w-full max-w-[960px] px-4 py-8 sm:px-6 sm:py-12">
-        {status === 'loading' && <PageState kind="loading" title="Preparing application" description="Loading the role details." />}
-        {status === 'error' && <PageState kind="not-found" title="Application unavailable" description={error} actionLabel="Browse open roles" actionHref={`/careers/${encodeURIComponent(organizationCode)}/jobs`} />}
-        {status === 'success' && confirmation && job && (
-          <Card className="mx-auto max-w-[620px] p-7 text-center sm:p-10">
-            <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-rf-success-soft text-rf-success-strong" aria-hidden="true"><Icon name="check-circle" size={26} /></span>
-            <h1 className="mt-5 font-rf-heading text-2xl font-extrabold tracking-tight text-rf-ink">Application received</h1>
-            <p className="mt-3 text-sm font-medium leading-6 text-rf-ink-muted">Thanks for applying for <strong className="text-rf-ink">{job.positionTitle}</strong>. The hiring team will review your profile.</p>
-            <p className="mt-5 rounded-xl bg-rf-surface-subtle px-4 py-3 text-xs font-bold text-rf-ink">Reference: {confirmation.applicationCode}</p>
-            <p className="mt-3 text-xs font-medium leading-5 text-rf-ink-muted">This receipt stays on this screen. Nothing was sent to an email address.</p>
-            {confirmation.portalPath ? (
-              <Button className="mt-6 rounded-xl" variant="primary" asChild>
-                <Link to={confirmation.portalPath}>Open your application</Link>
-              </Button>
-            ) : null}
-            <Button className="mt-3 rounded-xl" variant="secondary" asChild><Link to={`/careers/${encodeURIComponent(organizationCode)}/jobs`}>Browse more roles</Link></Button>
-          </Card>
-        )}
-        {status !== 'loading' && status !== 'error' && status !== 'success' && job && (
-          <>
-            <Link to={`/careers/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}`} className="mb-6 inline-flex min-h-9 items-center gap-1.5 text-xs font-bold text-rf-action no-underline hover:text-rf-action-strong"><Icon name="arrow-left" size={14} /> Back to role</Link>
-            <div className="mb-6">
-              <p className="m-0 text-[10px] font-extrabold uppercase tracking-[0.14em] text-rf-action">Apply now</p>
-              <h1 className="mt-2 font-rf-heading text-3xl font-extrabold tracking-[-0.04em] text-rf-ink">{job.positionTitle}</h1>
-              <p className="mt-2 text-sm font-medium text-rf-ink-muted">{job.organizationName} · {job.branchName}</p>
+      <main className="rf2-pub__main rf2-pub__main--narrow">
+        {status === 'loading' ? <SkeletonV2 lines={8} label="Preparing application…" /> : null}
+        {status === 'error' ? (
+          <EmptyStateV2
+            title="Application unavailable"
+            body={error}
+            action={
+              <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={`/careers/${encodeURIComponent(organizationCode)}/jobs`}>
+                Browse open roles
+              </Link>
+            }
+          />
+        ) : null}
+        {status === 'success' && confirmation && job ? (
+          <section className="rf2-pub__card rf2-pub__center-card">
+            <span className="rf2-pub__icon-tile rf2-pub__icon-tile--success" aria-hidden="true">
+              <CheckCircle2 size={24} />
+            </span>
+            <h1 className="rf2-pub__title">Application received</h1>
+            <p className="rf2-pub__lead">
+              Thanks for applying for <strong>{job.positionTitle}</strong>. The hiring team will review your profile.
+            </p>
+            <p className="rf2-pub__ref">Reference: {confirmation.applicationCode}</p>
+            <p className="rf2-pub__prose">This receipt stays on this screen. Nothing was sent to an email address.</p>
+            <div className="rf2-pub__actions">
+              {confirmation.portalPath ? (
+                <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={confirmation.portalPath}>
+                  Open your application
+                </Link>
+              ) : null}
+              <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={`/careers/${encodeURIComponent(organizationCode)}/jobs`}>
+                Browse more roles
+              </Link>
             </div>
-            <Card className="p-5 sm:p-7">
-              <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-6">
-                {error && <Alert tone="danger" title="Application not submitted">{error}</Alert>}
+          </section>
+        ) : null}
+        {status !== 'loading' && status !== 'error' && status !== 'success' && job ? (
+          <>
+            <Link to={`/careers/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}`} className="rf2-pub__back">
+              <ArrowLeft size={15} aria-hidden="true" />
+              <span>Back to role</span>
+            </Link>
+            <header className="rf2-pub__hero">
+              <p className="rf2-pub__eyebrow">Apply now</p>
+              <h1 className="rf2-pub__title">{job.positionTitle}</h1>
+              <p className="rf2-pub__lead">{job.organizationName} · {job.branchName}</p>
+            </header>
+            <section className="rf2-pub__card">
+              <form onSubmit={(event) => void submit(event)} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 'var(--rf2-space-3)' }}>
+                {error ? <p className="rf2-form-error" role="alert">Application not submitted: {error}</p> : null}
+
                 <section>
-                  <h2 className="m-0 font-rf-heading text-base font-extrabold text-rf-ink">Your details</h2>
-                  <p className="mt-1 text-xs font-medium text-rf-ink-muted">Share the essentials so the hiring team can contact you.</p>
-                  <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                    <FormField id="public-first-name" label="First name" required><Input value={form.firstName} onChange={(event) => update('firstName', event.target.value)} autoComplete="given-name" /></FormField>
-                    <FormField id="public-last-name" label="Last name" required><Input value={form.lastName} onChange={(event) => update('lastName', event.target.value)} autoComplete="family-name" /></FormField>
-                    <FormField id="public-email" label="Email address" hint="Provide an email or phone number"><Input type="email" value={form.email} onChange={(event) => update('email', event.target.value)} autoComplete="email" /></FormField>
-                    <FormField id="public-phone" label="Phone number" hint="Provide an email or phone number"><Input type="tel" value={form.phone} onChange={(event) => update('phone', event.target.value)} autoComplete="tel" /></FormField>
-                    <FormField id="public-title" label="Current title"><Input value={form.currentTitle} onChange={(event) => update('currentTitle', event.target.value)} autoComplete="organization-title" /></FormField>
-                    <FormField id="public-company" label="Current company"><Input value={form.currentCompany} onChange={(event) => update('currentCompany', event.target.value)} autoComplete="organization" /></FormField>
-                    <FormField id="public-location" label="Location"><Input value={form.location} onChange={(event) => update('location', event.target.value)} autoComplete="address-level2" /></FormField>
-                    <FormField id="public-skills" label="Key skills" hint="Separate skills with commas"><Input value={form.skills} onChange={(event) => update('skills', event.target.value)} placeholder="e.g. stakeholder management, Excel" /></FormField>
+                  <h2 className="rf2-pub__section-title">Your details</h2>
+                  <p className="rf2-pub__prose">Share the essentials so the hiring team can contact you.</p>
+                  <div className="rf2-pub__fields rf2-pub__fields--2" style={{ marginTop: 16 }}>
+                    <InputV2 id="public-first-name" label="First name" required value={form.firstName} onChange={(event) => update('firstName', event.target.value)} autoComplete="given-name" />
+                    <InputV2 id="public-last-name" label="Last name" required value={form.lastName} onChange={(event) => update('lastName', event.target.value)} autoComplete="family-name" />
+                    <InputV2 id="public-email" label="Email address" type="email" hint="Provide an email or phone number" value={form.email} onChange={(event) => update('email', event.target.value)} autoComplete="email" />
+                    <InputV2 id="public-phone" label="Phone number" type="tel" hint="Provide an email or phone number" value={form.phone} onChange={(event) => update('phone', event.target.value)} autoComplete="tel" />
+                    <InputV2 id="public-title" label="Current title" value={form.currentTitle} onChange={(event) => update('currentTitle', event.target.value)} autoComplete="organization-title" />
+                    <InputV2 id="public-company" label="Current company" value={form.currentCompany} onChange={(event) => update('currentCompany', event.target.value)} autoComplete="organization" />
+                    <InputV2 id="public-location" label="Location" value={form.location} onChange={(event) => update('location', event.target.value)} autoComplete="address-level2" />
+                    <InputV2 id="public-skills" label="Key skills" hint="Separate skills with commas" placeholder="e.g. stakeholder management, Excel" value={form.skills} onChange={(event) => update('skills', event.target.value)} />
                   </div>
                 </section>
-                <section className="border-t border-rf-border-subtle pt-5">
-                  <h2 className="m-0 font-rf-heading text-base font-extrabold text-rf-ink">Resume / Curriculum Vitae</h2>
-                  <p className="mt-1 text-xs font-medium text-rf-ink-muted">Attach your CV in PDF, DOC, or DOCX format (maximum 10 MB).</p>
-                  <div className="mt-4 max-w-[480px]">
-                    <FormField id="public-cv" label="Attach CV / Resume" hint="Supported: .pdf, .doc, .docx (max 10MB)">
-                      <input
-                        id="public-cv"
-                        type="file"
-                        accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0] ?? null;
-                          setCvFile(file);
-                          setFieldError('');
-                        }}
-                        className="block w-full text-xs text-rf-ink file:mr-4 file:rounded-xl file:border-0 file:bg-rf-action-soft file:px-4 file:py-2.5 file:text-xs file:font-bold file:text-rf-action hover:file:bg-rf-action-soft/80 cursor-pointer"
-                        aria-describedby="public-cv-hint"
-                      />
-                    </FormField>
-                    {cvFile && (
-                      <div className="mt-2 flex items-center justify-between rounded-xl border border-rf-border-subtle bg-rf-surface-subtle px-3 py-2 text-xs">
-                        <span className="truncate font-semibold text-rf-ink">{cvFile.name} ({(cvFile.size / 1024).toFixed(0)} KB)</span>
-                        <button
-                          type="button"
-                          onClick={() => setCvFile(null)}
-                          className="text-xs font-bold text-rf-danger hover:underline ml-2"
-                        >
-                          Remove
-                        </button>
+
+                <section className="rf2-pub__divider-section">
+                  <h2 className="rf2-pub__section-title">Resume / Curriculum Vitae</h2>
+                  <p className="rf2-pub__prose">Attach your CV in PDF, DOC, or DOCX format (maximum 10 MB).</p>
+                  <div style={{ maxWidth: 480, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <label htmlFor="public-cv" className="rf2-field__label">Attach CV / Resume</label>
+                    <input
+                      id="public-cv"
+                      type="file"
+                      accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      onChange={(e) => {
+                        setCvFile(e.target.files?.[0] ?? null);
+                        setFieldError('');
+                      }}
+                      className="rf2-pub__file-input"
+                      aria-describedby="public-cv-hint"
+                    />
+                    <span id="public-cv-hint" className="rf2-field__hint">Supported: .pdf, .doc, .docx (max 10MB)</span>
+                    {cvFile ? (
+                      <div className="rf2-pub__file-pill">
+                        <span>{cvFile.name} ({(cvFile.size / 1024).toFixed(0)} KB)</span>
+                        <ButtonV2 kind="tertiary" size="sm" onClick={() => setCvFile(null)}>Remove</ButtonV2>
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 </section>
-                <section className="border-t border-rf-border-subtle pt-5">
-                  <h2 className="m-0 font-rf-heading text-base font-extrabold text-rf-ink">Application source</h2>
-                  <div className="mt-4 max-w-[420px]"><FormField id="public-source" label="How did you hear about this role?" hint="Used only for hiring source analytics."><Input value={form.source} onChange={(event) => update('source', event.target.value)} placeholder="career-site" /></FormField></div>
+
+                <section className="rf2-pub__divider-section">
+                  <h2 className="rf2-pub__section-title">Application source</h2>
+                  <div style={{ maxWidth: 420 }}>
+                    <InputV2
+                      id="public-source"
+                      label="How did you hear about this role?"
+                      hint="Used only for hiring source analytics."
+                      value={form.source}
+                      onChange={(event) => update('source', event.target.value)}
+                      placeholder="career-site"
+                    />
+                  </div>
                 </section>
-                <section className="border-t border-rf-border-subtle pt-5">
-                  <label className="flex items-start gap-3 text-xs font-medium leading-5 text-rf-ink-muted">
-                    <input type="checkbox" checked={form.consentAccepted} onChange={(event) => update('consentAccepted', event.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-rf-action" aria-describedby="public-consent-message" />
-                    <span id="public-consent-message">I agree that {job.organizationName} may use the information above to assess my application for this role and contact me about the recruitment process. <span className="font-bold text-rf-danger" aria-hidden="true">*</span></span>
+
+                <section className="rf2-pub__divider-section">
+                  <label className="rf2-pub__consent">
+                    <input
+                      type="checkbox"
+                      checked={form.consentAccepted}
+                      onChange={(event) => update('consentAccepted', event.target.checked)}
+                      aria-describedby="public-consent-message"
+                    />
+                    <span id="public-consent-message">
+                      I agree that {job.organizationName} may use the information above to assess my application for this role and contact me about the recruitment process.{' '}
+                      <span aria-hidden="true">*</span>
+                    </span>
                   </label>
-                  {fieldError && <p className="mt-2 text-xs font-bold text-rf-danger" role="alert">{fieldError}</p>}
-                  {!form.consentAccepted && <p id="public-consent-required" className="mt-2 text-xs font-medium text-rf-ink-muted">Accept the privacy consent before submitting. An application without it is not received.</p>}
+                  {fieldError ? <p className="rf2-form-error" role="alert">{fieldError}</p> : null}
+                  {!form.consentAccepted ? (
+                    <p id="public-consent-required" className="rf2-field__hint">
+                      Accept the privacy consent before submitting. An application without it is not received.
+                    </p>
+                  ) : null}
                 </section>
-                <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-                  <Button variant="ghost" type="button" asChild><Link to={`/careers/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}`}>Cancel</Link></Button>
-                  <Button variant="primary" type="submit" disabled={!form.consentAccepted} loading={status === 'submitting'} loadingLabel="Submitting application" className="rounded-xl" aria-describedby={form.consentAccepted ? undefined : 'public-consent-required'}>Submit application <Icon name="send" size={14} /></Button>
+
+                <div className="rf2-pub__actions">
+                  <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={`/careers/${encodeURIComponent(organizationCode)}/jobs/${encodeURIComponent(vacancyCode)}`}>
+                    Cancel
+                  </Link>
+                  <ButtonV2
+                    type="submit"
+                    icon={<Send />}
+                    disabled={!form.consentAccepted}
+                    loading={status === 'submitting'}
+                    aria-describedby={form.consentAccepted ? undefined : 'public-consent-required'}
+                  >
+                    Submit application
+                  </ButtonV2>
                 </div>
               </form>
-            </Card>
+            </section>
           </>
-        )}
+        ) : null}
       </main>
     </PublicSiteLayout>
   );

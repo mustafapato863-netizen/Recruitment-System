@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ShieldCheck, UserCheck, Users } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, PaginationBarV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { InputV2 } from '../../components/v2/Field';
 import { getApi } from '../../api/client';
+import { useCachedResource } from '../api/useCachedResource';
+import { usePaginatedView } from '../api/usePaginatedView';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { PROVISIONAL_ROLE_SEATS, isSeat, type Seat } from '../seat';
-import '../pages/jobs.css';
-import '../pages/team.css';
+import '../styles/v2-layout.css';
 import './admin.css';
 
 interface UserSeatRow {
@@ -34,15 +35,14 @@ interface UserSeatWire {
 
 export function LicenseManagementV2() {
   const [params, setParams] = useSearchParams();
-  const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [users, setUsers] = useState<UserSeatRow[]>([]);
+  const [page, setPage] = useState(1);
 
   const search = params.get('q') || '';
   const seatFilter = params.get('seat') || '';
 
   const updateParams = (patch: Record<string, string | null>) => {
+    setPage(1);
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) {
       if (v) next.set(k, v);
@@ -51,67 +51,63 @@ export function LicenseManagementV2() {
     setParams(next);
   };
 
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError(null);
+  const usersRes = useCachedResource<UserSeatRow[]>({
+    key: 'admin:license-seats',
+    attempt,
+    fetcher: async () => {
+      const rawUsers = await getApi<UserSeatWire[] | { data?: UserSeatWire[] }>('/users');
+      const list = Array.isArray(rawUsers) ? rawUsers : Array.isArray(rawUsers?.data) ? rawUsers.data : null;
+      if (!list) throw new Error('The user directory returned an invalid list.');
+      return list.map((u: UserSeatWire) => {
+        const roles = Array.isArray(u.roles)
+          ? u.roles.map((role) => typeof role === 'string' ? role : role.code ?? role.name ?? '').filter(Boolean)
+          : [];
+        const hasReports = Boolean(u.directReportCount || u.hasDirectReports);
+        const rank: Record<Seat, number> = { employee: 0, manager: 1, admin: 2 };
+        const fromRoles = roles.reduce<Seat>((acc, code) => {
+          const mapped = PROVISIONAL_ROLE_SEATS[code.toUpperCase()];
+          return mapped && rank[mapped] > rank[acc] ? mapped : acc;
+        }, 'employee');
+        let seat: Seat = fromRoles;
+        if (isSeat(u.seat)) {
+          const explicit = String(u.seat).toLowerCase() as Seat;
+          if (rank[explicit] > rank[seat]) seat = explicit;
+        }
+        if (roles.some((r) => r.toUpperCase() === 'ADMIN')) seat = 'admin';
+        else if (seat === 'employee' && hasReports) seat = 'manager';
 
-    getApi<UserSeatWire[] | { data?: UserSeatWire[] }>('/users')
-      .then((rawUsers) => {
-        if (!alive) return;
-        const list = Array.isArray(rawUsers) ? rawUsers : Array.isArray(rawUsers?.data) ? rawUsers.data : null;
-        if (!list) throw new Error('The user directory returned an invalid list.');
-        const mappedUsers: UserSeatRow[] = list.map((u: UserSeatWire) => {
-          const roles = Array.isArray(u.roles)
-            ? u.roles.map((role) => typeof role === 'string' ? role : role.code ?? role.name ?? '').filter(Boolean)
-            : [];
-          const hasReports = Boolean(u.directReportCount || u.hasDirectReports);
-          const rank: Record<Seat, number> = { employee: 0, manager: 1, admin: 2 };
-          const fromRoles = roles.reduce<Seat>((acc, code) => {
-            const mapped = PROVISIONAL_ROLE_SEATS[code.toUpperCase()];
-            return mapped && rank[mapped] > rank[acc] ? mapped : acc;
-          }, 'employee');
-          let seat: Seat = fromRoles;
-          if (isSeat(u.seat)) {
-            const explicit = String(u.seat).toLowerCase() as Seat;
-            if (rank[explicit] > rank[seat]) seat = explicit;
-          }
-          if (roles.some((r) => r.toUpperCase() === 'ADMIN')) seat = 'admin';
-          else if (seat === 'employee' && hasReports) seat = 'manager';
-
-          return {
-            id: u.id,
-            displayName: u.displayName || u.name || 'User',
-            email: u.email || '',
-            seat,
-            roles,
-            status: u.status || 'Unknown',
-            hasDirectReports: hasReports,
-          };
-        });
-
-        setUsers(mappedUsers);
-      })
-      .catch((e) => {
-        if (!alive) return;
-        setError(e instanceof Error ? e.message : 'Could not load user seat assignments.');
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
+        return {
+          id: u.id,
+          displayName: u.displayName || u.name || 'User',
+          email: u.email || '',
+          seat,
+          roles,
+          status: u.status || 'Unknown',
+          hasDirectReports: hasReports,
+        };
       });
+    },
+  });
 
-    return () => {
-      alive = false;
-    };
-  }, [attempt]);
+  const loading = usersRes.kind === 'loading';
+  const error = usersRes.kind === 'error'
+    ? (usersRes.error instanceof Error ? usersRes.error.message : 'Could not load user seat assignments.')
+    : null;
+  const users = useMemo(() => (usersRes.kind === 'ready' ? usersRes.data : []), [usersRes]);
 
-  const filteredUsers = users.filter((u) => {
+  const filteredUsers = useMemo(() => users.filter((u) => {
     if (seatFilter && u.seat !== seatFilter) return false;
     if (search) {
       const q = search.toLowerCase();
       if (!u.displayName.toLowerCase().includes(q) && !u.email.toLowerCase().includes(q)) return false;
     }
     return true;
+  }), [users, seatFilter, search]);
+
+  const pager = usePaginatedView({
+    items: filteredUsers,
+    page,
+    cacheKeyPrefix: `admin:license-seats:s=${seatFilter}:q=${search.trim().toLowerCase()}`,
   });
 
   const activeCounts = {
@@ -233,47 +229,59 @@ export function LicenseManagementV2() {
         ) : null}
 
         {!loading && !error && filteredUsers.length > 0 ? (
-          <div className="rf2-jscroll">
-            <table className="rf2-jtable" aria-label="User seat allocations">
-              <thead>
-                <tr>
-                  <th scope="col">User</th>
-                  <th scope="col">Email</th>
-                  <th scope="col">Assigned Seat</th>
-                  <th scope="col">Assigned Roles</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredUsers.map((u) => {
-                  return (
-                    <tr key={u.id}>
-                      <td>
-                        <strong className="font-semibold">{u.displayName}</strong>
-                      </td>
-                      <td>
-                        <span className="rf2-ink-muted">{u.email}</span>
-                      </td>
-                      <td>
-                        <span className="rf2-chip rf2-chip--neutral">
-                          {u.seat.charAt(0).toUpperCase() + u.seat.slice(1)}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="text-xs">{u.roles.join(', ') || 'Recruiter'}</span>
-                      </td>
-                      <td>
-                        <StatusChip
-                          tone={u.status === 'Active' ? 'success' : 'neutral'}
-                          label={u.status}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="rf2-jscroll">
+              <table className="rf2-jtable" aria-label="User seat allocations">
+                <thead>
+                  <tr>
+                    <th scope="col">User</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Assigned Seat</th>
+                    <th scope="col">Assigned Roles</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pager.pageRows.map((u) => {
+                    return (
+                      <tr key={u.id}>
+                        <td>
+                          <strong className="font-semibold">{u.displayName}</strong>
+                        </td>
+                        <td>
+                          <span className="rf2-ink-muted">{u.email}</span>
+                        </td>
+                        <td>
+                          <span className="rf2-chip rf2-chip--neutral">
+                            {u.seat.charAt(0).toUpperCase() + u.seat.slice(1)}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="text-xs">{u.roles.join(', ') || 'Recruiter'}</span>
+                        </td>
+                        <td>
+                          <StatusChip
+                            tone={u.status === 'Active' ? 'success' : 'neutral'}
+                            label={u.status}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBarV2
+              ariaLabel="User seat allocations pagination"
+              itemLabel="users"
+              page={pager.safePage}
+              pageCount={pager.pageCount}
+              start={pager.start}
+              end={pager.end}
+              total={pager.total}
+              onPageChange={setPage}
+            />
+          </>
         ) : null}
       </section>
     </div>

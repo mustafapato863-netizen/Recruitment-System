@@ -40,6 +40,7 @@ import { returnFromLocation } from '../returnTarget';
 import { getApi } from '../../api/client';
 import { OperationalReportsPanel } from '../components/OperationalReportsPanel';
 import { DepartmentHiringReport } from '../components/DepartmentHiringReport';
+import { useCachedResource } from '../api/useCachedResource';
 import './jobs.css';
 import './team.css';
 import './team-result.css';
@@ -657,36 +658,29 @@ export function TeamResultV2() {
   const reportTab = reportParam === 'vacancy' || reportParam === 'activity' ? reportParam : 'monthly';
   const recruiterId = params.get('recruiter');
 
-  const [state, setState] = useState<{ kind: 'loading' } | TeamResultLoad | { kind: 'error'; message: string }>({ kind: 'loading' });
-  const [loadedScope, setLoadedScope] = useState('');
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [attempt, setAttempt] = useState(0);
   const [localTargets, setLocalTargets] = useState<EmployeeTargetItem[]>([]);
   const [reloadedTargets, setReloadedTargets] = useState<EmployeeTargetItem[] | null>(null);
   const [monthlyTargetRetryError, setMonthlyTargetRetryError] = useState<string | null>(null);
   const [knownJobs, setKnownJobs] = useState<Array<{ id: string; title: string }>>([]);
-  const [departmentOptions, setDepartmentOptions] = useState<Array<{ id: string; name: string }>>([]);
-  const [departmentError, setDepartmentError] = useState(false);
   const targetRequestId = useRef(0);
   const resultScope = JSON.stringify([month, periodType === 'weekly' ? week : null, site, job, attempt]);
 
-  useEffect(() => {
-    if (!scopedReportOpen) return undefined;
-    let alive = true;
-    setDepartmentError(false);
-    getApi<Array<{ id?: string; name?: string; status?: string }> | { data?: Array<{ id?: string; name?: string; status?: string }> }>('/master-data/catalog/departments')
-      .then((res) => {
-        if (!alive) return;
-        const rows = Array.isArray(res) ? res : res?.data ?? [];
-        setDepartmentOptions(
-          rows
+  const deptRes = useCachedResource<Array<{ id: string; name: string }>>({
+    key: 'team-results:departments',
+    enabled: scopedReportOpen,
+    attempt,
+    fetcher: () =>
+      getApi<Array<{ id?: string; name?: string; status?: string }> | { data?: Array<{ id?: string; name?: string; status?: string }> }>('/master-data/catalog/departments')
+        .then((res) => {
+          const rows = Array.isArray(res) ? res : res?.data ?? [];
+          return rows
             .filter((d): d is { id: string; name: string; status?: string } => Boolean(d.id && d.name && (d.status ?? 'Active') === 'Active'))
-            .map((d) => ({ id: d.id, name: d.name })),
-        );
-      })
-      .catch(() => { if (alive) setDepartmentError(true); });
-    return () => { alive = false; };
-  }, [scopedReportOpen, attempt]);
+            .map((d) => ({ id: d.id, name: d.name }));
+        }),
+  });
+  const departmentOptions = deptRes.kind === 'ready' ? deptRes.data : [];
+  const departmentError = deptRes.kind === 'error';
 
   useEffect(() => {
     if (rawMonth <= cairoMonth()) return;
@@ -695,38 +689,46 @@ export function TeamResultV2() {
     setParams(next, { replace: true });
   }, [rawMonth, params, setParams]);
 
-  useEffect(() => {
-    let live = true;
-    setState({ kind: 'loading' });
-    setHistory([]);
-    const months = periodType === 'monthly' && !scopedReportOpen ? trailingMonths(month, 6, cairoMonth()) : [month];
-    Promise.all(months.map(async (item) => {
-      try {
-        return { month: item, load: await fetchTeamResult(item, job || null, site || null, item === month ? { type: periodType, key: periodType === 'weekly' ? week : month } : undefined) };
-      } catch (error: unknown) {
-        const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : 'Something went wrong.';
-        return { month: item, load: { kind: 'error' as const, message } };
-      }
-    })).then((entries) => {
-      if (!live) return;
-      setLoadedScope(resultScope);
-      setHistory(periodType === 'monthly' ? entries : []);
-      const current = entries.find((entry) => entry.month === month)?.load;
-      if (!current || current.kind === 'error') {
-        setState({ kind: 'error', message: current && current.kind === 'error' ? current.message : 'Something went wrong.' });
-      } else {
-        setState(current);
-        if (current.kind === 'ready' && current.data.jobOptions) {
-          setKnownJobs((prev) => {
-            const map = new Map(prev.map((j) => [j.id, j.title]));
-            for (const j of current.data.jobOptions ?? []) map.set(j.id, j.title);
-            return [...map.entries()].map(([id, title]) => ({ id, title }));
-          });
+  const teamResultKey = `team-results:${month}:${periodType}:${periodType === 'weekly' ? week : 'm'}:${site}:${job}:${scopedReportOpen ? 'scoped' : 'overview'}`;
+  const resultsRes = useCachedResource<{ scope: string; entries: HistoryEntry[] }>({
+    key: teamResultKey,
+    attempt,
+    fetcher: async () => {
+      const months = periodType === 'monthly' && !scopedReportOpen ? trailingMonths(month, 6, cairoMonth()) : [month];
+      const entries = await Promise.all(months.map(async (item) => {
+        try {
+          return { month: item, load: await fetchTeamResult(item, job || null, site || null, item === month ? { type: periodType, key: periodType === 'weekly' ? week : month } : undefined) };
+        } catch (error: unknown) {
+          const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : 'Something went wrong.';
+          return { month: item, load: { kind: 'error' as const, message } };
         }
-      }
+      }));
+      return { scope: resultScope, entries };
+    },
+  });
+
+  const history: HistoryEntry[] = resultsRes.kind === 'ready' && periodType === 'monthly' ? resultsRes.data.entries : [];
+  const loadedScope = resultsRes.kind === 'ready' ? resultsRes.data.scope : '';
+  const state: { kind: 'loading' } | TeamResultLoad | { kind: 'error'; message: string } = (() => {
+    if (resultsRes.kind === 'loading') return { kind: 'loading' };
+    if (resultsRes.kind === 'error') {
+      return { kind: 'error', message: (resultsRes.error as { message?: string })?.message || 'Something went wrong.' };
+    }
+    const current = resultsRes.data.entries.find((entry) => entry.month === month)?.load;
+    if (!current || current.kind === 'error') {
+      return { kind: 'error', message: current && current.kind === 'error' ? current.message : 'Something went wrong.' };
+    }
+    return current;
+  })();
+
+  useEffect(() => {
+    if (state.kind !== 'ready' || !state.data.jobOptions) return;
+    setKnownJobs((prev) => {
+      const map = new Map(prev.map((j) => [j.id, j.title]));
+      for (const j of state.data.jobOptions ?? []) map.set(j.id, j.title);
+      return [...map.entries()].map(([id, title]) => ({ id, title }));
     });
-    return () => { live = false; };
-  }, [month, week, periodType, site, job, scopedReportOpen, resultScope]);
+  }, [state]);
 
   useEffect(() => {
     targetRequestId.current += 1;

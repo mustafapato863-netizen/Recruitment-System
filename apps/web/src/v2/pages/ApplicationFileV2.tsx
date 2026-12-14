@@ -30,6 +30,7 @@ import { readPipelineSourceSet } from '../api/jobs';
 import { allowedReturnDest, fileReturnTo, withReturnTo } from '../returnTarget';
 import { CandidateActivityPanel } from '../../components/candidate/CandidateActivityPanel';
 import { getInitials } from '../userIdentity';
+import { DEFAULT_VIEW_STALE_MS, readViewCache, setViewCacheUser, writeViewCache } from '../api/viewCache';
 
 export { fileReturnTo };
 
@@ -514,7 +515,12 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const [params, setParams] = useSearchParams();
   const [contactOpen, setContactOpen] = useState(() => params.get('contact') === '1');
   const [suggestJobsOpen, setSuggestJobsOpen] = useState(false);
-  const [state, setState] = useState<Load>({ kind: 'loading', id });
+  setViewCacheUser(user?.id ?? null);
+  const fileCacheKey = `application-file:${id}:pay=${showPay ? 1 : 0}:mode=${mode}`;
+  const [state, setState] = useState<Load>(() => {
+    const hit = load === loadApplicationFile ? readViewCache<ApplicationFile>(fileCacheKey, DEFAULT_VIEW_STALE_MS) : null;
+    return hit ? { kind: 'ready', id, file: hit.data } : { kind: 'loading', id };
+  });
   const [attempt, setAttempt] = useState(0);
   const [messages, setMessages] = useState<SectionState<FileMessages>>({ status: 'loading' });
   const [messageAttempt, setMessageAttempt] = useState(0);
@@ -559,20 +565,28 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
     const epoch = ++viewGen.current;
     const requested = id;
     let alive = true;
+    const cacheKey = `application-file:${requested}:pay=${showPay ? 1 : 0}:mode=${mode}`;
+    const hit = load === loadApplicationFile ? readViewCache<ApplicationFile>(cacheKey, DEFAULT_VIEW_STALE_MS) : null;
+    if (hit && attempt === 0) {
+      setState({ kind: 'ready', id: requested, file: hit.data });
+      if (hit.fresh) return () => { alive = false; };
+    }
     load(requested, { keepScreeningPay: showPay })
       .then((file) => {
         if (!alive || epoch !== viewGen.current) return;
         if (file.requestedId && file.requestedId !== requested) return;
+        if (load === loadApplicationFile) writeViewCache(cacheKey, file);
         setState({ kind: 'ready', id: requested, file });
       })
       .catch((e: unknown) => {
         if (!alive || epoch !== viewGen.current) return;
+        if (hit && attempt === 0) return;
         if (e instanceof ApiError && e.statusCode === 403) setState({ kind: 'forbidden', id: requested, message: e.message });
         else if (e instanceof ApiError && e.statusCode === 404) setState({ kind: 'missing', id: requested });
         else setState({ kind: 'error', id: requested, message: e instanceof Error ? e.message : 'Could not load this file.' });
       });
     return () => { alive = false; };
-  }, [id, load, attempt, showPay]);
+  }, [id, load, attempt, showPay, mode]);
 
   useEffect(() => {
     if (manager) return undefined;

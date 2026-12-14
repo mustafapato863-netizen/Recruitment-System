@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { CircleAlert, CircleCheck, Globe, Info, Mail, Plug, RotateCw } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, InputV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { fetchIntegrations, testIntegration, updateIntegration, type Integration, type IntegrationSettings } from './opsApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
-import '../pages/jobs.css';
+import { useCachedResource } from '../api/useCachedResource';
+import '../styles/v2-layout.css';
 import './admin.css';
 import './integrations.css';
 
@@ -136,17 +137,19 @@ function SettingsForm({ item, blocked, onBusy, onSaved }: { item: Integration; b
 
 /** A10 Integrations (Admin seat): careers publishing and mail only (B9). Status as text + icon. */
 export function IntegrationsV2() {
-  const [items, setItems] = useState<Integration[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [result, setResult] = useState<Record<string, { ok: boolean; text: string }>>({});
-  useEffect(() => {
-    let live = true; setError(null);
-    fetchIntegrations().then((i) => live && setItems(i)).catch((e: { message?: string }) => live && setError(e?.message || 'Something went wrong.'));
-    return () => { live = false; };
-  }, [attempt]);
+  const res = useCachedResource<Integration[]>({
+    key: 'admin:integrations',
+    attempt,
+    fetcher: fetchIntegrations,
+  });
+  const items = res.kind === 'ready' ? res.data : null;
+  const error = res.kind === 'error'
+    ? ((res.error as { message?: string })?.message || 'Something went wrong.')
+    : null;
   const test = async (i: Integration) => {
     setBusy(i.id);
     try {
@@ -182,7 +185,7 @@ export function IntegrationsV2() {
                 <dt>Last sync</dt><dd>{when(i.lastSyncAt)}</dd>
               </dl>
               {i.provider === 'careers_site' || i.provider === 'smtp' ? (
-                <SettingsForm item={i} blocked={busy !== null || (saving !== null && saving !== i.id)} onBusy={setSaving} onSaved={(next) => setItems((rows) => rows?.map((row) => row.id === next.id ? next : row) ?? rows)} />
+                <SettingsForm item={i} blocked={busy !== null || (saving !== null && saving !== i.id)} onBusy={setSaving} onSaved={(next) => { if (items) res.setData(items.map((row) => row.id === next.id ? next : row)); }} />
               ) : null}
               {r ? <p className={r.ok ? 'rf2-inline-note rf2-admin__pad' : 'rf2-form-error rf2-admin__pad'} role={r.ok ? 'status' : 'alert'} data-tone={r.ok ? 'success' : undefined}>{r.text}</p> : null}
               <div className="rf2-admin__pad"><ButtonV2 kind="secondary" size="sm" icon={<Plug />} loading={busy === i.id} disabled={busy !== null || saving !== null} onClick={() => void test(i)} aria-label={`Test connection: ${m?.title ?? i.name}`}>Test connection</ButtonV2></div>

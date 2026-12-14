@@ -1,8 +1,8 @@
 import { bannerError, fieldError, serverFormErrors } from '../forms/serverErrors';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, ChevronRight, CircleCheck, Copy, Info, KeyRound, Network, RotateCw, Search, ShieldCheck, UserMinus, UserPlus, UserCheck, Users, TriangleAlert } from 'lucide-react';
-import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, EmptyStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TextareaV2, useDiscardGuard } from '../../components/v2';
+import { ArrowRight, ChevronRight, CircleCheck, Copy, Info, KeyRound, Network, RotateCw, Search, ShieldCheck, UserMinus, UserPlus, UserCheck, Users, TriangleAlert } from 'lucide-react';
+import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, EmptyStateV2, InputV2, PaginationBarV2, SelectV2, SkeletonV2, StatusChip, TextareaV2, useDiscardGuard } from '../../components/v2';
 import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter';
 import { evaluateStrongPassword, generateStrongPassword } from '../../auth/passwordPolicy';
 import { SEAT_LABEL, SEATS, type Seat } from '../seat';
@@ -20,8 +20,8 @@ import {
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { ReportingTreeV2 } from './ReportingTreeV2';
 import { useCachedResource } from '../api/useCachedResource';
-import { writeViewCache } from '../api/viewCache';
-import '../pages/jobs.css';
+import { DEFAULT_PAGE_SIZE, usePaginatedView } from '../api/usePaginatedView';
+import '../styles/v2-layout.css';
 import './admin.css';
 
 const Avatar = ({ name }: { name: string }) => <span className="rf2-avatar rf2-team__avatar" aria-hidden="true">{getInitials(name)}</span>;
@@ -33,7 +33,7 @@ function siteOf(u: Pick<AdminUser, 'branchId' | 'branchName' | 'branch' | 'site'
   if (u.site) return u.site;
   return '—';
 }
-const USER_PAGE_SIZE = 10;
+const USER_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 /** A02 Users (Admin seat). Three seats; deactivate, never delete. */
 export function UsersV2() {
@@ -75,18 +75,19 @@ export function UsersV2() {
     && (!status || u.status === status)
     && (!q.trim() || `${u.displayName} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase())))
     .sort((a, b) => Number(b.status !== 'Inactive') - Number(a.status !== 'Inactive') || a.displayName.localeCompare(b.displayName)), [users, q, seat, branchId, branchesById, status]);
-  const pageCount = Math.max(1, Math.ceil(filteredRows.length / USER_PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const rows = filteredRows.slice((currentPage - 1) * USER_PAGE_SIZE, currentPage * USER_PAGE_SIZE);
-  const firstShown = filteredRows.length ? (currentPage - 1) * USER_PAGE_SIZE + 1 : 0;
-  const lastShown = Math.min(currentPage * USER_PAGE_SIZE, filteredRows.length);
-  useEffect(() => {
-    writeViewCache(`admin:users:page:${currentPage}`, rows);
-    if (currentPage < pageCount) {
-      const nextRows = filteredRows.slice(currentPage * USER_PAGE_SIZE, (currentPage + 1) * USER_PAGE_SIZE);
-      writeViewCache(`admin:users:page:${currentPage + 1}`, nextRows);
-    }
-  }, [filteredRows, rows, currentPage, pageCount]);
+  const {
+    pageRows: rows,
+    safePage: currentPage,
+    pageCount,
+    total: totalUsers,
+    start: firstShown,
+    end: lastShown,
+  } = usePaginatedView({
+    items: filteredRows,
+    page,
+    pageSize: USER_PAGE_SIZE,
+    cacheKeyPrefix: `admin:users:q=${q.trim().toLowerCase()}:seat=${seat}:branch=${branchId}:status=${status}`,
+  });
   const open = users?.find((u) => u.id === params.get('user')) ?? null;
   const drawer = params.get('drawer');
   const view = params.get('view') ?? 'directory';
@@ -277,13 +278,17 @@ export function UsersV2() {
               {rows.length === 0 ? <tr><td colSpan={6}>No users match these filters.</td></tr> : null}
             </tbody>
           </table>
-          <div className="rf2-admin-users__pagination" aria-label="User pagination">
-            <p aria-live="polite">Showing {firstShown}–{lastShown} of {filteredRows.length} users</p>
-            <div>
-              <ButtonV2 kind="secondary" size="sm" icon={<ChevronLeft />} onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1}>Previous</ButtonV2>
-              <ButtonV2 kind="secondary" size="sm" icon={<ChevronRight />} onClick={() => setPage(currentPage + 1)} disabled={currentPage >= pageCount}>Next</ButtonV2>
-            </div>
-          </div>
+          <PaginationBarV2
+            alwaysShow
+            ariaLabel="User pagination"
+            itemLabel="users"
+            page={currentPage}
+            pageCount={pageCount}
+            start={firstShown}
+            end={lastShown}
+            total={totalUsers}
+            onPageChange={setPage}
+          />
         </div>
       ) : null}
       <p className="rf2-inline-note"><ShieldCheck aria-hidden="true" /> Interviewer is not a role. Any user picked as an interviewer can read that candidate’s CV and submit the scorecard, nothing else.</p>

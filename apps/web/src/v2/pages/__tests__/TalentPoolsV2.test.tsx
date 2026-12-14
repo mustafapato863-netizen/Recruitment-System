@@ -127,11 +127,21 @@ describe('Talent pools page', () => {
       }
       throw new ApiError(404, 'not found');
     });
+    const u = userEvent.setup();
     renderAt('/talent-pools/pool-1');
-    expect(await screen.findByText('Nurse 101')).toBeInTheDocument();
+    expect(await screen.findByText('Nurse 1')).toBeInTheDocument();
+    expect(screen.getByText('Showing 1–10 of 101 members')).toBeInTheDocument();
     const openLinks = screen.getAllByRole('link', { name: 'Open person' });
+    expect(openLinks).toHaveLength(10);
     expect(openLinks[0]).toHaveAttribute('href', '/candidates/c-1');
     const addJobLinks = screen.getAllByRole('link', { name: 'Add to job' });
     expect(addJobLinks[0]).toHaveAttribute('href', `/candidates?tab=bank&search=${encodeURIComponent('Nurse 1')}&candidateId=c-1&pool=pool-1`);
+    // Paginate through cached 10-row slices to verify server page 2 (Nurse 101) is loaded and reachable
+    const nextBtn = screen.getByRole('button', { name: 'Next' });
+    for (let i = 0; i < 10; i += 1) {
+      await u.click(nextBtn);
+    }
+    expect(screen.getByText('Nurse 101')).toBeInTheDocument();
+    expect(screen.getByText('Showing 101–101 of 101 members')).toBeInTheDocument();
   });
 });

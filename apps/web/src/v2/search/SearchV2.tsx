@@ -6,7 +6,7 @@ import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import { useAuth } from '../../auth/AuthContext';
 import { scopedSearch, type ScopedSearch } from '../api/searchNotify';
 import { usePageReturn } from '../returnTarget';
-import '../pages/jobs.css';
+import '../styles/v2-layout.css';
 
 /** E07 full results page (/search?q=), v2 shell only. */
 export function SearchV2() {

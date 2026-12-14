@@ -1,33 +1,73 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { isForbiddenError } from '../../utils/vacancyAccess';
+import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  CalendarCheck,
+  CheckCircle2,
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  ClipboardCheck,
+  MessageSquare,
+  RotateCw,
+  ShieldCheck,
+} from 'lucide-react';
+import type { ComplianceStatus, HiringCase } from '@recruitflow/contracts';
 import { getApi, patchApi, postApi } from '../../api/client';
-import type { HiringCase, ComplianceStatus } from '@recruitflow/contracts';
-import { PageFrame } from '../../components/ui/PageFrame';
-import { PageState } from '../../components/ui/PageState';
-import { Alert } from '../../components/ui/Alert';
-import { Button } from '../../components/ui/Button';
-import { ActivityTimeline } from '../../components/ui/ActivityTimeline';
-import { ProgressBar } from '../../components/ui/ProgressBar';
-import { StatusBadge } from '../../components/StatusBadge';
-import { CalendarCheck, CheckCircle2, ClipboardCheck, ShieldCheck } from 'lucide-react';
-import { Icon, type IconName } from '../../components/Icon';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ListSkeleton } from '../../components/ui/Skeleton';
-import { ActivityFeed, type FeedEntry } from '../../components/candidate/ActivityFeed';
-import { JoiningChecklist, cairoCalendarDate, isExpiredRequiredLicence, joiningBlockerSentences, requirementCleared, type ComplianceItem } from '../../components/candidate/JoiningChecklist';
 import { useAuth } from '../../auth/AuthContext';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import type { IconName } from '../../components/Icon';
+import { ActivityFeed, type FeedEntry } from '../../components/candidate/ActivityFeed';
+import {
+  JoiningChecklist,
+  cairoCalendarDate,
+  isExpiredRequiredLicence,
+  joiningBlockerSentences,
+  requirementCleared,
+  type ComplianceItem,
+} from '../../components/candidate/JoiningChecklist';
+import { ActivityTimeline } from '../../components/ui/ActivityTimeline';
+import {
+  ButtonV2,
+  EmptyStateV2,
+  ForbiddenStateV2,
+  SkeletonV2,
+  StatusChip,
+  type StatusTone,
+  WorkspaceHeaderV2,
+} from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import { useSetBreadcrumbTitle } from '../../context/BreadcrumbContext';
+import { isLicenseCheckOnly, LICENSE_SCOPE_TEXT } from '../../utils/licenseCheck';
+import { isForbiddenError } from '../../utils/vacancyAccess';
+import { useCachedResource } from '../api/useCachedResource';
 import { routeActor } from '../destinations';
 import { allowedReturn, withReturnTo } from '../returnTarget';
 import { resolveSeat } from '../seat';
-import '../../pages/PageEnhancementsV2.css';
-import { isLicenseCheckOnly, LICENSE_SCOPE_TEXT } from '../../utils/licenseCheck';
+import '../styles/v2-layout.css';
+import './hiring-case-detail.css';
 
 function getErrorMessage(error: unknown): string {
   if ((error as { code?: string } | null)?.code === 'LICENSE_CHECK_SCOPE') return LICENSE_SCOPE_TEXT;
   return error instanceof Error ? error.message : 'An unexpected error occurred.';
+}
+
+function caseTone(status: string): StatusTone {
+  switch (status) {
+    case 'Joined':
+      return 'success';
+    case 'Awaiting Joining':
+      return 'info';
+    case 'Pending Compliance':
+    case 'Pending Final Approval':
+    case 'Postponed':
+      return 'warning';
+    case 'No-show':
+    case 'Rejected':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
 }
 
 interface ConfirmState {
@@ -65,7 +105,7 @@ const initialConfirmState: ConfirmState = {
 };
 
 export function HiringCasePage() {
-  const { id } = useParams<{ id: string }>();
+  const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
@@ -74,61 +114,48 @@ export function HiringCasePage() {
   const back = allowedReturn(searchParams.get('returnTo'), routeActor(seat, user));
   const backHref = back ?? '/hires';
   const licenseOnly = isLicenseCheckOnly(user?.permissions, (user?.roles ?? []).some((r) => r.code === 'ADMINISTRATOR'));
-  const [hiringCase, setHiringCase] = useState<HiringCaseDetail | null>(null);
-  const hiringCaseRef = useRef(hiringCase);
-  hiringCaseRef.current = hiringCase;
-  const [loading, setLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const canConfirmJoining = Boolean(user?.permissions?.includes('RECORD_ACTUAL_JOINING'));
+
+  const [attempt, setAttempt] = useState(0);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [forbidden403, setIsForbiddenError] = useState(false);
+  const [mutationError, setMutationError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmState>(initialConfirmState);
   const [actualJoiningDate, setActualJoiningDate] = useState<string>(() => cairoCalendarDate(new Date()));
   const [postponedDate, setPostponedDate] = useState<string>(() => cairoCalendarDate(new Date(Date.now() + 7 * 86_400_000)));
 
+  const caseRes = useCachedResource<HiringCaseDetail>({
+    key: `hiring-case:${id}`,
+    enabled: Boolean(id),
+    attempt,
+    userId: user?.id ?? null,
+    fetcher: () => getApi<HiringCaseDetail>(`/hiring/${encodeURIComponent(id)}`),
+  });
+
+  const hiringCase = caseRes.kind === 'ready' ? caseRes.data : null;
+  const loadError = caseRes.kind === 'error' ? getErrorMessage(caseRes.error) : null;
+  const forbidden403 = caseRes.kind === 'error' && isForbiddenError(caseRes.error);
+  const error = mutationError ?? loadError;
+
   useSetBreadcrumbTitle(
     hiringCase?.candidateName
       ? `${hiringCase.candidateName} - Hire`
-      : 'Hiring Case'
+      : 'Hiring Case',
   );
 
-  const canConfirmJoining = Boolean(user?.permissions?.includes('RECORD_ACTUAL_JOINING'));
-
-  const loadCase = useCallback(async () => {
-    if (!id) return;
-    if (hiringCaseRef.current) {
-      setIsRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
-    try {
-      setHiringCase(await getApi<HiringCaseDetail>(`/hiring/${id}`));
-    } catch (reason: unknown) {
-      setError(getErrorMessage(reason));
-      setIsForbiddenError(isForbiddenError(reason));
-    } finally {
-      setLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    void loadCase();
-  }, [loadCase]);
+  const reloadCase = () => setAttempt((n) => n + 1);
 
   const submitForApproval = async () => {
     if (!id) return;
     setBusyAction('submit');
-    setError(null);
+    setMutationError(null);
     setActionMessage(null);
     try {
-      await postApi(`/hiring/${id}/submit`);
+      await postApi(`/hiring/${encodeURIComponent(id)}/submit`);
       setActionMessage('Hiring case submitted for final approval.');
-      await loadCase();
+      reloadCase();
     } catch (reason: unknown) {
-      setError(getErrorMessage(reason));
+      setMutationError(getErrorMessage(reason));
     } finally {
       setBusyAction(null);
     }
@@ -137,45 +164,44 @@ export function HiringCasePage() {
   const handleItemToggle = async (itemId: string, isCompleted: boolean) => {
     if (!id) return;
     const status: ComplianceStatus = isCompleted ? 'Verified' : 'Pending';
+    setMutationError(null);
     try {
-      await patchApi(`/hiring/${id}/compliance/${itemId}`, { status });
+      await patchApi(`/hiring/${encodeURIComponent(id)}/compliance/${encodeURIComponent(itemId)}`, { status });
+      reloadCase();
     } catch (reason: unknown) {
-      setError(getErrorMessage(reason));
-      return;
+      setMutationError(getErrorMessage(reason));
     }
-    await loadCase();
   };
 
   const handleItemNoteSave = async (itemId: string, notes: string) => {
     if (!id || !hiringCase) return;
     const req = (hiringCase.complianceRequirements ?? []).find((i) => i.id === itemId);
     const label = req?.name ?? 'Compliance Item';
+    setMutationError(null);
     try {
-      await patchApi(`/hiring/${id}/compliance/${itemId}`, {
+      await patchApi(`/hiring/${encodeURIComponent(id)}/compliance/${encodeURIComponent(itemId)}`, {
         status: (req?.status ?? 'Pending') as ComplianceStatus,
         verificationNote: notes,
       });
       setActionMessage(`Saved verification details for ${label}.`);
-      await loadCase();
+      reloadCase();
     } catch (reason: unknown) {
-      setError(getErrorMessage(reason));
+      setMutationError(getErrorMessage(reason));
     }
   };
 
   const recordJoining = async () => {
     if (!id) return;
-    const result = await postApi<{ alreadyJoined?: boolean }>(`/hiring/${id}/joining`, {
+    const result = await postApi<{ alreadyJoined?: boolean }>(`/hiring/${encodeURIComponent(id)}/joining`, {
       status: 'Joined',
       actualJoiningDate: actualJoiningDate && /^\d{4}-\d{2}-\d{2}$/.test(actualJoiningDate) ? `${actualJoiningDate}T00:00:00.000Z` : new Date().toISOString(),
     });
-    setActionMessage(result?.alreadyJoined
-      ? 'This hire was already recorded. The completed-hire count did not change.'
-      : 'Joining recorded once. The completed-hire count increased by one.');
-    await loadCase();
-  };
-
-  const handleConfirmJoining = async () => {
-    await recordJoining();
+    setActionMessage(
+      result?.alreadyJoined
+        ? 'This hire was already recorded. The completed-hire count did not change.'
+        : 'Joining recorded once. The completed-hire count increased by one.',
+    );
+    reloadCase();
   };
 
   const triggerFinalApproval = (decision: 'Approve' | 'Reject') => {
@@ -186,7 +212,7 @@ export function HiringCasePage() {
       title: isApprove ? `Grant Final Hiring Approval — ${hiringCase.candidateName ?? '—'}` : `Reject Hiring Case — ${hiringCase.candidateName ?? '—'}`,
       description: isApprove
         ? `Approve ${hiringCase.candidateName ?? '—'} for ${hiringCase.positionTitle ?? '—'}. The case moves to Awaiting Joining. The completed-hire count stays the same until the responsible recruiter records joining.`
-        : `Rejecting this hiring case will halt candidate onboarding.`,
+        : 'Rejecting this hiring case will halt candidate onboarding.',
       confirmLabel: isApprove ? 'Grant Approval' : 'Reject Case',
       tone: isApprove ? 'success' : 'danger',
       icon: isApprove ? 'check-circle' : 'alert-triangle',
@@ -194,14 +220,14 @@ export function HiringCasePage() {
       commentPlaceholder: isApprove ? 'Optional executive approval notes...' : 'Reason for rejection...',
       action: async (comment?: string) => {
         setBusyAction(decision);
-        setError(null);
+        setMutationError(null);
         setActionMessage(null);
         try {
-          await postApi(`/hiring/${id}/final-approval`, { decision, comment });
+          await postApi(`/hiring/${encodeURIComponent(id)}/final-approval`, { decision, comment });
           setActionMessage(`Final approval ${decision.toLowerCase()}d successfully.`);
-          await loadCase();
+          reloadCase();
         } catch (reason: unknown) {
-          setError(getErrorMessage(reason));
+          setMutationError(getErrorMessage(reason));
         } finally {
           setBusyAction(null);
           setConfirmDialog(initialConfirmState);
@@ -223,18 +249,18 @@ export function HiringCasePage() {
       commentPlaceholder: 'Reason for postponing actual joining...',
       action: async (comment?: string) => {
         setBusyAction('postpone');
-        setError(null);
+        setMutationError(null);
         setActionMessage(null);
         try {
-          await postApi(`/hiring/${id}/joining`, {
+          await postApi(`/hiring/${encodeURIComponent(id)}/joining`, {
             status: 'Postponed',
             plannedJoiningDate: `${postponedDate}T00:00:00.000Z`,
             ...(comment?.trim() ? { notes: comment.trim() } : {}),
           });
           setActionMessage(`Expected joining postponed to ${postponedDate}.`);
-          await loadCase();
+          reloadCase();
         } catch (reason: unknown) {
-          setError(getErrorMessage(reason));
+          setMutationError(getErrorMessage(reason));
         } finally {
           setBusyAction(null);
           setConfirmDialog(initialConfirmState);
@@ -254,12 +280,12 @@ export function HiringCasePage() {
       icon: 'check-circle',
       action: async () => {
         setBusyAction('joining');
-        setError(null);
+        setMutationError(null);
         setActionMessage(null);
         try {
           await recordJoining();
         } catch (reason: unknown) {
-          setError(getErrorMessage(reason));
+          setMutationError(getErrorMessage(reason));
         } finally {
           setBusyAction(null);
           setConfirmDialog(initialConfirmState);
@@ -268,40 +294,36 @@ export function HiringCasePage() {
     });
   };
 
-  if (loading) {
+  if (caseRes.kind === 'loading') {
     return (
-      <PageFrame title="Hire">
-        <PageState kind="loading" title="Loading hiring case" description="Fetching pre-hire readiness checklist." />
-      </PageFrame>
+      <div className="rf2-jobs rf2-hc">
+        <WorkspaceHeaderV2 title="Hiring Case" icon={<ClipboardCheck />} description="Fetching pre-hire readiness checklist." />
+        <SkeletonV2 lines={8} label="Loading hiring case…" />
+      </div>
     );
   }
 
   if (!hiringCase) {
-    const isForbidden = forbidden403 || error?.toLowerCase().includes('denied') || error?.toLowerCase().includes('permission') || error?.includes('403');
+    const isForbidden = forbidden403 || Boolean(loadError?.toLowerCase().includes('denied') || loadError?.toLowerCase().includes('permission') || loadError?.includes('403'));
     return (
-      <PageFrame title="Hire">
+      <div className="rf2-jobs rf2-hc">
         {isForbidden ? (
-          <PageState
-            kind="forbidden"
+          <ForbiddenStateV2
             title="Access restricted"
-            description="You do not have permission to view this hiring case."
-            actionLabel="Back to hires"
-            onAction={() => navigate(backHref)}
+            body="You do not have permission to view this hiring case."
+            action={<ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => navigate(backHref)}>Back to hires</ButtonV2>}
           />
         ) : (
-          <PageState
-            kind="empty"
+          <EmptyStateV2
             title="Hire not found"
-            description="This hiring case does not exist or was removed."
-            actionLabel="Back to hires"
-            onAction={() => navigate(backHref)}
+            body="This hiring case does not exist or was removed."
+            action={<ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => navigate(backHref)}>Back to hires</ButtonV2>}
           />
         )}
-      </PageFrame>
+      </div>
     );
   }
 
-  // LICENSE_CHECK-only users see (and verify) licence items only.
   const requirements = (hiringCase.complianceRequirements ?? []).filter((r) => !licenseOnly || r.type === 'License');
   const requiredCount = requirements.filter((item) => item.isRequired).length;
   const verifiedCount = requirements.filter((item) => item.isRequired && requirementCleared(item)).length;
@@ -347,61 +369,48 @@ export function HiringCasePage() {
         }]
       : [];
 
-  // Plain derivation (not a hook) so it stays valid below the early returns.
   const hiringFeedEntries: FeedEntry[] = (() => {
-    if (!hiringCase) return [];
-
     const entries: FeedEntry[] = [];
-
-    // 1. Approvals mapping
-    if (hiringCase.approvals && hiringCase.approvals.length > 0) {
-      for (const app of hiringCase.approvals) {
-        if (app.status === 'Approved' || app.status === 'Rejected') {
+    for (const app of hiringCase.approvals ?? []) {
+      if (app.status === 'Approved' || app.status === 'Rejected') {
+        entries.push({
+          type: 'stage_change',
+          id: `approval-${app.id}`,
+          label: `${app.roleCode} approval: ${app.status}${app.comment ? ` — "${app.comment}"` : ''}`,
+          byUser: app.approverName?.trim() || 'Approver',
+          createdAt: app.decidedAt || hiringCase.updatedAt || hiringCase.createdAt,
+        });
+      } else {
+        entries.push({
+          type: 'system',
+          id: `approval-${app.id}`,
+          label: `${app.roleCode} approval pending`,
+          createdAt: hiringCase.createdAt,
+        });
+      }
+    }
+    for (const req of hiringCase.complianceRequirements ?? []) {
+      if (req.verifiedAt || req.status === 'Verified' || req.status === 'Not Required') {
+        const expired = isExpiredRequiredLicence(req);
+        const statusText = expired ? 'expired' : req.status === 'Not Required' ? 'marked as Exempt / Not Required' : 'verified';
+        if (req.verifiedBy) {
           entries.push({
             type: 'stage_change',
-            id: `approval-${app.id}`,
-            label: `${app.roleCode} approval: ${app.status}${app.comment ? ` — "${app.comment}"` : ''}`,
-            byUser: app.approverName?.trim() || 'Approver',
-            createdAt: app.decidedAt || hiringCase.updatedAt || hiringCase.createdAt,
+            id: `compliance-${req.id}`,
+            label: `Compliance "${req.name}" ${statusText}`,
+            byUser: req.verifiedBy,
+            createdAt: req.verifiedAt || hiringCase.updatedAt || hiringCase.createdAt,
           });
         } else {
           entries.push({
             type: 'system',
-            id: `approval-${app.id}`,
-            label: `${app.roleCode} approval pending`,
-            createdAt: hiringCase.createdAt,
+            id: `compliance-${req.id}`,
+            label: `Compliance "${req.name}" ${statusText}`,
+            createdAt: req.verifiedAt || hiringCase.updatedAt || hiringCase.createdAt,
           });
         }
       }
     }
-
-    // 2. Compliance status changes
-    if (hiringCase.complianceRequirements && hiringCase.complianceRequirements.length > 0) {
-      for (const req of hiringCase.complianceRequirements) {
-        if (req.verifiedAt || req.status === 'Verified' || req.status === 'Not Required') {
-          const expired = isExpiredRequiredLicence(req);
-          const statusText = expired ? 'expired' : req.status === 'Not Required' ? 'marked as Exempt / Not Required' : 'verified';
-          if (req.verifiedBy) {
-            entries.push({
-              type: 'stage_change',
-              id: `compliance-${req.id}`,
-              label: `Compliance "${req.name}" ${statusText}`,
-              byUser: req.verifiedBy,
-              createdAt: req.verifiedAt || hiringCase.updatedAt || hiringCase.createdAt,
-            });
-          } else {
-            entries.push({
-              type: 'system',
-              id: `compliance-${req.id}`,
-              label: `Compliance "${req.name}" ${statusText}`,
-              createdAt: req.verifiedAt || hiringCase.updatedAt || hiringCase.createdAt,
-            });
-          }
-        }
-      }
-    }
-
-    // 3. Case creation system event
     if (hiringCase.createdAt) {
       entries.push({
         type: 'system',
@@ -410,8 +419,6 @@ export function HiringCasePage() {
         createdAt: hiringCase.createdAt,
       });
     }
-
-    // 4. Joining event if recorded
     if (hiringCase.actualJoiningDate) {
       entries.push({
         type: 'stage_change',
@@ -421,131 +428,100 @@ export function HiringCasePage() {
         createdAt: hiringCase.actualJoiningDate,
       });
     }
-
     return entries;
   })();
 
+  const steps = [
+    { label: '1. Pre-hire checks', state: hiringCase.status === 'Pending Compliance' ? (isReady ? 'done' : 'current') : 'done', icon: ClipboardCheck },
+    { label: '2. Final approval', state: hiringCase.status === 'Pending Compliance' ? 'later' : hiringCase.status === 'Pending Final Approval' ? 'current' : 'done', icon: ShieldCheck },
+    { label: '3. Joining readiness', state: hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed' ? 'current' : hiringCase.status === 'Joined' ? 'done' : 'later', icon: CalendarCheck },
+    { label: '4. Joined on file', state: hiringCase.status === 'Joined' ? 'done' : 'later', icon: CheckCircle2 },
+  ] as const;
+
   return (
-    <PageFrame
-      title={hiringCase.candidateName ?? 'Hire'}
-      description={`${hiringCase.positionTitle ?? 'Role'} · ${hiringCase.branchName ?? '—'} · ${hiringCase.status}`}
-      actions={
-        <>
-          <StatusBadge status={hiringCase.status} />
-          <Button variant="ghost" size="sm" asChild>
-            <Link to={backHref}>
-              <Icon name="arrow-left" size={13} />
-              Back
+    <div className="rf2-jobs rf2-hc">
+      <WorkspaceHeaderV2
+        title={hiringCase.candidateName ?? 'Hire'}
+        icon={<ClipboardCheck />}
+        description={`${hiringCase.positionTitle ?? 'Role'} · ${hiringCase.branchName ?? '—'} · ${hiringCase.status}`}
+        actions={
+          <div className="rf2-hc__actions">
+            <StatusChip tone={caseTone(hiringCase.status)} label={hiringCase.status} />
+            <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={backHref}>
+              <ArrowLeft size={14} aria-hidden="true" />
+              <span>Back</span>
             </Link>
-          </Button>
-          {!licenseOnly && hiringCase.status === 'Pending Compliance' && (
-            <Button
-              variant="primary"
-              size="sm"
-              loading={busyAction === 'submit'}
-              loadingLabel="Submitting"
-              disabled={!isReady}
-              onClick={() => void submitForApproval()}
-            >
-              Submit approval
-            </Button>
-          )}
-          {!licenseOnly && hiringCase.status === 'Pending Final Approval' && (
-            <>
-              <Button
-                variant="danger"
+            {!licenseOnly && hiringCase.status === 'Pending Compliance' ? (
+              <ButtonV2 size="sm" loading={busyAction === 'submit'} disabled={!isReady} onClick={() => void submitForApproval()}>
+                Submit approval
+              </ButtonV2>
+            ) : null}
+            {!licenseOnly && hiringCase.status === 'Pending Final Approval' ? (
+              <>
+                <ButtonV2 kind="danger-outline" size="sm" loading={busyAction === 'Reject'} onClick={() => triggerFinalApproval('Reject')}>
+                  Reject
+                </ButtonV2>
+                <ButtonV2 size="sm" loading={busyAction === 'Approve'} onClick={() => triggerFinalApproval('Approve')}>
+                  Approve
+                </ButtonV2>
+              </>
+            ) : null}
+            {!licenseOnly && canConfirmJoining && (hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed') && joiningBlockers.length === 0 ? (
+              <ButtonV2
                 size="sm"
-                loading={busyAction === 'Reject'}
-                loadingLabel="Rejecting"
-                onClick={() => triggerFinalApproval('Reject')}
+                loading={busyAction === 'joining'}
+                disabled={!isReady}
+                title={!isReady ? 'Verify required checks before recording joining' : undefined}
+                onClick={triggerConfirmJoining}
               >
-                Reject
-              </Button>
-              <Button
-                variant="success"
-                size="sm"
-                loading={busyAction === 'Approve'}
-                loadingLabel="Approving"
-                onClick={() => triggerFinalApproval('Approve')}
-              >
-                Approve
-              </Button>
-            </>
-          )}
-          {!licenseOnly && canConfirmJoining && (hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed') && joiningBlockers.length === 0 && (
-            <Button
-              variant="success"
-              size="sm"
-              loading={busyAction === 'joining'}
-              loadingLabel="Recording"
-              disabled={!isReady}
-              title={!isReady ? 'Verify required checks before recording joining' : undefined}
-              onClick={triggerConfirmJoining}
-            >
-              Record actual joining
-            </Button>
-          )}
-        </>
-      }
-    >
-      {actionMessage && (
-        <Alert tone="success" title="Success">
-          {actionMessage}
-        </Alert>
-      )}
+                Record actual joining
+              </ButtonV2>
+            ) : null}
+          </div>
+        }
+      />
 
-      {error && (
-        <Alert
-          tone="danger"
-          title="Error"
-          action={
-            <Button variant="outline" size="sm" onClick={() => void loadCase()}>
-              Retry
-            </Button>
-          }
-        >
-          {error}
-        </Alert>
-      )}
+      {actionMessage ? (
+        <p className="rf2-inline-note" data-tone="success" role="status">
+          <CircleCheck aria-hidden="true" /> {actionMessage}
+        </p>
+      ) : null}
 
-      {!isReady && hiringCase.status === 'Awaiting Joining' && (
-        <Alert tone="warning" title="Checks still open">
-          {requiredCount - verifiedCount} required item{requiredCount - verifiedCount === 1 ? '' : 's'} must be verified before confirming joining.
-        </Alert>
-      )}
+      {error ? (
+        <p className="rf2-form-error" role="alert">
+          {error}{' '}
+          <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={reloadCase}>Retry</ButtonV2>
+        </p>
+      ) : null}
 
-      {!isReady && hiringCase.status === 'Pending Compliance' && (
-        <Alert tone="warning" title="Complete the checklist">
-          Verify required items before submitting for approval.
-        </Alert>
-      )}
+      {!isReady && hiringCase.status === 'Awaiting Joining' ? (
+        <p className="rf2-inline-note" data-tone="warning" role="status">
+          <CircleAlert aria-hidden="true" /> {requiredCount - verifiedCount} required item{requiredCount - verifiedCount === 1 ? '' : 's'} must be verified before confirming joining.
+        </p>
+      ) : null}
 
-      <ol className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label="Joining case steps">
-        {[
-          { label: '1. Pre-hire checks', state: hiringCase.status === 'Pending Compliance' ? (isReady ? 'done' : 'current') : 'done', icon: ClipboardCheck },
-          { label: '2. Final approval', state: hiringCase.status === 'Pending Compliance' ? 'later' : hiringCase.status === 'Pending Final Approval' ? 'current' : 'done', icon: ShieldCheck },
-          { label: '3. Joining readiness', state: hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed' ? 'current' : hiringCase.status === 'Joined' ? 'done' : 'later', icon: CalendarCheck },
-          { label: '4. Joined on file', state: hiringCase.status === 'Joined' ? 'done' : 'later', icon: CheckCircle2 },
-        ].map((step) => {
+      {!isReady && hiringCase.status === 'Pending Compliance' ? (
+        <p className="rf2-inline-note" data-tone="warning" role="status">
+          <CircleAlert aria-hidden="true" /> Complete the checklist: verify required items before submitting for approval.
+        </p>
+      ) : null}
+
+      <ol className="rf2-hc__steps" aria-label="Joining case steps">
+        {steps.map((step) => {
           const StepIcon = step.icon;
-          const toneCls = step.state === 'done'
-            ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-            : step.state === 'current'
-              ? 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300'
-              : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400';
           return (
-            <li key={step.label} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${toneCls}`}>
-              <StepIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <li key={step.label} className="rf2-hc__step" data-state={step.state}>
+              <StepIcon size={15} aria-hidden="true" />
               <span>{step.label}</span>
             </li>
           );
         })}
       </ol>
 
-      <div className="mb-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900">
+      <section className="rf2-hc__next" aria-label="Next action">
         <div>
-          <p className="text-[11px] font-semibold text-slate-500">Next</p>
-          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+          <p className="rf2-hc__next-kicker">Next</p>
+          <p className="rf2-hc__next-text">
             {hiringCase.status === 'Pending Compliance'
               ? isReady
                 ? 'Checks are complete. Submit for approval.'
@@ -556,78 +532,81 @@ export function HiringCasePage() {
                   ? joiningBlockers.length > 0
                     ? joiningBlockers.join(' ')
                     : isReady
-                    ? canConfirmJoining
-                      ? 'Record actual joining (or postpone with a new expected date). This counts the hire once.'
-                      : 'Waiting for the responsible recruiter to record joining.'
-                    : 'Finish required checks, then record joining.'
+                      ? canConfirmJoining
+                        ? 'Record actual joining (or postpone with a new expected date). This counts the hire once.'
+                        : 'Waiting for the responsible recruiter to record joining.'
+                      : 'Finish required checks, then record joining.'
                   : hiringCase.status === 'Joined'
                     ? 'This candidate has joined.'
                     : `Status: ${hiringCase.status}`}
           </p>
         </div>
+
         {licenseOnly ? (
           hiringCase.applicationId ? (
-            <div className="flex shrink-0 items-center gap-2">
-              <Button variant="secondary" size="sm" asChild>
-                <Link to={withReturnTo(`/applications/${hiringCase.applicationId}?drawer=prehire`, back)}>Open pre-hire file</Link>
-              </Button>
+            <div className="rf2-hc__controls">
+              <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/applications/${hiringCase.applicationId}?drawer=prehire`, back)}>
+                Open pre-hire file
+              </Link>
             </div>
           ) : null
-        ) : <div className="flex shrink-0 items-center gap-2">
-          {hiringCase.status === 'Pending Compliance' && (
-            <Button variant="primary" size="sm" loading={busyAction === 'submit'} disabled={!isReady} onClick={() => void submitForApproval()}>
-              Submit approval
-            </Button>
-          )}
-          {hiringCase.status === 'Pending Final Approval' && (
-            <Button variant="primary" size="sm" loading={busyAction === 'Approve'} onClick={() => triggerFinalApproval('Approve')}>
-              Approve
-            </Button>
-          )}
-          {canConfirmJoining && (hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed') && joiningBlockers.length === 0 && (
-            <>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-                <span>Actual joining date</span>
-                <input
-                  type="date"
-                  aria-label="Actual joining date"
-                  value={actualJoiningDate}
-                  onChange={(e) => setActualJoiningDate(e.target.value)}
-                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
-              </label>
-              <Button variant="primary" size="sm" loading={busyAction === 'joining'} disabled={!isReady} onClick={triggerConfirmJoining}>
-                Record actual joining
-              </Button>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-                <span>Postpone to</span>
-                <input
-                  type="date"
-                  aria-label="Postpone expected joining date"
-                  value={postponedDate}
-                  onChange={(e) => setPostponedDate(e.target.value)}
-                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
-              </label>
-              <Button variant="secondary" size="sm" loading={busyAction === 'postpone'} onClick={triggerPostponeJoining}>
-                Postpone joining
-              </Button>
-            </>
-          )}
-          {hiringCase.applicationId && (
-            <Button variant="secondary" size="sm" asChild>
-              <Link to={withReturnTo(`/applications/${hiringCase.applicationId}`, back)}>Application</Link>
-            </Button>
-          )}
-        </div>}
-      </div>
+        ) : (
+          <div className="rf2-hc__controls">
+            {hiringCase.status === 'Pending Compliance' ? (
+              <ButtonV2 size="sm" loading={busyAction === 'submit'} disabled={!isReady} onClick={() => void submitForApproval()}>
+                Submit approval
+              </ButtonV2>
+            ) : null}
+            {hiringCase.status === 'Pending Final Approval' ? (
+              <ButtonV2 size="sm" loading={busyAction === 'Approve'} onClick={() => triggerFinalApproval('Approve')}>
+                Approve
+              </ButtonV2>
+            ) : null}
+            {canConfirmJoining && (hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed') && joiningBlockers.length === 0 ? (
+              <>
+                <label className="rf2-hc__date-field">
+                  <span>Actual joining date</span>
+                  <input
+                    type="date"
+                    aria-label="Actual joining date"
+                    value={actualJoiningDate}
+                    onChange={(e) => setActualJoiningDate(e.target.value)}
+                    className="rf2-hc__date-input"
+                  />
+                </label>
+                <ButtonV2 size="sm" loading={busyAction === 'joining'} disabled={!isReady} onClick={triggerConfirmJoining}>
+                  Record actual joining
+                </ButtonV2>
+                <label className="rf2-hc__date-field">
+                  <span>Postpone to</span>
+                  <input
+                    type="date"
+                    aria-label="Postpone expected joining date"
+                    value={postponedDate}
+                    onChange={(e) => setPostponedDate(e.target.value)}
+                    className="rf2-hc__date-input"
+                  />
+                </label>
+                <ButtonV2 kind="secondary" size="sm" loading={busyAction === 'postpone'} onClick={triggerPostponeJoining}>
+                  Postpone joining
+                </ButtonV2>
+              </>
+            ) : null}
+            {hiringCase.applicationId ? (
+              <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/applications/${hiringCase.applicationId}`, back)}>
+                Application
+              </Link>
+            ) : null}
+          </div>
+        )}
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className={licenseOnly ? 'flex flex-col gap-6 lg:col-span-3' : 'lg:col-span-2 flex flex-col gap-6'}>
-          {(hiringCase.outstandingActions ?? []).length > 0 && (
-            <section className="rf-panel rounded-2xl border border-amber-300/70 bg-amber-50/40 p-5 shadow-xs dark:border-amber-700/50 dark:bg-amber-950/20" aria-label="Outstanding actions">
-              <h3 className="text-xs font-bold text-rf-ink m-0 mb-2">Outstanding actions &amp; owners</h3>
-              <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-200">
+      <div className={licenseOnly ? 'rf2-hc__grid' : 'rf2-hc__grid rf2-hc__grid--with-aside'}>
+        <div className="rf2-hc__col">
+          {(hiringCase.outstandingActions ?? []).length > 0 ? (
+            <section className="rf2-hc__card rf2-hc__card--warning" aria-label="Outstanding actions">
+              <h2 className="rf2-hc__card-title">Outstanding actions &amp; owners</h2>
+              <ul className="rf2-hc__list">
                 {(hiringCase.outstandingActions ?? []).map((item, idx) => (
                   <li key={idx}>
                     <strong>{item.item}</strong> ({item.status}) — Owner: {item.ownerName}
@@ -635,32 +614,41 @@ export function HiringCasePage() {
                 ))}
               </ul>
             </section>
-          )}
+          ) : null}
 
-          {(hiringCase.postponements ?? []).length > 0 && (
-            <section className="rf-panel rounded-2xl border border-rf-border-subtle/90 bg-white p-5 shadow-xs" aria-label="Postponement history">
-              <h3 className="text-xs font-bold text-rf-ink m-0 mb-2">Joining postponement history</h3>
-              <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+          {(hiringCase.postponements ?? []).length > 0 ? (
+            <section className="rf2-hc__card" aria-label="Postponement history">
+              <h2 className="rf2-hc__card-title">Joining postponement history</h2>
+              <ul className="rf2-hc__list">
                 {(hiringCase.postponements ?? []).map((p) => (
                   <li key={p.id}>
-                    {p.previousDate ? new Date(p.previousDate).toLocaleDateString('en-GB') : 'Unset'} → <strong>{new Date(p.newDate).toLocaleDateString('en-GB')}</strong>
-                    {p.reason ? ` · ${p.reason}` : ''}{p.postponedByName ? ` (${p.postponedByName})` : ''}
+                    {p.previousDate ? new Date(p.previousDate).toLocaleDateString('en-GB') : 'Unset'} →{' '}
+                    <strong>{new Date(p.newDate).toLocaleDateString('en-GB')}</strong>
+                    {p.reason ? ` · ${p.reason}` : ''}
+                    {p.postponedByName ? ` (${p.postponedByName})` : ''}
                   </li>
                 ))}
               </ul>
             </section>
-          )}
+          ) : null}
 
-          {/* Compliance Progress Bar */}
-          <section className="rf-panel rounded-2xl border border-rf-border-subtle/90 bg-white p-5 shadow-xs">
-            <div className="flex justify-between items-center mb-2">
-              <h3 className="text-xs font-bold text-rf-ink m-0">Checks</h3>
-              <span className="text-xs font-bold text-rf-ink">{compliancePercentage}%</span>
+          <section className="rf2-hc__card" aria-label="Checks readiness">
+            <div className="rf2-hc__card-head">
+              <h2 className="rf2-hc__card-title">Checks</h2>
+              <StatusChip tone={complianceTone} label={`${compliancePercentage}%`} />
             </div>
-            <ProgressBar value={compliancePercentage} max={100} tone={complianceTone} />
+            <div
+              className="rf2-hc__meter"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={compliancePercentage}
+              aria-label="Compliance checklist progress"
+            >
+              <div className="rf2-hc__meter-fill" data-tone={complianceTone} style={{ width: `${compliancePercentage}%` }} />
+            </div>
           </section>
 
-          {/* Compliance Checklist */}
           <section id="checklist">
             <JoiningChecklist
               hiringCaseId={hiringCase.id}
@@ -671,75 +659,69 @@ export function HiringCasePage() {
               approvedHeadcount={hiringCase.approvedHeadcount}
               joinedHeadcount={hiringCase.joinedHeadcount}
               onItemToggle={handleItemToggle}
-              onConfirmJoining={handleConfirmJoining}
+              onConfirmJoining={recordJoining}
               onItemNoteSave={handleItemNoteSave}
             />
           </section>
 
-          {/* Collapsible Activity Section */}
-          <details
-            open
-            className="rf-panel rounded-2xl border border-rf-border-subtle/90 bg-white shadow-xs overflow-hidden group"
-          >
-            <summary className="p-4 border-b border-rf-border-subtle bg-rf-surface-subtle/50 cursor-pointer flex items-center justify-between select-none list-none [&::-webkit-details-marker]:hidden">
-              <div className="flex items-center gap-2.5">
-                <Icon name="chat" size={16} className="text-rf-ink-muted shrink-0" />
+          <details open className="rf2-hc__details">
+            <summary className="rf2-hc__summary">
+              <div className="rf2-hc__actions">
+                <MessageSquare size={16} aria-hidden="true" />
                 <div>
-                  <h3 className="text-xs font-bold text-rf-ink m-0">Activity &amp; Notes</h3>
-                  <p className="text-[11px] text-rf-ink-muted font-medium m-0 mt-0.5">
-                    Approvals, checks, and notes.
-                  </p>
+                  <h2 className="rf2-hc__card-title">Activity &amp; Notes</h2>
+                  <p className="rf2-hc__card-sub">Approvals, checks, and notes.</p>
                 </div>
               </div>
-              <Icon
-                name="chevron-down"
-                size={16}
-                className="text-rf-ink-muted transition-transform group-open:rotate-180 shrink-0"
-              />
+              <ChevronDown size={16} aria-hidden="true" />
             </summary>
-            <div className="p-5">
-              {isRefreshing ? (
-                <ListSkeleton count={3} />
+            <div className="rf2-hc__details-body">
+              {caseRes.isRefreshing ? (
+                <SkeletonV2 lines={3} label="Refreshing activity…" />
               ) : (
                 <ActivityFeed
                   entityType="hiringCase"
-                  entityId={id!}
+                  entityId={id}
                   entries={hiringFeedEntries}
-                  onRefresh={loadCase}
+                  onRefresh={reloadCase}
                 />
               )}
             </div>
           </details>
         </div>
 
-        {licenseOnly ? null : <aside className="flex flex-col gap-6">
-          <section className="rf-panel rf-detail-hero rounded-2xl border border-rf-border-subtle/90 bg-white p-5 shadow-xs">
-            <div className="pb-3 border-b border-rf-border-subtle mb-4">
-              <h3 className="text-xs font-bold text-rf-ink m-0">Approvals</h3>
-              <p className="text-[11px] text-rf-ink-muted font-medium m-0 mt-0.5">Recorded sign-offs.</p>
-            </div>
-            <div className="flex flex-col gap-3">
+        {licenseOnly ? null : (
+          <aside className="rf2-hc__col" aria-label="Hiring case approvals and metadata">
+            <section className="rf2-hc__card">
+              <div className="rf2-hc__card-head">
+                <div>
+                  <h2 className="rf2-hc__card-title">Approvals</h2>
+                  <p className="rf2-hc__card-sub">Recorded sign-offs.</p>
+                </div>
+              </div>
               <ActivityTimeline items={approvalTimelineItems} />
-            </div>
-          </section>
+            </section>
 
-          <section className="rf-panel rounded-2xl border border-rf-border-subtle/90 bg-white p-5 shadow-xs">
-            <div className="pb-3 border-b border-rf-border-subtle mb-4">
-              <h3 className="text-xs font-bold text-rf-ink m-0">Case</h3>
-              <p className="text-[11px] text-rf-ink-muted font-medium m-0 mt-0.5">Owner and dates.</p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 text-xs">
-              <div>
-                <span className="text-[11px] text-rf-ink-muted font-medium block mb-0.5">Owner</span>
-                <strong className="text-rf-ink font-bold">{hiringCase.ownerName?.trim() || hiringCase.ownerUserId || 'Unassigned'}</strong>
+            <section className="rf2-hc__card">
+              <div className="rf2-hc__card-head">
+                <div>
+                  <h2 className="rf2-hc__card-title">Case</h2>
+                  <p className="rf2-hc__card-sub">Owner and dates.</p>
+                </div>
               </div>
-              <div>
-                <span className="text-[11px] text-rf-ink-muted font-medium block mb-0.5">Created</span>
-                <strong className="text-rf-ink font-bold">{hiringCase.createdAt ? new Date(hiringCase.createdAt).toLocaleDateString('en-GB') : '—'}</strong>
-              </div>
-            </div>
-          </section>
-        </aside>}
+              <dl className="rf2-hc__facts">
+                <div>
+                  <dt>Owner</dt>
+                  <dd>{hiringCase.ownerName?.trim() || hiringCase.ownerUserId || 'Unassigned'}</dd>
+                </div>
+                <div>
+                  <dt>Created</dt>
+                  <dd>{hiringCase.createdAt ? new Date(hiringCase.createdAt).toLocaleDateString('en-GB') : '—'}</dd>
+                </div>
+              </dl>
+            </section>
+          </aside>
+        )}
       </div>
 
       <ConfirmDialog
@@ -755,7 +737,8 @@ export function HiringCasePage() {
         commentPlaceholder={confirmDialog.commentPlaceholder}
         isLoading={busyAction !== null}
       />
-    </PageFrame>
+    </div>
   );
 }
+
 export { HiringCasePage as HiringCaseDetailV2 };

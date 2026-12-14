@@ -1,0 +1,351 @@
+/* Native V2 Candidate Profile workspace styles. Uses strictly --rf2-* tokens. */
+
+[data-ui='v2'] .rf2-cp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-3);
+  max-width: 1600px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+[data-ui='v2'] .rf2-cp__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  color: var(--rf2-action);
+  text-decoration: none;
+}
+
+[data-ui='v2'] .rf2-cp__back:hover {
+  text-decoration: underline;
+}
+
+[data-ui='v2'] .rf2-cp__hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-2);
+  padding: var(--rf2-space-2-5, var(--rf2-space-3));
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+  box-shadow: var(--rf2-card-shadow);
+}
+
+[data-ui='v2'] .rf2-cp__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cp__avatar {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--rf2-radius-kpi);
+  background: var(--rf2-btn-primary-bg);
+  color: var(--rf2-on-action);
+  font-size: 18px;
+  font-weight: 800;
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-cp__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-cp__name {
+  margin: 0;
+  font-size: var(--rf2-text-section);
+  line-height: var(--rf2-leading-section);
+  font-weight: 800;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-cp__sub {
+  margin: 4px 0 0;
+  font-size: var(--rf2-text-label);
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-cp__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rf2-space-1);
+}
+
+/* ── Main 2-column executive layout ───────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-cp__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rf2-space-3);
+  align-items: start;
+}
+
+@media (min-width: 1080px) {
+  [data-ui='v2'] .rf2-cp__layout {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+  [data-ui='v2'] .rf2-cp__aside {
+    position: sticky;
+    top: var(--rf2-space-2);
+  }
+}
+
+[data-ui='v2'] .rf2-cp__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cp__aside {
+  min-width: 0;
+}
+
+/* ── Overview Bento ───────────────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-cp__bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rf2-space-2);
+}
+
+@media (min-width: 768px) {
+  [data-ui='v2'] .rf2-cp__bento {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+}
+
+[data-ui='v2'] .rf2-cp__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cp__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-2-5, var(--rf2-space-3));
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+  box-shadow: var(--rf2-card-shadow);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cp__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-cp__card-title {
+  margin: 0;
+  font-size: var(--rf2-text-card);
+  line-height: var(--rf2-leading-card);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-cp__card-hint {
+  margin: 0;
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-muted);
+}
+
+/* ── Personal Details List ────────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-cp__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--rf2-space-1-5);
+  margin: 0;
+  padding: 0;
+}
+
+[data-ui='v2'] .rf2-cp__fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--rf2-space-1-5);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-well);
+  border: 1px solid var(--rf2-divider);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cp__fact dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  color: var(--rf2-muted);
+}
+
+[data-ui='v2'] .rf2-cp__fact dt svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-cp__fact dd {
+  margin: 0;
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  color: var(--rf2-ink);
+  overflow-wrap: anywhere;
+}
+
+/* ── Skills & Documents ───────────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-cp__skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-cp__skill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-info-tint);
+  border: 1px solid var(--rf2-info-border);
+  color: var(--rf2-ink);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-cp__docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-cp__doc {
+  display: flex;
+  align-items: center;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-1-5);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-well);
+  border: 1px solid var(--rf2-divider);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cp__doc-badge {
+  display: grid;
+  place-items: center;
+  padding: 4px 8px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+  font-size: 11px;
+  font-weight: 800;
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-cp__doc-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+[data-ui='v2'] .rf2-cp__doc-name {
+  display: block;
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  color: var(--rf2-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Interviews & Offers Lists ────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-cp__stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-2);
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+}
+
+[data-ui='v2'] .rf2-cp__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-cp__interview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rf2-space-2);
+}
+
+@media (min-width: 768px) {
+  [data-ui='v2'] .rf2-cp__interview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+[data-ui='v2'] .rf2-cp__offers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-cp__offer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-2);
+  padding: var(--rf2-space-2);
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+}
+
+[data-ui='v2'] .rf2-cp__offer-left {
+  display: flex;
+  align-items: center;
+  gap: var(--rf2-space-1-5);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-cp__offer-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-cp__drawer-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+}

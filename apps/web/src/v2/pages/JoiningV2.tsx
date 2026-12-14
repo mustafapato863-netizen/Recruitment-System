@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Calendar, Clock, AlertTriangle, Users, RotateCw, CheckCircle2, ClipboardCheck, FileSignature, Search, ShieldCheck, UserX } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, PaginationBarV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { InputV2 } from '../../components/v2/Field';
 import { getApi, ApiError } from '../../api/client';
 import { useCachedResource } from '../api/useCachedResource';
+import { usePaginatedView } from '../api/usePaginatedView';
 import {
   requirementCleared,
 } from '../../components/candidate/JoiningChecklist';
@@ -78,6 +79,8 @@ export function JoiningV2() {
   const [params, setParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
   const [forecastBucket, setForecastBucket] = useState<'thisMonth' | 'nextMonth' | null>(null);
+  const [page, setPage] = useState(1);
+  const [forecastPage, setForecastPage] = useState(1);
 
   const statusFilter = params.get('status') || '';
   const searchFilter = params.get('search') || '';
@@ -85,6 +88,10 @@ export function JoiningV2() {
   const drawerMode = params.get('drawer');
 
   const updateParams = (patch: Record<string, string | null>) => {
+    if ('status' in patch || 'search' in patch) {
+      setPage(1);
+      setForecastPage(1);
+    }
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       for (const [key, val] of Object.entries(patch)) {
@@ -156,6 +163,17 @@ export function JoiningV2() {
       if (!matchName && !matchPos && !matchBranch) return false;
     }
     return true;
+  });
+
+  const pager = usePaginatedView({
+    items: filtered,
+    page,
+    cacheKeyPrefix: `joining:s=${statusFilter}:q=${searchFilter.trim().toLowerCase()}`,
+  });
+  const forecastPager = usePaginatedView({
+    items: activeForecastItems,
+    page: forecastPage,
+    cacheKeyPrefix: `joining:forecast:${forecastBucket ?? 'none'}:q=${searchFilter.trim().toLowerCase()}`,
   });
 
   const activeCase = items.find((i) => i.id === activeCaseId);
@@ -265,7 +283,10 @@ export function JoiningV2() {
                     size="sm"
                     aria-expanded={isSelected}
                     aria-controls={isSelected ? 'joining-forecast-detail' : undefined}
-                    onClick={() => setForecastBucket(isSelected ? null : key)}
+                    onClick={() => {
+                      setForecastPage(1);
+                      setForecastBucket(isSelected ? null : key);
+                    }}
                   >
                     {isSelected ? 'Hide list' : `View ${key === 'thisMonth' ? 'this month' : 'next month'} list`}
                   </ButtonV2>
@@ -282,6 +303,7 @@ export function JoiningV2() {
               {activeForecastItems.length === 0 ? (
                 <p className="rf2-file__muted">{activeForecast.total === 0 ? 'No expected joiners for this month.' : 'No expected joiners match your search.'}</p>
               ) : (
+                <>
                 <div className="rf2-jscroll" role="region" aria-label="Scrollable expected joiners" tabIndex={0}>
                   <table className="rf2-jtable" aria-label={`Expected joiners for ${activeForecast.month}`}>
                     <thead>
@@ -295,7 +317,7 @@ export function JoiningV2() {
                       </tr>
                     </thead>
                     <tbody>
-                      {activeForecastItems.map((row) => (
+                      {forecastPager.pageRows.map((row) => (
                         <tr key={row.applicationId}>
                           <td>
                             <Link className="rf2-kcard__name" to={`/applications/${encodeURIComponent(row.applicationId)}`}>
@@ -317,6 +339,17 @@ export function JoiningV2() {
                     </tbody>
                   </table>
                 </div>
+                <PaginationBarV2
+                  ariaLabel="Expected joiners pagination"
+                  itemLabel="joiners"
+                  page={forecastPager.safePage}
+                  pageCount={forecastPager.pageCount}
+                  start={forecastPager.start}
+                  end={forecastPager.end}
+                  total={forecastPager.total}
+                  onPageChange={setForecastPage}
+                />
+                </>
               )}
             </div>
           ) : null}
@@ -412,70 +445,82 @@ export function JoiningV2() {
         ) : null}
 
         {!loading && !error && filtered.length > 0 ? (
-          <div className="rf2-jscroll">
-            <table className="rf2-jtable" aria-label="Joining candidates">
-              <thead>
-                <tr>
-                  <th scope="col">Candidate</th>
-                  <th scope="col">Position & Site</th>
-                  <th scope="col">Target Start Date</th>
-                  <th scope="col">Pre-boarding Checklist</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <div className="rf2-intv-mgr__cand">
-                        <span className="rf2-avatar rf2-team__avatar" aria-hidden="true">{getInitials(item.candidateName)}</span>
-                        <span className="rf2-jtable__name">{item.candidateName}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <div>
-                        <strong className="block font-medium">{item.positionTitle}</strong>
-                        <span className="block text-sm rf2-ink-muted">{item.branchName}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="rf2-intv-mgr__when">
-                        <Calendar aria-hidden="true" />
-                        {item.plannedJoiningDate ? new Date(item.plannedJoiningDate).toLocaleDateString('en-GB') : 'Not set'}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="rf2-joining__progress">
-                        <span className="text-xs font-medium">
-                          {item.completedItems ?? 0}/{item.totalItems ?? 0} items
-                        </span>
-                        <div className="rf2-joining__progress-track">
-                          <div
-                            className="rf2-joining__progress-fill"
-                            data-done={(item.checklistProgress ?? 0) === 100 || undefined}
-                            style={{ width: `${item.checklistProgress ?? 0}%` }}
-                          />
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <StatusChip tone={statusTone(item.status)} label={item.status} />
-                    </td>
-                    <td>
-                      <ButtonV2
-                        kind="secondary"
-                        size="sm"
-                        onClick={() => updateParams({ caseId: item.id, drawer: 'checklist' })}
-                      >
-                        {item.status === 'Awaiting Joining' ? 'Confirm joining' : 'View checklist'}
-                      </ButtonV2>
-                    </td>
+          <>
+            <div className="rf2-jscroll">
+              <table className="rf2-jtable" aria-label="Joining candidates">
+                <thead>
+                  <tr>
+                    <th scope="col">Candidate</th>
+                    <th scope="col">Position & Site</th>
+                    <th scope="col">Target Start Date</th>
+                    <th scope="col">Pre-boarding Checklist</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pager.pageRows.map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        <div className="rf2-intv-mgr__cand">
+                          <span className="rf2-avatar rf2-team__avatar" aria-hidden="true">{getInitials(item.candidateName)}</span>
+                          <span className="rf2-jtable__name">{item.candidateName}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div>
+                          <strong className="block font-medium">{item.positionTitle}</strong>
+                          <span className="block text-sm rf2-ink-muted">{item.branchName}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="rf2-intv-mgr__when">
+                          <Calendar aria-hidden="true" />
+                          {item.plannedJoiningDate ? new Date(item.plannedJoiningDate).toLocaleDateString('en-GB') : 'Not set'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="rf2-joining__progress">
+                          <span className="text-xs font-medium">
+                            {item.completedItems ?? 0}/{item.totalItems ?? 0} items
+                          </span>
+                          <div className="rf2-joining__progress-track">
+                            <div
+                              className="rf2-joining__progress-fill"
+                              data-done={(item.checklistProgress ?? 0) === 100 || undefined}
+                              style={{ width: `${item.checklistProgress ?? 0}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <StatusChip tone={statusTone(item.status)} label={item.status} />
+                      </td>
+                      <td>
+                        <ButtonV2
+                          kind="secondary"
+                          size="sm"
+                          onClick={() => updateParams({ caseId: item.id, drawer: 'checklist' })}
+                        >
+                          {item.status === 'Awaiting Joining' ? 'Confirm joining' : 'View checklist'}
+                        </ButtonV2>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBarV2
+              ariaLabel="Joining candidates pagination"
+              itemLabel="candidates"
+              page={pager.safePage}
+              pageCount={pager.pageCount}
+              start={pager.start}
+              end={pager.end}
+              total={pager.total}
+              onPageChange={setPage}
+            />
+          </>
         ) : null}
       </section>
 

@@ -24,4 +24,6 @@ export { DiscardChangesDialog, useDiscardGuard } from './DiscardChangesDialog';
 export type { DiscardChangesDialogProps } from './DiscardChangesDialog';
 export { UserPicker, createUsersAdapter, assignableUsersAdapter, interviewersAdapter, toUserOption, initials } from './UserPicker';
 export type { UserPickerProps, UserPickerAdapter, UserOption } from './UserPicker';
+export { PaginationBarV2 } from './PaginationBarV2';
+export type { PaginationBarV2Props } from './PaginationBarV2';
 export * from './Task';

@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { axeViolations } from '../../../components/v2/__tests__/axe';
 
@@ -13,6 +13,10 @@ vi.mock('../../../components/v2/shell/AppShellV2', () => ({ useV2Shell: () => sh
 import { ReportsRoute } from '../ReportsRoute';
 import { cairoMonth, cairoWeek, monthLabel, type EmployeeTargetItem } from '../../api/myResult';
 import { shiftMonth, trailingMonths } from '../../api/teamResult';
+
+beforeAll(async () => {
+  await import('../TeamResultV2');
+});
 
 const tile = (value: number, of: number, sampleSize: number, detail: string, tooFewToJudge: boolean) => ({
   value,
@@ -128,7 +132,9 @@ describe('M4 Team results (B8 /results/team & in-page target workspace)', () => 
     expect(await screen.findByRole('heading', { level: 1, name: 'Team results' })).toBeInTheDocument();
     expect(screen.queryByText('Team result › Reports & analysis')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Reports & analysis' })).toBeNull();
-    expect(screen.getByTestId('team-results-context')).toHaveTextContent(`Direct reports · 3 employees · ${monthLabel(cairoMonth())}`);
+    await waitFor(() =>
+      expect(screen.getByTestId('team-results-context')).toHaveTextContent(`Direct reports · 3 employees · ${monthLabel(cairoMonth())}`),
+    );
 
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
     expect(api.getApi).toHaveBeenCalledWith(`/results/team?periodType=monthly&periodKey=${cairoMonth()}&month=${cairoMonth()}`);

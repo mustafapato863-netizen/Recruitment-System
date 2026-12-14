@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Download, Info, RotateCw, Users } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, PaginationBarV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { getApi } from '../../api/client';
 import { downloadErrorMessage, downloadIcs, listMyInterviews, type MyInterview } from '../../api/myInterviews';
 import { useCachedResource } from '../api/useCachedResource';
+import { usePaginatedView } from '../api/usePaginatedView';
 import { withInterviewReturnTo } from '../returnTarget';
 import { getInitials } from '../userIdentity';
 import './jobs.css';
@@ -204,6 +205,7 @@ export function TeamInterviewsV2() {
   const bucket: Bucket = params.get('bucket') === 'feedback' || params.get('bucket') === 'completed' ? params.get('bucket') as Bucket : 'upcoming';
   const view: View = params.get('view') === 'calendar' ? 'calendar' : 'list';
   const [attempt, setAttempt] = useState(0);
+  const [page, setPage] = useState(1);
 
   type TeamInterviewsData = {
     mine: Row[];
@@ -252,6 +254,7 @@ export function TeamInterviewsV2() {
         : { kind: 'ready', ...res.data };
 
   const set = (patch: Record<string, string | null>) => {
+    if ('scope' in patch || 'bucket' in patch) setPage(1);
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       for (const [key, value] of Object.entries(patch)) { if (value) next.set(key, value); else next.delete(key); }
@@ -270,6 +273,11 @@ export function TeamInterviewsV2() {
   const [calFilter, setCalFilter] = useState<'all' | Bucket>('all');
 
   const rows = source.filter((row) => bucketOf(row, now) === bucket).sort((a, b) => a.start.localeCompare(b.start));
+  const pager = usePaginatedView({
+    items: rows,
+    page,
+    cacheKeyPrefix: `team-interviews:${scope}:${bucket}`,
+  });
 
   const calendarEvents = calFilter === 'all'
     ? source
@@ -681,23 +689,35 @@ export function TeamInterviewsV2() {
               action={scope === 'mine' ? <ButtonV2 kind="secondary" size="sm" onClick={() => set({ scope: 'team' })}>View Team interviews</ButtonV2> : undefined}
             />
           ) : (
-            <div className="rf2-jscroll">
-              <table className="rf2-jtable" aria-label="Interviews">
-                <thead><tr><th scope="col">When (Africa/Cairo)</th><th scope="col">Candidate</th><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Time zone</th><th scope="col">Action</th></tr></thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.id}>
-                      <td><span className="rf2-intv-mgr__when"><CalendarDays aria-hidden="true" /> {clock(row.start)}</span></td>
-                      <td><div className="rf2-intv-mgr__cand"><span className="rf2-avatar rf2-team__avatar" aria-hidden="true">{getInitials(row.candidate)}</span><span className="rf2-jtable__name">{row.candidate}</span></div></td>
-                      <td><span className="rf2-intv-mgr__job">{row.job}</span></td>
-                      <td><StatusChip tone={statusTone(row.status)} label={row.status} /></td>
-                      <td><span className="rf2-intv-mgr__tz">{row.timezone ?? 'Not recorded'}</span></td>
-                      <td><div className="rf2-reqs__acts"><InterviewLinks row={row} /></div></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="rf2-jscroll">
+                <table className="rf2-jtable" aria-label="Interviews">
+                  <thead><tr><th scope="col">When (Africa/Cairo)</th><th scope="col">Candidate</th><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Time zone</th><th scope="col">Action</th></tr></thead>
+                  <tbody>
+                    {pager.pageRows.map((row) => (
+                      <tr key={row.id}>
+                        <td><span className="rf2-intv-mgr__when"><CalendarDays aria-hidden="true" /> {clock(row.start)}</span></td>
+                        <td><div className="rf2-intv-mgr__cand"><span className="rf2-avatar rf2-team__avatar" aria-hidden="true">{getInitials(row.candidate)}</span><span className="rf2-jtable__name">{row.candidate}</span></div></td>
+                        <td><span className="rf2-intv-mgr__job">{row.job}</span></td>
+                        <td><StatusChip tone={statusTone(row.status)} label={row.status} /></td>
+                        <td><span className="rf2-intv-mgr__tz">{row.timezone ?? 'Not recorded'}</span></td>
+                        <td><div className="rf2-reqs__acts"><InterviewLinks row={row} /></div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBarV2
+                ariaLabel="Interviews pagination"
+                itemLabel="interviews"
+                page={pager.safePage}
+                pageCount={pager.pageCount}
+                start={pager.start}
+                end={pager.end}
+                total={pager.total}
+                onPageChange={setPage}
+              />
+            </>
           )
         ) : null}
       </section>

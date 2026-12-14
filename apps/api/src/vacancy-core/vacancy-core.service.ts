@@ -2,73 +2,86 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
   Inject,
   Injectable,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import * as XLSX from 'xlsx';
-import { hiringPriority } from '@recruitflow/contracts';
 import type {
-  ApplicationStage,
+  AuthUser,
   CreateVacancyRequestInput,
-  JdCriteriaDefinition,
   JobWorkQueueItem,
   PaginatedResult,
   RedactedVacancy,
   Vacancy,
+  VacancyDetailView,
   VacancyRequest,
   VacancyRequestActionResult,
-  VacancyDetailView,
 } from '@recruitflow/contracts';
 import type { Prisma } from '@recruitflow/database';
 import { findWorldNationality } from '../../../../packages/validation/src/nationalities';
-import { catalogKey, normalizeCatalogText, uniqueCatalogNames } from '../master-data/catalog-normalization';
-import { HAS_VACANCY_OWNER } from '../common/schema-features';
 import type {
-  CreateVacancyRequestDto,
-  VacancyRequestActionDto,
-  UpdateVacancyRequestDto,
-  UpdateVacancyDto,
-  ReviewedJobRequirementsDto,
   AssignTeamMemberDto,
+  CreateVacancyRequestDto,
+  UpdateVacancyDto,
+  UpdateVacancyRequestDto,
+  VacancyRequestActionDto,
   VacancyWorkQueueQueryDto,
 } from './vacancy-core.dto';
 import {
   VACANCY_CORE_REPOSITORY,
-  requisitionDepartmentSelect,
   sharedDepartmentsUpdate,
-  vacancyDepartmentNames,
   type VacancyCoreRepository,
 } from './vacancy-core.repository';
 // Runtime service imports must remain value imports for Nest DI metadata reflection.
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { PrismaService } from '../database/prisma.service';
-import { ownedVacancyWhere } from './job-ownership';
 import { NotificationsService } from '../notifications/notifications.service';
-/* eslint-enable @typescript-eslint/consistent-type-imports */
-import { exportFailed } from '../common/errors/api-error';
 import { AccessControlService } from '../access-control/access-control.service';
+import { MasterDataService } from '../master-data/master-data.service';
+/* eslint-enable @typescript-eslint/consistent-type-imports */
+import { ownedVacancyWhere } from './job-ownership';
 import { buildCancellationImpact, capacityReductionImpact, type CancellationImpact } from './commitment-impact';
 import {
   ACCEPTING_JOB_STATUSES,
   CLOSED_APPLICATION_STAGES,
-  REQUISITION_CANCELLED_REASON,
   assertEligibleAssignee,
   assertGrade,
   assertDepartment,
   assertJobOwnerOrManager,
   requireReason,
   seatStatus,
-  writeJobStatus, parseHoldUntil, resolveJobStatusReason,
+  writeJobStatus,
+  parseHoldUntil,
+  resolveJobStatusReason,
   type JobStatus,
 } from './vacancy-lifecycle';
-import { MasterDataService } from '../master-data/master-data.service';
-import type { AuthUser } from '@recruitflow/contracts';
-import { assertEligibleOwner } from '../common/access/file-access';
 import { findActiveReason, OTHER_REASON } from '../master-data/reason-lists';
+import {
+  ACTIVE_REQUEST_EDIT_FIELDS,
+  INACTIVE_JOB_STATUSES,
+  exportVacanciesWorkbook,
+  primaryRecruiterOf,
+  queryVacancyWorkQueue,
+  redactVacancy,
+  reviewedJobCriteria,
+} from './vacancy-core-query.helper';
+import {
+  activateVacancyRequest,
+  cancelVacancyRequest,
+  decideVacancyRequest,
+  queryCancellationImpact,
+  type RequestLifecycleDeps,
+} from './vacancy-core-activation.helper';
+import {
+  assignVacancyTeamMember,
+  deactivateVacancyRecord,
+  updateVacancyRecord,
+  type VacancyMutationDeps,
+} from './vacancy-core-mutations.helper';
+
+export { redactVacancy };
 
 @Injectable()
 export class VacancyCoreService {
@@ -82,88 +95,8 @@ export class VacancyCoreService {
   ) {}
 
   async exportExcel(organizationId: string, user?: AuthUser): Promise<Buffer> {
-    try {
-      const access = await this.vacancyAccess(organizationId, user);
-      const visibility = access.scopeWhere;
-      const applicationVisibility = user && this.accessControl
-        ? await this.accessControl.getApplicationVisibilityWhere(user)
-        : { organizationId };
-      const vacancies = await this.prisma.vacancy.findMany({
-        where: visibility,
-        orderBy: { createdAt: 'desc' },
-        include: {
-          position: { select: { title: true, code: true } },
-          branch: { select: { name: true, code: true } },
-          assignments: {
-            where: { isActive: true },
-            include: { user: { select: { displayName: true } } },
-          },
-          applications: { where: applicationVisibility, select: { id: true } },
-          vacancyRequest: { select: { openingType: true, employmentType: true } },
-        },
-      });
-
-      const headers = [
-        'Vacancy Code',
-        'Position Title',
-        'Position Code',
-        'Branch Name',
-        'Branch Code',
-        'Status',
-        // Meeting notes 2026-11-25 (items 1–2): opening kind, hiring type, nationality preference.
-        'Opening Type',
-        'Employment Type',
-        'Nationality Preference',
-        'Approved Headcount',
-        'Joined Headcount',
-        'Remaining Headcount',
-        'Applications Count',
-        'Primary Recruiter',
-        'Target Start Date (UTC)',
-        'Created At (UTC)',
-      ];
-
-      const rows = vacancies.map((v) => {
-        if (!access.isFull(v.id)) {
-          // B1 redaction: title, site and seats only.
-          return [
-            '', v.position.title, '', v.branch.name, '', '', '', '', '', v.approvedHeadcount, v.joinedHeadcount,
-            '', '', '', '', '',
-          ];
-        }
-        // Older repository mocks expose _count; production includes the scoped
-        // application ids so export totals follow the caller's visibility.
-        const applicationCount = Array.isArray(v.applications)
-          ? v.applications.length
-          : (v as unknown as { _count?: { applications?: number } })._count?.applications ?? 0;
-        return [
-          v.vacancyCode,
-          v.position.title,
-          v.position.code,
-          v.branch.name,
-          v.branch.code,
-          v.status,
-          v.vacancyRequest?.openingType ?? '',
-          v.vacancyRequest?.employmentType ?? '',
-          (v.nationalityPreference ?? []).join(', '),
-          v.approvedHeadcount,
-          v.joinedHeadcount,
-          Math.max(0, v.approvedHeadcount - v.joinedHeadcount),
-          applicationCount,
-          v.assignments[0]?.user.displayName ?? 'Unassigned',
-          v.targetStartDate ? v.targetStartDate.toISOString().slice(0, 10) : '',
-          v.createdAt.toISOString(),
-        ];
-      });
-
-      const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, sheet, 'Vacancies');
-      return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
-    } catch (error) {
-      if (error instanceof HttpException) throw error;
-      throw exportFailed('Unable to export vacancies workbook.');
-    }
+    const access = await this.vacancyAccess(organizationId, user);
+    return exportVacanciesWorkbook(this.prisma, this.accessControl, access, organizationId, user);
   }
 
   private notify(input: {
@@ -493,119 +426,8 @@ export class VacancyCoreService {
     query: VacancyWorkQueueQueryDto,
     user?: AuthUser,
   ): Promise<PaginatedResult<JobWorkQueueItem | RedactedVacancy>> {
-    const page = Number(query.page) > 0 ? Number(query.page) : 1;
-    const pageSize = Number(query.pageSize) > 0 ? Number(query.pageSize) : 20;
     const access = await this.vacancyAccess(organizationId, user);
-    // AND-composed so the search OR can never widen the scope predicate.
-    const filters: Prisma.VacancyWhereInput[] = [access.scopeWhere];
-    // B2: default lists hide deactivated (Closed/legacy Cancelled) jobs.
-    filters.push(query.status ? { status: query.status } : { status: { notIn: INACTIVE_JOB_STATUSES } });
-    if (query.search?.trim()) {
-      const term = query.search.trim();
-      filters.push({
-        OR: [
-          { vacancyCode: { contains: term, mode: 'insensitive' } },
-          { position: { title: { contains: term, mode: 'insensitive' } } },
-          { branch: { name: { contains: term, mode: 'insensitive' } } },
-        ],
-      });
-    }
-    if (query.mine === 'true' || query.mine === true) {
-      filters.push(user?.userId ? ownedVacancyWhere(user.userId) : { primaryRecruiterId: '00000000-0000-0000-0000-000000000000' });
-    }
-    const where: Prisma.VacancyWhereInput = { AND: filters };
-
-    const [total, vacancies] = await Promise.all([
-      this.prisma.vacancy.count({ where }),
-      this.prisma.vacancy.findMany({
-        where,
-        orderBy: { updatedAt: 'desc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-        include: {
-          position: { select: { title: true } },
-          branch: { select: { id: true, name: true, code: true } },
-          primaryRecruiter: { select: { id: true, displayName: true } },
-          assignments: {
-            where: { isActive: true },
-            orderBy: { assignedAt: 'asc' },
-            include: { user: { select: { id: true, displayName: true } } },
-          },
-          applications: { select: { stage: true, updatedAt: true } },
-          vacancyRequest: { select: { targetFillDate: true, criticality: true, ...requisitionDepartmentSelect } },
-          statusHistory: { where: { toStatus: 'On Hold', OR: [{ fromStatus: null }, { fromStatus: { not: 'On Hold' } }] }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
-        },
-      }),
-    ]);
-
-    const data: Array<JobWorkQueueItem | RedactedVacancy> = vacancies.map((vacancy) => {
-      if (!access.isFull(vacancy.id)) {
-        return redactVacancy({
-          id: vacancy.id,
-          title: vacancy.position.title,
-          branch: vacancy.branch,
-          approvedHeadcount: vacancy.approvedHeadcount,
-          joinedHeadcount: vacancy.joinedHeadcount,
-        });
-      }
-      const pipelineCounts = createPipelineCounts();
-      for (const application of vacancy.applications) {
-        const stage = application.stage as ApplicationStage;
-        if (stage in pipelineCounts) pipelineCounts[stage] += 1;
-      }
-      const primaryAssignment = vacancy.assignments.find((assignment) => assignment.assignmentKind === 'PRIMARY');
-      const owner = vacancy.primaryRecruiter ?? primaryAssignment?.user ?? null;
-      const remaining = Math.max(0, vacancy.approvedHeadcount - vacancy.joinedHeadcount);
-      const newApplicants = pipelineCounts.Applied;
-      const isTargetPast = Boolean(
-        vacancy.targetStartDate && vacancy.targetStartDate.getTime() < Date.now() && remaining > 0,
-      );
-      const health = !owner
-        ? { state: 'attention' as const, reason: 'No active job owner' }
-        : isTargetPast
-          ? {
-              state: 'attention' as const,
-              reason: 'Target start date has passed',
-              ...(vacancy.targetStartDate ? { dueAt: vacancy.targetStartDate.toISOString() } : {}),
-            }
-          : null;
-      const nextAction = newApplicants > 0
-        ? { code: 'review-applicants', label: 'Review applicants', enabled: true, targetStage: 'Screening' as const, requiresReason: false }
-        : { code: 'open-job', label: 'View job', enabled: true, requiresReason: false };
-      const latestApplication = vacancy.applications.reduce<Date | null>(
-        (latest, app) => !latest || app.updatedAt > latest ? app.updatedAt : latest,
-        null,
-      );
-      const lastActivityAt = latestApplication && latestApplication > vacancy.updatedAt
-        ? latestApplication
-        : vacancy.updatedAt;
-
-      return {
-        id: vacancy.id,
-        code: vacancy.vacancyCode,
-        title: vacancy.position.title,
-        branch: vacancy.branch,
-        status: vacancy.status as Vacancy['status'],
-        owner,
-        headcount: { approved: vacancy.approvedHeadcount, joined: vacancy.joinedHeadcount, remaining },
-        pipelineCounts,
-        needsActionCount: newApplicants,
-        health,
-        lastActivity: { at: lastActivityAt.toISOString(), label: latestApplication && latestApplication > vacancy.updatedAt ? 'Applicant activity' : 'Job updated' },
-        nextAction,
-        // The requisition fill date, else the job's target start (plain YYYY-MM-DD), and department.
-        dueDate: (vacancy.vacancyRequest?.targetFillDate ?? vacancy.targetStartDate)?.toISOString().slice(0, 10) ?? null,
-        department: vacancy.department ?? vacancy.vacancyRequest?.department?.name ?? null,
-        departments: vacancyDepartmentNames(vacancy.department, vacancy.vacancyRequest),
-        priority: hiringPriority(vacancy.vacancyRequest?.criticality),
-        holdUntil: vacancy.holdUntil ? vacancy.holdUntil.toISOString().slice(0, 10) : null,
-        heldAt: vacancy.status === 'On Hold'
-          ? (vacancy.statusHistory?.[0]?.createdAt.toISOString() ?? vacancy.updatedAt.toISOString())
-          : null,
-      };
-    });
-
-    return { data, total, page, pageSize };
+    return queryVacancyWorkQueue(this.prisma, access, query, user);
   }
 
   async getVacancy(organizationId: string, id: string, user?: AuthUser): Promise<Vacancy> {
@@ -1118,6 +940,22 @@ export class VacancyCoreService {
    * "Requisition cancelled" plus history. Idempotent: a Cancelled requisition
    * is returned unchanged.
    */
+  private requestLifecycleDeps(): RequestLifecycleDeps {
+    return {
+      prisma: this.prisma,
+      repository: this.repository,
+      requireRequest: (id, orgId) => this.requireRequest(id, orgId),
+      isRequesterOrManager: (reqId, actorId) => this.isRequesterOrManager(reqId, actorId),
+      isInReportingTree: (orgId, mgrId, targetId) => this.isInReportingTree(orgId, mgrId, targetId),
+      holdsPermission: (uid, orgId, code) => this.holdsPermission(uid, orgId, code),
+      validateRequestPlan: (req, requireCriteria) => this.validateRequestPlan(req, requireCriteria),
+      assertAssigneeInTree: (orgId, mgrId, assigneeId) => this.assertAssigneeInTree(orgId, mgrId, assigneeId),
+      notifyVacancyOpening: (tx, orgId, vacId, reopened, excludeId) => this.notifyVacancyOpening(tx, orgId, vacId, reopened, excludeId),
+      findActiveRoleUserIds: (orgId, roleCode) => this.findActiveRoleUserIds(orgId, roleCode),
+      notify: (input) => this.notify(input),
+    };
+  }
+
   async cancelRequest(
     id: string,
     organizationId: string,
@@ -1126,80 +964,7 @@ export class VacancyCoreService {
     note?: string | null,
     actorRoleCodes: string[] = [],
   ): Promise<VacancyRequestActionResult & { rejectedApplications?: number; closedJob?: boolean }> {
-    const request = await this.requireRequest(id, organizationId);
-    if (request.status === 'Cancelled') return { request, idempotent: true };
-    if (request.status === 'Rejected') {
-      throw new ConflictException(`Request ${request.requestCode} cannot be cancelled from ${request.status}.`);
-    }
-    const jobPreview = await this.prisma.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
-    const isAdministrator = actorRoleCodes.includes('ADMINISTRATOR');
-    if (jobPreview && jobPreview.status !== 'Closed' && !isAdministrator) {
-      await assertJobOwnerOrManager(this.prisma, organizationId, jobPreview.id, actorUserId, actorRoleCodes);
-    }
-    // B2F-9: every cancel needs a reason from the close-reason list ("Other" + note). B2F-6: an active
-    // requisition's job is closed with that same reason; its live files are rejected 'Requisition cancelled'.
-    if (!reason?.trim()) throw new BadRequestException({ code: 'REASON_REQUIRED', field: 'reason', message: 'A close reason is required to cancel a requisition.' });
-    const cancelReason = await resolveJobStatusReason(this.prisma, organizationId, 'close-reasons', reason, note);
-
-    if (jobPreview && jobPreview.status !== 'Closed') {
-      const impact = await this.cancellationImpact(organizationId, jobPreview.id);
-      if (!impact.canClose) {
-        const interviews = impact.commitments.filter((c) => c.kind === 'interview').length;
-        const offers = impact.commitments.filter((c) => c.kind === 'offer').length;
-        const joining = impact.commitments.filter((c) => c.kind === 'joining').length;
-        throw new ConflictException({
-          code: 'COMMITMENTS_UNRESOLVED',
-          message: impact.message,
-          counts: { interviews, offers, joining, activeApplications: impact.activeApplications, joinedApplications: impact.joinedApplications },
-        });
-      }
-    }
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      // Re-read under the transaction so a concurrent cancel is a no-op.
-      const current = await tx.vacancyRequest.findUniqueOrThrow({ where: { id }, select: { status: true, approvalRevision: true } });
-      if (current.status === 'Cancelled') return { idempotent: true, rejected: 0, closed: false };
-      const job = await tx.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
-      if (job && job.status !== 'Closed' && !isAdministrator) {
-        await assertJobOwnerOrManager(tx, organizationId, job.id, actorUserId, actorRoleCodes);
-      }
-      const now = new Date();
-      await tx.vacancyRequestApproval.updateMany({
-        where: { vacancyRequestId: id, revision: current.approvalRevision, status: 'Pending' },
-        data: { status: 'Rejected', comment: 'Cancelled by requester', decidedAt: now, assigneeUserId: actorUserId },
-      });
-      await tx.vacancyRequest.update({
-        where: { id },
-        data: { status: 'Cancelled', cancelledAt: now, cancelReason },
-      });
-      let rejected = 0;
-      let closed = false;
-      if (job && job.status !== 'Closed') {
-        closed = await writeJobStatus(tx, job, 'Closed', cancelReason, actorUserId, { holdUntil: null });
-        const live = await tx.application.findMany({
-          where: { vacancyId: job.id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
-          select: { id: true, stage: true },
-        });
-        for (const application of live) {
-          await tx.application.update({ where: { id: application.id }, data: { stage: 'Rejected', rejectionReason: REQUISITION_CANCELLED_REASON, version: { increment: 1 } } });
-          await tx.applicationStatusHistory.create({
-            data: { applicationId: application.id, fromStage: application.stage, toStage: 'Rejected', changedById: actorUserId, reason: REQUISITION_CANCELLED_REASON },
-          });
-        }
-        rejected = live.length;
-      }
-      return { idempotent: false, rejected, closed };
-    });
-
-    const saved = await this.requireRequest(id, organizationId);
-    const vacancy = await this.repository.getVacancyByRequestId(organizationId, id);
-    return {
-      request: saved,
-      ...(vacancy ? { vacancy } : {}),
-      idempotent: result.idempotent,
-      rejectedApplications: result.rejected,
-      closedJob: result.closed,
-    };
+    return cancelVacancyRequest(this.requestLifecycleDeps(), id, organizationId, actorUserId, reason, note, actorRoleCodes);
   }
 
   /**
@@ -1210,43 +975,15 @@ export class VacancyCoreService {
     await this.requireRequest(id, organizationId);
     const job = await this.prisma.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
     if (!job || job.status === 'Closed') {
-      return buildCancellationImpact({ interviews: [], offers: [], joining: [], activeApplications: 0, joinedApplications: job ? await this.prisma.application.count({ where: { vacancyId: job.id, stage: 'Joined' } }) : 0 });
+      return buildCancellationImpact({
+        interviews: [],
+        offers: [],
+        joining: [],
+        activeApplications: 0,
+        joinedApplications: job ? await this.prisma.application.count({ where: { vacancyId: job.id, stage: 'Joined' } }) : 0,
+      });
     }
-    return this.cancellationImpact(organizationId, job.id);
-  }
-
-  private async cancellationImpact(organizationId: string, vacancyId: string): Promise<CancellationImpact> {
-    const [interviews, offers, joining, activeApplications, joinedApplications] = await Promise.all([
-      this.prisma.interview.findMany({
-        where: { organizationId, application: { vacancyId } },
-        select: { id: true, title: true, status: true, applicationId: true },
-      }),
-      this.prisma.offer.findMany({
-        where: { organizationId, application: { vacancyId, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } } },
-        select: { id: true, offerCode: true, status: true, applicationId: true },
-      }),
-      this.prisma.hiringCase.findMany({
-        where: { organizationId, application: { vacancyId } },
-        select: {
-          id: true, status: true, applicationId: true,
-          application: { select: { candidate: { select: { firstName: true, lastName: true } } } },
-        },
-      }),
-      this.prisma.application.count({ where: { vacancyId, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } } }),
-      this.prisma.application.count({ where: { vacancyId, stage: 'Joined' } }),
-    ]);
-    return buildCancellationImpact({
-      interviews,
-      offers: offers.map((offer) => ({ id: offer.id, code: offer.offerCode, status: offer.status, applicationId: offer.applicationId })),
-      joining: joining.map((row) => ({
-        id: row.id,
-        status: row.status,
-        applicationId: row.applicationId,
-        candidateName: `${row.application.candidate?.firstName ?? ''} ${row.application.candidate?.lastName ?? ''}`.trim(),
-      })),
-      activeApplications,
-      joinedApplications,
-    });
+    return queryCancellationImpact(this.prisma, organizationId, job.id);
   }
 
   /** Back-compat alias for POST /vacancy-requests/:id/convert. Use activate. */
@@ -1269,126 +1006,7 @@ export class VacancyCoreService {
     actorUserId: string | null,
     input: { assignedEmployeeId?: string | null },
   ): Promise<VacancyRequestActionResult> {
-    const request = await this.requireRequest(id, organizationId);
-    if (request.status === 'Cancelled') {
-      throw new ConflictException({ code: 'REQUISITION_CANCELLED', message: `Request ${request.requestCode} is Cancelled and cannot be activated.` });
-    }
-    const existingVacancy = await this.repository.getVacancyByRequestId(organizationId, id);
-    if (request.status === 'Converted to Vacancy' && existingVacancy) {
-      return { request, vacancy: existingVacancy, idempotent: true };
-    }
-    // M1: activation needs no sign-off. The requesting Manager (or their manager) activates straight from Draft;
-    // the approval path still works for Approved requisitions.
-    const fromDraft = request.status === 'Draft';
-    if (fromDraft && !(await this.isRequesterOrManager(request.requesterId, actorUserId))) {
-      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only the requesting Manager (or their manager) can activate a Draft requisition.' });
-    }
-    if (request.status === 'Changes Requested' || request.status === 'Pending Approval') {
-      // M1: once an approver is involved, Activate waits until the requisition is (re)submitted and Approved.
-      throw new ConflictException({ code: 'REQUISITION_NOT_APPROVED', message: `Request ${request.requestCode} is ${request.status}; resubmit it and get it approved before activating.` });
-    }
-    if (request.status === 'Approved' && actorUserId && !(await this.isRequesterOrManager(request.requesterId, actorUserId)) && !(await this.holdsPermission(actorUserId, organizationId, 'VACANCY_MANAGE'))) {
-      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only the requesting Manager (or their manager) or a VACANCY_MANAGE holder can activate this requisition.' });
-    }
-    if (request.status !== 'Approved' && !fromDraft) {
-      throw new ConflictException(`Request ${request.requestCode} must be a Draft or Approved to activate.`);
-    }
-    if (!request.targetFillDate) {
-      throw new BadRequestException({ code: 'DUE_DATE_REQUIRED', field: 'targetFillDate', message: `Request ${request.requestCode} needs a due date before activation.` });
-    }
-    this.validateRequestPlan(request, true);
-    const assigneeId = input.assignedEmployeeId ?? request.assignedEmployeeId ?? null;
-    if (!assigneeId) {
-      throw new BadRequestException({ code: 'ASSIGNEE_REQUIRED', field: 'assignedEmployeeId', message: `Request ${request.requestCode} needs an assigned employee before activation.` });
-    }
-
-    await assertEligibleAssignee(this.prisma, organizationId, assigneeId); // eligibility errors first
-    await this.assertAssigneeInTree(organizationId, request.requesterId, assigneeId);
-
-    const requirements = request.jdCriteria;
-    const jobCriteria = requirements ? {
-      jdCriteria: requirements as unknown as Prisma.InputJsonValue,
-      requiredSkills: (requirements.mustHaveSkills ?? []).map((item) => item.name),
-      minExperienceYears: requirements.minExperienceYears ?? null,
-    } : {};
-    const deferred = request.recruitmentTiming === 'Deferred';
-    const vacancyCode = existingVacancy ? null : await this.repository.nextVacancyCode();
-    const vacancyId = await this.prisma.$transaction(async (tx) => {
-      await assertEligibleAssignee(tx, organizationId, assigneeId);
-      const now = new Date();
-      let jobId: string;
-      if (existingVacancy) {
-        // Placeholder kept by the B3 migration (was Pending Activation): reuse it.
-        jobId = existingVacancy.id;
-        await tx.vacancy.update({ where: { id: jobId }, data: { status: deferred ? 'On Hold' : 'Open', openedAt: now, nationalityPreference: request.nationalityPreference ?? [], ...jobCriteria } });
-        await tx.vacancyStatusHistory.create({
-          data: { vacancyId: jobId, fromStatus: existingVacancy.status, toStatus: deferred ? 'On Hold' : 'Open', reason: 'Requisition activated', changedById: actorUserId },
-        });
-      } else {
-        jobId = randomUUID();
-        await tx.vacancy.create({
-          data: {
-            id: jobId,
-            organizationId,
-            branchId: request.branchId,
-            positionId: request.positionId,
-            vacancyRequestId: request.id,
-            vacancyCode: vacancyCode!,
-            status: deferred ? 'On Hold' : 'Open',
-            approvedHeadcount: request.requestedHeadcount,
-            joinedHeadcount: 0,
-            openedAt: now,
-            targetStartDate: request.targetStartDate ? new Date(request.targetStartDate) : null,
-            // Meeting notes 2026-11-25 (item 2): the job inherits the requisition's preference.
-            nationalityPreference: request.nationalityPreference ?? [],
-            jobSummary: request.jobSummary,
-            description: request.description,
-            responsibilities: request.responsibilities,
-            qualifications: request.qualifications,
-            ...jobCriteria,
-            benefits: request.benefits,
-          },
-        });
-        await tx.vacancyStatusHistory.create({
-          data: { vacancyId: jobId, fromStatus: null, toStatus: 'Open', reason: 'Requisition activated', changedById: actorUserId },
-        });
-        if (deferred) {
-          await tx.vacancyStatusHistory.create({
-            data: { vacancyId: jobId, fromStatus: 'Open', toStatus: 'On Hold', reason: `Deferred recruitment until ${request.plannedOpenDate ?? 'the planned open date'}`, changedById: actorUserId },
-          });
-        }
-      }
-      // B1 x B3: the activated job's single owner is the assigned employee. Guarded: the column exists once B1 (#4) is merged.
-      if (HAS_VACANCY_OWNER) await tx.vacancy.update({ where: { id: jobId }, data: { primaryRecruiterId: assigneeId } as never });
-      await tx.vacancyAssignment.updateMany({ where: { vacancyId: jobId, assignmentKind: 'PRIMARY', isActive: true, NOT: { userId: assigneeId } }, data: { isActive: false } });
-      const already = await tx.vacancyAssignment.findFirst({ where: { vacancyId: jobId, assignmentKind: 'PRIMARY', isActive: true, userId: assigneeId } });
-      if (!already) {
-        await tx.vacancyAssignment.create({
-          data: { id: randomUUID(), vacancyId: jobId, userId: assigneeId, roleCode: 'RECRUITER', assignmentKind: 'PRIMARY', isActive: true, assignedAt: now },
-        });
-      }
-      await tx.vacancyRequest.update({
-        where: { id: request.id },
-        data: { status: 'Converted to Vacancy', activatedAt: now, assignedEmployeeId: assigneeId },
-      });
-      if (!deferred) await this.notifyVacancyOpening(tx, organizationId, jobId, false, assigneeId);
-      return jobId;
-    });
-
-    const savedRequest = await this.requireRequest(id, organizationId);
-    const vacancy = await this.repository.getVacancy(organizationId, vacancyId);
-    if (request.requesterId !== actorUserId) {
-      await this.notify({
-        organizationId,
-        recipientUserId: request.requesterId,
-        type: 'VacancyRequestConverted',
-        title: 'Requisition activated',
-        message: `Request ${request.requestCode} was activated as job ${vacancy?.vacancyCode ?? ''}.`,
-        entityType: 'VacancyRequest',
-        entityId: request.id,
-      });
-    }
-    return { request: savedRequest, ...(vacancy ? { vacancy } : {}), idempotent: false };
+    return activateVacancyRequest(this.requestLifecycleDeps(), id, organizationId, actorUserId, input);
   }
 
   private async decideRequest(
@@ -1399,152 +1017,7 @@ export class VacancyCoreService {
     outcome: 'Approved' | 'Changes Requested' | 'Rejected',
     action: VacancyRequestActionDto,
   ): Promise<VacancyRequest> {
-    const request = await this.requireRequest(id, organizationId);
-
-    if (request.status !== 'Pending Approval') {
-      throw new ConflictException(
-        `Request ${request.requestCode} cannot be decided from ${request.status}.`,
-      );
-    }
-
-    const approval = [...request.approvals]
-      .reverse()
-      .find(
-        (candidate) =>
-          candidate.revision === request.approvalRevision &&
-          candidate.status === 'Pending',
-      );
-
-    if (!approval) {
-      throw new ConflictException(
-        `Request ${request.requestCode} has no pending approval step.`,
-      );
-    }
-
-    // Ticket 16: never allow self-approval — even for users with multiple roles or ADMINISTRATOR.
-    if (
-      actorUserId === request.requesterId ||
-      (request.submittedById && actorUserId === request.submittedById)
-    ) {
-      throw new ForbiddenException({
-        code: 'SELF_APPROVAL_FORBIDDEN',
-        message: 'You cannot approve, reject, or request changes on a requisition you created or submitted.',
-      });
-    }
-    const alreadyDecidedEarlierStep = request.approvals.some(
-      (candidate) =>
-        candidate.revision === request.approvalRevision &&
-        candidate.status !== 'Pending' &&
-        candidate.assigneeUserId === actorUserId,
-    );
-    if (alreadyDecidedEarlierStep) {
-      throw new ForbiddenException({
-        code: 'SELF_APPROVAL_FORBIDDEN',
-        message: 'You already decided an earlier approval step for this revision.',
-      });
-    }
-
-    const isAdmin = actorRoleCodes.includes('ADMINISTRATOR');
-    let isAuthorized: boolean;
-    if (approval.assigneeUserId) {
-      // Explicit manager assignment: only the assigned approver or an admin (never self) may decide.
-      isAuthorized = approval.assigneeUserId === actorUserId || isAdmin;
-    } else if (approval.roleCode === 'HIRING_MANAGER' && !isAdmin) {
-      // Legacy unassigned Step 1: must hold HIRING_MANAGER and be in the requester's reporting tree.
-      isAuthorized =
-        actorRoleCodes.includes('HIRING_MANAGER') &&
-        (await this.isInReportingTree(organizationId, actorUserId, request.requesterId));
-    } else {
-      isAuthorized = actorRoleCodes.includes(approval.roleCode) || isAdmin;
-    }
-
-    if (!isAuthorized) {
-      throw new ForbiddenException('You are not authorized for the current approval step.');
-    }
-
-    const trimmedComment = action?.comment?.trim() ?? '';
-    if ((outcome === 'Changes Requested' || outcome === 'Rejected') && trimmedComment.length < 3) {
-      throw new BadRequestException({
-        code: 'COMMENT_REQUIRED',
-        field: 'comment',
-        message: 'Provide a clear reason (at least 3 characters) when requesting changes or rejecting.',
-      });
-    }
-
-    const now = new Date().toISOString();
-
-    approval.status = outcome;
-    approval.comment = trimmedComment || null;
-    approval.decidedAt = now;
-    approval.assigneeUserId = actorUserId;
-
-    if (outcome === 'Approved') {
-      const needsOfferApprover = request.budgetStatus !== 'Budgeted';
-      const maxStep = needsOfferApprover ? 3 : 2;
-
-      if (approval.step < maxStep) {
-        request.approvals.push({
-          id: randomUUID(),
-          revision: request.approvalRevision,
-          step: approval.step + 1,
-          roleCode: approval.step === 1 ? 'HR_MANAGER' : 'OFFER_APPROVER',
-          assigneeUserId: null,
-          status: 'Pending',
-          comment: null,
-          decidedAt: null,
-          createdAt: now,
-        });
-      } else {
-        request.status = 'Approved';
-      }
-    } else {
-      request.status = outcome;
-    }
-
-    request.updatedAt = now;
-
-    const savedRequest = await this.repository.saveRequest(request, approval.id);
-
-    if (request.requesterId !== actorUserId) {
-      const outcomeCopy =
-        outcome === 'Approved'
-          ? 'was approved'
-          : outcome === 'Rejected'
-            ? 'was rejected'
-            : 'had changes requested';
-      await this.notify({
-        organizationId,
-        recipientUserId: request.requesterId,
-        type: 'VacancyRequestDecision',
-        title: `Vacancy request ${outcome.toLowerCase()}`,
-        message: `Request ${request.requestCode} ${outcomeCopy}${action.comment ? `: ${action.comment}` : '.'}`,
-        entityType: 'VacancyRequest',
-        entityId: request.id,
-      });
-    }
-
-    if (outcome === 'Approved') {
-      const pendingStep = savedRequest.approvals.find(
-        (c) => c.revision === request.approvalRevision && c.status === 'Pending',
-      );
-      if (pendingStep) {
-        const nextRoleUserIds = await this.findActiveRoleUserIds(organizationId, pendingStep.roleCode);
-        for (const recipientUserId of nextRoleUserIds) {
-          if (recipientUserId === actorUserId) continue;
-          await this.notify({
-            organizationId,
-            recipientUserId,
-            type: 'VacancyRequestApprovalStep',
-            title: 'Vacancy request needs your approval',
-            message: `Approval step (${pendingStep.roleCode}) for request ${request.requestCode} is now pending.`,
-            entityType: 'VacancyRequest',
-            entityId: request.id,
-          });
-        }
-      }
-    }
-
-    return savedRequest;
+    return decideVacancyRequest(this.requestLifecycleDeps(), id, organizationId, actorUserId, actorRoleCodes, outcome, action);
   }
 
   private async requireRequest(id: string, organizationId: string): Promise<VacancyRequest> {
@@ -1692,165 +1165,25 @@ export class VacancyCoreService {
     });
   }
 
+  private mutationDeps(): VacancyMutationDeps {
+    return {
+      prisma: this.prisma,
+      repository: this.repository,
+      masterData: this.masterData,
+      assertJobExists: (orgId, id) => this.assertJobExists(orgId, id),
+      assertVacancyVisible: (orgId, id, user) => this.assertVacancyVisible(orgId, id, user),
+      holdsPermission: (uid, orgId, code) => this.holdsPermission(uid, orgId, code),
+      getVacancyDetailFull: (orgId, id, user) => this.getVacancyDetailFull(orgId, id, user),
+    };
+  }
+
   async assignTeamMember(
     id: string,
     organizationId: string,
     dto: AssignTeamMemberDto,
     user?: AuthUser,
   ): Promise<Vacancy> {
-    await this.assertVacancyVisible(organizationId, id, user);
-    const vacancy = await this.repository.getVacancy(organizationId, id);
-    if (!vacancy) {
-      throw new NotFoundException(`Vacancy ${id} was not found.`);
-    }
-
-    const assignmentKind = dto.assignmentKind ?? 'PRIMARY';
-    // B1: the job owner is never an administrator or an inactive user. Checked
-    // before ensureUserInOrganization (which filters on Active) so an inactive
-    // owner gets OWNER_NOT_ELIGIBLE instead of a misleading "not in this
-    // organization" error (QA BUG-2).
-    if (assignmentKind === 'PRIMARY') {
-      await assertEligibleOwner(this.prisma, organizationId, dto.userId);
-    }
-    await this.repository.ensureUserInOrganization(organizationId, dto.userId);
-    await this.assertAssignmentPermission(id, organizationId, dto, assignmentKind, user);
-    await this.prisma.$transaction(async (transaction) => {
-      const activeAssignment = await transaction.vacancyAssignment.findFirst({
-        where: { vacancyId: id, roleCode: dto.roleCode, assignmentKind, userId: dto.userId, isActive: true },
-        select: { userId: true },
-      });
-      if (activeAssignment) return;
-
-      // Assignment changes are dedicated writes. They never save a stale
-      // vacancy snapshot and they retain inactive rows as assignment history.
-      if (assignmentKind === 'PRIMARY') {
-        // B1: a job has a single owner, so any active PRIMARY row (whatever
-        // its roleCode) is retired. Rows are kept as assignment history.
-        await transaction.vacancyAssignment.updateMany({
-          where: { vacancyId: id, assignmentKind, isActive: true },
-          data: { isActive: false },
-        });
-      }
-      const historicalAssignment = await transaction.vacancyAssignment.findFirst({
-        where: { vacancyId: id, userId: dto.userId, roleCode: dto.roleCode, assignmentKind, isActive: false },
-        orderBy: { assignedAt: 'desc' },
-        select: { id: true },
-      });
-      if (historicalAssignment) {
-        await transaction.vacancyAssignment.update({
-          where: { id: historicalAssignment.id },
-          data: { isActive: true, assignedAt: new Date() },
-        });
-      } else {
-        await transaction.vacancyAssignment.create({
-          data: {
-            id: randomUUID(),
-            vacancyId: id,
-            userId: dto.userId,
-            roleCode: dto.roleCode,
-            assignmentKind,
-            isActive: true,
-            assignedAt: new Date(),
-          },
-        });
-      }
-      if (assignmentKind === 'PRIMARY') {
-        await transaction.vacancy.update({ where: { id }, data: { primaryRecruiterId: dto.userId } });
-      }
-    });
-
-    const updated = await this.repository.getVacancy(organizationId, id);
-    if (!updated) throw new NotFoundException(`Vacancy ${id} was not found.`);
-    return updated;
-  }
-
-  /**
-   * VACANCY_MANAGE remains a backwards-compatible super-capability. Focused
-   * roles must explicitly receive VACANCY_ASSIGN for a first assignment and
-   * VACANCY_REASSIGN for replacing an existing primary owner.
-   */
-  private async assertAssignmentPermission(
-    vacancyId: string,
-    organizationId: string,
-    dto: AssignTeamMemberDto,
-    assignmentKind: string,
-    user?: AuthUser,
-  ): Promise<void> {
-    // Internal callers and the in-memory unit tests do not carry an auth
-    // context. HTTP calls are protected by the global JWT/permission guards.
-    if (!user) return;
-
-    const actor = await this.prisma.user.findUnique({
-      where: { id: user.userId, organizationId, status: 'Active' },
-      select: {
-        userRoles: {
-          where: { role: { status: 'Active' } },
-          select: { role: { select: { code: true, permissions: { select: { permission: { select: { code: true } } } } } } },
-        },
-      },
-    });
-    const permissionCodes = new Set(
-      actor?.userRoles.flatMap((userRole) =>
-        userRole.role.permissions.map((rolePermission) => rolePermission.permission.code),
-      ) ?? [],
-    );
-    await this.assertReportsToActor(organizationId, user.userId, dto.userId);
-
-    const isAdmin = actor?.userRoles.some((ur) => ur.role.code === 'ADMINISTRATOR');
-    const canManage = permissionCodes.has('VACANCY_MANAGE');
-    const canAssign = permissionCodes.has('VACANCY_ASSIGN');
-    const canReassign = permissionCodes.has('VACANCY_REASSIGN');
-
-    // B1: no admin bypass. Administrators follow the same permission checks
-    // and may never reassign an existing job owner (v2: Admin never owns or
-    // reassigns; reassignment proper is B7).
-
-    if (assignmentKind !== 'PRIMARY') {
-      if (!canAssign && !canManage) {
-        throw new ForbiddenException('Assigning supporting vacancy members requires VACANCY_ASSIGN permission.');
-      }
-      return;
-    }
-
-    const currentPrimary = await this.prisma.vacancyAssignment.findFirst({
-      where: {
-        vacancyId,
-        assignmentKind: 'PRIMARY',
-        isActive: true,
-      },
-      select: { userId: true },
-    });
-    const isReassignment = Boolean(currentPrimary && currentPrimary.userId !== dto.userId);
-    if (isReassignment && isAdmin) {
-      throw new ForbiddenException({ code: 'ADMIN_CANNOT_REASSIGN', message: 'Administrators cannot reassign a job owner.' });
-    }
-    if (isReassignment && !canReassign) {
-      throw new ForbiddenException('Reassigning a primary vacancy owner requires VACANCY_REASSIGN permission.');
-    }
-    if (!isReassignment && !canAssign && !canManage) {
-      throw new ForbiddenException('Assigning a vacancy owner requires VACANCY_ASSIGN permission.');
-    }
-  }
-
-  /** The assignee may be the actor, or anyone who reports up to the actor. */
-  private async assertReportsToActor(organizationId: string, actorId: string, assigneeId: string): Promise<void> {
-    if (assigneeId === actorId) return;
-    const assignee = await this.prisma.user.findFirst({
-      where: { id: assigneeId, organizationId, status: 'Active' },
-      select: { managerId: true },
-    });
-    let cursor = assignee?.managerId ?? null;
-    const seen = new Set<string>();
-    while (cursor && !seen.has(cursor)) {
-      if (cursor === actorId) return;
-      seen.add(cursor);
-      const next = await this.prisma.user.findFirst({
-        where: { id: cursor, organizationId },
-        select: { managerId: true },
-      });
-      cursor = next?.managerId ?? null;
-    }
-    throw new ForbiddenException('Access denied: you can only assign people who report to you.');
+    return assignVacancyTeamMember(this.mutationDeps(), id, organizationId, dto, user);
   }
 
   async updateVacancy(
@@ -1859,90 +1192,7 @@ export class VacancyCoreService {
     dto: UpdateVacancyDto,
     user?: AuthUser,
   ): Promise<VacancyDetailView> {
-    await this.assertVacancyVisible(organizationId, id, user);
-    // B2F-10: the job owner (or the owner's manager) may set requiredSkills without VACANCY_MANAGE; every other
-    // field still needs VACANCY_MANAGE. Skills go through the same library sync, so a deactivated skill is never reactivated (B6).
-    if (user && !(await this.holdsPermission(user.userId, organizationId, 'VACANCY_MANAGE'))) {
-      const other = Object.entries(dto).filter(([k, v]) => v !== undefined && k !== 'requiredSkills').map(([k]) => k);
-      if (other.length) throw new ForbiddenException({ code: 'FORBIDDEN', field: other[0], message: `Only requiredSkills can be changed without VACANCY_MANAGE (got ${other.join(', ')}).` });
-      await assertJobOwnerOrManager(this.prisma, organizationId, id, user.userId);
-    }
-    const vacancy = await this.prisma.vacancy.findUnique({
-      where: { id },
-      include: { position: true },
-    });
-    if (!vacancy || vacancy.organizationId !== organizationId) {
-      throw new NotFoundException(`Vacancy ${id} was not found.`);
-    }
-
-    if (dto.approvedHeadcount !== undefined && dto.approvedHeadcount < vacancy.joinedHeadcount) {
-      const openApplications = await this.prisma.application.count({ where: { vacancyId: id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } } });
-      const impact = capacityReductionImpact({ current: vacancy.approvedHeadcount, next: dto.approvedHeadcount, joined: vacancy.joinedHeadcount, openApplications });
-      throw new BadRequestException({ code: 'SEATS_BELOW_JOINED', field: 'approvedHeadcount', message: impact.message, joined: vacancy.joinedHeadcount });
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      const normalizedRequiredSkills = dto.requiredSkills !== undefined
-        ? this.masterData
-          ? await this.masterData.syncSkillsInTransaction(tx, organizationId, dto.requiredSkills)
-          : uniqueCatalogNames(dto.requiredSkills)
-        : undefined;
-      if (
-        dto.approvedHeadcount !== undefined ||
-        dto.location !== undefined ||
-        dto.department !== undefined ||
-        dto.jobSummary !== undefined ||
-        dto.description !== undefined ||
-        dto.responsibilities !== undefined ||
-        dto.qualifications !== undefined ||
-        dto.benefits !== undefined ||
-        dto.targetStartDate !== undefined ||
-        dto.requiredSkills !== undefined ||
-        dto.minExperienceYears !== undefined
-      ) {
-        await tx.vacancy.update({
-          where: { id },
-          data: {
-            ...(dto.approvedHeadcount !== undefined ? { approvedHeadcount: dto.approvedHeadcount } : {}),
-            ...(dto.location !== undefined ? { location: dto.location } : {}),
-            ...(dto.department !== undefined ? { department: dto.department } : {}),
-            ...(dto.jobSummary !== undefined ? { jobSummary: dto.jobSummary } : {}),
-            ...(dto.description !== undefined ? { description: dto.description } : {}),
-            ...(dto.responsibilities !== undefined ? { responsibilities: dto.responsibilities } : {}),
-            ...(dto.qualifications !== undefined ? { qualifications: dto.qualifications } : {}),
-            ...(dto.benefits !== undefined ? { benefits: dto.benefits } : {}),
-            ...(normalizedRequiredSkills !== undefined ? { requiredSkills: normalizedRequiredSkills } : {}),
-            ...(dto.minExperienceYears !== undefined ? { minExperienceYears: dto.minExperienceYears } : {}),
-            ...(dto.targetStartDate !== undefined
-              ? { targetStartDate: dto.targetStartDate ? new Date(dto.targetStartDate) : null }
-              : {}),
-          },
-        });
-      }
-
-      if (dto.title !== undefined) {
-        const cleanTitle = normalizeCatalogText(dto.title);
-        if (!cleanTitle) {
-          throw new BadRequestException('Position title is required.');
-        }
-        if (typeof tx.position.findMany === 'function') {
-          const others = await tx.position.findMany({
-            where: { organizationId, id: { not: vacancy.positionId } },
-            select: { id: true, title: true },
-          });
-          if (others.some((p) => catalogKey(p.title) === catalogKey(cleanTitle))) {
-            throw new ConflictException('Position title already exists in this organization.');
-          }
-        }
-        await tx.position.update({
-          where: { id: vacancy.positionId },
-          data: { title: cleanTitle },
-        });
-      }
-    });
-
-    const detail = await this.getVacancyDetailFull(organizationId, id, user);
-    return detail!;
+    return updateVacancyRecord(this.mutationDeps(), id, organizationId, dto, user);
   }
 
   /**
@@ -1956,52 +1206,7 @@ export class VacancyCoreService {
     user?: AuthUser,
     body: { reason?: string | null; note?: string | null } = {},
   ): Promise<{ id: string; deactivated: true; status: 'Closed' }> {
-    // Deactivation follows the same manager scope as a close from the job board.
-    await this.assertJobExists(organizationId, id);
-    // B2R-2: an Administrator's DELETE is the audited override: a close reason from master data
-    // ("Other" + note) is required and an ADMIN_OVERRIDE audit row is written with the close.
-    const adminOverride = Boolean(user?.roleCodes?.includes('ADMINISTRATOR'));
-    if (!adminOverride && user) await assertJobOwnerOrManager(this.prisma, organizationId, id, user.userId, user.roleCodes ?? []);
-    // Every DELETE needs a close reason from master data ("Other" + note),
-    // checked after authorization like close. It goes to status history and the audit entry.
-    const raw = body.reason?.trim() ?? '';
-    if (!raw) throw new BadRequestException({ code: 'REASON_REQUIRED', field: 'reason', message: 'A close reason is required to deactivate a job.' });
-    const closeReason = await resolveJobStatusReason(this.prisma, organizationId, 'close-reasons', raw, body.note);
-    const vacancy = await this.prisma.vacancy.findFirst({
-      where: { id, organizationId },
-      select: { id: true, status: true, vacancyRequestId: true },
-    });
-    if (!vacancy) {
-      throw new NotFoundException(`Vacancy ${id} was not found.`);
-    }
-
-    const openApplications = await this.prisma.application.count({
-      where: { vacancyId: id, stage: { notIn: ['Joined', 'Rejected', 'Withdrawn'] } },
-    });
-    if (openApplications > 0) {
-      throw new ConflictException({
-        code: 'JOB_HAS_OPEN_APPLICATIONS',
-        message: `This job has ${openApplications} open application(s). Close or move them before deactivating the job.`,
-        counts: { openApplications },
-      });
-    }
-
-    if (vacancy.status !== 'Closed') {
-      await this.prisma.$transaction(async (transaction) => {
-        if (!adminOverride && user) await assertJobOwnerOrManager(transaction, organizationId, id, user.userId, user.roleCodes ?? []);
-        await writeJobStatus(transaction, vacancy, 'Closed', closeReason, user?.userId ?? null, { holdUntil: null });
-        await transaction.auditLog.create({ data: {
-          action: adminOverride ? 'ADMIN_OVERRIDE' : 'VACANCY_CLOSE', actorUserId: user?.userId ?? null, organizationId, entityType: 'Vacancy', entityId: id, result: 'Success', reason: closeReason,
-          beforeData: { action: 'job.close', via: 'DELETE', status: vacancy.status }, afterData: { action: 'job.close', via: 'DELETE', status: 'Closed' },
-        } });
-        await transaction.vacancyRequest.updateMany({
-          where: { id: vacancy.vacancyRequestId, status: { notIn: ['Cancelled', 'Rejected'] } },
-          data: { status: 'Cancelled' },
-        });
-      });
-    }
-
-    return { id, deactivated: true, status: 'Closed' };
+    return deactivateVacancyRecord(this.mutationDeps(), id, organizationId, user, body);
   }
 
   async updateVacancyBlocker(
@@ -2059,75 +1264,3 @@ export class VacancyCoreService {
   }
 }
 
-function reviewedJobCriteria(input: ReviewedJobRequirementsDto, current?: JdCriteriaDefinition): JdCriteriaDefinition {
-  const unique = (values: string[]) => [...new Map(values.map((name) => name.trim()).filter(Boolean)
-    .map((name) => [name.toLowerCase(), name])).values()];
-  const skills = unique(input.requiredSkills);
-  const requiredNames = new Set(skills.map((name) => name.toLowerCase()));
-  const minExperienceYears = input.minExperienceYears ?? null;
-
-  return {
-    ...current,
-    version: (current?.version ?? 0) + 1,
-    isLocked: false,
-    lockedAt: null,
-    lockedById: null,
-    lockedByName: null,
-    reviewedOnRequisition: true,
-    minExperienceYears,
-    languages: unique(input.languages).map((language) => current?.languages?.find((item) => item.language.toLowerCase() === language.toLowerCase()) ?? { language }),
-    requiredCertifications: unique(input.requiredCertifications),
-    mustHaveSkills: skills.map((name, index) => current?.mustHaveSkills?.find((item) => item.name.toLowerCase() === name.toLowerCase()) ?? { id: `required-${index}-${name}`, name }),
-    niceToHaveSkills: (current?.niceToHaveSkills ?? []).filter((item) => !requiredNames.has(item.name.toLowerCase())),
-    knockoutRules: [
-      ...(current?.knockoutRules ?? []).filter((rule) => rule.field !== 'experienceYears'),
-      ...(minExperienceYears ? [{ id: 'ko-exp', field: 'experienceYears' as const, operator: 'GTE' as const, value: minExperienceYears }] : []),
-    ],
-    weights: current?.weights ?? { skills: 50, experience: 30, education: 10, languages: 10 },
-  };
-}
-
-const ACTIVE_REQUEST_EDIT_FIELDS = new Set<string>([
-  'positionId', 'departmentId', 'sharedDepartmentIds', 'criticality', 'targetStartDate',
-  'qualifications', 'justification', 'nationalityPreference',
-]);
-
-/** B2: jobs in these states are deactivated (hidden from default lists). */
-const INACTIVE_JOB_STATUSES: string[] = ['Closed', 'Cancelled'];
-
-function createPipelineCounts(): Record<ApplicationStage, number> {
-  return {
-    Applied: 0,
-    Screening: 0,
-    Interview: 0,
-    Offer: 0,
-    'Pre-Hire': 0,
-    Joined: 0,
-    Rejected: 0,
-    Withdrawn: 0,
-  };
-}
-
-/** B1 redaction: other owners' jobs expose only title, site and seats. */
-export function redactVacancy(vacancy: {
-  id: string;
-  title?: string | null;
-  position?: { title: string } | null;
-  branch?: { id: string; name: string } | null;
-  approvedHeadcount: number;
-  joinedHeadcount: number;
-}): RedactedVacancy {
-  return {
-    id: vacancy.id,
-    redacted: true,
-    title: vacancy.title ?? vacancy.position?.title ?? null,
-    site: vacancy.branch ? { id: vacancy.branch.id, name: vacancy.branch.name } : null,
-    seats: { filled: vacancy.joinedHeadcount, target: vacancy.approvedHeadcount },
-  };
-}
-
-/** B2-16: primary recruiter of a requisition: the job's active PRIMARY assignee once activated, else the assigned employee. */
-function primaryRecruiterOf(r: { assignedEmployee: { id: string; displayName: string } | null; vacancy: { assignments: Array<{ user: { id: string; displayName: string } }> } | null }): { id: string; name: string } | null {
-  const owner = r.vacancy?.assignments[0]?.user ?? r.assignedEmployee;
-  return owner ? { id: owner.id, name: owner.displayName } : null;
-}

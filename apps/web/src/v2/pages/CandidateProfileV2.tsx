@@ -1,61 +1,116 @@
-import { useState, useEffect, useMemo, type FormEvent } from 'react';
-import { fetchVacancyList } from '../../utils/vacancyAccess';
-import type { RedactedVacancy } from '../../types/redactedVacancy';
-import { RedactedJobOptions } from '../../components/access/RedactedJobOptions';
-import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  PageFrame,
-  PageState,
-  Alert,
-  Button,
-  Badge,
-  ResponsiveDataView,
-  DetailSummary,
-  TableSkeleton,
-  ListSkeleton,
-  Tabs,
-  TabPanel,
-  Modal,
-  FormField,
-  Select,
-  Input,
-  StatusBadge,
-  type TabItem,
-  type ResponsiveDataColumn,
-  type DetailSummaryItem,
-} from '../../components/ui';
-import { Icon } from '../../components/Icon';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { SuggestJobsDrawer } from '../drawers/SuggestJobsDrawer';
+  Archive,
+  ArrowLeft,
+  Briefcase,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  FileSignature,
+  FileText,
+  Inbox,
+  Mail,
+  MapPin,
+  Phone,
+  Plus,
+  RotateCw,
+  Target,
+} from 'lucide-react';
+import type {
+  Application,
+  Candidate,
+  CandidateDocument,
+  Interview,
+  Offer,
+  PaginatedResult,
+  Vacancy,
+} from '@recruitflow/contracts';
+import { deleteApi, getApi, patchApi, postApi } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { RedactedJobOptions } from '../../components/access/RedactedJobOptions';
 import { CandidateActivityPanel } from '../../components/candidate/CandidateActivityPanel';
 import {
   ScorecardSummary,
   aggregateInterviewScorecards,
   computeInterviewsStats,
 } from '../../components/candidate/ScorecardSummary';
-import { getApi, postApi, patchApi, deleteApi } from '../../api/client';
-import type {
-  Candidate,
-  Application,
-  Interview,
-  Offer,
-  Vacancy,
-  PaginatedResult,
-  CandidateDocument,
-} from '@recruitflow/contracts';
-import { useSetBreadcrumbTitle } from '../../context/BreadcrumbContext';
-import { useAuth } from '../../auth/AuthContext';
+import {
+  ButtonV2,
+  DrawerV2,
+  EmptyStateV2,
+  ForbiddenStateV2,
+  InputV2,
+  PaginationBarV2,
+  SelectV2,
+  SkeletonV2,
+  StatusChip,
+  TabPanelV2,
+  TabsV2,
+  type StatusTone,
+  type TabV2Item,
+} from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
+import { useSetBreadcrumbTitle } from '../../context/BreadcrumbContext';
+import type { RedactedVacancy } from '../../types/redactedVacancy';
+import { fetchVacancyList } from '../../utils/vacancyAccess';
+import { stripPay } from '../api/paySafety';
+import { useCachedResource } from '../api/useCachedResource';
+import { usePaginatedView } from '../api/usePaginatedView';
 import { routeActor } from '../destinations';
+import { SuggestJobsDrawer } from '../drawers/SuggestJobsDrawer';
 import { allowedReturn, withReturnTo } from '../returnTarget';
 import { resolveSeat } from '../seat';
-import { stripPay } from '../api/paySafety';
-import '../../pages/PageEnhancementsV2.css';
+import '../styles/v2-layout.css';
+import './candidate-profile.css';
 
 type TabKey = 'overview' | 'applications' | 'interviews' | 'offers';
 
+interface SubResource<T> {
+  data: T;
+  error: string | null;
+}
+
+interface CandidateProfileBundle {
+  candidate: Candidate;
+  applications: SubResource<Application[]>;
+  interviews: SubResource<Interview[]>;
+  offers: SubResource<Offer[]>;
+  documents: SubResource<CandidateDocument[]>;
+  vacancies: Vacancy[];
+  redactedVacancies: RedactedVacancy[];
+}
+
+function statusTone(status: string | null | undefined): StatusTone {
+  switch (status) {
+    case 'Active':
+    case 'Accepted':
+    case 'Joined':
+    case 'Hired':
+      return 'success';
+    case 'Interview':
+    case 'Screening':
+    case 'Approved':
+    case 'Sent':
+      return 'info';
+    case 'Offer':
+    case 'Pre-Hire':
+    case 'Pending Approval':
+    case 'On Hold':
+      return 'warning';
+    case 'Rejected':
+    case 'Declined':
+    case 'Expired':
+    case 'Archived':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+}
+
 export function CandidateDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
@@ -63,7 +118,7 @@ export function CandidateDetailPage() {
   const seat = shellSeat ?? resolveSeat(user);
   const back = allowedReturn(searchParams.get('returnTo'), routeActor(seat, user));
   const backHref = back ?? '/candidates';
-  // B2 (v2 §3): no delete for anyone. The action archives the candidate.
+
   const isAdministrator = Boolean(user?.roles.some((role) => role.code === 'ADMINISTRATOR'));
   const canEditCandidate = isAdministrator || Boolean(user?.permissions.includes('CANDIDATE_EDIT'));
   const canViewApplications = isAdministrator || Boolean(user?.permissions.includes('APPLICATION_VIEW'));
@@ -71,10 +126,90 @@ export function CandidateDetailPage() {
   const canAssign = isAdministrator || (canViewInterviews && Boolean(user?.permissions.includes('APPLICATION_CREATE')));
   const canDeleteCandidate = canEditCandidate;
 
-  // Core candidate identity state
-  const [candidate, setCandidate] = useState<Candidate | null>(null);
-  const [candidateLoading, setCandidateLoading] = useState(true);
-  const [candidateError, setCandidateError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [appsPage, setAppsPage] = useState(1);
+  const [interviewsPage, setInterviewsPage] = useState(1);
+  const [offersPage, setOffersPage] = useState(1);
+  const [docsPage, setDocsPage] = useState(1);
+
+  const [isApplyDrawerOpen, setIsApplyDrawerOpen] = useState(false);
+  const [selectedVacancyId, setSelectedVacancyId] = useState('');
+  const [applySubmitting, setApplySubmitting] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
+
+  const [isTagDrawerOpen, setIsTagDrawerOpen] = useState(false);
+  const [newTag, setNewTag] = useState('');
+  const [tagSubmitting, setTagSubmitting] = useState(false);
+  const [tagError, setTagError] = useState<string | null>(null);
+
+  const [isArchiveDrawerOpen, setIsArchiveDrawerOpen] = useState(false);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const [isSuggestJobsOpen, setIsSuggestJobsOpen] = useState(false);
+  const [retryingSection, setRetryingSection] = useState<string | null>(null);
+
+  const SKILLS_VISIBLE = 12;
+  const [skillsExpanded, setSkillsExpanded] = useState(false);
+
+  const validCandidateId = id && id !== 'undefined' && id !== 'null' ? id : null;
+
+  const profileRes = useCachedResource<CandidateProfileBundle>({
+    key: `candidate-profile:${id}:a=${canViewApplications ? 1 : 0}:i=${canViewInterviews ? 1 : 0}:g=${canAssign ? 1 : 0}`,
+    enabled: Boolean(validCandidateId),
+    attempt,
+    userId: user?.id ?? null,
+    fetcher: async () => {
+      const candidateObj = stripPay(await getApi<Candidate>(`/candidates/${encodeURIComponent(id)}`));
+      const [appsRes, interviewsRes, offersRes, vacsRes, documentsRes] = await Promise.allSettled([
+        canViewApplications
+          ? getApi<PaginatedResult<Application>>(`/applications?candidateId=${encodeURIComponent(id)}&page=1&pageSize=100`)
+          : Promise.reject(new Error('Application history is not available for your role.')),
+        canViewInterviews
+          ? getApi<Interview[]>(`/interviews?candidateId=${encodeURIComponent(id)}`)
+          : Promise.reject(new Error('Interviews are not available for your role.')),
+        canViewApplications
+          ? getApi<Offer[]>(`/offers?candidateId=${encodeURIComponent(id)}`)
+          : Promise.reject(new Error('Offers are not available for your role.')),
+        canAssign && canViewInterviews
+          ? fetchVacancyList()
+          : Promise.reject(new Error('Job choices are not available for your role.')),
+        getApi<CandidateDocument[]>(`/documents/candidate/${encodeURIComponent(id)}`),
+      ]);
+
+      return {
+        candidate: candidateObj,
+        applications: appsRes.status === 'fulfilled'
+          ? { data: stripPay(appsRes.value.data ?? []), error: null }
+          : { data: [], error: (appsRes.reason as Error)?.message || 'Failed to load applications.' },
+        interviews: interviewsRes.status === 'fulfilled'
+          ? { data: Array.isArray(interviewsRes.value) ? interviewsRes.value : [], error: null }
+          : { data: [], error: (interviewsRes.reason as Error)?.message || 'Failed to load interviews.' },
+        offers: offersRes.status === 'fulfilled'
+          ? { data: stripPay(Array.isArray(offersRes.value) ? offersRes.value : []), error: null }
+          : { data: [], error: (offersRes.reason as Error)?.message || 'Failed to load offers.' },
+        documents: documentsRes.status === 'fulfilled'
+          ? { data: Array.isArray(documentsRes.value) ? documentsRes.value : [], error: null }
+          : { data: [], error: (documentsRes.reason as Error)?.message || 'Failed to load documents.' },
+        vacancies: vacsRes.status === 'fulfilled' ? vacsRes.value.full : [],
+        redactedVacancies: vacsRes.status === 'fulfilled' ? vacsRes.value.redacted : [],
+      };
+    },
+  });
+
+  const bundle = profileRes.kind === 'ready' ? profileRes.data : null;
+  const candidate = bundle?.candidate ?? null;
+  const applications = useMemo(() => bundle?.applications.data ?? [], [bundle]);
+  const applicationsError = bundle?.applications.error ?? null;
+  const interviews = useMemo(() => bundle?.interviews.data ?? [], [bundle]);
+  const interviewsError = bundle?.interviews.error ?? null;
+  const offers = useMemo(() => bundle?.offers.data ?? [], [bundle]);
+  const offersError = bundle?.offers.error ?? null;
+  const documents = useMemo(() => bundle?.documents.data ?? [], [bundle]);
+  const documentsError = bundle?.documents.error ?? null;
+  const vacancies = useMemo(() => bundle?.vacancies ?? [], [bundle]);
+  const redactedVacancies = useMemo(() => bundle?.redactedVacancies ?? [], [bundle]);
 
   const candidateDisplayName = candidate
     ? [candidate.firstName, candidate.lastName].filter(Boolean).join(' ').trim() || 'Candidate'
@@ -82,254 +217,92 @@ export function CandidateDetailPage() {
 
   useSetBreadcrumbTitle(candidateDisplayName);
 
-  // Sub-resource states per tab
-  const [applications, setApplications] = useState<Application[]>([]);
-  const [applicationsLoading, setApplicationsLoading] = useState(true);
-  const [applicationsError, setApplicationsError] = useState<string | null>(null);
-
-  const [interviews, setInterviews] = useState<Interview[]>([]);
-  const [interviewsLoading, setInterviewsLoading] = useState(true);
-  const [interviewsError, setInterviewsError] = useState<string | null>(null);
-
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [offersLoading, setOffersLoading] = useState(true);
-  const [offersError, setOffersError] = useState<string | null>(null);
-
-  const [documents, setDocuments] = useState<CandidateDocument[]>([]);
-  const [documentsLoading, setDocumentsLoading] = useState(true);
-  const [documentsError, setDocumentsError] = useState<string | null>(null);
-
-  const interviewStats = useMemo(() => computeInterviewsStats(interviews), [interviews]);
-
-  // Tab navigation
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
-
-  // Vacancy options for assignment modal
-  const [vacancies, setVacancies] = useState<Vacancy[]>([]);
-  const [redactedVacancies, setRedactedVacancies] = useState<RedactedVacancy[]>([]);
-  const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
-  const [selectedVacancyId, setSelectedVacancyId] = useState('');
-  const [applySubmitting, setApplySubmitting] = useState(false);
-  const [applyError, setApplyError] = useState<string | null>(null);
-
-  // Add Tag modal
-  const [isTagModalOpen, setIsTagModalOpen] = useState(false);
-  const [newTag, setNewTag] = useState('');
-  const [tagSubmitting, setTagSubmitting] = useState(false);
-  const [tagError, setTagError] = useState<string | null>(null);
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [isSuggestJobsOpen, setIsSuggestJobsOpen] = useState(false);
-
-  // Skills list: capped by default so a 60+ skill profile cannot turn the
-  // overview into a tag cloud; the toggle below reveals the rest.
-  const SKILLS_VISIBLE = 12;
-  const [skillsExpanded, setSkillsExpanded] = useState(false);
-
-  // ─── Data Loading ────────────────────────────────────────────
-
-  const loadAllData = async () => {
-    if (!id) return;
-    setCandidateLoading(true);
-    setApplicationsLoading(true);
-    setInterviewsLoading(true);
-    setOffersLoading(true);
-    setDocumentsLoading(true);
-    setCandidateError(null);
-    setApplicationsError(null);
-    setInterviewsError(null);
-    setOffersError(null);
-    setDocumentsError(null);
-    setApplications([]);
-    setInterviews([]);
-    setOffers([]);
-    setDocuments([]);
-
-    try {
-      const candidateObj = stripPay(await getApi<Candidate>(`/candidates/${id}`));
-      setCandidate(candidateObj);
-    } catch (err: unknown) {
-      setCandidateError((err as Error).message || 'Failed to load candidate details.');
-      setCandidateLoading(false);
-      setApplicationsLoading(false);
-      setInterviewsLoading(false);
-      setOffersLoading(false);
-      setDocumentsLoading(false);
-      return;
-    } finally {
-      setCandidateLoading(false);
-    }
-
-    // Fetch candidate-specific linked records server-side so private or later-page
-    // records are not exposed through whole-collection client filtering.
-    const validCandidateId = id && id !== 'undefined' && id !== 'null' ? id : null;
-    const [appsRes, interviewsRes, offersRes, vacsRes, documentsRes] = await Promise.allSettled([
-      validCandidateId && canViewApplications
-        ? getApi<PaginatedResult<Application>>(`/applications?candidateId=${encodeURIComponent(validCandidateId)}&page=1&pageSize=100`)
-        : Promise.reject(new Error('Application history is not available for your role.')),
-      validCandidateId && canViewInterviews
-        ? getApi<Interview[]>(`/interviews?candidateId=${encodeURIComponent(validCandidateId)}`)
-        : Promise.reject(new Error('Interviews are not available for your role.')),
-      validCandidateId && canViewApplications
-        ? getApi<Offer[]>(`/offers?candidateId=${encodeURIComponent(validCandidateId)}`)
-        : Promise.reject(new Error('Offers are not available for your role.')),
-      canAssign && canViewInterviews ? fetchVacancyList() : Promise.reject(new Error('Job choices are not available for your role.')),
-      validCandidateId
-        ? getApi<CandidateDocument[]>(`/documents/candidate/${encodeURIComponent(validCandidateId)}`)
-        : Promise.reject(new Error('Documents are not available.')),
-    ]);
-
-    if (appsRes.status === 'fulfilled') {
-      setApplications(stripPay(appsRes.value.data ?? []));
-      setApplicationsLoading(false);
-    } else {
-      setApplications([]);
-      setApplicationsError((appsRes.reason as Error)?.message || 'Failed to load applications.');
-      setApplicationsLoading(false);
-    }
-
-    if (interviewsRes.status === 'fulfilled') {
-      setInterviews(Array.isArray(interviewsRes.value) ? interviewsRes.value : []);
-      setInterviewsLoading(false);
-    } else {
-      setInterviews([]);
-      setInterviewsError((interviewsRes.reason as Error)?.message || 'Failed to load interviews.');
-      setInterviewsLoading(false);
-    }
-
-    if (offersRes.status === 'fulfilled') {
-      setOffers(stripPay(Array.isArray(offersRes.value) ? offersRes.value : []));
-      setOffersLoading(false);
-    } else {
-      setOffers([]);
-      setOffersError((offersRes.reason as Error)?.message || 'Failed to load offers.');
-      setOffersLoading(false);
-    }
-
-    if (documentsRes.status === 'fulfilled') {
-      setDocuments(Array.isArray(documentsRes.value) ? documentsRes.value : []);
-      setDocumentsLoading(false);
-    } else {
-      setDocuments([]);
-      setDocumentsError((documentsRes.reason as Error)?.message || 'Failed to load documents.');
-      setDocumentsLoading(false);
-    }
-
-    if (vacsRes.status === 'fulfilled') {
-      const vacList = vacsRes.value.full;
-      setVacancies(vacList);
-      setRedactedVacancies(vacsRes.value.redacted);
-      if (vacList.length > 0) {
-        setSelectedVacancyId((current) => current || vacList[0].id);
-      }
-    }
-  };
-
-  useEffect(() => {
-    void loadAllData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, canViewApplications, canViewInterviews, canAssign]);
-
-  // A new candidate starts with the skills list collapsed.
   useEffect(() => {
     setSkillsExpanded(false);
+    setAppsPage(1);
+    setInterviewsPage(1);
+    setOffersPage(1);
+    setDocsPage(1);
   }, [id]);
 
-  // ─── Individual Tab Retry Handlers ────────────────────────────
-
-  const retryApplications = async () => {
-    if (!id || !canViewApplications) return;
-    setApplicationsLoading(true);
-    setApplicationsError(null);
-    try {
-      const res = await getApi<PaginatedResult<Application>>(`/applications?candidateId=${encodeURIComponent(id)}&page=1&pageSize=100`);
-      const apps = stripPay(res.data ?? []);
-      setApplications(apps);
-      void retryInterviews();
-      void retryOffers();
-    } catch (err: unknown) {
-      setApplicationsError((err as Error).message || 'Failed to load applications.');
-    } finally {
-      setApplicationsLoading(false);
+  useEffect(() => {
+    if (vacancies.length > 0 && !selectedVacancyId) {
+      setSelectedVacancyId(vacancies[0].id);
     }
+  }, [vacancies, selectedVacancyId]);
+
+  const interviewStats = useMemo(() => computeInterviewsStats(interviews), [interviews]);
+  const appsPager = usePaginatedView({ items: applications, page: appsPage, cacheKeyPrefix: `cp:${id}:apps` });
+  const interviewsPager = usePaginatedView({ items: interviews, page: interviewsPage, cacheKeyPrefix: `cp:${id}:ints` });
+  const offersPager = usePaginatedView({ items: offers, page: offersPage, cacheKeyPrefix: `cp:${id}:offers` });
+  const docsPager = usePaginatedView({ items: documents, page: docsPage, cacheKeyPrefix: `cp:${id}:docs` });
+
+  const patchBundle = (updater: (prev: CandidateProfileBundle) => CandidateProfileBundle) => {
+    if (!bundle) return;
+    profileRes.setData(updater(bundle));
   };
 
-  const retryInterviewsWithAppIds = async () => {
-    if (!canViewInterviews) return;
-    setInterviewsLoading(true);
-    setInterviewsError(null);
+  const retryApplications = async () => {
+    if (!validCandidateId || !canViewApplications || !bundle) return;
+    setRetryingSection('applications');
     try {
-      const allInts = await getApi<Interview[]>(`/interviews?candidateId=${id}`);
-      setInterviews(Array.isArray(allInts) ? allInts : []);
+      const res = await getApi<PaginatedResult<Application>>(`/applications?candidateId=${encodeURIComponent(validCandidateId)}&page=1&pageSize=100`);
+      patchBundle((prev) => ({ ...prev, applications: { data: stripPay(res.data ?? []), error: null } }));
     } catch (err: unknown) {
-      setInterviewsError((err as Error).message || 'Failed to load interviews.');
+      patchBundle((prev) => ({ ...prev, applications: { data: [], error: (err as Error).message || 'Failed to load applications.' } }));
     } finally {
-      setInterviewsLoading(false);
+      setRetryingSection(null);
     }
   };
 
   const retryInterviews = async () => {
-    await retryInterviewsWithAppIds();
-  };
-
-  const retryOffersWithAppIds = async () => {
-    if (!canViewApplications) return;
-    if (!id || id === 'undefined' || id === 'null') {
-      setOffers([]);
-      setOffersLoading(false);
-      return;
-    }
-    setOffersLoading(true);
-    setOffersError(null);
+    if (!validCandidateId || !canViewInterviews || !bundle) return;
+    setRetryingSection('interviews');
     try {
-      const allOffers = await getApi<Offer[]>(`/offers?candidateId=${encodeURIComponent(id)}`);
-      setOffers(stripPay(Array.isArray(allOffers) ? allOffers : []));
+      const rows = await getApi<Interview[]>(`/interviews?candidateId=${encodeURIComponent(validCandidateId)}`);
+      patchBundle((prev) => ({ ...prev, interviews: { data: Array.isArray(rows) ? rows : [], error: null } }));
     } catch (err: unknown) {
-      setOffersError((err as Error).message || 'Failed to load offers.');
+      patchBundle((prev) => ({ ...prev, interviews: { data: [], error: (err as Error).message || 'Failed to load interviews.' } }));
     } finally {
-      setOffersLoading(false);
+      setRetryingSection(null);
     }
   };
 
   const retryOffers = async () => {
-    await retryOffersWithAppIds();
+    if (!validCandidateId || !canViewApplications || !bundle) return;
+    setRetryingSection('offers');
+    try {
+      const rows = await getApi<Offer[]>(`/offers?candidateId=${encodeURIComponent(validCandidateId)}`);
+      patchBundle((prev) => ({ ...prev, offers: { data: stripPay(Array.isArray(rows) ? rows : []), error: null } }));
+    } catch (err: unknown) {
+      patchBundle((prev) => ({ ...prev, offers: { data: [], error: (err as Error).message || 'Failed to load offers.' } }));
+    } finally {
+      setRetryingSection(null);
+    }
   };
 
   const retryDocuments = async () => {
-    if (!id || id === 'undefined' || id === 'null') {
-      setDocuments([]);
-      setDocumentsLoading(false);
-      return;
-    }
-    setDocumentsLoading(true);
-    setDocumentsError(null);
+    if (!validCandidateId || !bundle) return;
+    setRetryingSection('documents');
     try {
-      const rows = await getApi<CandidateDocument[]>(`/documents/candidate/${encodeURIComponent(id)}`);
-      setDocuments(Array.isArray(rows) ? rows : []);
+      const rows = await getApi<CandidateDocument[]>(`/documents/candidate/${encodeURIComponent(validCandidateId)}`);
+      patchBundle((prev) => ({ ...prev, documents: { data: Array.isArray(rows) ? rows : [], error: null } }));
     } catch (err: unknown) {
-      setDocuments([]);
-      setDocumentsError((err as Error).message || 'Failed to load documents.');
+      patchBundle((prev) => ({ ...prev, documents: { data: [], error: (err as Error).message || 'Failed to load documents.' } }));
     } finally {
-      setDocumentsLoading(false);
+      setRetryingSection(null);
     }
   };
 
-  // ─── Actions: Apply & Tags ────────────────────────────────────
-
   const handleApply = async (e: FormEvent) => {
     e.preventDefault();
-    if (!canAssign || !id || !selectedVacancyId) return;
-
+    if (!canAssign || !validCandidateId || !selectedVacancyId) return;
     setApplySubmitting(true);
     setApplyError(null);
     try {
-      await postApi('/applications', {
-        candidateId: id,
-        vacancyId: selectedVacancyId,
-      });
-      setIsApplyModalOpen(false);
-      void loadAllData();
+      await postApi('/applications', { candidateId: validCandidateId, vacancyId: selectedVacancyId });
+      setIsApplyDrawerOpen(false);
+      setAttempt((n) => n + 1);
     } catch (err: unknown) {
       setApplyError((err as Error).message || 'Failed to submit application.');
     } finally {
@@ -340,7 +313,7 @@ export function CandidateDetailPage() {
   const handleAddTag = async (e: FormEvent) => {
     e.preventDefault();
     const cleaned = newTag.replace(/[\u00a0\u2007\u202f]/g, ' ').trim().replace(/\s+/g, ' ');
-    if (!canEditCandidate || !id || !candidate || !cleaned) return;
+    if (!canEditCandidate || !validCandidateId || !candidate || !cleaned) return;
 
     setTagSubmitting(true);
     setTagError(null);
@@ -352,479 +325,425 @@ export function CandidateDetailPage() {
     const updatedSkills = alreadyPresent ? currentSkills : [...currentSkills, cleaned];
 
     try {
-      const updated = stripPay(await patchApi<Candidate>(`/candidates/${id}`, {
+      const updated = stripPay(await patchApi<Candidate>(`/candidates/${encodeURIComponent(validCandidateId)}`, {
         skills: updatedSkills,
       }));
-      setCandidate(updated);
+      patchBundle((prev) => ({ ...prev, candidate: updated }));
       setNewTag('');
-      setIsTagModalOpen(false);
-      // The new skill is appended at the end of the list — expand so it is visible.
+      setIsTagDrawerOpen(false);
       setSkillsExpanded(true);
     } catch (err: unknown) {
-      setTagError((err as Error).message || 'Failed to add candidate tag.');
+      setTagError((err as Error).message || 'Failed to add candidate skill.');
     } finally {
       setTagSubmitting(false);
     }
   };
 
-  const handleDeleteCandidate = async (): Promise<boolean> => {
-    if (!id || !canDeleteCandidate) return false;
-
+  const handleDeleteCandidate = async () => {
+    if (!validCandidateId || !canDeleteCandidate) return;
     setDeleteSubmitting(true);
     setDeleteError(null);
     try {
-      await deleteApi(`/candidates/${id}`);
+      await deleteApi(`/candidates/${encodeURIComponent(validCandidateId)}`);
       navigate(backHref, { replace: true });
-      return true;
     } catch (err: unknown) {
       setDeleteError((err as Error).message || 'Failed to archive candidate.');
-      setIsDeleteDialogOpen(false);
-      return false;
+      setIsArchiveDrawerOpen(false);
     } finally {
       setDeleteSubmitting(false);
     }
   };
 
-  // ─── Root Loading / Error Views ──────────────────────────────
-
-  if (candidateLoading) {
+  if (profileRes.kind === 'loading') {
     return (
-      <PageFrame title="Candidate">
-        <PageState kind="loading" title="Loading candidate" />
-      </PageFrame>
+      <div className="rf2-jobs rf2-cp">
+        <SkeletonV2 lines={8} label="Loading candidate…" />
+      </div>
     );
   }
 
-  const isForbidden =
-    candidateError?.toLowerCase().includes('denied') ||
-    candidateError?.toLowerCase().includes('permission') ||
-    candidateError?.includes('403');
+  if (profileRes.kind === 'error' || !candidate) {
+    const errMessage = profileRes.kind === 'error'
+      ? ((profileRes.error as { message?: string })?.message || 'Failed to load candidate details.')
+      : 'Candidate not found.';
+    const isForbidden =
+      (profileRes.kind === 'error' && (profileRes.error as { statusCode?: number })?.statusCode === 403) ||
+      errMessage.toLowerCase().includes('denied') ||
+      errMessage.toLowerCase().includes('permission') ||
+      errMessage.includes('403');
 
-  if (candidateError || !candidate) {
     return (
-      <PageFrame title="Candidate">
+      <div className="rf2-jobs rf2-cp">
         {isForbidden ? (
-          <PageState
-            kind="forbidden"
+          <ForbiddenStateV2
             title="Access Restricted"
-            description="You do not have the required permissions to view this candidate profile."
-            actionLabel="Back to Candidates"
-            onAction={() => navigate(backHref)}
+            body="You do not have the required permissions to view this candidate profile."
+            action={<ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => navigate(backHref)}>Back to Candidates</ButtonV2>}
           />
         ) : (
-          <PageState
-            kind="not-found"
+          <EmptyStateV2
             title="Candidate Not Found"
-            description="The requested candidate profile does not exist or has been removed."
-            actionLabel="Back to Candidates"
-            onAction={() => navigate(backHref)}
+            body="The requested candidate profile does not exist or has been removed."
+            action={<ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => navigate(backHref)}>Back to Candidates</ButtonV2>}
           />
         )}
-      </PageFrame>
+      </div>
     );
   }
 
-  // ─── Candidate Workspace Props ────────────────────────────────
+  const fullName = candidateDisplayName;
+  const avatarInitials = [candidate.firstName?.[0], candidate.lastName?.[0]].filter(Boolean).join('').toUpperCase() || 'C';
+  const skills = candidate.skills ?? [];
+  const visibleSkills = skillsExpanded ? skills : skills.slice(0, SKILLS_VISIBLE);
+  const subtitle = [candidate.candidateCode, candidate.currentTitle, candidate.currentCompany, candidate.location]
+    .filter(Boolean)
+    .join(' · ');
 
-  const fullName =
-    [candidate.firstName, candidate.lastName].filter(Boolean).join(' ').trim() || 'Candidate';
-
-  // ─── Tab Item Definitions ─────────────────────────────────────
-
-  const tabItems: TabItem[] = [
+  const tabItems: TabV2Item[] = [
     { key: 'overview', label: 'Overview', controls: 'tabpanel-overview' },
-    { key: 'applications', label: 'Applications', count: !canViewApplications || applicationsLoading || applicationsError ? undefined : applications.length, controls: 'tabpanel-applications' },
-    { key: 'interviews', label: 'Interviews', count: !canViewInterviews || interviewsLoading || interviewsError ? undefined : interviews.length, controls: 'tabpanel-interviews' },
-    { key: 'offers', label: 'Offers', count: !canViewApplications || offersLoading || offersError ? undefined : offers.length, controls: 'tabpanel-offers' },
+    { key: 'applications', label: 'Applications', count: !canViewApplications || applicationsError ? undefined : applications.length, controls: 'tabpanel-applications' },
+    { key: 'interviews', label: 'Interviews', count: !canViewInterviews || interviewsError ? undefined : interviews.length, controls: 'tabpanel-interviews' },
+    { key: 'offers', label: 'Offers', count: !canViewApplications || offersError ? undefined : offers.length, controls: 'tabpanel-offers' },
   ];
 
-  // ─── Overview Details (P0.2: Null fields hidden, not fallback strings) ───
-
-  const contactItems: DetailSummaryItem[] = [];
-  if (candidate.email) {
-    contactItems.push({ label: 'Email', value: candidate.email, icon: <Icon name="mail" size={14} /> });
-  }
-  if (candidate.phone) {
-    contactItems.push({ label: 'Phone', value: candidate.phone, icon: <Icon name="phone" size={14} /> });
-  }
-  if (candidate.location) {
-    contactItems.push({ label: 'Location', value: candidate.location, icon: <Icon name="map-pin" size={14} /> });
-  }
-  if (candidate.currentTitle) {
-    contactItems.push({ label: 'Current Role', value: candidate.currentTitle, icon: <Icon name="briefcase" size={14} /> });
-  }
-  if (candidate.currentCompany) {
-    contactItems.push({ label: 'Current Company', value: candidate.currentCompany, icon: <Icon name="building" size={14} /> });
-  }
-  if (candidate.experienceYears != null) {
-    contactItems.push({ label: 'Experience', value: `${candidate.experienceYears} years`, icon: <Icon name="clock" size={14} /> });
-  }
-  if (candidate.source) {
-    contactItems.push({ label: 'Source / Channel', value: candidate.source, icon: <Icon name="inbox" size={14} /> });
-  }
-  if (candidate.consentStatus) {
-    contactItems.push({ label: 'Consent Status', value: `${candidate.consentStatus} · Recorded`, icon: <Icon name="check-circle" size={14} /> });
-  }
-  if (candidate.consentCapturedAt) {
-    contactItems.push({ label: 'Consent Captured', value: new Date(candidate.consentCapturedAt).toLocaleDateString(), icon: <Icon name="check-circle" size={14} /> });
-  }
-  if (candidate.consentSource) {
-    contactItems.push({ label: 'Consent Source', value: candidate.consentSource, icon: <Icon name="document" size={14} /> });
-  }
-  if (candidate.availability) {
-    contactItems.push({ label: 'Availability', value: candidate.availability, icon: <Icon name="calendar" size={14} /> });
-  }
-  if (candidate.createdAt) {
-    contactItems.push({ label: 'Profile Created', value: new Date(candidate.createdAt).toLocaleDateString(), icon: <Icon name="clock" size={14} /> });
-  }
-
-  // ─── Table Columns Definitions ────────────────────────────────
-
-  const applicationColumns: ResponsiveDataColumn<Application>[] = [
-    {
-      key: 'position',
-      header: 'Position Title',
-      priority: 'primary',
-      render: (app) => (
-        <div>
-          <div className="font-bold text-rf-ink">{app.positionTitle || 'Position not specified'}</div>
-          {app.vacancyCode && <div className="text-xs text-rf-ink-muted">{app.vacancyCode}</div>}
-        </div>
-      ),
-    },
-    {
-      key: 'stage',
-      header: 'Stage',
-      priority: 'secondary',
-      render: (app) => <StatusBadge status={app.stage} />,
-    },
-    {
-      key: 'owner',
-      header: 'Owner',
-      priority: 'secondary',
-      render: (app) => app.primaryRecruiterName || 'Unassigned',
-    },
-    {
-      key: 'history',
-      header: 'Latest activity',
-      mobileLabel: 'History',
-      priority: 'secondary',
-      render: (app) => app.lastActivityLabel || 'Application submitted',
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      priority: 'secondary',
-      render: (app) => (
-        app.stage === 'Rejected' || app.stage === 'Withdrawn' ? (
-          <Badge variant="neutral">Closed</Badge>
-        ) : (
-          <Badge variant="success">Active</Badge>
-        )
-      ),
-    },
-    {
-      key: 'action',
-      header: 'Action',
-      priority: 'secondary',
-      render: (app) => (
-        <Button variant="secondary" size="sm" asChild>
-          <Link to={withReturnTo(`/applications/${app.id}`, back)}>View application</Link>
-        </Button>
-      ),
-    },
-  ];
+  const contactItems: Array<{ label: string; value: string; icon: ReactNode }> = [];
+  if (candidate.email) contactItems.push({ label: 'Email', value: candidate.email, icon: <Mail aria-hidden="true" /> });
+  if (candidate.phone) contactItems.push({ label: 'Phone', value: candidate.phone, icon: <Phone aria-hidden="true" /> });
+  if (candidate.location) contactItems.push({ label: 'Location', value: candidate.location, icon: <MapPin aria-hidden="true" /> });
+  if (candidate.currentTitle) contactItems.push({ label: 'Current Role', value: candidate.currentTitle, icon: <Briefcase aria-hidden="true" /> });
+  if (candidate.currentCompany) contactItems.push({ label: 'Current Company', value: candidate.currentCompany, icon: <Building2 aria-hidden="true" /> });
+  if (candidate.experienceYears != null) contactItems.push({ label: 'Experience', value: `${candidate.experienceYears} years`, icon: <Clock aria-hidden="true" /> });
+  if (candidate.source) contactItems.push({ label: 'Source / Channel', value: candidate.source, icon: <Inbox aria-hidden="true" /> });
+  if (candidate.consentStatus) contactItems.push({ label: 'Consent Status', value: `${candidate.consentStatus} · Recorded`, icon: <CheckCircle2 aria-hidden="true" /> });
+  if (candidate.consentCapturedAt) contactItems.push({ label: 'Consent Captured', value: new Date(candidate.consentCapturedAt).toLocaleDateString(), icon: <CheckCircle2 aria-hidden="true" /> });
+  if (candidate.consentSource) contactItems.push({ label: 'Consent Source', value: candidate.consentSource, icon: <FileText aria-hidden="true" /> });
+  if (candidate.availability) contactItems.push({ label: 'Availability', value: candidate.availability, icon: <Calendar aria-hidden="true" /> });
+  if (candidate.createdAt) contactItems.push({ label: 'Profile Created', value: new Date(candidate.createdAt).toLocaleDateString(), icon: <Clock aria-hidden="true" /> });
 
   const renderApplications = () => {
     if (!canViewApplications) {
-      return <PageState kind="forbidden" title="Applications unavailable" description="Application history is not available for your role." />;
+      return <ForbiddenStateV2 title="Applications unavailable" body="Application history is not available for your role." />;
     }
-    if (applicationsLoading) {
-      return <TableSkeleton rows={4} columns={6} />;
+    if (retryingSection === 'applications') {
+      return <SkeletonV2 lines={4} label="Reloading applications…" />;
     }
     if (applicationsError) {
       return (
-        <Alert
-          tone="danger"
-          title="Failed to load applications"
-          action={
-            <Button variant="secondary" size="sm" onClick={() => void retryApplications()}>
-              Retry
-            </Button>
-          }
-        >
-          {applicationsError}
-        </Alert>
+        <div role="alert" className="rf2-cp__card">
+          <p className="rf2-form-error">{applicationsError}</p>
+          <div>
+            <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => void retryApplications()}>Retry</ButtonV2>
+          </div>
+        </div>
       );
     }
     if (applications.length === 0) {
       return (
-        <PageState
-          kind="empty"
+        <EmptyStateV2
+          headingLevel={3}
           title="No applications"
-          description="This person is not on a job yet."
-          actionLabel={canAssign ? 'Assign to job' : undefined}
-          onAction={canAssign ? () => setIsApplyModalOpen(true) : undefined}
+          body="This person is not on a job yet."
+          action={canAssign ? <ButtonV2 size="sm" icon={<Plus />} onClick={() => setIsApplyDrawerOpen(true)}>Assign to job</ButtonV2> : undefined}
         />
       );
     }
     return (
-      <div className="rf-table-shell overflow-hidden rounded-2xl border border-rf-border-subtle bg-white shadow-xs">
-        <div className="px-4 py-3 border-b border-rf-border-subtle bg-rf-surface-subtle flex items-center justify-between">
-          <h3 className="text-xs font-bold text-rf-ink m-0">Applications ({applications.length})</h3>
+      <section className="rf2-panel">
+        <div className="rf2-cp__card-head" style={{ padding: 'var(--rf2-space-2)' }}>
+          <h3 className="rf2-cp__card-title">Applications ({applications.length})</h3>
         </div>
-        <ResponsiveDataView
-          rows={applications}
-          columns={applicationColumns}
-          rowKey={(app) => app.id}
-          label="Candidate applications table"
+        <div className="rf2-jscroll" role="region" aria-label="Candidate applications table">
+          <table className="rf2-jtable" aria-label="Candidate applications table">
+            <thead>
+              <tr>
+                <th scope="col">Position Title</th>
+                <th scope="col">Stage</th>
+                <th scope="col">Owner</th>
+                <th scope="col">Latest activity</th>
+                <th scope="col">Status</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {appsPager.pageRows.map((app) => (
+                <tr key={app.id}>
+                  <th scope="row">
+                    <span className="rf2-jtable__name">{app.positionTitle || 'Position not specified'}</span>
+                    {app.vacancyCode ? <span className="rf2-jtable__sub">{app.vacancyCode}</span> : null}
+                  </th>
+                  <td><StatusChip tone={statusTone(app.stage)} label={app.stage} /></td>
+                  <td>{app.primaryRecruiterName || 'Unassigned'}</td>
+                  <td>{app.lastActivityLabel || 'Application submitted'}</td>
+                  <td>
+                    <StatusChip
+                      tone={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'neutral' : 'success'}
+                      label={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'Closed' : 'Active'}
+                    />
+                  </td>
+                  <td>
+                    <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/applications/${app.id}`, back)}>
+                      View application
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <PaginationBarV2
+          ariaLabel="Candidate applications pagination"
+          itemLabel="applications"
+          page={appsPager.safePage}
+          pageCount={appsPager.pageCount}
+          start={appsPager.start}
+          end={appsPager.end}
+          total={appsPager.total}
+          onPageChange={setAppsPage}
         />
-      </div>
+      </section>
     );
   };
 
-  // ─── Render ───────────────────────────────────────────────────
-
-  const avatarInitials = [candidate.firstName?.[0], candidate.lastName?.[0]].filter(Boolean).join('').toUpperCase() || 'C';
-
-  const skills = candidate.skills ?? [];
-  const visibleSkills = skillsExpanded ? skills : skills.slice(0, SKILLS_VISIBLE);
-
   return (
-    <PageFrame
-      showBack
-      backTo={backHref}
-      leadingVisual={<span className="rf-cand-profile-avatar" aria-hidden="true">{avatarInitials}</span>}
-      title={fullName}
-      titleBadge={<StatusBadge status={candidate.status} />}
-      description={
-        [candidate.candidateCode, candidate.currentTitle, candidate.currentCompany, candidate.location]
-          .filter(Boolean)
-          .join(' · ') || undefined
-      }
-      actions={
-        <>
-          <Button variant="secondary" size="sm" onClick={() => setIsSuggestJobsOpen(true)}>
-            <Icon name="target" size={13} />
+    <div className="rf2-jobs rf2-cp">
+      <Link className="rf2-cp__back" to={backHref}>
+        <ArrowLeft size={15} aria-hidden="true" />
+        <span>Back</span>
+      </Link>
+
+      <header className="rf2-cp__hero">
+        <div className="rf2-cp__identity">
+          <span className="rf2-cp__avatar" aria-hidden="true">{avatarInitials}</span>
+          <div style={{ minWidth: 0 }}>
+            <div className="rf2-cp__title-row">
+              <h1 className="rf2-cp__name">{fullName}</h1>
+              <StatusChip tone={statusTone(candidate.status)} label={candidate.status} />
+            </div>
+            {subtitle ? <p className="rf2-cp__sub">{subtitle}</p> : null}
+          </div>
+        </div>
+        <div className="rf2-cp__actions">
+          <ButtonV2 kind="secondary" size="sm" icon={<Target />} onClick={() => setIsSuggestJobsOpen(true)}>
             Find matching roles
-          </Button>
-          {canAssign ? <Button variant="primary" size="sm" onClick={() => setIsApplyModalOpen(true)}>
-            <Icon name="plus" size={13} />
-            Assign to job
-          </Button> : null}
-          {canDeleteCandidate && (
-            <Button
-              variant="secondary"
+          </ButtonV2>
+          {canAssign ? (
+            <ButtonV2 size="sm" icon={<Plus />} onClick={() => setIsApplyDrawerOpen(true)}>
+              Assign to job
+            </ButtonV2>
+          ) : null}
+          {canDeleteCandidate ? (
+            <ButtonV2
+              kind="secondary"
               size="sm"
+              icon={<Archive />}
               onClick={() => {
                 setDeleteError(null);
-                setIsDeleteDialogOpen(true);
+                setIsArchiveDrawerOpen(true);
               }}
             >
-              <Icon name="trash" size={13} />
               Archive candidate
-            </Button>
-          )}
-        </>
-      }
-    >
-      {deleteError && (
-        <Alert tone="danger" title="Candidate archive failed" className="mb-4">
-          {deleteError}
-        </Alert>
-      )}
+            </ButtonV2>
+          ) : null}
+        </div>
+      </header>
 
-      {applicationsError ? (
-        <p className="text-xs text-slate-600 dark:text-slate-300">Application history could not be checked.</p>
+      {deleteError ? (
+        <p className="rf2-form-error" role="alert">Candidate archive failed: {deleteError}</p>
       ) : null}
 
-      {/* 2-Column Executive Workspace: Main Sections on Left, Activity & Follow-up Sticky Sidebar on Right */}
-      <div className="rf-cand-detail-grid">
-        <div className="rf-cand-detail-main">
-          <Tabs
+      {applicationsError ? (
+        <p className="rf2-cp__card-hint">Application history could not be checked.</p>
+      ) : null}
+
+      <div className="rf2-cp__layout">
+        <div className="rf2-cp__main">
+          <TabsV2
             ariaLabel="Candidate sections"
             items={tabItems}
             activeKey={activeTab}
             onChange={(key) => setActiveTab(key as TabKey)}
           />
 
-          {/* Tab Panels */}
-          <div className="mt-3">
-        {/* Overview Tab */}
-        <TabPanel id="overview" activeKey={activeTab}>
-          <div className="flex flex-col gap-4">
-            <div className="rf-cand-overview-bento">
-              <div className="min-w-0">
-                {contactItems.length === 0 ? (
-                  <PageState
-                    kind="empty"
-                    title="No details recorded"
-                    description="No contact or profile details have been recorded for this candidate."
-                  />
-                ) : (
-                  <DetailSummary
-                    title="Personal details"
-                    description="Source and consent are included when they are on file."
-                    items={contactItems}
-                  />
-                )}
-              </div>
-              <div className="flex flex-col gap-4 min-w-0">
-                <section className="rounded-2xl border border-rf-border-subtle bg-white p-4 shadow-xs flex flex-col gap-2.5" aria-label="Skills">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-rf-ink m-0">Skills</h3>
-                    {canEditCandidate && (
-                      <Button type="button" variant="secondary" size="sm" onClick={() => setIsTagModalOpen(true)} className="h-6 min-h-6 px-2.5 text-[11px] font-semibold" aria-label="Add tag">
-                        + Add
-                      </Button>
-                    )}
+          <TabPanelV2 id="tabpanel-overview" labelledBy="rf2-tab-overview" hidden={activeTab !== 'overview'}>
+            <div className="rf2-cp__stack">
+              <div className="rf2-cp__bento">
+                <section className="rf2-cp__card" aria-labelledby="cp-details-h">
+                  <div>
+                    <h2 id="cp-details-h" className="rf2-cp__card-title">Personal details</h2>
+                    <p className="rf2-cp__card-hint">Source and consent are included when they are on file.</p>
                   </div>
-                  {skills.length === 0 ? (
-                    <p className="text-xs text-rf-ink-muted m-0">No skills recorded yet.</p>
+                  {contactItems.length === 0 ? (
+                    <EmptyStateV2
+                      headingLevel={3}
+                      title="No details recorded"
+                      body="No contact or profile details have been recorded for this candidate."
+                    />
                   ) : (
-                    <>
-                      <div className="flex flex-wrap gap-1.5">
-                        {visibleSkills.map((skill) => (
-                          <Badge key={skill} variant="neutral" className="text-xs font-medium px-2.5 py-0.5">{skill}</Badge>
-                        ))}
-                      </div>
-                      {skills.length > SKILLS_VISIBLE && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-expanded={skillsExpanded}
-                          onClick={() => setSkillsExpanded((current) => !current)}
-                          className="self-start px-1 text-xs font-semibold"
-                        >
-                          {skillsExpanded ? 'Show fewer skills' : `Show all ${skills.length} skills`}
-                        </Button>
-                      )}
-                    </>
+                    <dl className="rf2-cp__facts">
+                      {contactItems.map((item) => (
+                        <div key={item.label} className="rf2-cp__fact">
+                          <dt>{item.icon}{item.label}</dt>
+                          <dd>{item.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
                   )}
                 </section>
-                <section className="rf-cand-cv-card flex flex-col gap-3 rounded-2xl border border-rf-border-subtle bg-white p-4 shadow-xs flex-1" aria-label="Documents">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-rf-ink m-0">CV &amp; Documents</h3>
-                    <Link className="text-xs font-semibold text-rf-action hover:underline" to={withReturnTo(`/candidates/${encodeURIComponent(candidate.id)}/documents`, back)}>
-                      Documents
+
+                <div className="rf2-cp__stack">
+                  <section className="rf2-cp__card" aria-label="Skills">
+                    <div className="rf2-cp__card-head">
+                      <h2 className="rf2-cp__card-title">Skills</h2>
+                      {canEditCandidate ? (
+                        <ButtonV2
+                          kind="secondary"
+                          size="sm"
+                          icon={<Plus />}
+                          aria-label="Add tag"
+                          onClick={() => {
+                            setTagError(null);
+                            setIsTagDrawerOpen(true);
+                          }}
+                        >
+                          Add
+                        </ButtonV2>
+                      ) : null}
+                    </div>
+                    {skills.length === 0 ? (
+                      <p className="rf2-cp__card-hint">No skills recorded yet.</p>
+                    ) : (
+                      <>
+                        <div className="rf2-cp__skills">
+                          {visibleSkills.map((skill) => (
+                            <span key={skill} className="rf2-cp__skill">{skill}</span>
+                          ))}
+                        </div>
+                        {skills.length > SKILLS_VISIBLE ? (
+                          <div>
+                            <ButtonV2
+                              kind="tertiary"
+                              size="sm"
+                              aria-expanded={skillsExpanded}
+                              onClick={() => setSkillsExpanded((current) => !current)}
+                            >
+                              {skillsExpanded ? 'Show fewer skills' : `Show all ${skills.length} skills`}
+                            </ButtonV2>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </section>
+
+                  <section className="rf2-cp__card" aria-label="Documents">
+                    <div className="rf2-cp__card-head">
+                      <h2 className="rf2-cp__card-title">CV &amp; Documents</h2>
+                      <Link className="rf2-link" to={withReturnTo(`/candidates/${encodeURIComponent(candidate.id)}/documents`, back)}>
+                        Documents
+                      </Link>
+                    </div>
+                    {retryingSection === 'documents' ? (
+                      <SkeletonV2 lines={3} label="Loading documents…" />
+                    ) : documentsError ? (
+                      <div role="alert" className="rf2-cp__stack">
+                        <p className="rf2-form-error">{documentsError}</p>
+                        <div>
+                          <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => void retryDocuments()}>Retry</ButtonV2>
+                        </div>
+                      </div>
+                    ) : documents.length === 0 ? (
+                      <EmptyStateV2 headingLevel={3} title="No documents" body="No documents have been recorded for this person." />
+                    ) : (
+                      <>
+                        <ul className="rf2-cp__docs">
+                          {docsPager.pageRows.map((doc) => (
+                            <li key={doc.id} className="rf2-cp__doc">
+                              <span className="rf2-cp__doc-badge" aria-hidden="true">DOC</span>
+                              <div className="rf2-cp__doc-copy">
+                                <span className="rf2-cp__doc-name">{doc.fileName}</span>
+                                {doc.documentType ? <span className="rf2-cp__card-hint">{doc.documentType}</span> : null}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                        <PaginationBarV2
+                          compact
+                          ariaLabel="Candidate documents pagination"
+                          page={docsPager.safePage}
+                          pageCount={docsPager.pageCount}
+                          start={docsPager.start}
+                          end={docsPager.end}
+                          total={docsPager.total}
+                          onPageChange={setDocsPage}
+                        />
+                      </>
+                    )}
+                  </section>
+                </div>
+              </div>
+
+              <section className="rf2-cp__stack" aria-label="Applications">
+                {canViewApplications && !applicationsError && applications[0] ? (
+                  <div className="rf2-cp__card-head">
+                    <span />
+                    <Link className="rf2-link" to={withReturnTo(`/applications/${applications[0].id}`, back)}>
+                      Review application
                     </Link>
                   </div>
-                {documentsLoading ? (
-                  <PageState kind="loading" title="Loading documents" description="Fetching document records for this person." />
-                ) : documentsError ? (
-                  <Alert
-                    tone="danger"
-                    title="Documents could not be loaded"
-                    action={
-                      <Button variant="secondary" size="sm" onClick={() => void retryDocuments()}>
-                        Retry
-                      </Button>
-                    }
-                  >
-                    {documentsError}
-                  </Alert>
-                ) : documents.length === 0 ? (
-                  <PageState kind="empty" title="No documents" description="No documents have been recorded for this person." />
-                ) : (
-                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                    {documents.map((doc) => (
-                      <li key={doc.id} className="rf-cand-doc-item flex items-center gap-3 rounded-xl border border-rf-border-subtle bg-rf-surface-subtle/60 px-3 py-2.5 text-xs text-rf-ink">
-                        <span className="rf-cand-doc-badge" aria-hidden="true">PDF</span>
-                        <div className="min-w-0 flex-1">
-                          <span className="font-semibold block truncate">{doc.fileName}</span>
-                          {doc.documentType ? <span className="text-rf-ink-muted text-[11px]">{doc.documentType}</span> : null}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                </section>
-              </div>
-            </div>
-            <section className="flex flex-col gap-2.5" aria-label="Applications">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold text-rf-ink m-0 sr-only">Applications</h3>
-                {canViewApplications && !applicationsLoading && !applicationsError && applications[0] ? (
-                  <Link className="text-xs font-semibold text-rf-action hover:underline" to={withReturnTo(`/applications/${applications[0].id}`, back)}>
-                    Review application
-                  </Link>
                 ) : null}
-              </div>
-              {renderApplications()}
-            </section>
-          </div>
-        </TabPanel>
-
-        {/* Applications Tab */}
-        <TabPanel id="applications" activeKey={activeTab}>
-          {renderApplications()}
-        </TabPanel>
-
-        {/* Interviews Tab */}
-        <TabPanel id="interviews" activeKey={activeTab}>
-          {!canViewInterviews ? (
-            <PageState kind="forbidden" title="Interviews unavailable" description="Interviews are not available for your role." />
-          ) : interviewsLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <TableSkeleton rows={2} columns={3} />
-              <TableSkeleton rows={2} columns={3} />
+                {renderApplications()}
+              </section>
             </div>
-          ) : interviewsError ? (
-            <Alert
-              tone="danger"
-              title="Failed to load interviews"
-              action={canViewInterviews ?
-                <Button variant="secondary" size="sm" onClick={() => void retryInterviews()}>
-                  Retry
-                </Button>
-              : undefined}
-            >
-              {interviewsError}
-            </Alert>
-          ) : interviews.length === 0 ? (
-            <PageState
-              kind="empty"
-              title="No interviews"
-              description="No interviews have been scheduled for this candidate."
-            />
-          ) : (
-            <div className="flex flex-col gap-4">
-              <div className="p-4 rounded-2xl border border-rf-border-subtle bg-rf-surface-subtle flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          </TabPanelV2>
+
+          <TabPanelV2 id="tabpanel-applications" labelledBy="rf2-tab-applications" hidden={activeTab !== 'applications'}>
+            {renderApplications()}
+          </TabPanelV2>
+
+          <TabPanelV2 id="tabpanel-interviews" labelledBy="rf2-tab-interviews" hidden={activeTab !== 'interviews'}>
+            {!canViewInterviews ? (
+              <ForbiddenStateV2 title="Interviews unavailable" body="Interviews are not available for your role." />
+            ) : retryingSection === 'interviews' ? (
+              <SkeletonV2 lines={4} label="Loading interviews…" />
+            ) : interviewsError ? (
+              <div role="alert" className="rf2-cp__card">
+                <p className="rf2-form-error">{interviewsError}</p>
                 <div>
-                  <h3 className="text-xs font-semibold text-rf-ink m-0">Interviews ({interviews.length})</h3>
-                </div>
-                {/* Tab header shows Strong Hire/Hire/No Hire counts */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="success">{interviewStats.strongHire} Strong Hire</Badge>
-                  <Badge variant="info">{interviewStats.hire} Hire</Badge>
-                  <Badge variant="danger">{interviewStats.noHire} No Hire</Badge>
-                  {interviewStats.pending > 0 && (
-                    <Badge variant="neutral">{interviewStats.pending} Pending feedback</Badge>
-                  )}
+                  <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => void retryInterviews()}>Retry</ButtonV2>
                 </div>
               </div>
+            ) : interviews.length === 0 ? (
+              <EmptyStateV2 headingLevel={3} title="No interviews" body="No interviews have been scheduled for this candidate." />
+            ) : (
+              <div className="rf2-cp__stack">
+                <div className="rf2-cp__stats-bar">
+                  <h3 className="rf2-cp__card-title">Interviews ({interviews.length})</h3>
+                  <div className="rf2-cp__chips">
+                    <StatusChip tone="success" label={`${interviewStats.strongHire} Strong Hire`} />
+                    <StatusChip tone="info" label={`${interviewStats.hire} Hire`} />
+                    <StatusChip tone="danger" label={`${interviewStats.noHire} No Hire`} />
+                    {interviewStats.pending > 0 ? (
+                      <StatusChip tone="neutral" label={`${interviewStats.pending} Pending feedback`} />
+                    ) : null}
+                  </div>
+                </div>
+                <div className="rf2-cp__interview-grid" role="list" aria-label="Candidate interview scorecards">
+                  {interviewsPager.pageRows.map((intv) => {
+                    const hasScorecards = Boolean(intv.scorecards && intv.scorecards.length > 0);
+                    const agg = aggregateInterviewScorecards(intv.scorecards);
+                    const formattedDate = intv.scheduledStart
+                      ? new Date(intv.scheduledStart).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'Unscheduled';
+                    const interviewerName =
+                      agg.interviewerNames ||
+                      intv.attendees?.map((a) => a.userName).filter(Boolean).join(', ') ||
+                      'Interviewer';
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4" role="list" aria-label="Candidate interview scorecards">
-                {interviews.map((intv) => {
-                  const hasScorecards = Boolean(intv.scorecards && intv.scorecards.length > 0);
-                  const agg = aggregateInterviewScorecards(intv.scorecards);
-                  const formattedDate = intv.scheduledStart
-                    ? new Date(intv.scheduledStart).toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                    : 'Unscheduled';
-
-                  const interviewerName =
-                    agg.interviewerNames ||
-                    intv.attendees?.map((a) => a.userName).filter(Boolean).join(', ') ||
-                    'Interviewer';
-
-                  if (hasScorecards && agg.recommendation) {
                     return (
                       <div key={intv.id} role="listitem">
                         <ScorecardSummary
@@ -832,193 +751,184 @@ export function CandidateDetailPage() {
                           interviewTitle={intv.title || `${intv.interviewType} Interview`}
                           interviewDate={formattedDate}
                           interviewerName={interviewerName}
-                          recommendation={agg.recommendation}
-                          averageRating={agg.averageRating}
-                          submitted={agg.submitted}
+                          recommendation={hasScorecards && agg.recommendation ? agg.recommendation : null}
+                          averageRating={hasScorecards && agg.recommendation ? agg.averageRating : null}
+                          submitted={hasScorecards && agg.recommendation ? agg.submitted : false}
+                          pendingLabel={hasScorecards && agg.recommendation ? undefined : 'Pending feedback'}
                         />
                       </div>
                     );
-                  }
-
-                  return (
-                    <div key={intv.id} role="listitem">
-                      <ScorecardSummary
-                        interviewId={intv.id}
-                        interviewTitle={intv.title || `${intv.interviewType} Interview`}
-                        interviewDate={formattedDate}
-                        interviewerName={interviewerName}
-                        recommendation={null}
-                        averageRating={null}
-                        submitted={false}
-                        pendingLabel="Pending feedback"
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </TabPanel>
-
-        {/* Offers Tab */}
-        <TabPanel id="offers" activeKey={activeTab}>
-          {!canViewApplications ? (
-            <PageState kind="forbidden" title="Offers unavailable" description="Offers are not available for your role." />
-          ) : offersLoading ? (
-            <ListSkeleton count={3} />
-          ) : offersError ? (
-            <Alert
-              tone="danger"
-              title="Failed to load offers"
-              action={canViewApplications ?
-                <Button variant="secondary" size="sm" onClick={() => void retryOffers()}>
-                  Retry
-                </Button>
-              : undefined}
-            >
-              {offersError}
-            </Alert>
-          ) : offers.length === 0 ? (
-            <PageState
-              kind="empty"
-              title="No offers"
-              description="No offers have been generated for this candidate."
-            />
-          ) : (
-            <div className="flex flex-col gap-3" role="list" aria-label="Candidate offers list">
-              {offers.map((offer) => (
-                <div
-                  key={offer.id}
-                  role="listitem"
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border border-rf-border-subtle bg-white shadow-xs"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="grid h-10 w-10 place-items-center rounded-xl bg-rf-surface-subtle text-rf-ink-muted border border-rf-border-subtle shrink-0">
-                      <Icon name="offer" size={18} />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-rf-ink">{offer.offerCode}</span>
-                        <StatusBadge status={offer.status} />
-                      </div>
-                      <p className="text-xs text-rf-ink-muted font-medium m-0 mt-0.5">
-                        {offer.positionTitle ? `${offer.positionTitle} · ` : ''}
-                        Created {new Date(offer.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 self-end sm:self-center">
-                    <Button variant="secondary" size="sm" asChild>
-                      <Link to={withReturnTo(`/offers/${offer.id}`, back)}>View offer</Link>
-                    </Button>
-                  </div>
+                  })}
                 </div>
-              ))}
-            </div>
-          )}
-        </TabPanel>
+                <PaginationBarV2
+                  ariaLabel="Candidate interviews pagination"
+                  itemLabel="interviews"
+                  page={interviewsPager.safePage}
+                  pageCount={interviewsPager.pageCount}
+                  start={interviewsPager.start}
+                  end={interviewsPager.end}
+                  total={interviewsPager.total}
+                  onPageChange={setInterviewsPage}
+                />
+              </div>
+            )}
+          </TabPanelV2>
 
-        {/* Timeline Tab */}
-          </div>
+          <TabPanelV2 id="tabpanel-offers" labelledBy="rf2-tab-offers" hidden={activeTab !== 'offers'}>
+            {!canViewApplications ? (
+              <ForbiddenStateV2 title="Offers unavailable" body="Offers are not available for your role." />
+            ) : retryingSection === 'offers' ? (
+              <SkeletonV2 lines={4} label="Loading offers…" />
+            ) : offersError ? (
+              <div role="alert" className="rf2-cp__card">
+                <p className="rf2-form-error">{offersError}</p>
+                <div>
+                  <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => void retryOffers()}>Retry</ButtonV2>
+                </div>
+              </div>
+            ) : offers.length === 0 ? (
+              <EmptyStateV2 headingLevel={3} title="No offers" body="No offers have been generated for this candidate." />
+            ) : (
+              <div className="rf2-cp__offers" role="list" aria-label="Candidate offers list">
+                {offersPager.pageRows.map((offer) => (
+                  <div key={offer.id} role="listitem" className="rf2-cp__offer-row">
+                    <div className="rf2-cp__offer-left">
+                      <span className="rf2-cp__offer-icon" aria-hidden="true"><FileSignature size={18} /></span>
+                      <div>
+                        <div className="rf2-cp__title-row">
+                          <span className="rf2-jtable__name">{offer.offerCode}</span>
+                          <StatusChip tone={statusTone(offer.status)} label={offer.status} />
+                        </div>
+                        <p className="rf2-cp__card-hint">
+                          {offer.positionTitle ? `${offer.positionTitle} · ` : ''}
+                          Created {new Date(offer.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/offers/${offer.id}`, back)}>
+                      View offer
+                    </Link>
+                  </div>
+                ))}
+                <PaginationBarV2
+                  ariaLabel="Candidate offers pagination"
+                  itemLabel="offers"
+                  page={offersPager.safePage}
+                  pageCount={offersPager.pageCount}
+                  start={offersPager.start}
+                  end={offersPager.end}
+                  total={offersPager.total}
+                  onPageChange={setOffersPage}
+                />
+              </div>
+            )}
+          </TabPanelV2>
         </div>
-        <aside className="rf-cand-detail-aside" aria-label="Candidate follow-up sidebar">
+
+        <aside className="rf2-cp__aside" aria-label="Candidate follow-up sidebar">
           <CandidateActivityPanel key={candidate.id} candidateId={candidate.id} />
         </aside>
       </div>
 
-      <Modal isOpen={isApplyModalOpen} onClose={() => setIsApplyModalOpen(false)} title="Assign to job">
-        <form onSubmit={(e) => void handleApply(e)}>
-          {applyError && (
-            <div className="mb-4">
-              <Alert tone="danger" title="Application failed">
-                {applyError}
-              </Alert>
-            </div>
-          )}
-          <FormField id="apply-vacancy" label="Job" required hint="Choose an open job.">
-            <Select
-              id="apply-vacancy"
-              required
-              value={selectedVacancyId}
-              onChange={(e) => setSelectedVacancyId(e.target.value)}
-            >
-              {vacancies.length === 0 ? (
-                <option value="">No open jobs</option>
-              ) : (
-                vacancies.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.position?.title || v.vacancyCode} ({v.status})
-                  </option>
-                ))
-              )}
-              <RedactedJobOptions jobs={redactedVacancies} />
-            </Select>
-          </FormField>
-          <div className="flex items-center justify-end gap-2 mt-5">
-            <Button variant="ghost" type="button" onClick={() => setIsApplyModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              loading={applySubmitting}
-              loadingLabel="Linking candidate"
-              type="submit"
-              disabled={vacancies.length === 0}
-            >
-              Add to job
-            </Button>
-          </div>
+      <DrawerV2
+        open={isApplyDrawerOpen}
+        onClose={() => { if (!applySubmitting) setIsApplyDrawerOpen(false); }}
+        kicker="Application"
+        title="Assign to job"
+        subtitle={fullName}
+        primaryAction={
+          <ButtonV2
+            type="submit"
+            form="cp-assign-job-form"
+            loading={applySubmitting}
+            disabled={vacancies.length === 0}
+          >
+            Add to job
+          </ButtonV2>
+        }
+        secondaryAction={
+          <ButtonV2 kind="secondary" disabled={applySubmitting} onClick={() => setIsApplyDrawerOpen(false)}>
+            Cancel
+          </ButtonV2>
+        }
+      >
+        <form id="cp-assign-job-form" className="rf2-cp__drawer-form" onSubmit={(e) => void handleApply(e)}>
+          {applyError ? <p className="rf2-form-error" role="alert">{applyError}</p> : null}
+          <SelectV2
+            id="apply-vacancy"
+            label="Job"
+            required
+            hint="Choose an open job."
+            value={selectedVacancyId}
+            onChange={(e) => setSelectedVacancyId(e.target.value)}
+          >
+            {vacancies.length === 0 ? (
+              <option value="">No open jobs</option>
+            ) : (
+              vacancies.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.position?.title || v.vacancyCode} ({v.status})
+                </option>
+              ))
+            )}
+            <RedactedJobOptions jobs={redactedVacancies} />
+          </SelectV2>
         </form>
-      </Modal>
+      </DrawerV2>
 
-      {/* Add Tag Modal */}
-      <Modal isOpen={isTagModalOpen} onClose={() => setIsTagModalOpen(false)} title="Add skill">
-        <form onSubmit={(e) => void handleAddTag(e)}>
-          {tagError && (
-            <div className="mb-4">
-              <Alert tone="danger" title="Tag update failed">
-                {tagError}
-              </Alert>
-            </div>
-          )}
-          <FormField id="candidate-tag" label="Skill" required hint="Used for search and matching.">
-            <Input
-              id="candidate-tag"
-              type="text"
-              required
-              value={newTag}
-              onChange={(e) => setNewTag(e.target.value)}
-              placeholder="e.g. React, Python, Project Management"
-              autoFocus
-            />
-          </FormField>
-          <div className="flex items-center justify-end gap-2 mt-5">
-            <Button variant="ghost" type="button" onClick={() => setIsTagModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" loading={tagSubmitting} loadingLabel="Adding tag" type="submit">
-              Add skill
-            </Button>
-          </div>
+      <DrawerV2
+        open={isTagDrawerOpen}
+        onClose={() => { if (!tagSubmitting) setIsTagDrawerOpen(false); }}
+        kicker="Candidate profile"
+        title="Add skill"
+        subtitle={fullName}
+        primaryAction={
+          <ButtonV2 type="submit" form="cp-add-skill-form" loading={tagSubmitting}>
+            Add skill
+          </ButtonV2>
+        }
+        secondaryAction={
+          <ButtonV2 kind="secondary" disabled={tagSubmitting} onClick={() => setIsTagDrawerOpen(false)}>
+            Cancel
+          </ButtonV2>
+        }
+      >
+        <form id="cp-add-skill-form" className="rf2-cp__drawer-form" onSubmit={(e) => void handleAddTag(e)}>
+          {tagError ? <p className="rf2-form-error" role="alert">{tagError}</p> : null}
+          <InputV2
+            id="candidate-tag"
+            label="Skill"
+            required
+            hint="Used for search and matching."
+            value={newTag}
+            onChange={(e) => setNewTag(e.target.value)}
+            placeholder="e.g. React, Python, Project Management"
+            autoFocus
+          />
         </form>
-      </Modal>
+      </DrawerV2>
 
-      <ConfirmDialog
-        isOpen={isDeleteDialogOpen}
-        onClose={() => {
-          if (!deleteSubmitting) setIsDeleteDialogOpen(false);
-        }}
-        onConfirm={async () => {
-          const deleted = await handleDeleteCandidate();
-          if (deleted) setIsDeleteDialogOpen(false);
-        }}
+      <DrawerV2
+        open={isArchiveDrawerOpen}
+        onClose={() => { if (!deleteSubmitting) setIsArchiveDrawerOpen(false); }}
+        kicker="Candidate archive"
         title="Archive candidate?"
-        description="The candidate leaves default lists and pickers. Applications, documents and history are kept, and nothing is deleted."
-        confirmLabel="Archive candidate"
-        tone="danger"
-        icon="trash"
-        isLoading={deleteSubmitting}
-      />
+        subtitle={fullName}
+        primaryAction={
+          <ButtonV2 kind="danger" loading={deleteSubmitting} onClick={() => void handleDeleteCandidate()}>
+            Archive candidate
+          </ButtonV2>
+        }
+        secondaryAction={
+          <ButtonV2 kind="secondary" disabled={deleteSubmitting} onClick={() => setIsArchiveDrawerOpen(false)}>
+            Cancel
+          </ButtonV2>
+        }
+      >
+        <p className="rf2-cp__sub">
+          The candidate leaves default lists and pickers. Applications, documents and history are kept, and nothing is deleted.
+        </p>
+      </DrawerV2>
 
       <SuggestJobsDrawer
         isOpen={isSuggestJobsOpen}
@@ -1027,7 +937,7 @@ export function CandidateDetailPage() {
         onClose={() => setIsSuggestJobsOpen(false)}
         onApplied={() => void retryApplications()}
       />
-    </PageFrame>
+    </div>
   );
 }
 

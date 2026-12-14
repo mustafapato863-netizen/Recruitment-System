@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { CandidatesPage } from '../CandidatesPage';
-import { VacantListPage } from '../VacantListPage';
+import { CandidatesV2 } from '../../v2/pages/CandidatesV2';
+import { OpenJobsV2 } from '../../v2/pages/OpenJobsV2';
 import { JobAnalyticsV2 } from '../../v2/pages/JobAnalyticsV2';
-import { ToastProvider } from '../../components/ui/ToastContext';
 import { downloadApi, fetchApi, getApi } from '../../api/client';
+import { clearViewCache } from '../../v2/api/viewCache';
 
 vi.mock('../../api/client', () => ({
   fetchApi: vi.fn(),
@@ -32,25 +31,24 @@ vi.mock('../../auth/AuthContext', () => ({
   }),
 }));
 
-describe('No Excel export actions in the V2 migration', () => {
+describe('No Excel export actions in the V2 workspace', () => {
   beforeEach(() => {
+    clearViewCache();
     vi.clearAllMocks();
   });
 
-  it('does not advertise or invoke Excel export from the retired candidate listing', async () => {
-    vi.mocked(fetchApi).mockResolvedValue({ data: [], total: 0, page: 1, pageSize: 20 });
-    render(<MemoryRouter><ToastProvider><CandidatesPage /></ToastProvider></MemoryRouter>);
-    await waitFor(() => expect(fetchApi).toHaveBeenCalled());
+  it('does not advertise or invoke Excel export from CandidatesV2', async () => {
+    vi.mocked(getApi).mockResolvedValue({ data: [], total: 0, page: 1, pageSize: 20 });
+    render(<MemoryRouter><CandidatesV2 /></MemoryRouter>);
+    await waitFor(() => expect(getApi).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: /export candidates to excel|export xlsx/i })).not.toBeInTheDocument();
     expect(downloadApi).not.toHaveBeenCalled();
   });
 
-  it('keeps other vacancy actions but offers no Export XLSX entry', async () => {
-    const user = userEvent.setup();
-    vi.mocked(getApi).mockResolvedValue([]);
-    render(<MemoryRouter><VacantListPage /></MemoryRouter>);
-    await user.click(screen.getByText('More actions'));
-    expect(screen.getByText('Upload job description')).toBeInTheDocument();
+  it('does not offer Export XLSX on OpenJobsV2', async () => {
+    vi.mocked(getApi).mockResolvedValue({ data: [], redacted: [] });
+    render(<MemoryRouter><OpenJobsV2 /></MemoryRouter>);
+    await waitFor(() => expect(getApi).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: /export xlsx|export.*excel/i })).not.toBeInTheDocument();
     expect(downloadApi).not.toHaveBeenCalled();
   });

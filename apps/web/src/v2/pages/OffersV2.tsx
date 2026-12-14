@@ -1,19 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, CheckCircle2, Clock3, FileSignature, MessageCircle, RotateCw, Search, Send, type LucideIcon } from 'lucide-react';
 import type { Offer, OfferStatus } from '@recruitflow/contracts';
 import { getApi } from '../../api/client';
-import { ButtonV2, EmptyStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, type StatusTone, WorkspaceHeaderV2 } from '../../components/v2';
-import './jobs.css';
+import { ButtonV2, EmptyStateV2, InputV2, PaginationBarV2, SelectV2, SkeletonV2, StatusChip, type StatusTone, WorkspaceHeaderV2 } from '../../components/v2';
+import { useCachedResource } from '../api/useCachedResource';
+import { usePaginatedView } from '../api/usePaginatedView';
+import '../styles/v2-layout.css';
 import { cairoToday } from '../api/jobs';
 import { withReturnTo } from '../returnTarget';
 import './offers-v2.css';
 
 type OfferResponse = Offer[] | { data: Offer[] };
-type OfferState =
-  | { kind: 'loading' }
-  | { kind: 'ready'; offers: Offer[] }
-  | { kind: 'error'; message: string };
 
 const STATUS: Record<OfferStatus, { label: string; tone: StatusTone; next: string }> = {
   Draft: { label: 'Draft', tone: 'neutral', next: 'Prepare or submit for approval' },
@@ -49,8 +47,8 @@ function displayDate(raw: string | null | undefined): string {
  */
 export function OffersV2() {
   const [params, setParams] = useSearchParams();
-  const [state, setState] = useState<OfferState>({ kind: 'loading' });
   const [refresh, setRefresh] = useState(0);
+  const [page, setPage] = useState(1);
 
   const rawStatus = params.get('status');
   const filter = rawStatus === 'pending' ? 'Pending Approval'
@@ -58,22 +56,23 @@ export function OffersV2() {
   const search = params.get('q') || '';
   const vacancyId = params.get('vacancyId') || '';
 
-  useEffect(() => {
-    let active = true;
-    setState({ kind: 'loading' });
-    getApi<OfferResponse>('/offers')
-      .then((response) => {
-        if (!active) return;
-        const offers = Array.isArray(response) ? response : response.data;
-        if (!Array.isArray(offers)) throw new Error('The offers response was not a list.');
-        setState({ kind: 'ready', offers });
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setState({ kind: 'error', message: error instanceof Error ? error.message : 'Could not load offers.' });
-      });
-    return () => { active = false; };
-  }, [refresh]);
+  const offersRes = useCachedResource<Offer[]>({
+    key: 'offers',
+    attempt: refresh,
+    fetcher: async () => {
+      const response = await getApi<OfferResponse>('/offers');
+      const offers = Array.isArray(response) ? response : response.data;
+      if (!Array.isArray(offers)) throw new Error('The offers response was not a list.');
+      return offers;
+    },
+  });
+  const state = useMemo(() => (
+    offersRes.kind === 'loading'
+      ? ({ kind: 'loading' } as const)
+      : offersRes.kind === 'error'
+        ? ({ kind: 'error', message: offersRes.error instanceof Error ? offersRes.error.message : 'Could not load offers.' } as const)
+        : ({ kind: 'ready', offers: offersRes.data } as const)
+  ), [offersRes]);
 
   const available = useMemo(() => (state.kind === 'ready' ? state.offers : []), [state]);
   const scoped = useMemo(
@@ -95,8 +94,14 @@ export function OffersV2() {
         .some((field) => field.toLocaleLowerCase().includes(query)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }, [scoped, filter, search]);
+  const pager = usePaginatedView({
+    items: shown,
+    page,
+    cacheKeyPrefix: `offers:s=${filter}:v=${vacancyId}:q=${search.trim().toLocaleLowerCase()}`,
+  });
 
   const updateQuery = (patch: Record<string, string | null>) => {
+    setPage(1);
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(patch)) {
       if (value && value !== 'all') next.set(key, value);
@@ -160,42 +165,54 @@ export function OffersV2() {
             action={available.length ? undefined : <Link to="/my-work" className="rf2-btn rf2-btn--secondary rf2-btn--md">Open My Work</Link>} />
         ) : null}
         {state.kind === 'ready' && shown.length > 0 ? (
-          <div className="rf2-jscroll" role="region" aria-label="Scrollable offers" tabIndex={0}>
-            <table className="rf2-jtable rf2-offers__table" aria-label="Offers">
-              <thead><tr><th scope="col">Candidate / job</th><th scope="col">Status and next step</th><th scope="col">Updated</th></tr></thead>
-              <tbody>
-                {shown.map((offer) => {
-                  const version = offer.currentVersion ?? offer.versions?.find((item) => item.id === offer.currentVersionId);
-                  const expiry = offer.status === 'Sent' ? version?.offerExpiry : null;
-                  const expiryPassed = expiry && expiry.slice(0, 10) < today;
-                  const status = STATUS[offer.status];
-                  const next = offer.status === 'Draft' && version?.status === 'Changes Requested'
-                    ? 'Revise and resubmit' : status?.next ?? 'Open the application file';
-                  const candidate = offer.candidateName || 'Candidate unavailable';
-                  return (
-                    <tr key={offer.id}>
-                      <th scope="row">
-                        <span className="rf2-jtable__name">{candidate}</span>
-                        <span className="rf2-jtable__sub">{offer.positionTitle || 'Position unavailable'}</span>
-                        <Link className="rf2-link rf2-offers__open" to={withReturnTo(`/offers/${encodeURIComponent(offer.id)}`, returnHref)}
-                          aria-label={`${offer.offerCode}, open offer for ${candidate}`}>
-                          {offer.offerCode} <ArrowUpRight aria-hidden="true" />
-                        </Link>
-                      </th>
-                      <td>
-                        <StatusChip tone={status?.tone ?? 'neutral'} label={status?.label ?? offer.status} />
-                        <span className="rf2-jtable__sub">{next}</span>
-                        {expiry ? <span className="rf2-offers__deadline" data-overdue={expiryPassed || undefined}>
-                          {expiryPassed ? 'Response deadline passed' : 'Response due'} · {displayDate(expiry)}
-                        </span> : null}
-                      </td>
-                      <td>{displayDate(offer.updatedAt)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="rf2-jscroll" role="region" aria-label="Scrollable offers" tabIndex={0}>
+              <table className="rf2-jtable rf2-offers__table" aria-label="Offers">
+                <thead><tr><th scope="col">Candidate / job</th><th scope="col">Status and next step</th><th scope="col">Updated</th></tr></thead>
+                <tbody>
+                  {pager.pageRows.map((offer) => {
+                    const version = offer.currentVersion ?? offer.versions?.find((item) => item.id === offer.currentVersionId);
+                    const expiry = offer.status === 'Sent' ? version?.offerExpiry : null;
+                    const expiryPassed = expiry && expiry.slice(0, 10) < today;
+                    const status = STATUS[offer.status];
+                    const next = offer.status === 'Draft' && version?.status === 'Changes Requested'
+                      ? 'Revise and resubmit' : status?.next ?? 'Open the application file';
+                    const candidate = offer.candidateName || 'Candidate unavailable';
+                    return (
+                      <tr key={offer.id}>
+                        <th scope="row">
+                          <span className="rf2-jtable__name">{candidate}</span>
+                          <span className="rf2-jtable__sub">{offer.positionTitle || 'Position unavailable'}</span>
+                          <Link className="rf2-link rf2-offers__open" to={withReturnTo(`/offers/${encodeURIComponent(offer.id)}`, returnHref)}
+                            aria-label={`${offer.offerCode}, open offer for ${candidate}`}>
+                            {offer.offerCode} <ArrowUpRight aria-hidden="true" />
+                          </Link>
+                        </th>
+                        <td>
+                          <StatusChip tone={status?.tone ?? 'neutral'} label={status?.label ?? offer.status} />
+                          <span className="rf2-jtable__sub">{next}</span>
+                          {expiry ? <span className="rf2-offers__deadline" data-overdue={expiryPassed || undefined}>
+                            {expiryPassed ? 'Response deadline passed' : 'Response due'} · {displayDate(expiry)}
+                          </span> : null}
+                        </td>
+                        <td>{displayDate(offer.updatedAt)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBarV2
+              ariaLabel="Offers pagination"
+              itemLabel="offers"
+              page={pager.safePage}
+              pageCount={pager.pageCount}
+              start={pager.start}
+              end={pager.end}
+              total={pager.total}
+              onPageChange={setPage}
+            />
+          </>
         ) : null}
       </section>
     </div>

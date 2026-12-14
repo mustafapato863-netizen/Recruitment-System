@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Briefcase, Building2, Globe, RotateCw, Search } from 'lucide-react';
 import type { PublicJob, PublicJobsResponse } from '@recruitflow/contracts';
 import { getApi } from '../api/client';
-import { Icon } from '../components/Icon';
-import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
-import { Input } from '../components/ui/Input';
-import { PageState } from '../components/ui/PageState';
-import { PublicSiteLayout } from './PublicSiteLayout';
+import { ButtonV2, EmptyStateV2, InputV2, PaginationBarV2, SkeletonV2 } from '../components/v2';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
+import { usePaginatedView } from '../v2/api/usePaginatedView';
+import { PublicSiteLayout } from './PublicSiteLayout';
 
 export function PublicJobsPage() {
   const { organizationCode = '' } = useParams<{ organizationCode: string }>();
@@ -17,6 +15,7 @@ export function PublicJobsPage() {
   const [result, setResult] = useState<PublicJobsResponse | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
 
   useDocumentMeta(
     result?.organization.name ? `Open Roles • ${result.organization.name} Careers` : 'Open Roles • Careers',
@@ -34,7 +33,11 @@ export function PublicJobsPage() {
       const term = search.trim();
       if (term) params.set('search', term);
       const query = params.toString();
-      setResult(await getApi<PublicJobsResponse>(`/public/organizations/${encodeURIComponent(organizationCode)}/jobs${query ? `?${query}` : ''}`));
+      setResult(
+        await getApi<PublicJobsResponse>(
+          `/public/organizations/${encodeURIComponent(organizationCode)}/jobs${query ? `?${query}` : ''}`,
+        ),
+      );
       setStatus('ready');
     } catch (reason) {
       setStatus('error');
@@ -42,10 +45,19 @@ export function PublicJobsPage() {
     }
   }, [organizationCode, search]);
 
-  useEffect(() => { void loadJobs(); }, [loadJobs]);
+  useEffect(() => {
+    void loadJobs();
+  }, [loadJobs]);
 
-  const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
+  const pager = usePaginatedView({
+    items: result?.data ?? [],
+    page,
+    cacheKeyPrefix: `public:jobs:${organizationCode}:${search.trim().toLowerCase()}`,
+  });
+
+  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setPage(1);
     const next = new URLSearchParams(searchParams);
     if (search.trim()) next.set('search', search.trim());
     else next.delete('search');
@@ -54,41 +66,72 @@ export function PublicJobsPage() {
 
   return (
     <PublicSiteLayout organizationCode={organizationCode} organizationName={result?.organization.name}>
-      <main className="mx-auto w-full max-w-[1120px] px-4 py-10 sm:px-6 sm:py-14">
-        <section className="mb-9 max-w-[760px]">
-          <p className="mb-3 text-[11px] font-extrabold uppercase tracking-[0.14em] text-rf-action">Join the team</p>
-          <h1 className="m-0 font-rf-heading text-3xl font-extrabold tracking-[-0.04em] text-rf-ink sm:text-5xl">Find work that matters.</h1>
-          <p className="mt-4 max-w-[620px] text-sm font-medium leading-7 text-rf-ink-muted sm:text-base">
+      <main className="rf2-pub__main">
+        <section className="rf2-pub__hero">
+          <p className="rf2-pub__eyebrow">Join the team</p>
+          <h1 className="rf2-pub__title">Find work that matters.</h1>
+          <p className="rf2-pub__lead">
             Explore current opportunities at {result?.organization.name || 'our organization'} and apply directly to the role that fits your experience.
           </p>
         </section>
 
-        <form onSubmit={submitSearch} className="mb-7 flex flex-col gap-2.5 sm:flex-row" role="search">
-          <label className="relative min-w-0 flex-1">
-            <span className="sr-only">Search open roles</span>
-            <Icon name="search" size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-rf-ink-muted" aria-hidden="true" />
-            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by role, skill, or location" className="h-11 rounded-xl bg-rf-surface pl-10" />
-          </label>
-          <Button type="submit" variant="primary" size="lg" className="h-11 rounded-xl">Search roles</Button>
+        <form onSubmit={submitSearch} className="rf2-pub__search" role="search">
+          <div className="rf2-pub__search-input">
+            <InputV2
+              label="Search open roles"
+              fieldClassName="rf2-sr-label"
+              leadingIcon={<Search />}
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by role, skill, or location"
+            />
+          </div>
+          <ButtonV2 type="submit">Search roles</ButtonV2>
         </form>
 
-        {status === 'loading' && <PageState kind="loading" title="Loading open roles" description="Checking the latest opportunities." />}
-        {status === 'error' && <PageState kind="error" title="Jobs could not be loaded" description={error} actionLabel="Retry" onAction={() => void loadJobs()} />}
-        {status === 'ready' && result && (
+        {status === 'loading' ? <SkeletonV2 lines={6} label="Loading open roles…" /> : null}
+        {status === 'error' ? (
+          <div role="alert">
+            <EmptyStateV2
+              title="Jobs could not be loaded"
+              body={error}
+              action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => void loadJobs()}>Retry</ButtonV2>}
+            />
+          </div>
+        ) : null}
+        {status === 'ready' && result ? (
           result.data.length === 0 ? (
-            <PageState kind="empty" title="No open roles found" description={search ? 'Try a different search term or clear the filter.' : 'There are no published opportunities at the moment.'} />
+            <EmptyStateV2
+              title="No open roles found"
+              body={search ? 'Try a different search term or clear the filter.' : 'There are no published opportunities at the moment.'}
+            />
           ) : (
-            <section aria-labelledby="open-roles-heading">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 id="open-roles-heading" className="m-0 font-rf-heading text-lg font-extrabold tracking-tight text-rf-ink">Open roles</h2>
-                <span className="text-[11px] font-bold text-rf-ink-muted">{result.total} {result.total === 1 ? 'opportunity' : 'opportunities'}</span>
+            <section aria-labelledby="open-roles-heading" className="rf2-pub__card">
+              <div className="rf2-pub__row-between">
+                <h2 id="open-roles-heading" className="rf2-pub__section-title">Open roles</h2>
+                <span className="rf2-pub__subhead">
+                  {result.total} {result.total === 1 ? 'opportunity' : 'opportunities'}
+                </span>
               </div>
-              <div className="grid gap-3.5 md:grid-cols-2">
-                {result.data.map((job) => <PublicJobCard key={job.vacancyCode} job={job} />)}
+              <div className="rf2-pub__jobs-grid">
+                {pager.pageRows.map((job) => <PublicJobCard key={job.vacancyCode} job={job} />)}
               </div>
+              <PaginationBarV2
+                ariaLabel="Open roles pagination"
+                itemLabel="roles"
+                page={pager.safePage}
+                pageCount={pager.pageCount}
+                start={pager.start}
+                end={pager.end}
+                total={pager.total}
+                onPageChange={setPage}
+              />
             </section>
           )
-        )}
+        ) : null}
       </main>
     </PublicSiteLayout>
   );
@@ -96,24 +139,31 @@ export function PublicJobsPage() {
 
 function PublicJobCard({ job }: { job: PublicJob }) {
   return (
-    <Card interactive className="flex flex-col gap-4 p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="m-0 text-[10px] font-extrabold uppercase tracking-[0.12em] text-rf-action">{job.vacancyCode}</p>
-          <h3 className="mt-1.5 font-rf-heading text-lg font-extrabold tracking-tight text-rf-ink">{job.positionTitle}</h3>
+    <article className="rf2-pub__job-card">
+      <div className="rf2-pub__row-between">
+        <div style={{ minWidth: 0 }}>
+          <p className="rf2-pub__eyebrow">{job.vacancyCode}</p>
+          <h3 className="rf2-pub__section-title" style={{ marginTop: 4 }}>{job.positionTitle}</h3>
         </div>
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rf-action-soft text-rf-action" aria-hidden="true"><Icon name="briefcase" size={16} /></span>
+        <span className="rf2-pub__icon-tile" aria-hidden="true">
+          <Briefcase size={18} />
+        </span>
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-2 text-[11px] font-semibold text-rf-ink-muted">
-        <span className="inline-flex items-center gap-1.5"><Icon name="building" size={13} />{job.branchName}</span>
-        {job.location && <span className="inline-flex items-center gap-1.5"><Icon name="globe" size={13} />{job.location}</span>}
-        {job.employmentType && <span>{job.employmentType}</span>}
+      <div className="rf2-pub__meta">
+        <span className="rf2-pub__meta-item"><Building2 size={14} aria-hidden="true" />{job.branchName}</span>
+        {job.location ? <span className="rf2-pub__meta-item"><Globe size={14} aria-hidden="true" />{job.location}</span> : null}
+        {job.employmentType ? <span>{job.employmentType}</span> : null}
       </div>
-      {(job.jobSummary || job.description) && <p className="m-0 line-clamp-3 text-xs font-medium leading-6 text-rf-ink-muted">{job.jobSummary || job.description}</p>}
-      <div className="mt-auto flex items-center justify-between gap-3 border-t border-rf-border-subtle pt-3">
-        <span className="text-[10px] font-semibold text-rf-ink-muted">Published {new Date(job.publishedAt).toLocaleDateString()}</span>
-        <Button variant="secondary" size="sm" asChild><Link to={job.detailPath}>View role <Icon name="arrow-right" size={13} /></Link></Button>
+      {job.jobSummary || job.description ? (
+        <p className="rf2-pub__summary">{job.jobSummary || job.description}</p>
+      ) : null}
+      <div className="rf2-pub__card-foot">
+        <span>Published {new Date(job.publishedAt).toLocaleDateString()}</span>
+        <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={job.detailPath}>
+          <span>View role</span>
+          <ArrowRight size={14} aria-hidden="true" />
+        </Link>
       </div>
-    </Card>
+    </article>
   );
 }

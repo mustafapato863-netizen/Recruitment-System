@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  User,
-  SlidersHorizontal,
-  ShieldCheck,
   Bell,
   Eye,
   KeyRound,
   Laptop,
-  Smartphone,
   Lock,
+  LogOut,
+  RotateCw,
+  ShieldCheck,
+  SlidersHorizontal,
+  User,
 } from 'lucide-react';
 import type {
   ChangePasswordInput,
@@ -22,21 +23,31 @@ import { useAuth } from '../../auth/AuthContext';
 import { changeOwnPassword } from '../../auth/passwordApi';
 import { evaluateStrongPassword } from '../../auth/passwordPolicy';
 import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter';
-import { Avatar } from '../../components/ui/Avatar';
-import { Alert } from '../../components/ui/Alert';
-import { Button } from '../../components/ui/Button';
-import { CheckboxField } from '../../components/ui/CheckboxField';
-import { FormField } from '../../components/ui/FormField';
-import { Input } from '../../components/ui/Input';
-import { PageFrame } from '../../components/ui/PageFrame';
-import { PageState } from '../../components/ui/PageState';
-import { Select } from '../../components/ui/Select';
 import { useToast } from '../../components/ui/ToastContext';
+import {
+  ButtonV2,
+  EmptyStateV2,
+  InputV2,
+  SelectV2,
+  SkeletonV2,
+  StatusChip,
+  TabPanelV2,
+  TabsV2,
+  WorkspaceHeaderV2,
+  type TabV2Item,
+} from '../../components/v2';
 import { useTheme } from '../../theme/ThemeContext';
+import { useCachedResource } from '../api/useCachedResource';
 import { getInitials } from '../userIdentity';
-import '../../pages/PageEnhancementsV2.css';
+import '../styles/v2-layout.css';
+import './profile-v2.css';
 
 type TabKey = 'profile' | 'preferences' | 'security' | 'notifications' | 'accessibility';
+
+interface ProfileSettingsPayload {
+  profile: UserProfile;
+  preferences: UserPreferences;
+}
 
 const preferenceLabels: Array<{
   key: keyof Pick<
@@ -77,6 +88,7 @@ export function ProfilePage() {
 
   const tabParam = searchParams.get('tab') as TabKey | null;
   const [activeTab, setActiveTab] = useState<TabKey>(tabParam || 'security');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (tabParam && ['profile', 'preferences', 'security', 'notifications', 'accessibility'].includes(tabParam)) {
@@ -89,20 +101,44 @@ export function ProfilePage() {
     setSearchParams({ tab: key }, { replace: true });
   };
 
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [preferences, setPreferences] = useState<UserPreferences | null>(null);
+  const settingsRes = useCachedResource<ProfileSettingsPayload>({
+    key: 'me:profile-settings',
+    attempt,
+    userId: user?.id ?? null,
+    fetcher: async () => {
+      const [profileResponse, preferencesResponse] = await Promise.all([
+        getApi<UserProfile>('/me/profile'),
+        getApi<UserPreferences>('/me/preferences'),
+      ]);
+      return { profile: profileResponse, preferences: preferencesResponse };
+    },
+  });
+
   const [displayName, setDisplayName] = useState('');
+  const [preferencesDraft, setPreferencesDraft] = useState<UserPreferences | null>(null);
   const [password, setPassword] = useState<ChangePasswordInput & { confirmPassword: string }>({
     currentPassword: '',
     newPassword: '',
     confirmPassword: '',
   });
-  const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const profile = settingsRes.kind === 'ready' ? settingsRes.data.profile : null;
+  const preferences = preferencesDraft ?? (settingsRes.kind === 'ready' ? settingsRes.data.preferences : null);
+
+  useEffect(() => {
+    if (settingsRes.kind !== 'ready') return;
+    setDisplayName(settingsRes.data.profile.displayName);
+    setPreferencesDraft(settingsRes.data.preferences);
+    if (!hasPersistedMotionPreference) {
+      setReducedMotion(settingsRes.data.preferences.reducedMotion);
+    }
+  }, [settingsRes, hasPersistedMotionPreference, setReducedMotion]);
 
   const activeUser = profile ?? user;
   const roleLabel = useMemo(
@@ -110,37 +146,14 @@ export function ProfilePage() {
     [activeUser],
   );
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [profileResponse, preferencesResponse] = await Promise.all([
-        getApi<UserProfile>('/me/profile'),
-        getApi<UserPreferences>('/me/preferences'),
-      ]);
-      setProfile(profileResponse);
-      setPreferences(preferencesResponse);
-      setDisplayName(profileResponse.displayName);
-      if (!hasPersistedMotionPreference) setReducedMotion(preferencesResponse.reducedMotion);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to load your profile settings.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasPersistedMotionPreference, setReducedMotion]);
-
   const saveProfile = async (event: FormEvent) => {
     event.preventDefault();
+    if (!preferences) return;
     setSavingProfile(true);
     setError(null);
     try {
       const updated = await patchApi<UserProfile>('/me/profile', { displayName });
-      setProfile(updated);
+      settingsRes.setData({ profile: updated, preferences });
       setDisplayName(updated.displayName);
       await refreshUser();
       show({ tone: 'success', title: 'Profile updated', message: 'Your display name is now visible across RecruitFlow.' });
@@ -153,7 +166,7 @@ export function ProfilePage() {
 
   const savePreferences = async (event: FormEvent) => {
     event.preventDefault();
-    if (!preferences) return;
+    if (!preferences || !profile) return;
     setSavingPreferences(true);
     setError(null);
     const payload: UpdateUserPreferencesInput = {
@@ -170,7 +183,8 @@ export function ProfilePage() {
     };
     try {
       const updated = await patchApi<UserPreferences>('/me/preferences', payload);
-      setPreferences(updated);
+      setPreferencesDraft(updated);
+      settingsRes.setData({ profile, preferences: updated });
       setReducedMotion(updated.reducedMotion);
       show({ tone: 'success', title: 'Preferences saved', message: 'Your workspace preferences have been updated.' });
     } catch (err: unknown) {
@@ -210,378 +224,334 @@ export function ProfilePage() {
     }
   };
 
-  const updatePreference = <K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => {
-    setPreferences((current) => (current ? { ...current, [key]: value } : current));
+  const handleSignOutDevice = async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } finally {
+      setSigningOut(false);
+    }
   };
 
-  if (loading) {
+  const updatePreference = <K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => {
+    setPreferencesDraft((current) => {
+      const base = current ?? preferences;
+      return base ? { ...base, [key]: value } : null;
+    });
+  };
+
+  if (settingsRes.kind === 'loading') {
     return (
-      <PageFrame eyebrow="Workspace" title="Account & System Settings">
-        <PageState kind="loading" title="Loading settings" description="Checking your account and saved preferences." />
-      </PageFrame>
+      <div className="rf2-jobs rf2-prof">
+        <WorkspaceHeaderV2 title="Account & System Settings" icon={<User />} description="Checking your account and saved preferences." />
+        <SkeletonV2 lines={6} label="Loading settings…" />
+      </div>
     );
   }
 
-  if (error && (!profile || !preferences)) {
+  if (settingsRes.kind === 'error' || !profile || !preferences) {
+    const loadMessage = settingsRes.kind === 'error' && settingsRes.error instanceof Error
+      ? settingsRes.error.message
+      : 'Unable to load your profile settings.';
     return (
-      <PageFrame eyebrow="Workspace" title="Account & System Settings">
-        <PageState kind="error" title="Profile settings unavailable" description={error} actionLabel="Retry" onAction={() => void load()} />
-      </PageFrame>
+      <div className="rf2-jobs rf2-prof">
+        <WorkspaceHeaderV2 title="Account & System Settings" icon={<User />} />
+        <div role="alert">
+          <EmptyStateV2
+            title="Profile settings unavailable"
+            body={loadMessage}
+            action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Retry</ButtonV2>}
+          />
+        </div>
+      </div>
     );
   }
 
-  if (!profile || !preferences) return null;
-
-  const tabs: Array<{ id: TabKey; label: string; icon: typeof User }> = [
-    { id: 'profile', label: 'Profile & Identity', icon: User },
-    { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
-    { id: 'security', label: 'Security & Sessions', icon: ShieldCheck },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
-    { id: 'accessibility', label: 'Accessibility', icon: Eye },
+  const tabItems: TabV2Item[] = [
+    { key: 'profile', label: 'Profile & Identity', icon: <User />, controls: 'prof-panel-profile' },
+    { key: 'preferences', label: 'Preferences', icon: <SlidersHorizontal />, controls: 'prof-panel-preferences' },
+    { key: 'security', label: 'Security & Sessions', icon: <ShieldCheck />, controls: 'prof-panel-security' },
+    { key: 'notifications', label: 'Notifications', icon: <Bell />, controls: 'prof-panel-notifications' },
+    { key: 'accessibility', label: 'Accessibility', icon: <Eye />, controls: 'prof-panel-accessibility' },
   ];
 
   return (
-    <PageFrame
-      eyebrow="Workspace"
-      title="Account & System Settings"
-    >
-      {error && (
-        <Alert tone="danger" title="Unable to save changes" action={<Button variant="ghost" size="sm" onClick={() => setError(null)}>Dismiss</Button>}>
-          {error}
-        </Alert>
-      )}
+    <div className="rf2-jobs rf2-prof">
+      <WorkspaceHeaderV2
+        title="Account & System Settings"
+        icon={<User />}
+        description="Manage your workspace identity, regional format, password, notifications, and motion settings."
+      >
+        <TabsV2
+          workspace
+          ariaLabel="Account settings sections"
+          items={tabItems}
+          activeKey={activeTab}
+          onChange={(key) => handleTabChange(key as TabKey)}
+        />
+      </WorkspaceHeaderV2>
 
-      {/* Modern SGH Settings Tab Navigation Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto border-b border-rf-border-subtle pb-3 pt-1">
-        {tabs.map((tab) => {
-          const IconComp = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleTabChange(tab.id)}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-bold transition-all cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-rf-action text-rf-on-action shadow-xs'
-                  : 'text-rf-ink-muted hover:bg-rf-surface-hover hover:text-rf-ink'
-              }`}
-            >
-              <IconComp className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {error ? (
+        <p className="rf2-form-error" role="alert">
+          {error}{' '}
+          <ButtonV2 kind="tertiary" size="sm" onClick={() => setError(null)}>Dismiss</ButtonV2>
+        </p>
+      ) : null}
 
-      {/* TAB 1: Profile & Identity */}
-      {activeTab === 'profile' && (
-        <div className="space-y-6 pt-2">
-          <section className="rounded-2xl border border-rf-border-subtle bg-rf-surface p-6 shadow-xs" aria-labelledby="profile-identity-title">
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-4">
-                <Avatar initials={initialsFor(profile.displayName)} size="lg" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-rf-action-soft px-2.5 py-0.5 text-[10.5px] font-bold text-rf-action mb-1">
-                    <ShieldCheck className="h-3 w-3" />
-                    <span>Saudi German Health Member</span>
-                  </div>
-                  <h2 id="profile-identity-title" className="m-0 truncate font-rf-heading text-[18px] font-extrabold tracking-tight text-rf-ink">
+      <TabPanelV2 id="prof-panel-profile" labelledBy="rf2-tab-profile" hidden={activeTab !== 'profile'}>
+        <div className="rf2-prof__stack">
+          <section className="rf2-prof__card" aria-labelledby="profile-identity-title">
+            <div className="rf2-prof__identity">
+              <div className="rf2-prof__person">
+                <span className="rf2-prof__avatar" aria-hidden="true">{initialsFor(profile.displayName)}</span>
+                <div style={{ minWidth: 0 }}>
+                  <StatusChip tone="info" label="Saudi German Health Member" />
+                  <h2 id="profile-identity-title" className="rf2-prof__card-title" style={{ marginTop: 6 }}>
                     {profile.displayName}
                   </h2>
-                  <p className="m-0 mt-1 truncate text-[12px] font-medium text-rf-ink-muted">
-                    {profile.email} · {roleLabel}
-                  </p>
+                  <p className="rf2-prof__card-sub">{profile.email} · {roleLabel}</p>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4 text-left sm:min-w-[280px]">
-                <div className="rounded-xl border border-rf-border-subtle bg-rf-canvas p-3">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-rf-ink-muted">Organization</span>
-                  <strong className="mt-1 block truncate text-[12px] text-rf-ink">{profile.organizationName}</strong>
+              <div className="rf2-prof__meta-grid">
+                <div className="rf2-prof__meta-box">
+                  <span className="rf2-prof__meta-label">Organization</span>
+                  <strong className="rf2-prof__meta-val">{profile.organizationName}</strong>
                 </div>
-                <div className="rounded-xl border border-rf-border-subtle bg-rf-canvas p-3">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-rf-ink-muted">Last sign in</span>
-                  <strong className="mt-1 block text-[12px] text-rf-ink">{formatLastLogin(profile.lastLoginAt)}</strong>
+                <div className="rf2-prof__meta-box">
+                  <span className="rf2-prof__meta-label">Last sign in</span>
+                  <strong className="rf2-prof__meta-val">{formatLastLogin(profile.lastLoginAt)}</strong>
                 </div>
               </div>
             </div>
           </section>
 
-          <form onSubmit={(event) => void saveProfile(event)} className="rounded-2xl border border-rf-border-subtle bg-rf-surface p-6 shadow-xs">
-            <h3 className="m-0 text-lg font-bold text-rf-ink">Personal details</h3>
-            <p className="m-0 mt-1 text-xs text-rf-ink-muted">Update your public display name shown across the workspace.</p>
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <FormField id="profile-display-name" label="Display name" required>
-                <Input id="profile-display-name" required minLength={2} maxLength={160} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
-              </FormField>
-              <FormField id="profile-email" label="Email address" hint="Managed by your organization administrator.">
-                <Input id="profile-email" value={profile.email} readOnly />
-              </FormField>
-              <FormField id="profile-organization" label="Organization">
-                <Input id="profile-organization" value={profile.organizationName} readOnly />
-              </FormField>
-              <FormField id="profile-role" label="Workspace role">
-                <Input id="profile-role" value={roleLabel} readOnly />
-              </FormField>
+          <form onSubmit={(event) => void saveProfile(event)} className="rf2-prof__card">
+            <div>
+              <h2 className="rf2-prof__card-title">Personal details</h2>
+              <p className="rf2-prof__card-sub">Update your public display name shown across the workspace.</p>
             </div>
-
-            <div className="mt-6 flex justify-end">
-              <Button className="sgh-btn-gradient" variant="primary" type="submit" loading={savingProfile} loadingLabel="Saving">
-                Save personal details
-              </Button>
+            <div className="rf2-prof__fields rf2-prof__fields--2">
+              <InputV2
+                id="profile-display-name"
+                label="Display name"
+                required
+                minLength={2}
+                maxLength={160}
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+              <InputV2
+                id="profile-email"
+                label="Email address"
+                hint="Managed by your organization administrator."
+                value={profile.email}
+                readOnly
+              />
+              <InputV2 id="profile-organization" label="Organization" value={profile.organizationName} readOnly />
+              <InputV2 id="profile-role" label="Workspace role" value={roleLabel} readOnly />
+            </div>
+            <div className="rf2-prof__actions">
+              <ButtonV2 type="submit" loading={savingProfile}>Save personal details</ButtonV2>
             </div>
           </form>
         </div>
-      )}
+      </TabPanelV2>
 
-      {/* TAB 2: Preferences */}
-      {activeTab === 'preferences' && (
-        <form onSubmit={(event) => void savePreferences(event)} className="space-y-6 pt-2">
-          <div className="rounded-2xl border border-rf-border-subtle bg-rf-surface p-6 shadow-xs">
-            <h3 className="m-0 text-lg font-bold text-rf-ink">Locale & Display Preferences</h3>
-            <p className="m-0 mt-1 text-xs text-rf-ink-muted">Configure formatting, timezone, and appearance across your account.</p>
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <FormField id="preference-timezone" label="Timezone" hint="Used for interviews and notifications.">
-                <Input id="preference-timezone" value={preferences.timezone} onChange={(event) => updatePreference('timezone', event.target.value)} />
-              </FormField>
-              <FormField id="preference-date-format" label="Date format">
-                <Select id="preference-date-format" value={preferences.dateFormat} onChange={(event) => updatePreference('dateFormat', event.target.value)}>
-                  <option value="MMM d, yyyy">Jan 8, 2026</option>
-                  <option value="dd/MM/yyyy">08/01/2026</option>
-                  <option value="yyyy-MM-dd">2026-01-08</option>
-                </Select>
-              </FormField>
-              <FormField id="preference-time-format" label="Time format">
-                <Select id="preference-time-format" value={preferences.timeFormat} onChange={(event) => updatePreference('timeFormat', event.target.value as UserPreferences['timeFormat'])}>
-                  <option value="12h">12-hour (AM/PM)</option>
-                  <option value="24h">24-hour (Military)</option>
-                </Select>
-              </FormField>
-            </div>
-
-            <div className="mt-6 flex justify-end">
-              <Button className="sgh-btn-gradient" variant="primary" type="submit" loading={savingPreferences} loadingLabel="Saving">
-                Save preferences
-              </Button>
-            </div>
+      <TabPanelV2 id="prof-panel-preferences" labelledBy="rf2-tab-preferences" hidden={activeTab !== 'preferences'}>
+        <form onSubmit={(event) => void savePreferences(event)} className="rf2-prof__card">
+          <div>
+            <h2 className="rf2-prof__card-title">Locale &amp; Display Preferences</h2>
+            <p className="rf2-prof__card-sub">Configure formatting and timezone across your account.</p>
+          </div>
+          <div className="rf2-prof__fields rf2-prof__fields--2">
+            <InputV2
+              id="preference-timezone"
+              label="Timezone"
+              hint="Used for interviews and notifications."
+              value={preferences.timezone}
+              onChange={(event) => updatePreference('timezone', event.target.value)}
+            />
+            <SelectV2
+              id="preference-date-format"
+              label="Date format"
+              value={preferences.dateFormat}
+              onChange={(event) => updatePreference('dateFormat', event.target.value)}
+            >
+              <option value="MMM d, yyyy">Jan 8, 2026</option>
+              <option value="dd/MM/yyyy">08/01/2026</option>
+              <option value="yyyy-MM-dd">2026-01-08</option>
+            </SelectV2>
+            <SelectV2
+              id="preference-time-format"
+              label="Time format"
+              value={preferences.timeFormat}
+              onChange={(event) => updatePreference('timeFormat', event.target.value as UserPreferences['timeFormat'])}
+            >
+              <option value="12h">12-hour (AM/PM)</option>
+              <option value="24h">24-hour (Military)</option>
+            </SelectV2>
+          </div>
+          <div className="rf2-prof__actions">
+            <ButtonV2 type="submit" loading={savingPreferences}>Save preferences</ButtonV2>
           </div>
         </form>
-      )}
+      </TabPanelV2>
 
-      {/* TAB 3: Security & Sessions (Matching User's Reference Screenshot) */}
-      {activeTab === 'security' && (
-        <div className="space-y-6 pt-2">
-          {/* Card 1: Password & Authentication */}
-          <form onSubmit={(event) => void changePassword(event)} className="rounded-2xl border border-rf-border-subtle bg-rf-surface p-6 sm:p-7 shadow-xs">
-            <div className="flex items-center gap-2.5 mb-1">
-              <KeyRound className="h-5 w-5 text-rf-action" aria-hidden="true" />
-              <h3 className="m-0 text-lg font-bold text-rf-ink">Password & Authentication</h3>
+      <TabPanelV2 id="prof-panel-security" labelledBy="rf2-tab-security" hidden={activeTab !== 'security'}>
+        <div className="rf2-prof__stack">
+          <form onSubmit={(event) => void changePassword(event)} className="rf2-prof__card" noValidate>
+            <div>
+              <div className="rf2-prof__card-title-row">
+                <KeyRound size={18} aria-hidden="true" />
+                <h2 className="rf2-prof__card-title">Password &amp; Authentication</h2>
+              </div>
+              <p className="rf2-prof__card-sub">
+                Update your account password. Changing your password signs you out on this device.
+              </p>
             </div>
-            <p className="m-0 text-xs text-rf-ink-muted mb-6">
-              Update your account password or verify single sign-on federation status
-            </p>
 
-            <div className="grid gap-4 max-w-xl">
-              <FormField id="current-password" label="Current Password" required>
-                <Input
-                  id="current-password"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  required
-                  value={password.currentPassword}
-                  onChange={(event) => setPassword((current) => ({ ...current, currentPassword: event.target.value }))}
-                />
-              </FormField>
+            <div className="rf2-prof__fields rf2-prof__narrow">
+              <InputV2
+                id="current-password"
+                label="Current Password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="••••••••"
+                required
+                value={password.currentPassword}
+                onChange={(event) => setPassword((current) => ({ ...current, currentPassword: event.target.value }))}
+              />
 
-              <FormField id="new-password" label="New Password" required hint="At least 10 characters with upper and lower case, a number and a symbol.">
-                <Input
+              <div>
+                <InputV2
                   id="new-password"
+                  label="New Password"
                   type="password"
                   autoComplete="new-password"
                   placeholder="••••••••"
                   required
                   minLength={10}
+                  hint="At least 10 characters with upper and lower case, a number and a symbol."
                   value={password.newPassword}
                   onChange={(event) => setPassword((current) => ({ ...current, newPassword: event.target.value }))}
                 />
-                <span className="mt-3 block">
+                <div style={{ marginTop: 10 }}>
                   <PasswordStrengthMeter password={password.newPassword} email={activeUser?.email} />
-                </span>
-              </FormField>
+                </div>
+              </div>
 
-              <FormField id="confirm-password" label="Confirm New Password" required error={passwordError ?? undefined}>
-                <Input
-                  id="confirm-password"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="••••••••"
-                  required
-                  value={password.confirmPassword}
-                  onChange={(event) => setPassword((current) => ({ ...current, confirmPassword: event.target.value }))}
-                />
-              </FormField>
+              <InputV2
+                id="confirm-password"
+                label="Confirm New Password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="••••••••"
+                required
+                error={passwordError ?? undefined}
+                value={password.confirmPassword}
+                onChange={(event) => setPassword((current) => ({ ...current, confirmPassword: event.target.value }))}
+              />
             </div>
 
-            <div className="mt-6 flex items-center justify-between gap-4 max-w-xl">
-              <Button
-                className="sgh-btn-gradient inline-flex items-center gap-2 px-5 py-2.5"
-                variant="primary"
-                type="submit"
-                loading={changingPassword}
-                loadingLabel="Updating"
-              >
-                <Lock className="h-4 w-4" />
-                <span>Update Password</span>
-              </Button>
+            <div className="rf2-prof__actions rf2-prof__actions--start">
+              <ButtonV2 type="submit" icon={<Lock />} loading={changingPassword}>
+                Update Password
+              </ButtonV2>
             </div>
           </form>
 
-          {/* Card 2: Active Browser Sessions */}
-          <section className="rounded-2xl border border-rf-border-subtle bg-rf-surface p-6 sm:p-7 shadow-xs">
-            <div className="flex items-center justify-between gap-4 mb-1">
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="h-5 w-5 text-rf-success" aria-hidden="true" />
-                <h3 className="m-0 text-lg font-bold text-rf-ink">Active Browser Sessions</h3>
+          <section className="rf2-prof__card" aria-labelledby="prof-session-h">
+            <div className="rf2-prof__card-head">
+              <div className="rf2-prof__card-title-row">
+                <ShieldCheck size={18} aria-hidden="true" />
+                <h2 id="prof-session-h" className="rf2-prof__card-title">Current Session</h2>
               </div>
-              <span className="rounded-full border border-rf-border-subtle bg-rf-canvas px-3 py-1 text-[11px] font-bold text-rf-ink-muted">
-                2 Connected Devices
-              </span>
+              <StatusChip tone="success" label="This device" />
             </div>
-            <p className="m-0 text-xs text-rf-ink-muted mb-6">
-              Current signed-in devices using cryptographic JWT cookies (7-day HttpOnly)
+            <p className="rf2-prof__card-sub">
+              Signed-in sessions use HttpOnly session cookies scoped to your organization.
             </p>
-
-            <div className="space-y-3">
-              {/* Session 1: Current Desktop */}
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-rf-border-subtle bg-rf-canvas/50 p-4 transition-colors hover:bg-rf-canvas">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rf-action-soft text-rf-action">
-                    <Laptop className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[13px] font-bold text-rf-ink truncate">
-                        Current Desktop Session (Windows / Chrome)
-                      </span>
-                      <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/40 px-2 py-0.5 text-[10px] font-bold">
-                        This Device
-                      </span>
-                    </div>
-                    <span className="block text-[11px] font-medium text-rf-ink-muted mt-0.5">
-                      IP: 127.0.0.1 · Signed in 2 hours ago
-                    </span>
-                  </div>
+            <div className="rf2-prof__session">
+              <div className="rf2-prof__session-left">
+                <span className="rf2-prof__session-icon" aria-hidden="true"><Laptop size={18} /></span>
+                <div style={{ minWidth: 0 }}>
+                  <strong className="rf2-jtable__name">{profile.email}</strong>
+                  <p className="rf2-prof__card-sub">
+                    {profile.organizationName} · Last sign in: {formatLastLogin(profile.lastLoginAt)}
+                  </p>
                 </div>
               </div>
-
-              {/* Session 2: Mobile Session */}
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-rf-border-subtle bg-rf-canvas/50 p-4 transition-colors hover:bg-rf-canvas">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400">
-                    <Smartphone className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[13px] font-bold text-rf-ink block truncate">
-                      Mobile Device (iOS Safari)
-                    </span>
-                    <span className="block text-[11px] font-medium text-rf-ink-muted mt-0.5">
-                      IP: 192.168.1.45 · Signed in yesterday
-                    </span>
-                  </div>
-                </div>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0 text-red-600 border-red-200 hover:bg-red-50 dark:hover:bg-red-950/30"
-                  onClick={() => show({ tone: 'info', title: 'Session revoked', message: 'The mobile session has been terminated.' })}
-                >
-                  Revoke
-                </Button>
-              </div>
+              <ButtonV2 kind="secondary" size="sm" icon={<LogOut />} loading={signingOut} onClick={() => void handleSignOutDevice()}>
+                Sign out of this device
+              </ButtonV2>
             </div>
           </section>
         </div>
-      )}
+      </TabPanelV2>
 
-      {/* TAB 4: Notifications */}
-      {activeTab === 'notifications' && (
-        <form onSubmit={(event) => void savePreferences(event)} className="space-y-6 pt-2">
-          <div className="rounded-2xl border border-rf-border-subtle bg-rf-surface p-6 shadow-xs">
-            <div className="flex items-center gap-2.5 mb-1">
-              <Bell className="h-5 w-5 text-rf-action" aria-hidden="true" />
-              <h3 className="m-0 text-lg font-bold text-rf-ink">Notification Channels & Alerts</h3>
+      <TabPanelV2 id="prof-panel-notifications" labelledBy="rf2-tab-notifications" hidden={activeTab !== 'notifications'}>
+        <form onSubmit={(event) => void savePreferences(event)} className="rf2-prof__card">
+          <div>
+            <div className="rf2-prof__card-title-row">
+              <Bell size={18} aria-hidden="true" />
+              <h2 className="rf2-prof__card-title">Notification Channels &amp; Alerts</h2>
             </div>
-            <p className="m-0 text-xs text-rf-ink-muted mb-6">
+            <p className="rf2-prof__card-sub">
               Choose how and when you receive recruitment updates, approvals, and reminders.
             </p>
-
-            <div className="space-y-3.5">
-              {preferenceLabels.map((item) => (
-                <div key={item.key} className="rounded-xl border border-rf-border-subtle bg-rf-canvas/50 p-4">
-                  <CheckboxField
-                    label={item.label}
-                    description={item.description}
-                    checked={preferences[item.key]}
-                    onChange={(event) => updatePreference(item.key, event.target.checked)}
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-6 flex justify-end">
-              <Button className="sgh-btn-gradient" variant="primary" type="submit" loading={savingPreferences} loadingLabel="Saving">
-                Save notification settings
-              </Button>
-            </div>
+          </div>
+          <div className="rf2-prof__checks">
+            {preferenceLabels.map((item) => (
+              <label key={item.key} className="rf2-prof__check-row">
+                <input
+                  type="checkbox"
+                  checked={preferences[item.key]}
+                  onChange={(event) => updatePreference(item.key, event.target.checked)}
+                />
+                <span>
+                  <span className="rf2-prof__check-title">{item.label}</span>
+                  <span className="rf2-prof__check-desc">{item.description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="rf2-prof__actions">
+            <ButtonV2 type="submit" loading={savingPreferences}>Save notification settings</ButtonV2>
           </div>
         </form>
-      )}
+      </TabPanelV2>
 
-      {/* TAB 5: Accessibility */}
-      {activeTab === 'accessibility' && (
-        <form onSubmit={(event) => void savePreferences(event)} className="space-y-6 pt-2">
-          <div className="rounded-2xl border border-rf-border-subtle bg-rf-surface p-6 shadow-xs">
-            <div className="flex items-center gap-2.5 mb-1">
-              <Eye className="h-5 w-5 text-rf-action" aria-hidden="true" />
-              <h3 className="m-0 text-lg font-bold text-rf-ink">Accessibility & Motion Controls</h3>
+      <TabPanelV2 id="prof-panel-accessibility" labelledBy="rf2-tab-accessibility" hidden={activeTab !== 'accessibility'}>
+        <form onSubmit={(event) => void savePreferences(event)} className="rf2-prof__card">
+          <div>
+            <div className="rf2-prof__card-title-row">
+              <Eye size={18} aria-hidden="true" />
+              <h2 className="rf2-prof__card-title">Accessibility &amp; Motion Controls</h2>
             </div>
-            <p className="m-0 text-xs text-rf-ink-muted mb-6">
-              Adjust visual comfort and motion behavior across your workspace.
+            <p className="rf2-prof__card-sub">
+              Adjust motion comfort across your workspace. Visible keyboard focus rings remain enabled by default.
             </p>
-
-            <div className="space-y-4">
-              <div className="rounded-xl border border-rf-border-subtle bg-rf-canvas/50 p-4">
-                <CheckboxField
-                  label="Reduce motion"
-                  description="Minimize animations, rotating borders, and fluid transitions."
-                  checked={preferences.reducedMotion}
-                  onChange={(event) => updatePreference('reducedMotion', event.target.checked)}
-                />
-              </div>
-
-              <div className="rounded-xl border border-rf-border-subtle bg-rf-canvas/50 p-4">
-                <CheckboxField
-                  label="High contrast focus rings"
-                  description="Enhances visibility for keyboard navigation and screen readers."
-                  checked={true}
-                  onChange={() => {}}
-                />
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end">
-              <Button className="sgh-btn-gradient" variant="primary" type="submit" loading={savingPreferences} loadingLabel="Saving">
-                Save accessibility settings
-              </Button>
-            </div>
+          </div>
+          <div className="rf2-prof__checks">
+            <label className="rf2-prof__check-row">
+              <input
+                type="checkbox"
+                checked={preferences.reducedMotion}
+                onChange={(event) => updatePreference('reducedMotion', event.target.checked)}
+              />
+              <span>
+                <span className="rf2-prof__check-title">Reduce motion</span>
+                <span className="rf2-prof__check-desc">Minimize animations, transitions, and smooth scrolling across screens.</span>
+              </span>
+            </label>
+          </div>
+          <div className="rf2-prof__actions">
+            <ButtonV2 type="submit" loading={savingPreferences}>Save accessibility settings</ButtonV2>
           </div>
         </form>
-      )}
-    </PageFrame>
+      </TabPanelV2>
+    </div>
   );
 }
 

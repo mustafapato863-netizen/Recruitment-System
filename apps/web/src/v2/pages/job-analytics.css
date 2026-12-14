@@ -1,0 +1,453 @@
+/* Native V2 Job Analytics workspace styles. Uses strictly --rf2-* tokens for light & dark parity. */
+
+[data-ui='v2'] .rf2-ja {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-3);
+  max-width: 1600px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+[data-ui='v2'] .rf2-ja__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rf2-space-1) var(--rf2-space-1-5);
+  margin: 0;
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+  border-radius: var(--rf2-radius-row);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-ja__meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-ja__meta-sep {
+  color: var(--rf2-muted);
+}
+
+[data-ui='v2'] .rf2-ja__header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-ja__range {
+  min-width: 148px;
+}
+
+/* ── 6-Card KPI Strip ─────────────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-ja__kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rf2-space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-ja__kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1120px) {
+  [data-ui='v2'] .rf2-ja__kpis {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+[data-ui='v2'] .rf2-ja__kpi {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--rf2-space-1-5);
+  min-width: 0;
+  padding: var(--rf2-space-1-5);
+  border-radius: var(--rf2-radius-kpi);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+  box-shadow: var(--rf2-card-shadow);
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-ja__kpi {
+    padding: var(--rf2-space-2);
+  }
+}
+
+[data-ui='v2'] .rf2-ja__kpi-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-ja__kpi-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-ja__kpi-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+[data-ui='v2'] .rf2-ja__kpi-icon[data-tone='success'] {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
+
+[data-ui='v2'] .rf2-ja__kpi-icon[data-tone='warning'] {
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning);
+}
+
+[data-ui='v2'] .rf2-ja__kpi-icon[data-tone='info'] {
+  background: var(--rf2-info-tint);
+  color: var(--rf2-info);
+}
+
+[data-ui='v2'] .rf2-ja__kpi-label {
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  color: var(--rf2-muted);
+  text-align: right;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+[data-ui='v2'] .rf2-ja__kpi-value {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 800;
+  color: var(--rf2-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui='v2'] .rf2-ja__kpi-unit {
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  color: var(--rf2-muted);
+  margin-left: 4px;
+}
+
+[data-ui='v2'] .rf2-ja__kpi-sub {
+  margin: 4px 0 0;
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  color: var(--rf2-ink-2);
+}
+
+/* ── Bento Analytics Rows ─────────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-ja__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rf2-space-2-5, var(--rf2-space-3));
+}
+
+@media (min-width: 1024px) {
+  [data-ui='v2'] .rf2-ja__grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  [data-ui='v2'] .rf2-ja__col-4 { grid-column: span 4; }
+  [data-ui='v2'] .rf2-ja__col-5 { grid-column: span 5; }
+  [data-ui='v2'] .rf2-ja__col-3 { grid-column: span 3; }
+}
+
+[data-ui='v2'] .rf2-ja__card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--rf2-space-2);
+  padding: var(--rf2-space-2-5, var(--rf2-space-3));
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+  box-shadow: var(--rf2-card-shadow);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-ja__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  padding-bottom: var(--rf2-space-1-5);
+  border-bottom: 1px solid var(--rf2-divider);
+}
+
+[data-ui='v2'] .rf2-ja__card-title {
+  margin: 0;
+  font-size: var(--rf2-text-card);
+  line-height: var(--rf2-leading-card);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-ja__card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  padding-top: var(--rf2-space-1-5);
+  border-top: 1px solid var(--rf2-divider);
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-muted);
+}
+
+/* ── Horizontal Bars (Funnel & Conversion) ────────────────────────────────────────── */
+[data-ui='v2'] .rf2-ja__bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1-5);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+[data-ui='v2'] .rf2-ja__bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-ja__bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  font-size: var(--rf2-text-label);
+}
+
+[data-ui='v2'] .rf2-ja__bar-name {
+  color: var(--rf2-ink-2);
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-ja__bar-val {
+  color: var(--rf2-ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui='v2'] .rf2-ja__track {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-neutral-tint);
+  overflow: hidden;
+  display: flex;
+}
+
+[data-ui='v2'] .rf2-ja__fill {
+  height: 100%;
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-action);
+  transition: width var(--rf2-motion-standard) var(--rf2-ease);
+}
+
+[data-ui='v2'] .rf2-ja__fill--success { background: var(--rf2-success); }
+[data-ui='v2'] .rf2-ja__fill--info { background: var(--rf2-info); }
+[data-ui='v2'] .rf2-ja__fill--warning { background: var(--rf2-warning); }
+[data-ui='v2'] .rf2-ja__fill--danger { background: var(--rf2-danger); }
+
+[data-ui='v2'] .rf2-ja__seg {
+  height: 100%;
+}
+[data-ui='v2'] .rf2-ja__seg--fresh { background: var(--rf2-success); }
+[data-ui='v2'] .rf2-ja__seg--mid { background: var(--rf2-info); }
+[data-ui='v2'] .rf2-ja__seg--warn { background: var(--rf2-warning); }
+[data-ui='v2'] .rf2-ja__seg--late { background: var(--rf2-danger); }
+
+[data-ui='v2'] .rf2-ja__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rf2-space-1);
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-muted);
+}
+
+[data-ui='v2'] .rf2-ja__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--rf2-radius-pill);
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+/* ── Source Ring & List ───────────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-ja__source-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--rf2-space-2);
+}
+
+[data-ui='v2'] .rf2-ja__ring {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--rf2-radius-pill);
+  border: 4px solid var(--rf2-action);
+  background: var(--rf2-info-tint);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+[data-ui='v2'] .rf2-ja__ring-num {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--rf2-ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+[data-ui='v2'] .rf2-ja__ring-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--rf2-muted);
+  margin-top: 2px;
+}
+
+[data-ui='v2'] .rf2-ja__source-list {
+  width: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-ja__source-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-ink-2);
+}
+
+/* ── Turnaround & Bottlenecks ─────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-ja__center-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--rf2-space-1);
+  padding: var(--rf2-space-3) var(--rf2-space-2);
+  color: var(--rf2-muted);
+  font-size: var(--rf2-text-body);
+}
+
+[data-ui='v2'] .rf2-ja__bottlenecks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-ja__bottleneck {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  padding: var(--rf2-space-1-5);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-well);
+}
+
+/* ── Applicants Needing Action (Desktop Table + Mobile Cards) ─────────────────────── */
+[data-ui='v2'] .rf2-ja__action-panel {
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+  box-shadow: var(--rf2-card-shadow);
+  overflow: hidden;
+}
+
+[data-ui='v2'] .rf2-ja__action-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-2) var(--rf2-space-3);
+  border-bottom: 1px solid var(--rf2-divider);
+}
+
+[data-ui='v2'] .rf2-ja__mobile-list {
+  list-style: none;
+  margin: 0;
+  padding: var(--rf2-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-ja__mobile-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1);
+  padding: var(--rf2-space-2);
+  border-radius: var(--rf2-radius-row);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-well);
+}
+
+[data-ui='v2'] .rf2-ja__mobile-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-ja__mobile-meta {
+  margin: 0;
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-ink-2);
+}
+
+@media (max-width: 767px) {
+  [data-ui='v2'] .rf2-ja__desktop-table {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) {
+  [data-ui='v2'] .rf2-ja__mobile-list {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui='v2'] .rf2-ja__fill {
+    transition: none;
+  }
+}

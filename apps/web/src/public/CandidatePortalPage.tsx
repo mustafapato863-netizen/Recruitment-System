@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { getApi, postApi, postFormDataApi, ApiError } from '../api/client';
-import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
-import { FormField } from '../components/ui/FormField';
-import { Input } from '../components/ui/Input';
-import { PageState } from '../components/ui/PageState';
+import { CheckCircle2, Upload } from 'lucide-react';
+import { ApiError, getApi, postApi, postFormDataApi } from '../api/client';
+import { ButtonV2, InputV2, SelectV2, SkeletonV2, StatusChip, TextareaV2 } from '../components/v2';
+import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { PublicSiteLayout } from './PublicSiteLayout';
 import { parsePortalToken } from './portal-link';
-import { useDocumentMeta } from '../hooks/useDocumentMeta';
 
 interface PortalDocument {
   id: string;
@@ -90,7 +86,9 @@ export function CandidatePortalPage() {
     }
   }, [token]);
 
-  useEffect(() => { void load(false); }, [load]);
+  useEffect(() => {
+    void load(false);
+  }, [load]);
 
   const openLink = (event: FormEvent) => {
     event.preventDefault();
@@ -145,105 +143,172 @@ export function CandidatePortalPage() {
   const organizationCode = view?.organizationCode ?? '';
 
   return (
-    <PublicSiteLayout organizationCode={organizationCode || undefined} organizationName={view?.organizationName}>
-      <main className="mx-auto w-full max-w-[760px] px-4 py-8 sm:px-6 sm:py-12">
-        {status === 'loading' && <PageState kind="loading" title="Opening your application" description="Checking this link." />}
-        {status === 'entry' && (
-          <Card className="p-5 sm:p-7">
-            <p className="m-0 text-[10px] font-extrabold uppercase tracking-[0.14em] text-rf-action">Your applications</p>
-            <h1 className="mt-2 font-rf-heading text-3xl font-extrabold tracking-[-0.04em] text-rf-ink">Open your application</h1>
-            <p className="mt-2 text-sm font-medium leading-6 text-rf-ink-muted">Paste the link from the receipt on your application screen. This page lists only that application.</p>
-            <form onSubmit={openLink} className="mt-6 grid gap-4" noValidate>
-              {linkError && <Alert tone="danger" title="Link needed">{linkError}</Alert>}
-              <FormField id="portal-link" label="Receipt link" required>
-                <Input value={linkDraft} onChange={(event) => { setLinkDraft(event.target.value); setLinkError(''); }} autoComplete="off" />
-              </FormField>
-              <div className="flex justify-end">
-                <Button type="submit" variant="primary" className="rounded-xl">Open application</Button>
+    <PublicSiteLayout
+      organizationCode={organizationCode || undefined}
+      organizationName={view?.organizationName}
+      subtitle="Candidate portal"
+    >
+      <main className="rf2-pub__main rf2-pub__main--compact">
+        {status === 'loading' ? <SkeletonV2 lines={6} label="Opening your application…" /> : null}
+
+        {status === 'entry' ? (
+          <section className="rf2-pub__card">
+            <p className="rf2-pub__eyebrow">Your applications</p>
+            <h1 className="rf2-pub__title">Open your application</h1>
+            <p className="rf2-pub__lead">
+              Paste the link from the receipt on your application screen. This page lists only that application.
+            </p>
+            <form onSubmit={openLink} style={{ display: 'flex', flexDirection: 'column', gap: 16 }} noValidate>
+              {linkError ? <p className="rf2-form-error" role="alert">{linkError}</p> : null}
+              <InputV2
+                id="portal-link"
+                label="Receipt link"
+                required
+                autoComplete="off"
+                value={linkDraft}
+                onChange={(event) => {
+                  setLinkDraft(event.target.value);
+                  setLinkError('');
+                }}
+              />
+              <div className="rf2-pub__actions">
+                <ButtonV2 type="submit">Open application</ButtonV2>
               </div>
             </form>
-          </Card>
-        )}
-        {status === 'unusable' && (
-          <Card className="p-5 sm:p-7">
-            <h1 className="font-rf-heading text-2xl font-extrabold tracking-tight text-rf-ink">This link is no longer available</h1>
-            <p className="mt-3 text-sm font-medium leading-6 text-rf-ink-muted" role="alert">{error}</p>
-            <form onSubmit={(event) => void sendContact(event)} className="mt-6 grid gap-4" noValidate>
-              <h2 className="m-0 font-rf-heading text-base font-extrabold text-rf-ink">Contact the hiring team</h2>
-              <p className="m-0 text-xs font-medium text-rf-ink-muted">This note does not open an application.</p>
-              {contactError && <Alert tone="danger" title="Note not sent">{contactError}</Alert>}
-              {contactResult && <Alert tone="success" title="Note received">{contactResult}</Alert>}
-              <FormField id="portal-contact-name" label="Your name" required>
-                <Input value={contactName} onChange={(event) => setContactName(event.target.value)} autoComplete="name" />
-              </FormField>
-              <FormField id="portal-contact-message" label="Message" required>
-                <textarea id="portal-contact-message" value={contactMessage} onChange={(event) => setContactMessage(event.target.value)} required minLength={2} maxLength={500} className="min-h-28 w-full rounded-xl border border-rf-border bg-rf-surface px-3 py-2 text-sm text-rf-ink" />
-              </FormField>
-              <div className="flex justify-end">
-                <Button type="submit" variant="primary" className="rounded-xl">Send note</Button>
+          </section>
+        ) : null}
+
+        {status === 'unusable' ? (
+          <section className="rf2-pub__card">
+            <h1 className="rf2-pub__title">This link is no longer available</h1>
+            <p className="rf2-pub__prose" role="alert">{error}</p>
+            <form onSubmit={(event) => void sendContact(event)} className="rf2-pub__divider-section" noValidate>
+              <h2 className="rf2-pub__section-title">Contact the hiring team</h2>
+              <p className="rf2-pub__prose">This note does not open an application.</p>
+              {contactError ? <p className="rf2-form-error" role="alert">{contactError}</p> : null}
+              {contactResult ? (
+                <p className="rf2-inline-note" data-tone="success" role="status">
+                  <CheckCircle2 aria-hidden="true" /> {contactResult}
+                </p>
+              ) : null}
+              <InputV2
+                id="portal-contact-name"
+                label="Your name"
+                required
+                autoComplete="name"
+                value={contactName}
+                onChange={(event) => setContactName(event.target.value)}
+              />
+              <TextareaV2
+                id="portal-contact-message"
+                label="Message"
+                required
+                rows={4}
+                minLength={2}
+                maxLength={500}
+                value={contactMessage}
+                onChange={(event) => setContactMessage(event.target.value)}
+              />
+              <div className="rf2-pub__actions">
+                <ButtonV2 type="submit">Send note</ButtonV2>
               </div>
             </form>
-          </Card>
-        )}
-        {status === 'ready' && view && (
+          </section>
+        ) : null}
+
+        {status === 'ready' && view ? (
           <>
-            <p className="m-0 text-[10px] font-extrabold uppercase tracking-[0.14em] text-rf-action">Your application</p>
-            <h1 className="mt-2 font-rf-heading text-3xl font-extrabold tracking-[-0.04em] text-rf-ink">{view.positionTitle}</h1>
-            <p className="mt-2 text-sm font-medium text-rf-ink-muted">Hello {view.candidateFirstName}. This page shows this application only.</p>
-            <Card className="mt-6 p-5 sm:p-7">
-              <dl className="grid gap-4 sm:grid-cols-2">
-                <div className="min-w-0"><dt className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-rf-ink-muted">Reference</dt><dd className="mt-1 text-sm font-bold text-rf-ink">{view.applicationCode}</dd></div>
-                <div><dt className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-rf-ink-muted">Stage</dt><dd className="mt-1 text-sm font-bold text-rf-ink">{view.stage}</dd></div>
-                <div><dt className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-rf-ink-muted">Job</dt><dd className="mt-1 text-sm font-bold text-rf-ink">{view.vacancyCode}</dd></div>
-                <div><dt className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-rf-ink-muted">Job status</dt><dd className="mt-1 text-sm font-bold text-rf-ink">{view.vacancyStatus}</dd></div>
+            <header className="rf2-pub__hero">
+              <p className="rf2-pub__eyebrow">Your application</p>
+              <h1 className="rf2-pub__title">{view.positionTitle}</h1>
+              <p className="rf2-pub__lead">Hello {view.candidateFirstName}. This page shows this application only.</p>
+            </header>
+
+            <section className="rf2-pub__card">
+              <dl className="rf2-pub__dl">
+                <div>
+                  <dt>Reference</dt>
+                  <dd>{view.applicationCode}</dd>
+                </div>
+                <div>
+                  <dt>Stage</dt>
+                  <dd><StatusChip tone="info" label={view.stage} /></dd>
+                </div>
+                <div>
+                  <dt>Job</dt>
+                  <dd>{view.vacancyCode}</dd>
+                </div>
+                <div>
+                  <dt>Job status</dt>
+                  <dd>{view.vacancyStatus}</dd>
+                </div>
               </dl>
-            </Card>
-            <Card className="mt-4 p-5 sm:p-7">
-              <h2 className="m-0 font-rf-heading text-base font-extrabold text-rf-ink">Requested documents</h2>
+            </section>
+
+            <section className="rf2-pub__card">
+              <h2 className="rf2-pub__section-title">Requested documents</h2>
               {view.requests.length === 0 ? (
-                <p className="mt-3 text-sm font-medium text-rf-ink-muted">No document has been requested yet.</p>
+                <p className="rf2-pub__prose">No document has been requested yet.</p>
               ) : (
-                <ul className="mt-3 grid gap-2">
+                <ul className="rf2-pub__list">
                   {view.requests.map((request) => (
-                    <li key={request.id} className="rounded-xl bg-rf-surface-subtle px-3 py-2 text-sm font-semibold text-rf-ink">{request.documentType}</li>
+                    <li key={request.id} className="rf2-pub__list-item">{request.documentType}</li>
                   ))}
                 </ul>
               )}
-              {view.documents.length > 0 && (
-                <ul className="mt-4 grid gap-2" aria-label="Your files">
+
+              {view.documents.length > 0 ? (
+                <ul className="rf2-pub__list" aria-label="Your files">
                   {view.documents.map((doc) => (
-                    <li key={doc.id} className="flex min-w-0 flex-col gap-1 rounded-xl border border-rf-border-subtle px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-                      <span className="min-w-0 truncate text-sm font-semibold text-rf-ink">{doc.fileName}</span>
-                      <span className="text-xs font-bold text-rf-ink-muted">{verificationLabel(doc.scanStatus)}</span>
+                    <li key={doc.id} className="rf2-pub__list-item">
+                      <span>{doc.fileName}</span>
+                      <StatusChip tone="neutral" label={verificationLabel(doc.scanStatus)} />
                     </li>
                   ))}
                 </ul>
-              )}
-              {view.requests.length > 0 && (
-                <form onSubmit={(event) => void upload(event)} className="mt-5 grid gap-4" noValidate>
-                  {uploadError && <Alert tone="danger" title="Upload not accepted">{uploadError}</Alert>}
-                  {uploadResult?.awaitingVerification && (
-                    <Alert tone="success" title="Awaiting verification">
-                      {uploadResult.fileName} is awaiting verification. It does not complete a joining check or a licence check.
-                    </Alert>
-                  )}
-                  <FormField id="portal-document-type" label="Requested document">
-                    <select id="portal-document-type" value={documentType} onChange={(event) => setDocumentType(event.target.value)} className="h-10 w-full rounded-xl border border-rf-border bg-rf-surface px-3 text-sm text-rf-ink">
-                      {view.requests.map((request) => <option key={request.id} value={request.documentType}>{request.documentType}</option>)}
-                    </select>
-                  </FormField>
-                  <FormField id="portal-file" label="File" hint="PDF, DOC, or DOCX. Maximum 2 MB. ZIP archives are not accepted.">
-                    <input id="portal-file" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="block w-full text-xs text-rf-ink file:mr-3 file:rounded-xl file:border-0 file:bg-rf-action-soft file:px-3 file:py-2 file:text-xs file:font-bold file:text-rf-action" />
-                  </FormField>
-                  <div className="flex justify-end">
-                    <Button type="submit" variant="primary" className="rounded-xl" loading={uploading} loadingLabel="Uploading">Upload</Button>
+              ) : null}
+
+              {view.requests.length > 0 ? (
+                <form onSubmit={(event) => void upload(event)} className="rf2-pub__divider-section" noValidate>
+                  {uploadError ? <p className="rf2-form-error" role="alert">{uploadError}</p> : null}
+                  {uploadResult?.awaitingVerification ? (
+                    <p className="rf2-inline-note" data-tone="success" role="status">
+                      <CheckCircle2 aria-hidden="true" /> {uploadResult.fileName} is awaiting verification. It does not complete a joining check or a licence check.
+                    </p>
+                  ) : null}
+                  <SelectV2
+                    id="portal-document-type"
+                    label="Requested document"
+                    value={documentType}
+                    onChange={(event) => setDocumentType(event.target.value)}
+                  >
+                    {view.requests.map((request) => (
+                      <option key={request.id} value={request.documentType}>{request.documentType}</option>
+                    ))}
+                  </SelectV2>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <label htmlFor="portal-file" className="rf2-field__label">File</label>
+                    <input
+                      id="portal-file"
+                      type="file"
+                      accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                      className="rf2-pub__file-input"
+                    />
+                    <span className="rf2-field__hint">PDF, DOC, or DOCX. Maximum 2 MB. ZIP archives are not accepted.</span>
+                  </div>
+                  <div className="rf2-pub__actions">
+                    <ButtonV2 type="submit" icon={<Upload />} loading={uploading}>Upload</ButtonV2>
                   </div>
                 </form>
-              )}
-            </Card>
-            <p className="mt-4 text-xs font-medium text-rf-ink-muted"><Link className="font-bold text-rf-action no-underline" to="/my-applications">Use a different receipt link</Link></p>
+              ) : null}
+            </section>
+
+            <p className="rf2-pub__prose">
+              <Link className="rf2-pub__back" to="/my-applications">Use a different receipt link</Link>
+            </p>
           </>
-        )}
+        ) : null}
       </main>
     </PublicSiteLayout>
   );

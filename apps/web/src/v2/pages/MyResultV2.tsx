@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, BarChart3, ChevronLeft, ChevronRight, Info, RotateCw } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, SelectV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
+import { useCachedResource } from '../api/useCachedResource';
 import {
   cairoMonth,
   cairoWeek,
@@ -262,32 +263,26 @@ export function MyResultV2() {
   const rawMeasure = params.get('measure');
   const selectedMeasure: TileKey | null = isTileKey(rawMeasure) ? rawMeasure : null;
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<
+  const resultRes = useCachedResource<Awaited<ReturnType<typeof fetchMyResult>>>({
+    key: `my-result:${month}:${job ?? ''}`,
+    enabled: shell?.seat === 'employee',
+    attempt,
+    fetcher: () => fetchMyResult(month, job),
+  });
+  const state:
     | { kind: 'loading' }
     | { kind: 'ready'; data: MyResult }
     | { kind: 'unavailable' }
     | { kind: 'forbidden' }
-    | { kind: 'error'; message: string }
-  >({ kind: 'loading' });
-
-  useEffect(() => {
-    if (shell?.seat !== 'employee') return;
-    let live = true;
-    setState({ kind: 'loading' });
-    fetchMyResult(month, job)
-      .then((r) => live && setState(r))
-      .catch((e: { statusCode?: number; message?: string }) =>
-        live &&
-        setState(
-          e?.statusCode === 403
+    | { kind: 'error'; message: string } = useMemo(() => (
+    resultRes.kind === 'loading'
+      ? { kind: 'loading' }
+      : resultRes.kind === 'error'
+        ? ((resultRes.error as { statusCode?: number })?.statusCode === 403
             ? { kind: 'forbidden' }
-            : { kind: 'error', message: e?.message || 'Something went wrong.' },
-        ),
-      );
-    return () => {
-      live = false;
-    };
-  }, [shell?.seat, month, job, attempt]);
+            : { kind: 'error', message: (resultRes.error as { message?: string })?.message || 'Something went wrong.' })
+        : resultRes.data
+  ), [resultRes]);
 
   const updateFilter = (patch: { month?: string | null; job?: string | null; measure?: TileKey | null }) => {
     const next = new URLSearchParams(params);

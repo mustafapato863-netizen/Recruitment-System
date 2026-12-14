@@ -164,7 +164,7 @@ export function CandidateActivityPanel({ candidateId, refreshKey = 0, initialKin
           ))}
         </div>
         {(data.lastActivityAt || data.nextFollowUpAt) ? <div className="text-xs space-y-1 text-rf-ink-muted"><p>Last completed activity: {dateLabel(data.lastActivityAt)}</p><p>Next follow-up: {dateLabel(data.nextFollowUpAt)}</p></div> : null}
-        <div className="flex flex-wrap gap-2 text-xs" aria-label="Completed activity breakdown">{Object.entries(data.byKind).map(([label, value]) => <span className="rounded-lg border border-rf-border px-2 py-1" key={label}>{label}: {value}</span>)}</div>
+        <div className="flex flex-wrap gap-2 text-xs" role="group" aria-label="Completed activity breakdown">{Object.entries(data.byKind).map(([label, value]) => <span className="rounded-lg border border-rf-border px-2 py-1" key={label}>{label}: {value}</span>)}</div>
         {data.byRecruiter.length > 0 && <details className="text-xs"><summary className="cursor-pointer font-semibold">Completed by recruiter</summary><ul className="mt-2 space-y-1">{data.byRecruiter.map((row) => <li key={row.userId}>{row.name}: {row.completed}</li>)}</ul></details>}
       </>}
       {data && !loading && <>

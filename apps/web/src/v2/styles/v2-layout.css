@@ -1,0 +1,292 @@
+/* Shared V2 workspace layout primitives extracted from jobs.css & team.css.
+ * Keeps secondary routes decoupled from large page-specific stylesheets.
+ * Strictly consumes --rf2-* tokens for light/dark parity. */
+
+[data-ui='v2'] .rf2-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+  width: 100%;
+  min-width: 0;
+  max-width: min(100%, 1560px);
+  margin-inline: auto;
+  align-self: center;
+  box-sizing: border-box;
+  padding: var(--rf2-space-4);
+  overflow-x: clip;
+  font-family: var(--rf2-font);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-jobs__search {
+  min-width: min(100%, 240px);
+}
+
+[data-ui='v2'] .rf2-sr-label .rf2-field__label,
+[data-ui='v2'] .rf2-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+[data-ui='v2'] .rf2-row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-panel {
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  outline: none;
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass-card);
+  overflow: hidden;
+  box-shadow: none;
+}
+
+[data-ui='v2'] .rf2-panel__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rf2-space-2);
+  padding: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-panel__title {
+  margin: 0;
+  font-size: var(--rf2-text-body);
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-jscroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+[data-ui='v2'] .rf2-jtable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--rf2-text-body);
+}
+
+[data-ui='v2'] .rf2-jtable th {
+  padding: var(--rf2-space-1) var(--rf2-space-1-5);
+  border: 0;
+  background: transparent;
+  color: var(--rf2-muted);
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  text-align: left;
+}
+
+[data-ui='v2'] .rf2-jtable td {
+  padding: var(--rf2-space-1-5);
+  border: 0;
+  vertical-align: middle;
+}
+
+[data-ui='v2'] .rf2-jtable tbody tr:hover {
+  background: color-mix(in srgb, var(--rf2-info-tint) 70%, transparent);
+}
+
+[data-ui='v2'] .rf2-jtable tbody tr[data-selected] {
+  background: var(--rf2-info-tint);
+}
+
+[data-ui='v2'] .rf2-jtable tr:last-child td {
+  border-bottom: 0;
+}
+
+[data-ui='v2'] .rf2-jtable__name {
+  margin: 0;
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-jtable__sub {
+  margin: 0;
+  color: var(--rf2-muted);
+  font-size: var(--rf2-text-caption);
+  line-height: var(--rf2-leading-caption);
+}
+
+[data-ui='v2'] .rf2-jtable__act {
+  text-align: right;
+}
+
+[data-ui='v2'] .rf2-num {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui='v2'] .rf2-num[data-tone='success'] {
+  color: var(--rf2-success);
+}
+
+[data-ui='v2'] .rf2-num[data-tone='warning'] {
+  color: var(--rf2-warning);
+}
+
+[data-ui='v2'] .rf2-inline-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--rf2-space-1);
+  margin: 0;
+  padding: var(--rf2-space-1) var(--rf2-space-1-5);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-info);
+  font-size: var(--rf2-text-label);
+}
+
+[data-ui='v2'] .rf2-inline-note[data-tone='warning'] {
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-warning);
+}
+
+[data-ui='v2'] .rf2-inline-note[data-tone='success'] {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
+
+[data-ui='v2'] .rf2-inline-note svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-form-error {
+  margin: 0;
+  color: var(--rf2-danger);
+  font-size: var(--rf2-text-label);
+}
+
+[data-ui='v2'] .rf2-check {
+  display: flex;
+  align-items: center;
+  gap: var(--rf2-space-1);
+  font-size: var(--rf2-text-body);
+}
+
+[data-ui='v2'] .rf2-tabs {
+  display: inline-flex;
+  padding: 4px;
+  border: 1px solid var(--rf2-hair);
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-glass);
+}
+
+[data-ui='v2'] .rf2-team__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-team__toolbar .rf2-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-team__avatar {
+  width: 32px;
+  height: 32px;
+  font-size: var(--rf2-text-caption);
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-decide__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rf2-space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--rf2-text-body);
+}
+
+[data-ui='v2'] .rf2-decide__facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-neutral-tint);
+  box-shadow: var(--rf2-depth-nested);
+}
+
+[data-ui='v2'] .rf2-decide__facts dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--rf2-muted);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+[data-ui='v2'] .rf2-decide__facts dt svg {
+  width: 13px;
+  height: 13px;
+  color: var(--rf2-action);
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-decide__facts dd {
+  margin: 0;
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  color: var(--rf2-ink);
+  overflow-wrap: anywhere;
+}
+
+[data-ui='v2'] .rf2-decide__facts:has(> dt) {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: var(--rf2-space-1) var(--rf2-space-2);
+  padding: var(--rf2-space-1-5);
+  border: 0;
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-neutral-tint);
+  box-shadow: var(--rf2-depth-nested);
+}
+
+[data-ui='v2'] .rf2-req__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rf2-space-1-5);
+}
+
+@media (max-width: 960px) {
+  [data-ui='v2'] .rf2-jobs {
+    gap: var(--rf2-space-1-5);
+    padding: var(--rf2-space-2);
+    max-width: none;
+  }
+  [data-ui='v2'] .rf2-panel:has(.rf2-jtable) {
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-ui='v2'] .rf2-jobs {
+    padding: var(--rf2-space-1-5);
+    max-width: 100%;
+  }
+  [data-ui='v2'] .rf2-req__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

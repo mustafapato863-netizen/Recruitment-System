@@ -6,7 +6,7 @@ import { CAPABILITIES, POLICY, fetchPermissions, fetchRoles, grant, revoke, role
 import { fetchUsers } from './usersApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { useCachedResource } from '../api/useCachedResource';
-import '../pages/jobs.css';
+import '../styles/v2-layout.css';
 import './admin.css';
 
 const ICON = { yes: CircleCheck, info: Info, no: CircleMinus } as const;

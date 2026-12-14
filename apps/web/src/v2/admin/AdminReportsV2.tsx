@@ -30,6 +30,7 @@ import './admin.css';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { OperationalReportsPanel } from '../components/OperationalReportsPanel';
 import { DepartmentHiringReport } from '../components/DepartmentHiringReport';
+import { useCachedResource } from '../api/useCachedResource';
 
 const shift = (m: string, n: number) => {
   const d = new Date(`${m}-15T12:00:00Z`);
@@ -76,10 +77,6 @@ const settleMicrotasks = async () => {
 export function AdminReportsV2() {
   const [params, setParams] = useSearchParams();
   const month = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month')! : cairoMonth();
-  const [jobsState, setJobsState] = useState<SectionState<OrgJob[]>>({ kind: 'loading' });
-  const [stagesState, setStagesState] = useState<SectionState<StageCount[]>>({ kind: 'loading' });
-  const [offersState, setOffersState] = useState<SectionState<WaitingOfferRow[]>>({ kind: 'loading' });
-  const [teamState, setTeamState] = useState<SectionState<TeamReportList>>({ kind: 'loading' });
   const [jobsAttempt, setJobsAttempt] = useState(0);
   const [stagesAttempt, setStagesAttempt] = useState(0);
   const [offersAttempt, setOffersAttempt] = useState(0);
@@ -88,122 +85,108 @@ export function AdminReportsV2() {
   const [note, setNote] = useState<string | null>(null);
   const [asOf, setAsOf] = useState<string>(() => new Date().toISOString());
 
-  useEffect(() => {
-    let live = true;
-    setJobsState({ kind: 'loading' });
-    setAsOf(new Date().toISOString());
-    fetchOrgJobs()
-      .then(async (rows) => {
-        await settleMicrotasks();
-        if (live) setJobsState({ kind: 'ready', data: rows });
-      })
-      .catch((e: { statusCode?: number; message?: string }) => {
-        if (!live) return;
-        setJobsState({
-          kind: 'error',
-          message: e?.message || 'Could not load open jobs.',
-          forbidden: e?.statusCode === 403,
-        });
-      });
-    return () => {
-      live = false;
-    };
-  }, [jobsAttempt]);
+  const jobsRes = useCachedResource<OrgJob[]>({
+    key: 'admin-reports:jobs',
+    attempt: jobsAttempt,
+    fetcher: async () => {
+      setAsOf(new Date().toISOString());
+      const rows = await fetchOrgJobs();
+      await settleMicrotasks();
+      return rows;
+    },
+  });
+  const jobsState: SectionState<OrgJob[]> = useMemo(() => (
+    jobsRes.kind === 'loading'
+      ? { kind: 'loading' }
+      : jobsRes.kind === 'error'
+        ? {
+            kind: 'error',
+            message: (jobsRes.error as { message?: string })?.message || 'Could not load open jobs.',
+            forbidden: (jobsRes.error as { statusCode?: number })?.statusCode === 403,
+          }
+        : { kind: 'ready', data: jobsRes.data }
+  ), [jobsRes]);
 
-  useEffect(() => {
-    let live = true;
-    setStagesState({ kind: 'loading' });
-    setAsOf(new Date().toISOString());
-    fetchStageCounts(month)
-      .then(async (rows) => {
-        await settleMicrotasks();
-        if (!live) return;
-        if (rows === null) setStagesState({ kind: 'unavailable' });
-        else setStagesState({ kind: 'ready', data: rows });
-      })
-      .catch((e: { statusCode?: number; message?: string }) => {
-        if (!live) return;
-        setStagesState({
+  const stagesRes = useCachedResource<StageCount[] | null>({
+    key: `admin-reports:stages:${month}`,
+    attempt: stagesAttempt,
+    fetcher: async () => {
+      setAsOf(new Date().toISOString());
+      const rows = await fetchStageCounts(month);
+      await settleMicrotasks();
+      return rows;
+    },
+  });
+  const stagesState: SectionState<StageCount[]> = stagesRes.kind === 'loading'
+    ? { kind: 'loading' }
+    : stagesRes.kind === 'error'
+      ? {
           kind: 'error',
-          message: e?.message || 'Could not load stage counts.',
-          forbidden: e?.statusCode === 403,
-        });
-      });
-    return () => {
-      live = false;
-    };
-  }, [month, stagesAttempt]);
-
-  useEffect(() => {
-    let live = true;
-    setOffersState({ kind: 'loading' });
-    setAsOf(new Date().toISOString());
-    fetchOffersWaiting()
-      .then(async (rows) => {
-        await settleMicrotasks();
-        if (live) setOffersState({ kind: 'ready', data: rows });
-      })
-      .catch((e: { statusCode?: number; message?: string }) => {
-        if (!live) return;
-        if (e?.statusCode === 404 || e?.statusCode === 501) {
-          setOffersState({ kind: 'unavailable' });
-          return;
+          message: (stagesRes.error as { message?: string })?.message || 'Could not load stage counts.',
+          forbidden: (stagesRes.error as { statusCode?: number })?.statusCode === 403,
         }
-        setOffersState({
-          kind: 'error',
-          message: e?.message || 'Could not load waiting offers.',
-          forbidden: e?.statusCode === 403,
-        });
-      });
-    return () => {
-      live = false;
-    };
-  }, [offersAttempt]);
+      : stagesRes.data === null
+        ? { kind: 'unavailable' }
+        : { kind: 'ready', data: stagesRes.data };
 
-  useEffect(() => {
-    let live = true;
-    setTeamState({ kind: 'loading' });
-    setAsOf(new Date().toISOString());
-    (async () => {
+  const offersRes = useCachedResource<WaitingOfferRow[]>({
+    key: 'admin-reports:offers-waiting',
+    attempt: offersAttempt,
+    fetcher: async () => {
+      setAsOf(new Date().toISOString());
+      const rows = await fetchOffersWaiting();
+      await settleMicrotasks();
+      return rows;
+    },
+  });
+  const offersState: SectionState<WaitingOfferRow[]> = offersRes.kind === 'loading'
+    ? { kind: 'loading' }
+    : offersRes.kind === 'error'
+      ? ((offersRes.error as { statusCode?: number })?.statusCode === 404 || (offersRes.error as { statusCode?: number })?.statusCode === 501
+          ? { kind: 'unavailable' }
+          : {
+              kind: 'error',
+              message: (offersRes.error as { message?: string })?.message || 'Could not load waiting offers.',
+              forbidden: (offersRes.error as { statusCode?: number })?.statusCode === 403,
+            })
+      : { kind: 'ready', data: offersRes.data };
+
+  const teamRes = useCachedResource<SectionState<TeamReportList>>({
+    key: `admin-reports:team:${month}`,
+    attempt: teamAttempt,
+    fetcher: async () => {
+      setAsOf(new Date().toISOString());
       const users = await fetchUsers();
       const managers = users
         .filter((u) => seatOf(u) === 'manager' && u.status === 'Active' && users.some((r) => r.managerId === u.id))
         .sort((a, b) => a.displayName.localeCompare(b.displayName))
         .map((u) => ({ id: u.id, name: u.displayName, team: u.jobTitle ?? null }));
       const team = await fetchTeamReport(month, managers);
-      if (!live) return;
-      if (team === null) {
-        setTeamState({ kind: 'unavailable' });
-        return;
-      }
+      if (team === null) return { kind: 'unavailable' };
       if (managers.length > 0 && team.length === 0 && team.omittedCount > 0) {
         const allForbidden = team.forbiddenCount === team.omittedCount;
-        setTeamState({
+        return {
           kind: 'error',
           message: allForbidden
             ? 'Your role does not have access to these team results.'
             : 'Could not load team results for the reporting lines.',
           forbidden: allForbidden,
-        });
-        return;
+        };
       }
-      setTeamState({ kind: 'ready', data: team });
-    })().catch((e: { statusCode?: number; message?: string }) => {
-      if (!live) return;
-      if (e?.statusCode === 404 || e?.statusCode === 501) {
-        setTeamState({ kind: 'unavailable' });
-        return;
-      }
-      setTeamState({
-        kind: 'error',
-        message: e?.message || 'Could not load reporting directory.',
-        forbidden: e?.statusCode === 403,
-      });
-    });
-    return () => {
-      live = false;
-    };
-  }, [month, teamAttempt]);
+      return { kind: 'ready', data: team };
+    },
+  });
+  const teamState: SectionState<TeamReportList> = teamRes.kind === 'loading'
+    ? { kind: 'loading' }
+    : teamRes.kind === 'error'
+      ? ((teamRes.error as { statusCode?: number })?.statusCode === 404 || (teamRes.error as { statusCode?: number })?.statusCode === 501
+          ? { kind: 'unavailable' }
+          : {
+              kind: 'error',
+              message: (teamRes.error as { message?: string })?.message || 'Could not load reporting directory.',
+              forbidden: (teamRes.error as { statusCode?: number })?.statusCode === 403,
+            })
+      : teamRes.data;
 
   const go = (patch: Record<string, string | null>) => {
     const n = new URLSearchParams(params);

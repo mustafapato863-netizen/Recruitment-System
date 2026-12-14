@@ -255,7 +255,9 @@ export function CommentsThread({
         <p className="comment-composer__hint" id="comment-composer-help">
           Add a clear plain-text note for collaborators. Rich formatting and attachments are not available in this field.
         </p>
+        <label htmlFor="comment-composer-input" className="sr-only">Add a note</label>
         <Textarea
+          id="comment-composer-input"
           className="comment-editor-input"
           aria-describedby="comment-composer-help"
           placeholder="Write a note and mention @someone…"

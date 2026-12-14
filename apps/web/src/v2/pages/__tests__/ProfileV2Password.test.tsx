@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../../components/ui/ToastContext';
+import { axeViolations } from '../../../components/v2/__tests__/axe';
 
 const auth = vi.hoisted(() => ({ logout: vi.fn(), refreshUser: vi.fn() }));
 vi.mock('../../../auth/AuthContext', () => ({
@@ -100,5 +101,14 @@ describe('ProfileV2 password section', () => {
     }));
     expect(auth.logout).toHaveBeenCalled();
     expect(await screen.findByText('Login page')).toBeInTheDocument();
+  });
+
+  it('passes axe and renders truthful current session controls without mock devices', async () => {
+    document.documentElement.setAttribute('data-ui', 'v2');
+    const { container } = renderProfile();
+    await screen.findByLabelText(/^New Password/);
+    expect(screen.queryByText(/192\.168\.1\.45/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sign out of this device/i })).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
   });
 });

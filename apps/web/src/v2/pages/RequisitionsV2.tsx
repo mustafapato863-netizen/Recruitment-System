@@ -5,7 +5,7 @@ import {
   Briefcase, Calendar, CircleCheck, ClipboardList, Clock, Code2, EllipsisVertical, Eye, FileText, FlaskConical, HeartPulse, Info, Pencil, Pill, Plus, RotateCw, ScanLine, Search, Target, Users,
   type LucideIcon,
 } from 'lucide-react';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, SelectV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, PaginationBarV2, SelectV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { useMediaQuery } from '../../components/ui/useMediaQuery';
 import { useAuth } from '../../auth/AuthContext';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../api/requisitions';
 import { RequisitionDrawer, TargetDrawer } from '../drawers/RequisitionDrawers';
 import { useCachedResource } from '../api/useCachedResource';
+import { usePaginatedView } from '../api/usePaginatedView';
 import { JdReviewDrawer } from '../drawers/JdReviewDrawer';
 import { EditRequisitionView, RequisitionDetailView } from './RequisitionViews';
 import './jobs.css';
@@ -256,6 +257,7 @@ export function RequisitionsV2() {
   const can = (p: string) => isAdmin || perms.has(p);
   const [params, setParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
+  const [page, setPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; top: number; right: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -270,6 +272,7 @@ export function RequisitionsV2() {
   const employmentQ = params.get('employment') ?? '';
   const setList = useCallback((patch: { q?: string; status?: string; site?: string; owner?: string; due?: string; sort?: string; desk?: string; opening?: string; employment?: string }) => {
     setMenu(null);
+    setPage(1);
     setParams((prev) => {
       const n = new URLSearchParams(prev);
       const put = (key: string, value: string | undefined, blank: string) => {
@@ -362,6 +365,11 @@ export function RequisitionsV2() {
     const hay = `${title(r)} ${r.requestCode} ${site(r)} ${owner(r)} ${deptOf(r, data?.ctx ?? null) ?? ''} ${r.sharedDepartments?.map(({ name }) => name).join(' ') ?? ''}`;
     return !q.trim() || hay.toLowerCase().includes(q.trim().toLowerCase());
   }).sort((a, b) => compareReq(a, b, sort, title));
+  const pager = usePaginatedView({
+    items: rows,
+    page,
+    cacheKeyPrefix: `requisitions:s=${status}:site=${siteQ}:owner=${ownerQ}:o=${openingQ}:e=${employmentQ}:sort=${sort}:q=${q.trim().toLowerCase()}`,
+  });
   const counts = {
     total: scoped.length,
     active: scoped.filter((r) => r.status === 'Converted to Vacancy').length,
@@ -521,64 +529,88 @@ export function RequisitionsV2() {
             {rows.length === 0 ? (
               <EmptyStateV2 headingLevel={3} title={scoped.length ? 'No requisitions match these filters' : 'No requisitions yet'} body={scoped.length ? 'Change the status, site, owner, or search.' : canCreate ? 'Start one with New requisition.' : 'Requisitions you raise or assign to your team show here.'} action={scoped.length && filtersActive ? <ButtonV2 kind="secondary" onClick={clearFilters}>Clear filters</ButtonV2> : null} />
             ) : compactRows ? (
-              <ul className="rf2-reqs__list">
-                {rows.map((r) => {
-                  const view = present(r);
-                  return (
-                    <li key={r.id} className="rf2-reqs__rowcard">
-                      <div className="rf2-reqs__rowcard-top">
-                        <ReqIdentity view={view} onOpen={() => go(r.id)} />
-                        <StatusChip tone={view.tone} label={view.status} />
-                      </div>
-                      <p className="rf2-reqs__meta">{r.requestCode} · {view.siteName}</p>
-                      <p className="rf2-reqs__meta">{r.requestedHeadcount} {r.requestedHeadcount === 1 ? 'seat' : 'seats'} · {view.dueLabel}</p>
-                      <ReqOwner view={view} />
-                      <ReqProgress view={view} />
-                      {view.cancelReason ? <p className="rf2-jtable__sub">Cancelled · {view.cancelReason}</p> : null}
-                      <ReqActions view={view} open={menu?.id === r.id} onOpen={(mode) => go(r.id, mode)} onMenu={toggleMenu} />
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                <ul className="rf2-reqs__list">
+                  {pager.pageRows.map((r) => {
+                    const view = present(r);
+                    return (
+                      <li key={r.id} className="rf2-reqs__rowcard">
+                        <div className="rf2-reqs__rowcard-top">
+                          <ReqIdentity view={view} onOpen={() => go(r.id)} />
+                          <StatusChip tone={view.tone} label={view.status} />
+                        </div>
+                        <p className="rf2-reqs__meta">{r.requestCode} · {view.siteName}</p>
+                        <p className="rf2-reqs__meta">{r.requestedHeadcount} {r.requestedHeadcount === 1 ? 'seat' : 'seats'} · {view.dueLabel}</p>
+                        <ReqOwner view={view} />
+                        <ReqProgress view={view} />
+                        {view.cancelReason ? <p className="rf2-jtable__sub">Cancelled · {view.cancelReason}</p> : null}
+                        <ReqActions view={view} open={menu?.id === r.id} onOpen={(mode) => go(r.id, mode)} onMenu={toggleMenu} />
+                      </li>
+                    );
+                  })}
+                </ul>
+                <PaginationBarV2
+                  ariaLabel="Requisitions pagination"
+                  itemLabel="requisitions"
+                  page={pager.safePage}
+                  pageCount={pager.pageCount}
+                  start={pager.start}
+                  end={pager.end}
+                  total={pager.total}
+                  onPageChange={setPage}
+                />
+              </>
             ) : (
-              <div className="rf2-jscroll">
-                <table className="rf2-jtable">
-                  <thead>
-                    <tr>
-                      <th scope="col">Requisition</th>
-                      <th scope="col">ID</th>
-                      <th scope="col">Site</th>
-                      <th scope="col">Seats</th>
-                      <th scope="col">Due date</th>
-                      <th scope="col">Primary recruiter</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Progress</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((r) => {
-                      const view = present(r);
-                      return (
-                        <tr key={r.id}>
-                          <td><ReqIdentity view={view} onOpen={() => go(r.id)} /></td>
-                          <td className="rf2-num">{r.requestCode}</td>
-                          <td>{view.siteName}</td>
-                          <td className="rf2-num">{r.requestedHeadcount}</td>
-                          <td className="rf2-num">{view.due ? <span className="rf2-reqs__due"><Calendar aria-hidden="true" />{view.dueLabel}</span> : '—'}</td>
-                          <td><ReqOwner view={view} /></td>
-                          <td>
-                            <StatusChip tone={view.tone} label={view.status} />
-                            {view.cancelReason ? <p className="rf2-jtable__sub">Cancelled · {view.cancelReason}</p> : null}
-                          </td>
-                          <td><ReqProgress view={view} /></td>
-                          <td className="rf2-jtable__act"><ReqActions view={view} open={menu?.id === r.id} onOpen={(mode) => go(r.id, mode)} onMenu={toggleMenu} /></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="rf2-jscroll">
+                  <table className="rf2-jtable">
+                    <thead>
+                      <tr>
+                        <th scope="col">Requisition</th>
+                        <th scope="col">ID</th>
+                        <th scope="col">Site</th>
+                        <th scope="col">Seats</th>
+                        <th scope="col">Due date</th>
+                        <th scope="col">Primary recruiter</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Progress</th>
+                        <th scope="col">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pager.pageRows.map((r) => {
+                        const view = present(r);
+                        return (
+                          <tr key={r.id}>
+                            <td><ReqIdentity view={view} onOpen={() => go(r.id)} /></td>
+                            <td className="rf2-num">{r.requestCode}</td>
+                            <td>{view.siteName}</td>
+                            <td className="rf2-num">{r.requestedHeadcount}</td>
+                            <td className="rf2-num">{view.due ? <span className="rf2-reqs__due"><Calendar aria-hidden="true" />{view.dueLabel}</span> : '—'}</td>
+                            <td><ReqOwner view={view} /></td>
+                            <td>
+                              <StatusChip tone={view.tone} label={view.status} />
+                              {view.cancelReason ? <p className="rf2-jtable__sub">Cancelled · {view.cancelReason}</p> : null}
+                            </td>
+                            <td><ReqProgress view={view} /></td>
+                            <td className="rf2-jtable__act"><ReqActions view={view} open={menu?.id === r.id} onOpen={(mode) => go(r.id, mode)} onMenu={toggleMenu} /></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBarV2
+                  ariaLabel="Requisitions pagination"
+                  itemLabel="requisitions"
+                  page={pager.safePage}
+                  pageCount={pager.pageCount}
+                  start={pager.start}
+                  end={pager.end}
+                  total={pager.total}
+                  onPageChange={setPage}
+                />
+              </>
             )}
           </section>
           {menu && menuRow ? (

@@ -1,343 +1,53 @@
-import { evidencedSkillPercentage } from '../api/matching';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fetchVacancyList } from '../../utils/vacancyAccess';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, BriefcaseBusiness, Building2, Calendar, Check, ChevronDown,
-  ChevronLeft, ChevronRight, CloudUpload, ExternalLink, FileText, FolderOpen, Layers, MapPin, MoreVertical,
-  Pencil, PlusCircle, RotateCcw, Search, Tags, Users,
+  BriefcaseBusiness, Check, ChevronDown, ChevronLeft, ChevronRight,
+  CloudUpload, FolderOpen, Layers, RotateCcw, Search, Tags,
 } from 'lucide-react';
 import { getApi, postApi } from '../../api/client';
-import { TabsV2, WorkspaceHeaderV2 } from '../../components/v2';
+import { fetchVacancyList } from '../../utils/vacancyAccess';
+import { ButtonV2, TabsV2, WorkspaceHeaderV2 } from '../../components/v2';
 import { PageState } from '../../components/ui/PageState';
-import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/ui/ToastContext';
 import { EditPositionRequirementsModal } from '../../components/vacancy/EditPositionRequirementsModal';
 import type { Candidate, TalentPoolItem, Vacancy } from '@recruitflow/contracts';
-import { formatSkillLabel } from '../drawers/skillFormat';
 import {
   fetchPoolMemberIdsSafe, fetchPoolsSafe, SaveToPoolModal, TalentPoolsWorkspacePanel,
 } from './TalentPoolsWorkspacePanel';
-import '../../pages/PageEnhancementsV2.css';
+import {
+  ACCEPTING_APPLICATION_STATUSES,
+  CANDIDATE_FETCH_PAGE_SIZE,
+  EMPTY_SERVER_FIELDS,
+  PAGE_SIZE,
+  SUGGESTIONS_CACHE_TTL_MS,
+  applyLocalPipeline,
+  applyServerMatch,
+  buildPageWindow,
+  classifyAvailability,
+  isApplicationExists,
+  parsePage,
+  parseSort,
+  parseSuggestions,
+  parseTier,
+  readStatusCode,
+  sameQuery,
+  type LocalPipelineMembership,
+  type MatchSkillsVacancy,
+  type MatchTier,
+  type ScoredBenchCandidate,
+  type ServerJobMatch,
+} from './matchSkillsModel';
+import { MatchJobSpecCard } from './MatchJobSpecCard';
+import { MatchCandidateCard } from './MatchCandidateCard';
+import '../styles/v2-layout.css';
 import './match-skills.css';
-
-interface ScoredBenchCandidate {
-  candidate: Candidate;
-  profileOnlySkills: string[];
-  matchedSkills: string[];
-  missingSkills: string[];
-  displayScore: number;
-  availability: 'available' | 'notice' | 'unspecified';
-  evidenceSnippets: Array<{ skill: string; snippets: string[] }>;
-  alreadyOnJob: boolean;
-  applicationId: string | null;
-  stage: string | null;
-  /** null until a server suggestion names this person. */
-  addable: boolean | null;
-  /** Set when vacancy requirements are missing or server match could not be loaded, so local/0% scores are never counted in rating tiers. */
-  scoreState?: 'unavailable' | 'needs-requirements' | 'not-evaluated';
-}
-
-interface ServerMatchedSkill {
-  name: string;
-  hasEvidence: boolean;
-  snippets: string[];
-}
-
-interface ServerCandidateMatch {
-  matchedSkills: ServerMatchedSkill[];
-  missingSkills: string[];
-  alreadyOnJob: boolean;
-  applicationId: string | null;
-  stage: string | null;
-  addable: boolean | null;
-}
-
-interface ServerJobMatch {
-  vacancyId: string;
-  requiredSkills: string[];
-  unmappedRequiredSkills: string[];
-  byCandidateId: Record<string, ServerCandidateMatch>;
-}
-
-/** Job row on Match Skills. Redacted jobs stay read-only and are never filled in. */
-interface MatchSkillsVacancy {
-  id: string;
-  title?: string | null;
-  position?: { id?: string; title?: string; code?: string } | null;
-  positionId?: string;
-  vacancyCode?: string;
-  status?: string;
-  department?: string | null;
-  location?: string | null;
-  openings?: number | null;
-  requiredSkills?: string[] | null;
-  minExperienceYears?: number | null;
-  qualifications?: string | null;
-  jobSummary?: string | null;
-  openedAt?: string | null;
-  redacted?: boolean;
-  siteName?: string | null;
-  targetSeats?: number | null;
-}
-
-type MatchTier = 'all' | 'best' | 'good' | 'potential' | 'low';
-type RingMode = 'score' | 'no-evidence' | 'needs-requirements' | 'no-job' | 'unavailable' | 'not-evaluated';
-
-const AVATAR_TONES = ['blue', 'green', 'rose', 'amber'] as const;
-
-function classifyAvailability(candidate: Candidate): 'available' | 'notice' | 'unspecified' {
-  const metadata = candidate.metadata as Record<string, unknown> | undefined;
-  const raw = candidate.availability ?? metadata?.availability;
-  const rawAvail = typeof raw === 'string' ? raw : '';
-  if (/immediate|available/i.test(rawAvail)) return 'available';
-  if (/notice|days|weeks|month/i.test(rawAvail)) return 'notice';
-  return 'unspecified';
-}
-
-const EMPTY_SERVER_FIELDS = {
-  evidenceSnippets: [] as Array<{ skill: string; snippets: string[] }>,
-  alreadyOnJob: false,
-  applicationId: null as string | null,
-  stage: null as string | null,
-  addable: null as boolean | null,
-};
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function readStatusCode(err: unknown): number | null {
-  if (!isRecord(err)) return null;
-  if (typeof err.statusCode === 'number') return err.statusCode;
-  if (typeof err.status === 'number') return err.status;
-  return null;
-}
-
-const ACCEPTING_APPLICATION_STATUSES = new Set(['Open', 'Partially Filled']);
-const MATCH_TIERS: readonly MatchTier[] = ['all', 'best', 'good', 'potential', 'low'];
-const PAGE_SIZE = 15;
-const CANDIDATE_FETCH_PAGE_SIZE = 100;
-const SUGGESTIONS_CACHE_TTL_MS = 2 * 60 * 1000;
-
-function parseTier(value: string | null): MatchTier {
-  return MATCH_TIERS.includes(value as MatchTier) ? (value as MatchTier) : 'all';
-}
-
-function parseSort(value: string | null): 'best' | 'exp' | 'name' {
-  return value === 'exp' || value === 'name' ? value : 'best';
-}
-
-function parsePage(value: string | null): number {
-  const n = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(n) && n >= 1 ? n : 1;
-}
-
-function buildPageWindow(current: number, total: number): Array<number | 'ellipsis'> {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, idx) => idx + 1);
-  }
-  const pages = new Set<number>([1, total, current - 1, current, current + 1]);
-  const sorted = Array.from(pages).filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
-  const out: Array<number | 'ellipsis'> = [];
-  for (let i = 0; i < sorted.length; i += 1) {
-    if (i > 0 && sorted[i] - sorted[i - 1] > 1) out.push('ellipsis');
-    out.push(sorted[i]);
-  }
-  return out;
-}
-
-function sameQuery(left: URLSearchParams, right: URLSearchParams): boolean {
-  const keys = new Set([...left.keys(), ...right.keys()]);
-  for (const key of keys) {
-    if (left.get(key) !== right.get(key)) return false;
-  }
-  return true;
-}
-
-function isApplicationExists(err: unknown): boolean {
-  if (!isRecord(err)) return false;
-  if (err.code === 'APPLICATION_EXISTS') return true;
-  return isRecord(err.details) && err.details.code === 'APPLICATION_EXISTS';
-}
-
-interface LocalPipelineMembership {
-  applicationId: string | null;
-  stage: string;
-}
-
-function applyLocalPipeline(
-  row: ScoredBenchCandidate,
-  membership: Record<string, LocalPipelineMembership>,
-  vacancyId: string,
-): ScoredBenchCandidate {
-  const local = membership[`${vacancyId}:${row.candidate.id}`];
-  if (!local) return row;
-  return {
-    ...row,
-    alreadyOnJob: true,
-    applicationId: local.applicationId ?? row.applicationId,
-    stage: local.stage,
-    addable: false,
-  };
-}
-
-function skillNames(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    if (!isRecord(item) || typeof item.name !== 'string') return [];
-    const name = item.name.trim();
-    return name ? [name] : [];
-  });
-}
-
-function matchedFromServer(value: unknown): ServerMatchedSkill[] {
-  if (!Array.isArray(value)) return [];
-  const skills: ServerMatchedSkill[] = [];
-  for (const item of value) {
-    if (!isRecord(item) || !isRecord(item.skill) || typeof item.skill.name !== 'string') continue;
-    const name = item.skill.name.trim();
-    if (!name) continue;
-    const snippets = Array.isArray(item.evidence)
-      ? item.evidence.flatMap((entry) => {
-          if (!isRecord(entry) || typeof entry.snippet !== 'string') return [];
-          const snippet = entry.snippet.trim();
-          return snippet ? [snippet] : [];
-        })
-      : [];
-    skills.push({ name, hasEvidence: item.hasEvidence === true, snippets });
-  }
-  return skills;
-}
-
-/** Accept only a suggestions payload for the job that was requested. Candidate lists and other jobs are ignored. */
-function parseSuggestions(raw: unknown, vacancyId: string): ServerJobMatch | null {
-  if (!isRecord(raw) || raw.vacancyId !== vacancyId || !Array.isArray(raw.suggestions) || !Array.isArray(raw.requiredSkills)) return null;
-  const unmappedRequiredSkills = Array.isArray(raw.unmappedRequiredSkills)
-    ? raw.unmappedRequiredSkills.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim()] : []))
-    : [];
-  const byCandidateId: Record<string, ServerCandidateMatch> = {};
-  for (const item of raw.suggestions) {
-    if (!isRecord(item) || !isRecord(item.candidate) || typeof item.candidate.id !== 'string') continue;
-    const alreadyOnJob = item.alreadyOnJob === true;
-    byCandidateId[item.candidate.id] = {
-      matchedSkills: matchedFromServer(item.matchedSkills),
-      missingSkills: skillNames(item.missingSkills),
-      alreadyOnJob,
-      applicationId: typeof item.applicationId === 'string' && item.applicationId.trim() ? item.applicationId : null,
-      stage: typeof item.stage === 'string' && item.stage.trim() ? item.stage : null,
-      addable: typeof item.addable === 'boolean' ? item.addable : (alreadyOnJob ? false : null),
-    };
-  }
-  return { vacancyId, requiredSkills: skillNames(raw.requiredSkills), unmappedRequiredSkills, byCandidateId };
-}
-
-function applyServerMatch(
-  row: ScoredBenchCandidate,
-  server: ServerJobMatch | null,
-  vacancyId: string,
-  activeRequiredSkills: string[],
-): ScoredBenchCandidate {
-  if (!server || server.vacancyId !== vacancyId) return row;
-  const totalRequiredCount = activeRequiredSkills.length;
-  const match = server.byCandidateId[row.candidate.id];
-  if (!match) {
-    return {
-      ...row,
-      matchedSkills: [],
-      missingSkills: [],
-      displayScore: 0,
-      evidenceSnippets: [],
-      scoreState: totalRequiredCount ? 'not-evaluated' : 'needs-requirements',
-    };
-  }
-  const evidenced = match.matchedSkills.filter((skill) => skill.hasEvidence);
-  const matchedSkills = evidenced.map((skill) => skill.name);
-  const profileOnlySkills = match.matchedSkills.filter((skill) => !skill.hasEvidence).map((skill) => skill.name);
-  const recorded = new Set([...matchedSkills, ...profileOnlySkills].map((skill) => skill.toLowerCase()));
-  const missingSkills = [...new Set([...match.missingSkills, ...server.unmappedRequiredSkills])]
-    .filter((skill) => !recorded.has(skill.toLowerCase()));
-  return {
-    ...row,
-    matchedSkills,
-    profileOnlySkills,
-    missingSkills,
-    scoreState: totalRequiredCount ? undefined : 'needs-requirements',
-    displayScore: evidencedSkillPercentage(evidenced.length, totalRequiredCount) ?? 0,
-    evidenceSnippets: evidenced.map((skill) => ({ skill: skill.name, snippets: skill.snippets })),
-    alreadyOnJob: match.alreadyOnJob,
-    applicationId: match.applicationId,
-    stage: match.stage,
-    addable: match.addable,
-  };
-}
-
-function availabilityLabel(availability: 'available' | 'notice' | 'unspecified'): string {
-  if (availability === 'available') return '• Available';
-  if (availability === 'notice') return 'Notice period';
-  return 'Availability not specified';
-}
-
-function getGaugeMeta(score: number): { label: string; tone: 'excellent' | 'strong' | 'good' | 'potential' | 'low'; color: string } {
-  if (score >= 90) return { label: 'Excellent match', tone: 'excellent', color: '#16a34a' };
-  if (score >= 85) return { label: 'Strong match', tone: 'strong', color: '#16a34a' };
-  if (score >= 75) return { label: 'Good match', tone: 'good', color: '#2563eb' };
-  if (score >= 60) return { label: 'Potential match', tone: 'potential', color: '#d97706' };
-  return { label: 'Low match', tone: 'low', color: '#dc2626' };
-}
-
-function MatchRingGauge({ score, mode }: { score: number; mode: RingMode }) {
-  const hideScore = mode === 'needs-requirements' || mode === 'no-job' || mode === 'unavailable' || mode === 'not-evaluated';
-  const meta = mode === 'unavailable' || mode === 'not-evaluated'
-    ? { label: mode === 'unavailable' ? 'Match unavailable' : 'Not evaluated', tone: 'low' as const, color: '#94a3b8' }
-    : mode === 'needs-requirements' || mode === 'no-job'
-      ? {
-          label: mode === 'no-job' ? 'No requirements' : 'Requirements needed',
-          tone: 'low' as const,
-          color: '#94a3b8',
-        }
-      : mode === 'no-evidence'
-        ? { label: 'No evidence found', tone: 'low' as const, color: '#dc2626' }
-        : getGaugeMeta(score);
-  const radius = 23;
-  const circumference = 2 * Math.PI * radius;
-  const clamped = hideScore ? 0 : Math.max(0, Math.min(100, score));
-  const dashOffset = circumference - (clamped / 100) * circumference;
-  const valueText = hideScore ? '—' : `${clamped}%`;
-
-  return (
-    <div className="rf2-ms__gauge" role="img" aria-label={`${valueText} ${meta.label}`}>
-      <div className="rf2-ms__gauge-ring">
-        <svg className="rf2-ms__gauge-svg" viewBox="0 0 56 56" aria-hidden="true">
-          <circle cx="28" cy="28" r={radius} stroke="rgba(148, 163, 184, 0.22)" strokeWidth="4.5" fill="none" />
-          {hideScore ? null : (
-            <circle
-              cx="28"
-              cy="28"
-              r={radius}
-              stroke={meta.color}
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              fill="none"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-            />
-          )}
-        </svg>
-        <span className="rf2-ms__gauge-pct">{valueText}</span>
-      </div>
-      <span className="rf2-ms__gauge-label" data-tone={meta.tone}>{meta.label}</span>
-    </div>
-  );
-}
 
 export function TalentPoolPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { show } = useToast();
   const suppressVacancyReload = useRef<string | null>(null);
 
-  // Positions & Vacancies from DB
   const [vacancies, setVacancies] = useState<MatchSkillsVacancy[]>([]);
   const [selectedVacancyId, setSelectedVacancyId] = useState<string>('');
   const [benchCandidates, setBenchCandidates] = useState<Candidate[]>([]);
@@ -365,7 +75,6 @@ export function TalentPoolPage() {
     sortBy: 'best' | 'exp' | 'name';
   } | null>(null);
 
-  // Filters & Pagination for Match Skills
   const [workspaceTab, setWorkspaceTab] = useState<'match' | 'pools'>(() =>
     searchParams.get('tab') === 'pools' ? 'pools' : 'match',
   );
@@ -415,10 +124,8 @@ export function TalentPoolPage() {
     };
   }, [poolFilterId, poolsTick]);
 
-  // Edit Position Requirements Modal
   const [isEditRequirementsOpen, setIsEditRequirementsOpen] = useState(false);
 
-  // Fast-Track Modal state
   const [fastTrackTarget, setFastTrackTarget] = useState<{
     candidate: Candidate;
     evidenceLabel: string;
@@ -426,7 +133,6 @@ export function TalentPoolPage() {
   const [fastTrackNote, setFastTrackNote] = useState('');
   const [isFastTracking, setIsFastTracking] = useState(false);
 
-  // Loading & error
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -539,7 +245,6 @@ export function TalentPoolPage() {
 
   useEffect(() => {
     const raw = searchParams.toString();
-    // Ignore commits triggered by our own state->URL sync so rapid clicks never get clobbered by stale searchParams
     if (internalSearchWritesRef.current.has(raw)) {
       internalSearchWritesRef.current.delete(raw);
       return;
@@ -557,7 +262,6 @@ export function TalentPoolPage() {
     setCurrentPage((current) => (current === nextPage ? current : nextPage));
   }, [searchParams]);
 
-  // Reset pagination to page 1 whenever user-facing filters, search, sort, tier, or target job change
   useEffect(() => {
     const prev = prevFilterStateRef.current;
     prevFilterStateRef.current = {
@@ -570,7 +274,6 @@ export function TalentPoolPage() {
       sortBy,
     };
     if (!prev) return;
-    // Skip resetting initial ?page= when initial vacancy auto-selects from '' -> id
     const onlyInitialVacancyAutoSelected =
       !prev.selectedVacancyId &&
       Boolean(selectedVacancyId) &&
@@ -663,7 +366,6 @@ export function TalentPoolPage() {
     return Array.from(new Set(benchCandidates.map((c) => c.location).filter((loc): loc is string => Boolean(loc))));
   }, [benchCandidates]);
 
-  // Tier Counts (Ticket 15: exclude candidates without evaluable requirements or unavailable scores from rating buckets).
   const tierCounts = useMemo(() => {
     const scored = scoredCandidates.filter((i) => !i.scoreState);
     const best = scored.filter((i) => i.displayScore >= 85).length;
@@ -673,7 +375,6 @@ export function TalentPoolPage() {
     return { all: scoredCandidates.length, best, good, potential, low };
   }, [scoredCandidates]);
 
-  // Filter & Sort scored candidates
   const filteredCandidates = useMemo(() => {
     const list = scoredCandidates.filter((item) => {
       const c = item.candidate;
@@ -731,7 +432,6 @@ export function TalentPoolPage() {
     return filteredCandidates.slice(pageStartIndex, pageStartIndex + PAGE_SIZE);
   }, [filteredCandidates, safePage, pageStartIndex]);
 
-  // Pre-warm the next 15-row page slice and proactively prefetch the next server candidate chunk when approaching the end
   useEffect(() => {
     if (safePage < totalPages) {
       const nextStart = safePage * PAGE_SIZE;
@@ -779,7 +479,6 @@ export function TalentPoolPage() {
           });
         }
       } catch {
-        // Release page mark so a subsequent visit can retry prefetching silently
         prefetchedServerPagesRef.current.delete(nextServerPage);
       } finally {
         if (alive) setIsPrefetchingMore(false);
@@ -818,7 +517,6 @@ export function TalentPoolPage() {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
-  // Handle Fast-Track to Pipeline
   const rememberInPipeline = (candidateId: string, vacancyId: string, applicationId: string | null) => {
     suggestionsCacheRef.current.delete(vacancyId);
     setPipelineMembership((current) => ({
@@ -905,26 +603,6 @@ export function TalentPoolPage() {
 
   const unmappedRequiredSkills = serverJobMatch?.vacancyId === selectedVacancyId ? serverJobMatch.unmappedRequiredSkills : [];
   const jobIsRedacted = Boolean(selectedVacancy?.redacted);
-  const skillMatchReady = Boolean(selectedVacancy) && !jobIsRedacted && activeRequiredSkills.length > 0;
-  const jobTitle = selectedVacancy?.title || selectedVacancy?.position?.title || (jobIsRedacted ? 'Restricted job' : 'No job selected');
-  const jobCode = selectedVacancy?.vacancyCode || '—';
-  const jobLocation = jobIsRedacted
-    ? (selectedVacancy?.location || 'Restricted location')
-    : (selectedVacancy?.location || 'Location not specified');
-  const jobDept = jobIsRedacted
-    ? 'Restricted access'
-    : (selectedVacancy?.department || 'Department not specified');
-  const jobSeats = selectedVacancy?.openings ?? null;
-  const jobSummary = jobIsRedacted
-    ? 'Restricted access'
-    : (selectedVacancy?.jobSummary || 'No job description provided.');
-  const openedAt = selectedVacancy?.openedAt ? new Date(selectedVacancy.openedAt) : null;
-  const postedLabel = jobIsRedacted
-    ? 'Restricted access'
-    : openedAt && !Number.isNaN(openedAt.getTime())
-      ? `Posted ${openedAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
-      : 'Posted date not specified';
-  const seatsLabel = jobSeats != null ? `${jobSeats} seats` : 'Seats not specified';
   const pipelineBlocked = !selectedVacancy || jobIsRedacted || activeRequiredSkills.length === 0 || Boolean(suggestionsError);
   const jobNotAccepting = Boolean(selectedVacancy) && !ACCEPTING_APPLICATION_STATUSES.has(selectedVacancy?.status ?? '');
   const compareCountOk = selectedIds.length >= 2 && selectedIds.length <= 4;
@@ -963,764 +641,393 @@ export function TalentPoolPage() {
       </WorkspaceHeaderV2>
 
       <div className="rf2-ms__workspace-panel" id="sourcing-panel" role="tabpanel" aria-labelledby={`rf2-tab-sourcing-${workspaceTab}`}>
-      {workspaceTab === 'pools' ? (
-        <TalentPoolsWorkspacePanel
-          pools={pools}
-          loadingPools={loadingPools}
-          poolsError={poolsError}
-          openJobsCount={vacancies.filter((v) => !v.redacted && ACCEPTING_APPLICATION_STATUSES.has(v.status ?? '')).length}
-          selectedPoolId={selectedPoolId}
-          onSelectPool={setSelectedPoolId}
-          onRefreshPools={() => setPoolsTick((n) => n + 1)}
-          onMatchPoolToJob={(poolId) => {
-            setPoolFilterId(poolId);
-            setWorkspaceTab('match');
-          }}
-        />
-      ) : (
-        <>
-
-      {error ? (
-        <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60 text-sm" role="alert">
-          {error}
-        </div>
-      ) : null}
-
-      {suggestionsError ? (
-        <div className="rf2-ms__match-alert" role="alert">
-          <p>{suggestionsError}</p>
-          <button type="button" className="rf2-ms__retry-btn" onClick={() => setSuggestionsRetryTick((tick) => tick + 1)}>
-            Retry matching
-          </button>
-        </div>
-      ) : null}
-
-      {/* Top Job Context Card */}
-      <section className="rf2-ms__job-card" aria-label="Target job specification">
-        <div className="rf2-ms__job-head">
-          <div className="rf2-ms__job-select-col">
-            <div className="rf2-ms__job-label-row">
-              <label htmlFor="rf2-ms-job-select" className="rf2-ms__field-label">
-                <BriefcaseBusiness aria-hidden="true" />
-                <span>Select a job<span className="rf2-ms__field-req">*</span></span>
-              </label>
-              {selectedVacancy ? (
-                <span
-                  className="rf2-ms__readiness-pill"
-                  data-tone={skillMatchReady ? 'ready' : jobIsRedacted ? 'neutral' : 'warning'}
-                >
-                  {skillMatchReady ? (
-                    <>
-                      <Check aria-hidden="true" />
-                      <span>Match ready · {activeRequiredSkills.length} {activeRequiredSkills.length === 1 ? 'skill' : 'skills'}</span>
-                    </>
-                  ) : jobIsRedacted ? (
-                    <span>Restricted view</span>
-                  ) : (
-                    <>
-                      <AlertCircle aria-hidden="true" />
-                      <span>Requirements needed</span>
-                    </>
-                  )}
-                </span>
-              ) : null}
-            </div>
-
-            <div className="rf2-ms__select-box">
-              <div className="rf2-ms__select-display">
-                <span className="rf2-ms__select-icon" aria-hidden="true">
-                  <BriefcaseBusiness />
-                </span>
-                <span className="rf2-ms__select-title">
-                  {jobTitle} <span className="rf2-ms__select-code">({jobCode})</span>
-                </span>
-                {selectedVacancy ? (
-                  <span
-                    className={`rf2-ms__open-badge${
-                      selectedVacancy.status === 'Open' || selectedVacancy.status === 'Partially Filled'
-                        ? ''
-                        : ' rf2-ms__open-badge--neutral'
-                    }`}
-                  >
-                    <Check aria-hidden="true" />
-                    <span>{selectedVacancy.status || 'Open'}</span>
-                  </span>
-                ) : (
-                  <span className="rf2-ms__open-badge rf2-ms__open-badge--neutral">
-                    <span>Choose a job</span>
-                  </span>
-                )}
-              </div>
-              <span className="rf2-ms__select-chevron" aria-hidden="true"><ChevronDown /></span>
-              <select
-                id="rf2-ms-job-select"
-                aria-label="Job to match against"
-                value={selectedVacancyId}
-                onChange={(e) => setSelectedVacancyId(e.target.value)}
-                className="rf2-ms__native-select"
-              >
-                {vacancies.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.title || v.position?.title || (v.redacted ? 'Restricted job' : 'Untitled job')} ({v.vacancyCode || '—'})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="rf2-ms__job-meta">
-              <span
-                className="rf2-ms__job-meta-item"
-                data-empty={!selectedVacancy?.location || jobIsRedacted ? 'true' : undefined}
-              >
-                <MapPin aria-hidden="true" />
-                <span>{jobLocation}</span>
-              </span>
-              <span
-                className="rf2-ms__job-meta-item"
-                data-empty={!selectedVacancy?.department || jobIsRedacted ? 'true' : undefined}
-              >
-                <Building2 aria-hidden="true" />
-                <span>{jobDept}</span>
-              </span>
-              <span
-                className="rf2-ms__job-meta-item"
-                data-empty={jobSeats == null ? 'true' : undefined}
-              >
-                <Users aria-hidden="true" />
-                <span>{seatsLabel}</span>
-              </span>
-              <span
-                className="rf2-ms__job-meta-item"
-                data-empty={!openedAt || jobIsRedacted ? 'true' : undefined}
-              >
-                <Calendar aria-hidden="true" />
-                <span>{postedLabel}</span>
-              </span>
-              {!jobIsRedacted && typeof selectedVacancy?.minExperienceYears === 'number' && selectedVacancy.minExperienceYears > 0 ? (
-                <span className="rf2-ms__job-meta-item">
-                  <BriefcaseBusiness aria-hidden="true" />
-                  <span>{selectedVacancy.minExperienceYears}+ yrs experience</span>
-                </span>
-              ) : null}
-            </div>
-          </div>
-        </div>
-
-        <div className="rf2-ms__spec-grid">
-          <div className="rf2-ms__skills-panel">
-            <div className="rf2-ms__skills-head">
-              <span className="rf2-ms__skills-title">
-                <Tags aria-hidden="true" />
-                <span>Required skills for this job</span>
-                <span className="rf2-ms__skills-count">{activeRequiredSkills.length}</span>
-              </span>
-              {selectedVacancy ? (
-                <button
-                  type="button"
-                  className="rf2-ms__edit-skills-btn"
-                  data-emphasis={activeRequiredSkills.length === 0 && !jobIsRedacted ? 'primary' : undefined}
-                  onClick={() => setIsEditRequirementsOpen(true)}
-                  disabled={jobIsRedacted}
-                >
-                  <Pencil aria-hidden="true" />
-                  <span>Add / Edit skills</span>
-                </button>
-              ) : null}
-            </div>
-
-            {activeRequiredSkills.length === 0 ? (
-              <div className="rf2-ms__skills-empty">
-                <AlertCircle aria-hidden="true" />
-                <div className="rf2-ms__skills-empty-copy">
-                  <p className="rf2-ms__skills-empty-text">
-                    No required skills defined for this job yet. Finish job requirements to calculate skill matches.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="rf2-ms__req-well">
-                <div className="rf2-ms__req-pills">
-                  {activeRequiredSkills.map((skill) => (
-                    <span key={skill} className="rf2-ms__req-pill">{formatSkillLabel(skill)}</span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {unmappedRequiredSkills.length > 0 ? (
-              <div className="rf2-ms__unmapped-note" role="note">
-                <AlertCircle aria-hidden="true" />
-                <p>
-                  Not in the active skill library: {unmappedRequiredSkills.join(', ')}. These skills can be reviewed in Compare. Add them to the library to track linked evidence.
-                </p>
+        {workspaceTab === 'pools' ? (
+          <TalentPoolsWorkspacePanel
+            pools={pools}
+            loadingPools={loadingPools}
+            poolsError={poolsError}
+            openJobsCount={vacancies.filter((v) => !v.redacted && ACCEPTING_APPLICATION_STATUSES.has(v.status ?? '')).length}
+            selectedPoolId={selectedPoolId}
+            onSelectPool={setSelectedPoolId}
+            onRefreshPools={() => setPoolsTick((n) => n + 1)}
+            onMatchPoolToJob={(poolId) => {
+              setPoolFilterId(poolId);
+              setWorkspaceTab('match');
+            }}
+          />
+        ) : (
+          <>
+            {error ? (
+              <div className="rf2-ms__error-alert" role="alert">
+                {error}
               </div>
             ) : null}
-          </div>
 
-          <div className="rf2-ms__desc-panel">
-            <div className="rf2-ms__desc-head">
-              <span className="rf2-ms__desc-heading">
-                <FileText aria-hidden="true" />
-                <span>Job description</span>
-              </span>
-              {selectedVacancy ? (
-                <Link className="rf2-ms__desc-link" to={`/vacancies/${encodeURIComponent(selectedVacancy.id)}`}>
-                  <span>View full description</span>
-                  <ExternalLink className="rf2-ms__desc-icon" aria-hidden="true" />
-                </Link>
-              ) : (
-                <Link className="rf2-ms__desc-link" to="/vacancies">
-                  <span>View full description</span>
-                  <ExternalLink className="rf2-ms__desc-icon" aria-hidden="true" />
-                </Link>
-              )}
-            </div>
-            <p
-              className="rf2-ms__desc-text"
-              data-empty={!selectedVacancy?.jobSummary || jobIsRedacted ? 'true' : undefined}
-            >
-              {jobSummary}
-            </p>
-          </div>
-        </div>
-      </section>
+            {suggestionsError ? (
+              <div className="rf2-ms__match-alert" role="alert">
+                <p>{suggestionsError}</p>
+                <button type="button" className="rf2-ms__retry-btn" onClick={() => setSuggestionsRetryTick((tick) => tick + 1)}>
+                  Retry matching
+                </button>
+              </div>
+            ) : null}
 
-      {/* Filter & Sort Toolbar */}
-      <div className="rf2-ms__toolbar">
-        <div className="rf2-ms__filters-left">
-          <div className="rf2-ms__search-wrap">
-            <Search aria-hidden="true" />
-            <input
-              id="rf2-ms-candidate-search"
-              type="text"
-              value={benchSearch}
-              onChange={(e) => setBenchSearch(e.target.value)}
-              placeholder="Search candidates by name, skill, or keyword..."
-              aria-label="Search candidates by name, skill, or keyword"
-              className="rf2-ms__search-input"
+            <MatchJobSpecCard
+              vacancies={vacancies}
+              selectedVacancyId={selectedVacancyId}
+              selectedVacancy={selectedVacancy}
+              activeRequiredSkills={activeRequiredSkills}
+              unmappedRequiredSkills={unmappedRequiredSkills}
+              onSelectVacancy={setSelectedVacancyId}
+              onEditRequirements={() => setIsEditRequirementsOpen(true)}
             />
-          </div>
-          <div className="rf2-ms__filter-box" data-active={locationFilter ? 'true' : undefined}>
-            <span className="rf2-ms__filter-label" aria-hidden="true">
-              {locationFilter || 'All locations'}
-            </span>
-            <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
-            <select
-              aria-label="Filter by location"
-              value={locationFilter}
-              onChange={(e) => setLocationFilter(e.target.value)}
-              className="rf2-ms__native-select"
-            >
-              <option value="">All locations</option>
-              {distinctLocations.map((loc) => (
-                <option key={loc} value={loc}>{loc}</option>
-              ))}
-            </select>
-          </div>
-          <div className="rf2-ms__filter-box" data-active={expFilter ? 'true' : undefined}>
-            <span className="rf2-ms__filter-label" aria-hidden="true">
-              {expFilter === '0-3' ? '0–3 years' : expFilter === '4-6' ? '4–6 years' : expFilter === '7+' ? '7+ years' : 'All experience'}
-            </span>
-            <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
-            <select
-              aria-label="Filter by experience"
-              value={expFilter}
-              onChange={(e) => setExpFilter(e.target.value)}
-              className="rf2-ms__native-select"
-            >
-              <option value="">All experience</option>
-              <option value="0-3">0–3 years</option>
-              <option value="4-6">4–6 years</option>
-              <option value="7+">7+ years</option>
-            </select>
-          </div>
-          <div className="rf2-ms__filter-box" data-active={availFilter ? 'true' : undefined}>
-            <span className="rf2-ms__filter-label" aria-hidden="true">
-              {availFilter === 'available' ? 'Available' : availFilter === 'notice' ? 'Notice period' : 'All availability'}
-            </span>
-            <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
-            <select
-              aria-label="Filter by availability"
-              value={availFilter}
-              onChange={(e) => setAvailFilter(e.target.value)}
-              className="rf2-ms__native-select"
-            >
-              <option value="">All availability</option>
-              <option value="available">Available</option>
-              <option value="notice">Notice period</option>
-            </select>
-          </div>
-          {pools.length > 0 ? (
-            <div className="rf2-ms__filter-box" data-active={poolFilterId ? 'true' : undefined}>
-              <span className="rf2-ms__filter-label" aria-hidden="true">
-                {pools.find((p) => p.id === poolFilterId)?.name || 'All talent pools'}
-              </span>
-              <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
-              <select
-                aria-label="Filter by talent pool"
-                value={poolFilterId}
-                onChange={(e) => setPoolFilterId(e.target.value)}
-                className="rf2-ms__native-select"
-              >
-                <option value="">All talent pools</option>
-                {pools.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name} ({p.candidateCount})</option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-          <button type="button" className="rf2-ms__reset-btn" onClick={resetFilters}>
-            <RotateCcw aria-hidden="true" />
-            <span>Reset</span>
-          </button>
-        </div>
 
-        <div className="rf2-ms__sort-right">
-          <span className="rf2-ms__sort-label">Sort by</span>
-          <div className="rf2-ms__filter-box">
-            <span className="rf2-ms__filter-label" aria-hidden="true">
-              {sortBy === 'exp' ? 'Experience: High to low' : sortBy === 'name' ? 'Name: A–Z' : 'Best match'}
-            </span>
-            <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
-            <select
-              aria-label="Sort candidates"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'best' | 'exp' | 'name')}
-              className="rf2-ms__native-select"
-            >
-              <option value="best">Best match</option>
-              <option value="exp">Experience: High to low</option>
-              <option value="name">Name: A–Z</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Match Tier Tabs */}
-      <div ref={listTopRef} className="rf2-ms__tabs" role="tablist" aria-label="Candidate match tiers">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tierFilter === 'all'}
-          className="rf2-ms__tab"
-          onClick={() => setTierFilter('all')}
-        >
-          All candidates ({tierCounts.all})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tierFilter === 'best'}
-          className="rf2-ms__tab"
-          onClick={() => setTierFilter('best')}
-        >
-          Best match ({tierCounts.best})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tierFilter === 'good'}
-          className="rf2-ms__tab"
-          onClick={() => setTierFilter('good')}
-        >
-          Good match ({tierCounts.good})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tierFilter === 'potential'}
-          className="rf2-ms__tab"
-          onClick={() => setTierFilter('potential')}
-        >
-          Potential match ({tierCounts.potential})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tierFilter === 'low'}
-          className="rf2-ms__tab"
-          onClick={() => setTierFilter('low')}
-        >
-          Low match ({tierCounts.low})
-        </button>
-      </div>
-
-      {selectedIds.length > 0 ? (
-        <div className="rf2-ms__toolbar" role="region" aria-label="Selected candidates">
-          <div className="rf2-ms__filters-left">
-            <span className="rf2-ms__sort-label">{selectedIds.length} selected</span>
-            {compareReady ? (
-              <Link className="rf2-ms__btn-primary min-h-11" style={{ minHeight: 44 }} to={compareHref}>
-                Compare selected ({selectedIds.length})
-              </Link>
-            ) : (
-              <button
-                type="button"
-                className="rf2-ms__btn-secondary min-h-11 disabled:cursor-not-allowed disabled:opacity-60"
-                style={{ minHeight: 44 }}
-                disabled
-                aria-describedby={compareCountOk ? undefined : 'compare-selection-hint'}
-                title={compareCountOk ? 'Choose an open job before comparing' : 'Select 2 to 4 candidates to compare'}
-              >
-                Compare selected ({selectedIds.length})
-              </button>
-            )}
-            {compareCountOk ? null : (
-              <span id="compare-selection-hint">Select 2 to 4 candidates to compare</span>
-            )}
-            <button
-              type="button"
-              className="rf2-ms__btn-secondary min-h-11"
-              style={{ minHeight: 44 }}
-              onClick={() => setPoolModalTarget({ ids: selectedIds, label: `${selectedIds.length} selected candidate${selectedIds.length === 1 ? '' : 's'}` })}
-            >
-              <Layers aria-hidden="true" />
-              <span>Save selected to pool</span>
-            </button>
-            <button type="button" className="rf2-ms__reset-btn min-h-11" style={{ minHeight: 44 }} onClick={() => setSelectedIds([])}>
-              Clear selection
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Candidate Match Cards List */}
-      {loading ? (
-        <PageState kind="loading" title="Loading skill matches" />
-      ) : filteredCandidates.length === 0 ? (
-        <div className="rf2-ms__empty" role="status">
-          <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto mb-3">
-            <Icon name="search" size={20} />
-          </div>
-          <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">No matching candidates</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
-            Try resetting filters or choosing another match tier.
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="rf2-ms__list">
-            {paginatedCandidates.map(({ candidate, matchedSkills, profileOnlySkills, missingSkills, displayScore, availability, evidenceSnippets, alreadyOnJob, applicationId, stage, addable, scoreState }, index) => {
-              const isExpanded = expandedCandidateId === candidate.id;
-              const fullName = `${candidate.firstName || ''} ${candidate.lastName || ''}`.trim() || 'Unnamed Candidate';
-              const initials = ((candidate.firstName?.[0] || 'C') + (candidate.lastName?.[0] || 'D')).toUpperCase();
-              const tone = AVATAR_TONES[(pageStartIndex + index) % AVATAR_TONES.length];
-              const totalSkillsCount = activeRequiredSkills.length;
-              const skillChips = evidenceSnippets.length > 0
-                ? evidenceSnippets
-                : matchedSkills.map((skill) => ({ skill, snippets: [] as string[] }));
-              const addDisabled = pipelineBlocked || addable === false || jobNotAccepting;
-
-            return (
-              <article key={candidate.id} className="rf2-ms__card">
-                <div className="rf2-ms__card-row">
-                  {/* Column 1: Checkbox + Avatar + Candidate Info */}
-                  <div className="rf2-ms__cand-col">
-                    <input
-                      type="checkbox"
-                      className="rf2-ms__check"
-                      aria-label={`Select ${fullName}`}
-                      checked={selectedIds.includes(candidate.id)}
-                      onChange={() => toggleSelect(candidate.id)}
-                    />
-                    <span className="rf2-ms__avatar" data-tone={tone} aria-hidden="true">{initials}</span>
-                    <div className="rf2-ms__cand-info">
-                      <h3 className="rf2-ms__cand-name">{fullName}</h3>
-                      <span className="rf2-ms__cand-role">{candidate.currentTitle || 'Title not specified'}</span>
-                      <div className="rf2-ms__cand-meta">
-                        <span className="rf2-ms__cand-meta-bit">
-                          <MapPin aria-hidden="true" />
-                          <span>{candidate.location || 'Location not specified'}</span>
-                        </span>
-                        <span className="rf2-ms__cand-meta-bit">
-                          <BriefcaseBusiness aria-hidden="true" />
-                          <span>{candidate.experienceYears != null ? `${candidate.experienceYears} years` : 'Experience not specified'}</span>
-                        </span>
-                        <span className="rf2-ms__avail-pill" data-tone={availability}>
-                          {availabilityLabel(availability)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Column 2: Circular Ring Gauge */}
-                  <MatchRingGauge
-                    score={displayScore}
-                    mode={!selectedVacancy ? 'no-job' : scoreState ?? (matchedSkills.length ? 'score' : 'no-evidence')}
+            {/* Filter & Sort Toolbar */}
+            <div className="rf2-ms__toolbar">
+              <div className="rf2-ms__filters-left">
+                <div className="rf2-ms__search-wrap">
+                  <Search aria-hidden="true" />
+                  <input
+                    id="rf2-ms-candidate-search"
+                    type="text"
+                    value={benchSearch}
+                    onChange={(e) => setBenchSearch(e.target.value)}
+                    placeholder="Search candidates by name, skill, or keyword..."
+                    aria-label="Search candidates by name, skill, or keyword"
+                    className="rf2-ms__search-input"
                   />
-
-                  {/* Column 3: Matched & Missing Skills */}
-                  <div className="rf2-ms__skills-col" role="group" aria-label="Matched and missing skills">
-                    {scoreState === 'unavailable' ? (
-                      <p>Server skill match is unavailable.</p>
-                    ) : scoreState === 'not-evaluated' ? (
-                      <p>Compare this candidate to review their evidence against the job.</p>
-                    ) : (
-                      <>
-                    <span className="rf2-ms__skill-group-label">
-                      Matched skills <span>({matchedSkills.length}{'/'}{totalSkillsCount})</span>
+                </div>
+                <div className="rf2-ms__filter-box" data-active={locationFilter ? 'true' : undefined}>
+                  <span className="rf2-ms__filter-label" aria-hidden="true">
+                    {locationFilter || 'All locations'}
+                  </span>
+                  <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
+                  <select
+                    aria-label="Filter by location"
+                    value={locationFilter}
+                    onChange={(e) => setLocationFilter(e.target.value)}
+                    className="rf2-ms__native-select"
+                  >
+                    <option value="">All locations</option>
+                    {distinctLocations.map((loc) => (
+                      <option key={loc} value={loc}>{loc}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="rf2-ms__filter-box" data-active={expFilter ? 'true' : undefined}>
+                  <span className="rf2-ms__filter-label" aria-hidden="true">
+                    {expFilter === '0-3' ? '0–3 years' : expFilter === '4-6' ? '4–6 years' : expFilter === '7+' ? '7+ years' : 'All experience'}
+                  </span>
+                  <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
+                  <select
+                    aria-label="Filter by experience"
+                    value={expFilter}
+                    onChange={(e) => setExpFilter(e.target.value)}
+                    className="rf2-ms__native-select"
+                  >
+                    <option value="">All experience</option>
+                    <option value="0-3">0–3 years</option>
+                    <option value="4-6">4–6 years</option>
+                    <option value="7+">7+ years</option>
+                  </select>
+                </div>
+                <div className="rf2-ms__filter-box" data-active={availFilter ? 'true' : undefined}>
+                  <span className="rf2-ms__filter-label" aria-hidden="true">
+                    {availFilter === 'available' ? 'Available' : availFilter === 'notice' ? 'Notice period' : 'All availability'}
+                  </span>
+                  <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
+                  <select
+                    aria-label="Filter by availability"
+                    value={availFilter}
+                    onChange={(e) => setAvailFilter(e.target.value)}
+                    className="rf2-ms__native-select"
+                  >
+                    <option value="">All availability</option>
+                    <option value="available">Available</option>
+                    <option value="notice">Notice period</option>
+                  </select>
+                </div>
+                {pools.length > 0 ? (
+                  <div className="rf2-ms__filter-box" data-active={poolFilterId ? 'true' : undefined}>
+                    <span className="rf2-ms__filter-label" aria-hidden="true">
+                      {pools.find((p) => p.id === poolFilterId)?.name || 'All talent pools'}
                     </span>
-                    <div className="rf2-ms__skill-chips">
-                      {skillChips.slice(0, 6).map((chip) => {
-                        const evidence = chip.snippets[0];
-                        return (
-                          <span
-                            key={chip.skill}
-                            className="rf2-ms__skill-chip"
-                            data-kind="matched"
-                            title={evidence ? `${chip.skill} — Evidence: ${evidence}` : chip.skill}
-                          >
-                            <Check aria-hidden="true" />
-                            <span>{chip.skill.length > 42 ? `${chip.skill.slice(0, 39)}…` : chip.skill}</span>
-                            {evidence ? (
-                              <span className="rf2-ms__evidence-tip" role="tooltip">{evidence}</span>
-                            ) : null}
-                          </span>
-                        );
-                      })}
-                      {skillChips.length > 6 ? (
-                        <span className="rf2-ms__skill-chip" data-kind="matched">
-                          <span>+{skillChips.length - 6} more</span>
-                        </span>
-                      ) : null}
-                    </div>
-                    {profileOnlySkills.length > 0 ? (
-                      <p className="rf2-ms__skill-group-label">Needs evidence: {profileOnlySkills.join(', ')}</p>
+                    <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
+                    <select
+                      aria-label="Filter by talent pool"
+                      value={poolFilterId}
+                      onChange={(e) => setPoolFilterId(e.target.value)}
+                      className="rf2-ms__native-select"
+                    >
+                      <option value="">All talent pools</option>
+                      {pools.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name} ({p.candidateCount})</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+                <button type="button" className="rf2-ms__reset-btn" onClick={resetFilters}>
+                  <RotateCcw aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+              </div>
+
+              <div className="rf2-ms__sort-right">
+                <span className="rf2-ms__sort-label">Sort by</span>
+                <div className="rf2-ms__filter-box">
+                  <span className="rf2-ms__filter-label" aria-hidden="true">
+                    {sortBy === 'exp' ? 'Experience: High to low' : sortBy === 'name' ? 'Name: A–Z' : 'Best match'}
+                  </span>
+                  <ChevronDown className="rf2-ms__filter-chevron" aria-hidden="true" />
+                  <select
+                    aria-label="Sort candidates"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as 'best' | 'exp' | 'name')}
+                    className="rf2-ms__native-select"
+                  >
+                    <option value="best">Best match</option>
+                    <option value="exp">Experience: High to low</option>
+                    <option value="name">Name: A–Z</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Match Tier Tabs */}
+            <div ref={listTopRef} className="rf2-ms__tabs" role="tablist" aria-label="Candidate match tiers">
+              {([
+                ['all', `All candidates (${tierCounts.all})`],
+                ['best', `Best match (${tierCounts.best})`],
+                ['good', `Good match (${tierCounts.good})`],
+                ['potential', `Potential match (${tierCounts.potential})`],
+                ['low', `Low match (${tierCounts.low})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tierFilter === key}
+                  className="rf2-ms__tab"
+                  onClick={() => setTierFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {selectedIds.length > 0 ? (
+              <div className="rf2-ms__toolbar" role="region" aria-label="Selected candidates">
+                <div className="rf2-ms__filters-left">
+                  <span className="rf2-ms__sort-label">{selectedIds.length} selected</span>
+                  {compareReady ? (
+                    <Link className="rf2-ms__btn-primary rf2-ms__touch-action" to={compareHref}>
+                      Compare selected ({selectedIds.length})
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="rf2-ms__btn-secondary rf2-ms__touch-action"
+                      disabled
+                      aria-describedby={compareCountOk ? undefined : 'compare-selection-hint'}
+                      title={compareCountOk ? 'Choose an open job before comparing' : 'Select 2 to 4 candidates to compare'}
+                    >
+                      Compare selected ({selectedIds.length})
+                    </button>
+                  )}
+                  {compareCountOk ? null : (
+                    <span id="compare-selection-hint">Select 2 to 4 candidates to compare</span>
+                  )}
+                  <button
+                    type="button"
+                    className="rf2-ms__btn-secondary rf2-ms__touch-action"
+                    onClick={() => setPoolModalTarget({ ids: selectedIds, label: `${selectedIds.length} selected candidate${selectedIds.length === 1 ? '' : 's'}` })}
+                  >
+                    <Layers aria-hidden="true" />
+                    <span>Save selected to pool</span>
+                  </button>
+                  <button type="button" className="rf2-ms__reset-btn rf2-ms__touch-action" onClick={() => setSelectedIds([])}>
+                    Clear selection
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Candidate Match Cards List */}
+            {loading ? (
+              <PageState kind="loading" title="Loading skill matches" />
+            ) : filteredCandidates.length === 0 ? (
+              <div className="rf2-ms__empty" role="status">
+                <div className="rf2-ms__empty-icon">
+                  <Search size={20} aria-hidden="true" />
+                </div>
+                <h3 className="rf2-ms__empty-title">No matching candidates</h3>
+                <p className="rf2-ms__empty-sub">
+                  Try resetting filters or choosing another match tier.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="rf2-ms__list">
+                  {paginatedCandidates.map((row, index) => (
+                    <MatchCandidateCard
+                      key={row.candidate.id}
+                      row={row}
+                      rowIndex={pageStartIndex + index}
+                      selected={selectedIds.includes(row.candidate.id)}
+                      expanded={expandedCandidateId === row.candidate.id}
+                      selectedVacancy={selectedVacancy}
+                      totalSkillsCount={activeRequiredSkills.length}
+                      pipelineBlocked={pipelineBlocked}
+                      jobNotAccepting={jobNotAccepting}
+                      onToggleSelect={toggleSelect}
+                      onToggleExpand={(id) => setExpandedCandidateId((curr) => (curr === id ? null : id))}
+                      onFastTrack={setFastTrackTarget}
+                      onSaveToPool={setPoolModalTarget}
+                    />
+                  ))}
+                </div>
+
+                <div className="rf2-ms__pager">
+                  <div className="rf2-ms__pager-meta">
+                    <span className="rf2-ms__pager-count">
+                      Showing <strong>{pageStartIndex + 1}–{Math.min(pageStartIndex + PAGE_SIZE, filteredCandidates.length)}</strong> of <strong>{filteredCandidates.length}</strong> candidates
+                    </span>
+                    <span className="rf2-ms__pager-pill">{PAGE_SIZE} per page</span>
+                    {isPrefetchingMore ? (
+                      <span className="rf2-ms__pager-cache">Caching more…</span>
+                    ) : safePage < totalPages ? (
+                      <span className="rf2-ms__pager-cache">Next page cached</span>
                     ) : null}
-                    {missingSkills.length > 0 ? (
-                      <>
-                        <span className="rf2-ms__skill-group-label" style={{ marginTop: 2 }}>
-                          Missing skills <span>({missingSkills.length})</span>
-                        </span>
-                        <div className="rf2-ms__skill-chips">
-                          {missingSkills.slice(0, 3).map((skill) => (
-                            <span key={skill} className="rf2-ms__skill-chip" data-kind="missing" title={skill}>
-                              <span>{skill.length > 42 ? `${skill.slice(0, 39)}…` : skill}</span>
-                            </span>
-                          ))}
-                          {missingSkills.length > 3 ? (
-                            <span className="rf2-ms__skill-chip" data-kind="missing">
-                              <span>+{missingSkills.length - 3} more</span>
-                            </span>
-                          ) : null}
-                        </div>
-                      </>
-                    ) : null}
-                      </>
-                    )}
                   </div>
 
-                  {/* Column 4: Actions */}
-                  <div className="rf2-ms__actions-col" role="group" aria-label="Candidate actions">
-                    <div className="rf2-ms__actions-stack">
-                      <Link className="rf2-ms__btn-primary" to={`/candidates/${encodeURIComponent(candidate.id)}`}>
-                        View profile
-                      </Link>
-                      {alreadyOnJob && applicationId ? (
-                        <Link className="rf2-ms__btn-secondary no-underline" to={`/applications/${encodeURIComponent(applicationId)}`}>
-                          Open application ({stage || 'Applied'})
-                        </Link>
-                      ) : alreadyOnJob ? (
-                        <button type="button" className="rf2-ms__btn-secondary disabled:cursor-not-allowed disabled:opacity-60" disabled>
-                          Already in pipeline ({stage || 'Applied'})
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="rf2-ms__btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
-                          onClick={() => setFastTrackTarget({ candidate, evidenceLabel: scoreState ? 'Evidence coverage unavailable' : `${matchedSkills.length} of ${totalSkillsCount} required skills evidenced` })}
-                          disabled={addDisabled}
-                          title={jobNotAccepting ? 'Job is not accepting new applications' : undefined}
-                        >
-                          <PlusCircle aria-hidden="true" />
-                          <span>Add to pipeline</span>
-                        </button>
+                  {totalPages > 1 ? (
+                    <nav className="rf2-ms__pager-nav" aria-label="Candidate pagination">
+                      <button
+                        type="button"
+                        className="rf2-ms__page-btn rf2-ms__page-btn--step"
+                        disabled={safePage <= 1}
+                        onClick={() => goToPage(safePage - 1)}
+                        aria-label="Previous page"
+                      >
+                        <ChevronLeft aria-hidden="true" />
+                        <span>Previous</span>
+                      </button>
+                      {pageWindow.map((item, idx) =>
+                        item === 'ellipsis' ? (
+                          <span key={`e-${idx}`} className="rf2-ms__page-ellipsis" aria-hidden="true">…</span>
+                        ) : (
+                          <button
+                            key={item}
+                            type="button"
+                            className="rf2-ms__page-btn"
+                            data-active={item === safePage ? 'true' : undefined}
+                            aria-current={item === safePage ? 'page' : undefined}
+                            aria-label={`Page ${item}`}
+                            onClick={() => goToPage(item)}
+                          >
+                            {item}
+                          </button>
+                        ),
                       )}
                       <button
                         type="button"
-                        className="rf2-ms__btn-secondary"
-                        onClick={() => setPoolModalTarget({ ids: [candidate.id], label: fullName })}
+                        className="rf2-ms__page-btn rf2-ms__page-btn--step"
+                        disabled={safePage >= totalPages}
+                        onClick={() => goToPage(safePage + 1)}
+                        aria-label="Next page"
                       >
-                        <Layers aria-hidden="true" />
-                        <span>Save to pool</span>
+                        <span>Next</span>
+                        <ChevronRight aria-hidden="true" />
                       </button>
+                    </nav>
+                  ) : null}
+                </div>
+              </>
+            )}
+
+            {/* Add to Pipeline Modal */}
+            {fastTrackTarget && selectedVacancy ? (
+              <Modal
+                isOpen={Boolean(fastTrackTarget)}
+                onClose={() => setFastTrackTarget(null)}
+                title="Add to pipeline"
+                maxWidthClass="max-w-lg"
+              >
+                <div className="rf2-ms__modal-stack">
+                  <div className="rf2-ms__modal-summary">
+                    <div>
+                      <h4 className="rf2-ms__modal-name">
+                        {fastTrackTarget.candidate.firstName} {fastTrackTarget.candidate.lastName}
+                      </h4>
+                      <p className="rf2-ms__modal-sub">
+                        {selectedVacancy.title || 'Job'} · {selectedVacancy.vacancyCode}
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      className="rf2-ms__more-btn"
-                      aria-label={isExpanded ? `Hide fit details for ${fullName}` : `Show fit details for ${fullName}`}
-                      title={isExpanded ? 'Hide fit details' : 'View fit details'}
-                      onClick={() => setExpandedCandidateId(isExpanded ? null : candidate.id)}
+                    <span className="rf2-jtable__sub">
+                      {fastTrackTarget.evidenceLabel}
+                    </span>
+                  </div>
+
+                  <p className="rf2-ms__modal-stage">
+                    Entry stage: Applied
+                  </p>
+
+                  <div className="rf2-ms__modal-field">
+                    <label htmlFor="fast-track-note" className="rf2-ms__modal-label">
+                      Note
+                    </label>
+                    <textarea
+                      id="fast-track-note"
+                      rows={2}
+                      value={fastTrackNote}
+                      onChange={(e) => setFastTrackNote(e.target.value)}
+                      placeholder="Optional note for the recruiter"
+                      className="rf2-ms__modal-textarea"
+                    />
+                  </div>
+
+                  <div className="rf2-ms__modal-foot">
+                    <ButtonV2
+                      kind="secondary"
+                      size="sm"
+                      onClick={() => setFastTrackTarget(null)}
+                      disabled={isFastTracking}
                     >
-                      <MoreVertical aria-hidden="true" />
-                    </button>
+                      Cancel
+                    </ButtonV2>
+                    <ButtonV2
+                      kind="primary"
+                      size="sm"
+                      icon={<Check />}
+                      loading={isFastTracking}
+                      onClick={() => void handleFastTrackSubmit()}
+                    >
+                      {isFastTracking ? 'Adding...' : 'Add to job'}
+                    </ButtonV2>
                   </div>
                 </div>
-
-                {isExpanded ? (
-                  <div className="rf2-ms__expanded">
-                    <p>{scoreState ? 'Evidence coverage unavailable.' : `Required skills with evidence: ${matchedSkills.length} of ${totalSkillsCount}.`}</p>
-                    <p>Profile skills: {(candidate.skills ?? []).join(', ') || 'Not recorded'}</p>
-                    <p>Experience: {candidate.experienceYears == null ? 'Not recorded' : `${candidate.experienceYears} yrs`}{selectedVacancy?.minExperienceYears ? ` · ${selectedVacancy.minExperienceYears}+ yrs required` : ''}</p>
-                    <p>Certifications: {(candidate.certifications ?? []).join(', ') || 'Not recorded'}</p>
-                  </div>
-                ) : null}
-              </article>
-            );
-          })}
-          </div>
-
-          <div className="rf2-ms__pager">
-            <div className="rf2-ms__pager-meta">
-              <span className="rf2-ms__pager-count">
-                Showing <strong>{pageStartIndex + 1}–{Math.min(pageStartIndex + PAGE_SIZE, filteredCandidates.length)}</strong> of <strong>{filteredCandidates.length}</strong> candidates
-              </span>
-              <span className="rf2-ms__pager-pill">{PAGE_SIZE} per page</span>
-              {isPrefetchingMore ? (
-                <span className="rf2-ms__pager-cache">Caching more…</span>
-              ) : safePage < totalPages ? (
-                <span className="rf2-ms__pager-cache">Next page cached</span>
-              ) : null}
-            </div>
-
-            {totalPages > 1 ? (
-              <nav className="rf2-ms__pager-nav" aria-label="Candidate pagination">
-                <button
-                  type="button"
-                  className="rf2-ms__page-btn rf2-ms__page-btn--step"
-                  disabled={safePage <= 1}
-                  onClick={() => goToPage(safePage - 1)}
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft aria-hidden="true" />
-                  <span>Previous</span>
-                </button>
-                {pageWindow.map((item, idx) =>
-                  item === 'ellipsis' ? (
-                    <span key={`e-${idx}`} className="rf2-ms__page-ellipsis" aria-hidden="true">…</span>
-                  ) : (
-                    <button
-                      key={item}
-                      type="button"
-                      className="rf2-ms__page-btn"
-                      data-active={item === safePage ? 'true' : undefined}
-                      aria-current={item === safePage ? 'page' : undefined}
-                      aria-label={`Page ${item}`}
-                      onClick={() => goToPage(item)}
-                    >
-                      {item}
-                    </button>
-                  ),
-                )}
-                <button
-                  type="button"
-                  className="rf2-ms__page-btn rf2-ms__page-btn--step"
-                  disabled={safePage >= totalPages}
-                  onClick={() => goToPage(safePage + 1)}
-                  aria-label="Next page"
-                >
-                  <span>Next</span>
-                  <ChevronRight aria-hidden="true" />
-                </button>
-              </nav>
+              </Modal>
             ) : null}
-          </div>
-        </>
-      )}
 
-      {/* Add to Pipeline Modal */}
-      {fastTrackTarget && selectedVacancy ? (
-        <Modal
-          isOpen={Boolean(fastTrackTarget)}
-          onClose={() => setFastTrackTarget(null)}
-          title="Add to pipeline"
-          maxWidthClass="max-w-lg"
-        >
-          <div className="space-y-4 py-2">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950 flex items-center justify-between">
-              <div>
-                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  {fastTrackTarget.candidate.firstName} {fastTrackTarget.candidate.lastName}
-                </h4>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {selectedVacancy.title || 'Job'} · {selectedVacancy.vacancyCode}
-                </p>
-              </div>
-              <span className="rf2-jtable__sub">
-                {fastTrackTarget.evidenceLabel}
-              </span>
-            </div>
-
-            <p className="inline-flex w-fit items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-              Entry stage: Applied
-            </p>
-
-            <div className="space-y-1.5">
-              <label htmlFor="fast-track-note" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                Note
-              </label>
-              <textarea
-                id="fast-track-note"
-                rows={2}
-                value={fastTrackNote}
-                onChange={(e) => setFastTrackNote(e.target.value)}
-                placeholder="Optional note for the recruiter"
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 resize-none"
+            {/* Edit Position Requirements Modal */}
+            {selectedVacancy && !selectedVacancy.redacted ? (
+              <EditPositionRequirementsModal
+                isOpen={isEditRequirementsOpen}
+                onClose={() => setIsEditRequirementsOpen(false)}
+                vacancyId={selectedVacancy.id}
+                positionTitle={selectedVacancy.title || selectedVacancy.position?.title || 'Position'}
+                positionCode={selectedVacancy.vacancyCode}
+                initialSkills={selectedVacancy.requiredSkills || []}
+                initialMinExp={selectedVacancy.minExperienceYears ?? null}
+                initialLocation={selectedVacancy.location || ''}
+                initialDepartment={selectedVacancy.department || ''}
+                initialQualifications={selectedVacancy.qualifications}
+                initialJobSummary={selectedVacancy.jobSummary}
+                onSaved={handlePositionRequirementsSaved}
               />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setFastTrackTarget(null)}
-                disabled={isFastTracking}
-                className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleFastTrackSubmit}
-                disabled={isFastTracking}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow disabled:opacity-50 transition cursor-pointer"
-              >
-                {isFastTracking ? (
-                  <>
-                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Adding...</span>
-                  </>
-                ) : (
-                  <>
-                    <Icon name="check" size={13} />
-                    <span>Add to job</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
-
-      {/* Edit Position Requirements Modal */}
-      {selectedVacancy && !selectedVacancy.redacted ? (
-        <EditPositionRequirementsModal
-          isOpen={isEditRequirementsOpen}
-          onClose={() => setIsEditRequirementsOpen(false)}
-          vacancyId={selectedVacancy.id}
-          positionTitle={selectedVacancy.title || selectedVacancy.position?.title || 'Position'}
-          positionCode={selectedVacancy.vacancyCode}
-          initialSkills={selectedVacancy.requiredSkills || []}
-          initialMinExp={selectedVacancy.minExperienceYears ?? null}
-          initialLocation={selectedVacancy.location || ''}
-          initialDepartment={selectedVacancy.department || ''}
-          initialQualifications={selectedVacancy.qualifications}
-          initialJobSummary={selectedVacancy.jobSummary}
-          onSaved={handlePositionRequirementsSaved}
-        />
-      ) : null}
-        </>
-      )}
-
+            ) : null}
+          </>
+        )}
       </div>
 
       <SaveToPoolModal

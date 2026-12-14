@@ -1676,3 +1676,140 @@
     grid-template-columns: 1fr;
   }
 }
+
+.rf2-ms__error-alert {
+  padding: 14px 16px;
+  border-radius: var(--rf2-radius-card);
+  border: 1px solid var(--rf2-danger-border);
+  background: var(--rf2-danger-tint);
+  color: var(--rf2-danger);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.rf2-ms__empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-muted);
+}
+
+.rf2-ms__empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+.rf2-ms__empty-sub {
+  margin: 6px auto 0;
+  max-width: 360px;
+  font-size: 12.5px;
+  color: var(--rf2-muted);
+}
+
+.rf2-ms__touch-action {
+  min-height: 44px;
+}
+
+.rf2-ms__btn-secondary:disabled,
+.rf2-ms__btn-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.rf2-ms__btn-secondary--link {
+  text-decoration: none;
+}
+
+.rf2-ms__skill-group-label--spaced {
+  margin-top: 2px;
+}
+
+.rf2-ms__modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 0;
+}
+
+.rf2-ms__modal-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-neutral-tint);
+}
+
+.rf2-ms__modal-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+.rf2-ms__modal-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--rf2-muted);
+}
+
+.rf2-ms__modal-stage {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rf2-ms__modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rf2-ms__modal-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rf2-ink-2);
+}
+
+.rf2-ms__modal-textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--rf2-radius-control);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-well);
+  color: var(--rf2-ink);
+  font: inherit;
+  font-size: 13.5px;
+  resize: none;
+  box-sizing: border-box;
+}
+
+.rf2-ms__modal-textarea:focus-visible {
+  outline: 2px solid var(--rf2-action);
+  outline-offset: 2px;
+}
+
+.rf2-ms__modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rf2-divider);
+}

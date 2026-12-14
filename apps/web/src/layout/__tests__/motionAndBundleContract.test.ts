@@ -18,8 +18,6 @@ function cssImport(fileName: string) {
 }
 
 const SIGNED_IN_SHELL_CSS = [
-  'CommandCenterPolish.css',
-  'ApplicantProfilePolish.css',
   'ui-primitives.css',
   'design-system.css',
   'v2-parity.css',

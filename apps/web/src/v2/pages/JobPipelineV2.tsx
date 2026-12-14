@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { allowedReturn, usePageReturn, withReturnTo } from '../returnTarget';
 import { routeActor } from '../destinations';
@@ -20,6 +20,7 @@ import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
 import { SuggestDrawer } from '../drawers/SuggestDrawer';
 import { HoldDurationBadge } from '../components/HoldDurationBadge';
 import { STATUS_LABEL, STATUS_TONE, formatDay } from './OpenJobsV2';
+import { useCachedResource } from '../api/useCachedResource';
 import './jobs.css';
 
 type State = { kind: 'loading' } | { kind: 'ready'; board: JobBoard } | { kind: 'error'; message: string } | { kind: 'forbidden'; message?: string } | { kind: 'missing' };
@@ -86,7 +87,6 @@ export function JobPipelineV2() {
   const stageFilter = params.get('filterStage') ?? '';
   const blockerFilter = params.get('blocked') ?? '';
   const view = params.get('view') === 'list' ? 'list' : 'board';
-  const [state, setState] = useState<State>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [moving, setMoving] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
@@ -95,6 +95,24 @@ export function JobPipelineV2() {
   const [lifecycleFeedback, setLifecycleFeedback] = useState<{ jobId: string; message: string; kind: 'paused' | 'resumed' | 'error' } | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
+  const boardRes = useCachedResource<JobBoard>({
+    key: `job-board:${id}`,
+    enabled: Boolean(id),
+    attempt,
+    userId: user?.id ?? null,
+    fetcher: () => loadJobBoard(id),
+  });
+  const state: State = useMemo(() => (
+    boardRes.kind === 'loading'
+      ? { kind: 'loading' }
+      : boardRes.kind === 'error'
+        ? ((boardRes.error as { statusCode?: number })?.statusCode === 403
+            ? { kind: 'forbidden', message: (boardRes.error as { message?: string })?.message }
+            : (boardRes.error as { statusCode?: number })?.statusCode === 404
+              ? { kind: 'missing' }
+              : { kind: 'error', message: (boardRes.error as { message?: string })?.message || 'Something went wrong.' })
+        : { kind: 'ready', board: boardRes.data }
+  ), [boardRes]);
   const savedJobsBackHref = allowedReturn(params.get('returnTo'), routeActor(resolveSeat(user), user)) ?? '/vacancies';
   const feedback = lifecycleFeedback?.jobId === id ? lifecycleFeedback : null;
   const openJobsReturn = new URL(savedJobsBackHref, window.location.origin);
@@ -141,18 +159,6 @@ export function JobPipelineV2() {
       returnHref: pageReturn ?? `/vacancies/${encodeURIComponent(state.board.job.id)}`,
     });
   }, [state, q, stageFilter, blockerFilter, pageReturn]);
-  useEffect(() => {
-    let live = true;
-    loadJobBoard(id)
-      .then((board) => { if (live) setState({ kind: 'ready', board }); })
-      .catch((e: { statusCode?: number; message?: string }) => {
-        if (!live) return;
-        if (e?.statusCode === 403) setState({ kind: 'forbidden', message: e.message });
-        else if (e?.statusCode === 404) setState({ kind: 'missing' });
-        else setState({ kind: 'error', message: e?.message || 'Something went wrong.' });
-      });
-    return () => { live = false; };
-  }, [id, attempt]);
 
   const setDrawer = (d: string | null) => {
     const next = new URLSearchParams(params);
@@ -169,9 +175,12 @@ export function JobPipelineV2() {
       const updated = resuming
         ? await changeJobStatus(job.id, 'reopen', { reason: 'Resumed from the job pipeline' })
         : await pauseJob(job.id);
-      setState((current) => current.kind === 'ready' && current.board.job.id === job.id && !isRedactedJob(current.board.job)
-        ? { kind: 'ready', board: { ...current.board, job: { ...current.board.job, status: updated.status, heldAt: updated.heldAt ?? null, holdUntil: null } } }
-        : current);
+      if (state.kind === 'ready' && state.board.job.id === job.id && !isRedactedJob(state.board.job)) {
+        boardRes.setData({
+          ...state.board,
+          job: { ...state.board.job, status: updated.status, heldAt: updated.heldAt ?? null, holdUntil: null },
+        });
+      }
       const message = resuming
         ? ACCEPTING_JOB_STATUSES.includes(updated.status) ? 'Job resumed and available in Open jobs.' : 'Job resumed.'
         : 'Job paused. New applications are paused.';

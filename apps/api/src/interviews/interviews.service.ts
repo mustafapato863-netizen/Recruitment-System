@@ -138,9 +138,14 @@ export class InterviewsService {
       ? await this.accessControl.getApplicationVisibilityWhere(user)
       : { organizationId };
     if (query.candidateId) applicationWhere.candidateId = query.candidateId;
+    if (query.vacancyId) applicationWhere.vacancyId = query.vacancyId;
     if (narrow && user) {
       where.attendees = { some: { userId: user.userId } };
-      where.application = { organizationId, ...(query.candidateId ? { candidateId: query.candidateId } : {}) };
+      where.application = {
+        organizationId,
+        ...(query.candidateId ? { candidateId: query.candidateId } : {}),
+        ...(query.vacancyId ? { vacancyId: query.vacancyId } : {}),
+      };
     } else {
       where.application = applicationWhere;
     }

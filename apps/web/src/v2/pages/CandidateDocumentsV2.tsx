@@ -189,7 +189,7 @@ export function CandidateDocumentsPage() {
   const pending = loaded.filter((doc) => doc.scanStatus === 'Pending').length;
 
   return (
-    <main className="rf2-docs">
+    <div className="rf2-docs">
       <nav aria-label="Candidate breadcrumbs" className="rf2-docs__crumbs">
         <Link to={backHref}>Back to candidates</Link><span aria-hidden="true">/</span>
         <Link to={profileHref}>Back to profile</Link><span aria-hidden="true">/</span>
@@ -302,7 +302,7 @@ export function CandidateDocumentsPage() {
         commentLabel="Reason for archiving" commentPlaceholder="Why is this file being archived?"
         isLoading={archiving} onConfirm={(reason) => archive(reason)}
       />
-    </main>
+    </div>
   );
 }
 

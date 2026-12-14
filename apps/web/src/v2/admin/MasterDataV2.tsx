@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, CircleCheck, Info, PencilLine, Plus, RotateCw, Search, Trash2, Undo2 } from 'lucide-react';
-import { ButtonV2, DrawerV2, InputV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
+import { useEffect, useMemo, useState } from 'react';
+import { CircleCheck, Info, PencilLine, Plus, RotateCw, Search, Trash2, Undo2 } from 'lucide-react';
+import { ButtonV2, DrawerV2, InputV2, PaginationBarV2, SelectV2, SkeletonV2, StatusChip } from '../../components/v2';
 import { toFormErrs } from './formErrors';
 import {
   CATALOGS, addValue, canSeeBandAmounts, catalogKey, deactivatedStatus, createBand, fetchBands, fetchCatalog, fetchOptions, normalizeCatalogText, setValueStatus, updateBand, updateCatalogValue,
@@ -9,58 +9,12 @@ import {
 import { useAuth } from '../../auth/AuthContext';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { useCachedResource } from '../api/useCachedResource';
-import { readViewCache, writeViewCache } from '../api/viewCache';
-import '../pages/jobs.css';
+import { DEFAULT_PAGE_SIZE, usePaginatedView } from '../api/usePaginatedView';
+import '../styles/v2-layout.css';
 import './admin.css';
 
-export const MASTER_DATA_PAGE_SIZE = 10;
+export const MASTER_DATA_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 const MASTER_DATA_STALE_MS = 5 * 60_000;
-
-function usePaginatedCachedSlice<T>(
-  items: readonly T[],
-  page: number,
-  cacheKeyPrefix: string,
-  pageSize = MASTER_DATA_PAGE_SIZE,
-) {
-  const total = items.length;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(1, page), pageCount);
-  const nextSliceCacheRef = useRef<{ source: readonly T[]; page: number; rows: T[] } | null>(null);
-
-  const pageRows = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    if (
-      nextSliceCacheRef.current?.source === items &&
-      nextSliceCacheRef.current.page === safePage
-    ) {
-      return nextSliceCacheRef.current.rows;
-    }
-    const cacheHit = readViewCache<T[]>(`${cacheKeyPrefix}:p${safePage}`, MASTER_DATA_STALE_MS);
-    if (cacheHit?.fresh && Array.isArray(cacheHit.data) && cacheHit.data.length === Math.min(pageSize, Math.max(0, total - start))) {
-      const slice = items.slice(start, start + pageSize);
-      const sameIds = slice.every((item, idx) => item === cacheHit.data[idx]);
-      if (sameIds) return cacheHit.data;
-    }
-    return items.slice(start, start + pageSize);
-  }, [items, safePage, pageSize, cacheKeyPrefix, total]);
-
-  useEffect(() => {
-    writeViewCache(`${cacheKeyPrefix}:p${safePage}`, pageRows);
-    if (safePage < pageCount) {
-      const nextPage = safePage + 1;
-      const nextStart = safePage * pageSize;
-      const nextRows = items.slice(nextStart, nextStart + pageSize);
-      nextSliceCacheRef.current = { source: items, page: nextPage, rows: nextRows };
-      writeViewCache(`${cacheKeyPrefix}:p${nextPage}`, nextRows);
-    } else {
-      nextSliceCacheRef.current = null;
-    }
-  }, [items, pageRows, safePage, pageCount, pageSize, cacheKeyPrefix]);
-
-  const start = total ? (safePage - 1) * pageSize + 1 : 0;
-  const end = Math.min(safePage * pageSize, total);
-  return { pageRows, safePage, pageCount, total, start, end };
-}
 
 const fmt = (n: number | null | undefined) => (typeof n === 'number' ? n.toLocaleString('en-GB') : '—');
 
@@ -164,11 +118,13 @@ function CatalogCard({ def }: { def: CatalogDef }) {
         .sort((a, b) => Number(b.status === 'Active') - Number(a.status === 'Active') || a.name.localeCompare(b.name)),
     [rows, showAll],
   );
-  const { pageRows, safePage, pageCount, total, start, end } = usePaginatedCachedSlice(
-    shown,
+  const { pageRows, safePage, pageCount, total, start, end } = usePaginatedView({
+    items: shown,
     page,
-    `admin:master-data:${def.category}:all=${showAll ? 1 : 0}`,
-  );
+    pageSize: MASTER_DATA_PAGE_SIZE,
+    cacheKeyPrefix: `admin:master-data:${def.category}:all=${showAll ? 1 : 0}`,
+    staleMs: MASTER_DATA_STALE_MS,
+  });
   const id = `md-${def.category}`;
   return (
     <section className="rf2-panel rf2-admin__card" aria-labelledby={id}>
@@ -239,14 +195,18 @@ function CatalogCard({ def }: { def: CatalogDef }) {
               {showAll ? 'Hide inactive' : `Show ${inactive} inactive`}
             </ButtonV2>
           ) : <span />}
-          {pageCount > 1 ? (
-            <div className="rf2-admin__pager" role="navigation" aria-label={`${def.title} pagination`}>
-              <span className="rf2-jtable__sub" aria-live="polite">{start}–{end} of {total}</span>
-              <ButtonV2 kind="secondary" size="sm" icon={<ChevronLeft />} disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} aria-label={`Previous ${def.title} page`}>Previous</ButtonV2>
-              <span className="rf2-admin__pager-page">{safePage} / {pageCount}</span>
-              <ButtonV2 kind="secondary" size="sm" icon={<ChevronRight />} disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)} aria-label={`Next ${def.title} page`}>Next</ButtonV2>
-            </div>
-          ) : null}
+          <PaginationBarV2
+            compact
+            ariaLabel={`${def.title} pagination`}
+            page={safePage}
+            pageCount={pageCount}
+            start={start}
+            end={end}
+            total={total}
+            prevAriaLabel={`Previous ${def.title} page`}
+            nextAriaLabel={`Next ${def.title} page`}
+            onPageChange={setPage}
+          />
         </div>
       ) : null}
       {editingItem ? (
@@ -391,11 +351,13 @@ function BandsCard() {
   const bands = bandsRes.kind === 'ready' ? bandsRes.data : undefined;
   const error = bandsRes.kind === 'error' ? ((bandsRes.error as { message?: string })?.message || 'Could not load.') : null;
   const hidden = !!bands?.length && bands.every((b) => b.minMonthlyBase == null);
-  const { pageRows: bandRows, safePage, pageCount, total, start, end } = usePaginatedCachedSlice(
-    bands ?? [],
+  const { pageRows: bandRows, safePage, pageCount, total, start, end } = usePaginatedView({
+    items: bands ?? [],
     page,
-    'admin:bands',
-  );
+    pageSize: MASTER_DATA_PAGE_SIZE,
+    cacheKeyPrefix: 'admin:bands',
+    staleMs: MASTER_DATA_STALE_MS,
+  });
   return (
     <section className="rf2-panel rf2-admin__card" aria-labelledby="md-bands">
       <div className="rf2-row-between rf2-admin__head">
@@ -423,12 +385,18 @@ function BandsCard() {
           {pageCount > 1 ? (
             <div className="rf2-admin__card-foot">
               <span />
-              <div className="rf2-admin__pager" role="navigation" aria-label="Grade bands pagination">
-                <span className="rf2-jtable__sub" aria-live="polite">{start}–{end} of {total}</span>
-                <ButtonV2 kind="secondary" size="sm" icon={<ChevronLeft />} disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} aria-label="Previous Grade bands page">Previous</ButtonV2>
-                <span className="rf2-admin__pager-page">{safePage} / {pageCount}</span>
-                <ButtonV2 kind="secondary" size="sm" icon={<ChevronRight />} disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)} aria-label="Next Grade bands page">Next</ButtonV2>
-              </div>
+              <PaginationBarV2
+                compact
+                ariaLabel="Grade bands pagination"
+                page={safePage}
+                pageCount={pageCount}
+                start={start}
+                end={end}
+                total={total}
+                prevAriaLabel="Previous Grade bands page"
+                nextAriaLabel="Next Grade bands page"
+                onPageChange={setPage}
+              />
             </div>
           ) : null}
         </>

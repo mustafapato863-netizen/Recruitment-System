@@ -4,13 +4,13 @@ import { Link, useParams } from 'react-router-dom';
 import { RotateCw } from 'lucide-react';
 import type { TalentPoolItem } from '@recruitflow/contracts';
 import { ApiError } from '../../api/client';
-import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SkeletonV2, StatusChip, TextareaV2, type StatusTone } from '../../components/v2';
+import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, PaginationBarV2, SkeletonV2, StatusChip, TextareaV2, type StatusTone } from '../../components/v2';
 import { addPoolMember, createPool, fetchPool, fetchPools, removePoolMember, searchPoolPeople, type PoolDetail, type PoolPerson } from '../api/talentPools';
+import { useCachedResource } from '../api/useCachedResource';
+import { usePaginatedView } from '../api/usePaginatedView';
 import './talent-pools.css';
 
 type Failure = { kind: 'forbidden' } | { kind: 'error'; message: string };
-type ListState = { kind: 'loading' } | { kind: 'ready'; rows: TalentPoolItem[]; total: number } | Failure;
-type DetailState = { kind: 'loading' } | { kind: 'ready'; detail: PoolDetail } | Failure;
 type PeopleState = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ready'; rows: PoolPerson[] } | Failure;
 
 function failureOf(error: unknown): Failure {
@@ -78,8 +78,9 @@ function PoolRow({ pool }: { pool: TalentPoolItem }) {
 /** /talent-pools */
 export function TalentPoolsListV2() {
   const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<ListState>({ kind: 'loading' });
+  const [page, setPage] = useState(1);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
@@ -89,14 +90,31 @@ export function TalentPoolsListV2() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    let live = true;
-    const timer = window.setTimeout(() => {
-      fetchPools(q)
-        .then((page) => { if (live) setState({ kind: 'ready', rows: page.data ?? [], total: page.total ?? 0 }); })
-        .catch((error: unknown) => { if (live) setState(failureOf(error)); });
-    }, q.trim() ? 250 : 0);
-    return () => { live = false; window.clearTimeout(timer); };
-  }, [q, attempt]);
+    const trimmed = q.trim();
+    if (!trimmed) {
+      setDebouncedQ('');
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setDebouncedQ(q), 250);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+
+  const poolsRes = useCachedResource<{ rows: TalentPoolItem[]; total: number }>({
+    key: `talent-pools:list:${debouncedQ.trim().toLowerCase()}`,
+    attempt,
+    fetcher: () => fetchPools(debouncedQ).then((pageData) => ({ rows: pageData.data ?? [], total: pageData.total ?? 0 })),
+  });
+  const state = poolsRes.kind === 'loading'
+    ? ({ kind: 'loading' } as const)
+    : poolsRes.kind === 'error'
+      ? failureOf(poolsRes.error)
+      : ({ kind: 'ready', rows: poolsRes.data.rows, total: poolsRes.data.total } as const);
+
+  const pager = usePaginatedView({
+    items: state.kind === 'ready' ? state.rows : [],
+    page,
+    cacheKeyPrefix: `talent-pools:list:${debouncedQ.trim().toLowerCase()}`,
+  });
 
   const onCreate = async (event: FormEvent) => {
     event.preventDefault();
@@ -141,15 +159,25 @@ export function TalentPoolsListV2() {
         </form>
       ) : null}
       {formError ? <p role="alert">{formError}</p> : null}
-      <InputV2 label="Search pools" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Pool name" autoComplete="off" />
+      <InputV2 label="Search pools" value={q} onChange={(event) => { setQ(event.target.value); setPage(1); }} placeholder="Pool name" autoComplete="off" />
       {state.kind !== 'ready' ? <LoadStates state={state} onRetry={() => setAttempt((n) => n + 1)} /> : null}
       {state.kind === 'ready' && state.rows.length === 0 ? <EmptyStateV2 title="No talent pools" body="Pools you create are listed here." /> : null}
       {state.kind === 'ready' && state.rows.length > 0 ? (
         <>
           {state.total > state.rows.length ? <p className="rf2-pools__bound">Showing {state.rows.length} of {state.total} pools.</p> : null}
           <ul className="rf2-pools__list" aria-label="Talent pools">
-            {state.rows.map((pool) => <PoolRow key={pool.id} pool={pool} />)}
+            {pager.pageRows.map((pool) => <PoolRow key={pool.id} pool={pool} />)}
           </ul>
+          <PaginationBarV2
+            ariaLabel="Talent pools pagination"
+            itemLabel="pools"
+            page={pager.safePage}
+            pageCount={pager.pageCount}
+            start={pager.start}
+            end={pager.end}
+            total={pager.total}
+            onPageChange={setPage}
+          />
         </>
       ) : null}
     </div>
@@ -160,7 +188,7 @@ export function TalentPoolsListV2() {
 export function TalentPoolDetailV2() {
   const { id } = useParams();
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<DetailState>({ kind: 'loading' });
+  const [memberPage, setMemberPage] = useState(1);
   const [personQuery, setPersonQuery] = useState('');
   const [personError, setPersonError] = useState<string | undefined>();
   const [people, setPeople] = useState<PeopleState>({ kind: 'idle' });
@@ -170,14 +198,24 @@ export function TalentPoolDetailV2() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!id) return;
-    let live = true;
-    fetchPool(id)
-      .then((detail) => { if (live) setState({ kind: 'ready', detail }); })
-      .catch((error: unknown) => { if (live) setState(failureOf(error)); });
-    return () => { live = false; };
-  }, [id, attempt]);
+  const detailRes = useCachedResource<PoolDetail>({
+    key: `talent-pools:detail:${id ?? ''}`,
+    enabled: Boolean(id),
+    attempt,
+    fetcher: () => fetchPool(id!),
+  });
+  const state = detailRes.kind === 'loading'
+    ? ({ kind: 'loading' } as const)
+    : detailRes.kind === 'error'
+      ? failureOf(detailRes.error)
+      : ({ kind: 'ready', detail: detailRes.data } as const);
+
+  const detail = state.kind === 'ready' ? state.detail : null;
+  const memberPager = usePaginatedView({
+    items: detail?.candidates ?? [],
+    page: memberPage,
+    cacheKeyPrefix: `talent-pools:members:${id ?? ''}`,
+  });
 
   const onSearch = async (event: FormEvent) => {
     event.preventDefault();
@@ -228,7 +266,6 @@ export function TalentPoolDetailV2() {
     }
   };
 
-  const detail = state.kind === 'ready' ? state.detail : null;
   const pool = detail?.pool;
 
   return (
@@ -276,7 +313,7 @@ export function TalentPoolDetailV2() {
             <>
               {detail.total > detail.candidates.length ? <p className="rf2-pools__bound">Showing {detail.candidates.length} of {detail.total} active members.</p> : null}
               <ul className="rf2-pools__members" aria-label="Active members">
-                {detail.candidates.map((member) => (
+                {memberPager.pageRows.map((member) => (
                   <li key={member.id} className="rf2-pools__member">
                     <p className="rf2-pools__name">{member.candidateName}</p>
                     <span className="rf2-pools__source">{member.source || ''}</span>
@@ -289,6 +326,16 @@ export function TalentPoolDetailV2() {
                   </li>
                 ))}
               </ul>
+              <PaginationBarV2
+                ariaLabel="Active members pagination"
+                itemLabel="members"
+                page={memberPager.safePage}
+                pageCount={memberPager.pageCount}
+                start={memberPager.start}
+                end={memberPager.end}
+                total={memberPager.total}
+                onPageChange={setMemberPage}
+              />
             </>
           )}
         </>

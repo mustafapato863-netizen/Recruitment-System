@@ -383,6 +383,10 @@ export class InterviewQueryDto {
   candidateId?: string;
 
   @IsOptional()
+  @IsUUID()
+  vacancyId?: string;
+
+  @IsOptional()
   @IsString()
   status?: InterviewStatus;
 

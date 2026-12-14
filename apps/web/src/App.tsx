@@ -39,13 +39,13 @@ const CandidatesCompareRoute = lazy(() => import('./v2/pages/CandidatesRoute').t
 
 
 const ReportsRoute = lazy(() => import('./v2/pages/ReportsRoute').then((m) => ({ default: m.ReportsRoute })));
-const UsersRoute = lazy(() => import('./v2/admin/AdminRoutes').then((m) => ({ default: m.UsersRoute })));
-const MasterDataRoute = lazy(() => import('./v2/admin/AdminRoutes').then((m) => ({ default: m.MasterDataRoute })));
-const PipelineRoute = lazy(() => import('./v2/admin/AdminRoutes').then((m) => ({ default: m.PipelineRoute })));
-const TemplatesRoute = lazy(() => import('./v2/admin/AdminRoutes').then((m) => ({ default: m.TemplatesRoute })));
-const AuditRoute = lazy(() => import('./v2/admin/AdminRoutes').then((m) => ({ default: m.AuditRoute })));
-const IntegrationsRoute = lazy(() => import('./v2/admin/AdminRoutes').then((m) => ({ default: m.IntegrationsRoute })));
-const RolesRoute = lazy(() => import('./v2/admin/AdminRoutes').then((m) => ({ default: m.RolesRoute })));
+const UsersRoute = lazy(() => import('./v2/admin/UsersV2').then((m) => ({ default: m.UsersV2 })));
+const MasterDataRoute = lazy(() => import('./v2/admin/MasterDataV2').then((m) => ({ default: m.MasterDataV2 })));
+const PipelineRoute = lazy(() => import('./v2/admin/PipelineV2').then((m) => ({ default: m.PipelineV2 })));
+const TemplatesRoute = lazy(() => import('./v2/admin/TemplatesV2').then((m) => ({ default: m.TemplatesV2 })));
+const AuditRoute = lazy(() => import('./v2/admin/AuditV2').then((m) => ({ default: m.AuditV2 })));
+const IntegrationsRoute = lazy(() => import('./v2/admin/IntegrationsV2').then((m) => ({ default: m.IntegrationsV2 })));
+const RolesRoute = lazy(() => import('./v2/admin/RolesV2').then((m) => ({ default: m.RolesV2 })));
 const NotificationsPage = lazy(() => import('./v2/pages/NotificationsV2').then((m) => ({ default: m.NotificationsV2 })));
 const ProfilePage = lazy(() => import('./v2/pages/ProfileV2').then((m) => ({ default: m.ProfileV2 })));
 const EntityLinkRoute = lazy(() => import('./v2/pages/EntityLinkRoute').then((m) => ({ default: m.EntityLinkRoute })));

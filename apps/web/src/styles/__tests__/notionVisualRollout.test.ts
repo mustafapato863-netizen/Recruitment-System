@@ -61,6 +61,17 @@ describe('layered glass containers preserve performance and reduced-transparency
     expect(ruleBody(jobs, "[data-ui='v2'] .rf2-jcard")).not.toMatch(/backdrop-filter/);
     expect(ruleBody(jobs, "[data-ui='v2'] .rf2-pipeline .rf2-kcard")).not.toMatch(/backdrop-filter/);
   });
+
+  it('never leaks circular 36px icon-button sizing onto .rf2-panel or card containers in jobs.css', () => {
+    expect(jobs).not.toMatch(/\.rf2-open__kpi,\s*(?:\/\*[\s\S]*?\*\/\s*)?\[data-ui='v2'\]\s*\.rf2-jobstatus-icon/);
+    // Inspect every rule, including later groups which override the base panel.
+    const rules = jobs.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g);
+    for (const [, selectors, declarations] of rules) {
+      if (selectors.split(',').some((s) => /\.rf2-(panel|kpi|kcard|jcard|open__kpi)$/.test(s.trim()))) {
+        expect(declarations, selectors).not.toMatch(/(?:^|;)\s*(?:width|height):\s*36px/);
+      }
+    }
+  });
 });
 
 describe('Apple glass shell header action and hero surfaces', () => {
@@ -80,16 +91,11 @@ describe('Apple glass shell header action and hero surfaces', () => {
   });
 });
 
-describe('signed-in polish stays off the login entry', () => {
-  it('does not import or mount profile polish from the login entry', () => {
+describe('signed-in polish stays off the login entry and retired DOM observers stay removed', () => {
+  it('does not import or mount legacy DOM observers from login or signed-in shell', () => {
     expect(main).not.toMatch(/ApplicantProfilePolish|CollapseInitialMatchSkills/);
     expect(main).not.toMatch(/CommandCenterPolish\.css|ApplicantProfilePolish\.css/);
-  });
-
-  it('mounts that polish from the signed-in shell', () => {
-    expect(shell).toContain('<ApplicantProfilePolish />');
-    expect(shell).toContain('<CollapseInitialMatchSkills />');
-    expect(shell).toContain('CommandCenterPolish.css');
-    expect(shell).toContain('ApplicantProfilePolish.css');
+    expect(shell).not.toMatch(/ApplicantProfilePolish|CollapseInitialMatchSkills/);
+    expect(shell).not.toMatch(/CommandCenterPolish\.css|ApplicantProfilePolish\.css/);
   });
 });

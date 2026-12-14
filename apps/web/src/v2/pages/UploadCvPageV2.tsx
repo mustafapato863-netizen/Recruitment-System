@@ -6,7 +6,7 @@ import { ACCEPTING_JOB_STATUSES, isRedactedJob, jobTitle, loadJobBoard, type Job
 import { CvIntakeEngineCore } from '../drawers/CvIntakeEngineDrawer';
 import { CvUploadCore } from '../drawers/ImportCvsDrawer';
 import { STATUS_LABEL, STATUS_TONE } from './OpenJobsV2';
-import './jobs.css';
+import '../styles/v2-layout.css';
 
 type State =
   | { kind: 'loading' }

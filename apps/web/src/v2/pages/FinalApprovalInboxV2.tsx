@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ClipboardCheck, CheckCircle2, RotateCw, ShieldCheck, XCircle } from 'lucide-react';
-import { ButtonV2, DrawerV2, EmptyStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
+import { ButtonV2, DrawerV2, EmptyStateV2, PaginationBarV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { getApi, postApi } from '../../api/client';
-import './jobs.css';
-import './team.css';
+import { useCachedResource } from '../api/useCachedResource';
+import { usePaginatedView } from '../api/usePaginatedView';
+import '../styles/v2-layout.css';
 
 interface ApprovalRow {
   id: string;
@@ -18,10 +19,6 @@ interface ApprovalRow {
   outstandingActions?: Array<{ item: string; status: string; ownerName: string; ownerRole?: string | null }>;
 }
 
-type LoadState =
-  | { kind: 'loading' }
-  | { kind: 'ready'; records: ApprovalRow[] }
-  | { kind: 'error'; reason: string };
 type Decision = { record: ApprovalRow; action: 'Approve' | 'Reject' };
 
 /**
@@ -30,27 +27,27 @@ type Decision = { record: ApprovalRow; action: 'Approve' | 'Reject' };
  * actual joining step after the required checks.
  */
 export function FinalApprovalInboxV2() {
-  const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [page, setPage] = useState(1);
   const [choice, setChoice] = useState<Decision | null>(null);
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setState({ kind: 'loading' });
-    getApi<ApprovalRow[]>('/hiring/final-approvals')
-      .then((records) => {
-        if (!active) return;
-        if (!Array.isArray(records)) throw new Error('The final approval response was invalid.');
-        setState({ kind: 'ready', records });
-      })
-      .catch((error: unknown) => {
-        if (active) setState({ kind: 'error', reason: error instanceof Error ? error.message : 'Could not load final approvals.' });
-      });
-    return () => { active = false; };
-  }, [attempt]);
+  const approvalsRes = useCachedResource<ApprovalRow[]>({
+    key: 'final-approvals',
+    attempt,
+    fetcher: async () => {
+      const records = await getApi<ApprovalRow[]>('/hiring/final-approvals');
+      if (!Array.isArray(records)) throw new Error('The final approval response was invalid.');
+      return records;
+    },
+  });
+  const state = approvalsRes.kind === 'loading'
+    ? ({ kind: 'loading' } as const)
+    : approvalsRes.kind === 'error'
+      ? ({ kind: 'error', reason: approvalsRes.error instanceof Error ? approvalsRes.error.message : 'Could not load final approvals.' } as const)
+      : ({ kind: 'ready', records: approvalsRes.data } as const);
 
   const choose = (record: ApprovalRow, action: 'Approve' | 'Reject') => {
     setChoice({ record, action });
@@ -89,9 +86,14 @@ export function FinalApprovalInboxV2() {
   };
 
   const items = state.kind === 'ready' ? state.records : [];
+  const pager = usePaginatedView({
+    items,
+    page,
+    cacheKeyPrefix: 'final-approvals',
+  });
 
   return (
-    <main className="rf2-jobs rf2-team">
+    <div className="rf2-jobs rf2-team">
       <WorkspaceHeaderV2
         title="Final hiring approvals"
         icon={<ClipboardCheck />}
@@ -115,38 +117,50 @@ export function FinalApprovalInboxV2() {
           <EmptyStateV2 title="Final approval inbox is clear" body="No hiring cases are currently awaiting your authorization." />
         ) : null}
         {state.kind === 'ready' && items.length > 0 ? (
-          <div className="rf2-jscroll">
-            <table className="rf2-jtable" aria-label="Pending final hiring approvals">
-              <thead><tr><th scope="col">Candidate</th><th scope="col">Position</th><th scope="col">Site</th><th scope="col">Expected joining</th><th scope="col">Status</th><th scope="col">Outstanding actions</th><th scope="col">Actions</th></tr></thead>
-              <tbody>{items.map((row) => (
-                <tr key={row.id}>
-                  <td><strong className="rf2-jtable__name">{row.candidateName}</strong></td>
-                  <td>{row.positionTitle}</td>
-                  <td>{row.branchName}</td>
-                  <td>{row.plannedJoiningDate ? new Date(row.plannedJoiningDate).toLocaleDateString('en-GB') : 'Not set'}</td>
-                  <td><StatusChip tone="warning" label={row.status} /></td>
-                  <td>
-                    {(row.outstandingActions ?? []).length === 0 ? (
-                      <span className="rf2-muted">Ready for decision</span>
-                    ) : (
-                      <ul className="rf2-compact-list">
-                        {(row.outstandingActions ?? []).map((item, idx) => (
-                          <li key={idx}>{item.item} ({item.status}) · <span>{item.ownerName}</span></li>
-                        ))}
-                      </ul>
-                    )}
-                  </td>
-                  <td>
-                    <div className="rf2-row-between" style={{ gap: '0.5rem', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
-                      <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={row.applicationId ? `/applications/${encodeURIComponent(row.applicationId)}` : `/hires/${encodeURIComponent(row.id)}`}>Review case</Link>
-                      <ButtonV2 kind="secondary" size="sm" icon={<XCircle />} onClick={() => choose(row, 'Reject')}>Reject</ButtonV2>
-                      <ButtonV2 size="sm" icon={<CheckCircle2 />} onClick={() => choose(row, 'Approve')}>Authorize hire</ButtonV2>
-                    </div>
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
+          <>
+            <div className="rf2-jscroll">
+              <table className="rf2-jtable" aria-label="Pending final hiring approvals">
+                <thead><tr><th scope="col">Candidate</th><th scope="col">Position</th><th scope="col">Site</th><th scope="col">Expected joining</th><th scope="col">Status</th><th scope="col">Outstanding actions</th><th scope="col">Actions</th></tr></thead>
+                <tbody>{pager.pageRows.map((row) => (
+                  <tr key={row.id}>
+                    <td><strong className="rf2-jtable__name">{row.candidateName}</strong></td>
+                    <td>{row.positionTitle}</td>
+                    <td>{row.branchName}</td>
+                    <td>{row.plannedJoiningDate ? new Date(row.plannedJoiningDate).toLocaleDateString('en-GB') : 'Not set'}</td>
+                    <td><StatusChip tone="warning" label={row.status} /></td>
+                    <td>
+                      {(row.outstandingActions ?? []).length === 0 ? (
+                        <span className="rf2-muted">Ready for decision</span>
+                      ) : (
+                        <ul className="rf2-compact-list">
+                          {(row.outstandingActions ?? []).map((item, idx) => (
+                            <li key={idx}>{item.item} ({item.status}) · <span>{item.ownerName}</span></li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td>
+                      <div className="rf2-row-between" style={{ gap: '0.5rem', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+                        <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={row.applicationId ? `/applications/${encodeURIComponent(row.applicationId)}` : `/hires/${encodeURIComponent(row.id)}`}>Review case</Link>
+                        <ButtonV2 kind="secondary" size="sm" icon={<XCircle />} onClick={() => choose(row, 'Reject')}>Reject</ButtonV2>
+                        <ButtonV2 size="sm" icon={<CheckCircle2 />} onClick={() => choose(row, 'Approve')}>Authorize hire</ButtonV2>
+                      </div>
+                    </td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <PaginationBarV2
+              ariaLabel="Final approvals pagination"
+              itemLabel="approvals"
+              page={pager.safePage}
+              pageCount={pager.pageCount}
+              start={pager.start}
+              end={pager.end}
+              total={pager.total}
+              onPageChange={setPage}
+            />
+          </>
         ) : null}
       </section>
 
@@ -170,6 +184,6 @@ export function FinalApprovalInboxV2() {
           aria-invalid={Boolean(decisionError)} placeholder="Record the evidence supporting this decision." />
         {decisionError ? <p role="alert" className="rf2-form-error">{decisionError}</p> : null}
       </DrawerV2>
-    </main>
+    </div>
   );
 }

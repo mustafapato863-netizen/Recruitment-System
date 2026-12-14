@@ -1,0 +1,589 @@
+/* Candidate-facing public career site, application, portal & self-schedule styles.
+ * Uses strictly --rf2-* / --color-* tokens for light & dark parity and SGH brand identity. */
+
+[data-ui='v2'].rf2-pub {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--rf-app-canvas, var(--color-canvas));
+  color: var(--rf2-ink);
+  font-family: var(--rf2-font);
+}
+
+[data-ui='v2'] .rf2-pub__accent-bar {
+  height: 3px;
+  width: 100%;
+  background: linear-gradient(90deg, var(--rf2-action), var(--rf2-success));
+}
+
+[data-ui='v2'] .rf2-pub__header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid var(--rf2-divider);
+  background: var(--rf2-glass-strong);
+  backdrop-filter: blur(20px) saturate(1.5);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+}
+
+[data-ui='v2'] .rf2-pub__header-inner {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-2);
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-pub__header-inner {
+    padding: var(--rf2-space-2) var(--rf2-space-3);
+  }
+}
+
+[data-ui='v2'] .rf2-pub__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rf2-space-1-5);
+  min-height: 44px;
+  text-decoration: none;
+  color: var(--rf2-ink);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-pub__brand-plate {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-brand-plate);
+  border: 1px solid var(--rf2-border);
+  box-shadow: var(--rf2-btn-shadow);
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-pub__brand-copy {
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-pub__brand-name {
+  display: block;
+  font-size: var(--rf2-text-body);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--rf2-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-ui='v2'] .rf2-pub__brand-sub {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-pub__header-meta {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  color: var(--rf2-muted);
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-pub__header-meta {
+    display: inline-flex;
+  }
+}
+
+[data-ui='v2'] .rf2-pub__main {
+  flex: 1;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--rf2-space-4) var(--rf2-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-3);
+}
+
+[data-ui='v2'] .rf2-pub__main--narrow {
+  max-width: 960px;
+}
+
+[data-ui='v2'] .rf2-pub__main--compact {
+  max-width: 780px;
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-pub__main {
+    padding: var(--rf2-space-5) var(--rf2-space-3);
+  }
+}
+
+[data-ui='v2'] .rf2-pub__footer {
+  border-top: 1px solid var(--rf2-divider);
+  background: var(--rf2-glass);
+}
+
+[data-ui='v2'] .rf2-pub__footer-inner {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--rf2-space-2-5, var(--rf2-space-3)) var(--rf2-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-muted);
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-pub__footer-inner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: var(--rf2-space-3);
+  }
+}
+
+/* ── Hero, Cards & Forms ──────────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-pub__hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1-5);
+  max-width: 760px;
+}
+
+[data-ui='v2'] .rf2-pub__eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-pub__title {
+  margin: 0;
+  font-size: clamp(28px, 4vw, 44px);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-pub__lead {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--rf2-ink-2);
+  max-width: 640px;
+}
+
+[data-ui='v2'] .rf2-pub__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  align-self: flex-start;
+  font-size: var(--rf2-text-label);
+  font-weight: 700;
+  color: var(--rf2-action);
+  text-decoration: none;
+}
+
+[data-ui='v2'] .rf2-pub__back:hover {
+  text-decoration: underline;
+}
+
+[data-ui='v2'] .rf2-pub__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+  padding: var(--rf2-space-3);
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+  box-shadow: var(--rf2-card-shadow);
+}
+
+[data-ui='v2'] .rf2-pub__card--hero {
+  padding: var(--rf2-space-3);
+  background: var(--rf2-glass-strong);
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-pub__card--hero {
+    padding: var(--rf2-space-4);
+  }
+}
+
+[data-ui='v2'] .rf2-pub__search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1-5);
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-pub__search {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  [data-ui='v2'] .rf2-pub__search-input {
+    flex: 1;
+  }
+}
+
+[data-ui='v2'] .rf2-pub__jobs-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rf2-space-2);
+}
+
+@media (min-width: 768px) {
+  [data-ui='v2'] .rf2-pub__jobs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+[data-ui='v2'] .rf2-pub__job-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1-5);
+  padding: var(--rf2-space-2-5, var(--rf2-space-3));
+  border-radius: var(--rf2-radius-card);
+  background: var(--rf2-glass);
+  border: 1px solid var(--rf2-border);
+  box-shadow: var(--rf2-card-shadow);
+  transition: transform var(--rf2-motion-fast) var(--rf2-ease), box-shadow var(--rf2-motion-fast) var(--rf2-ease);
+}
+
+[data-ui='v2'] .rf2-pub__job-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--rf2-card-shadow-hover);
+}
+
+[data-ui='v2'] .rf2-pub__row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-pub__icon-tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-pub__icon-tile--success {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
+
+[data-ui='v2'] .rf2-pub__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rf2-space-1) var(--rf2-space-2);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-pub__meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-pub__summary {
+  margin: 0;
+  font-size: var(--rf2-text-body);
+  line-height: 1.6;
+  color: var(--rf2-ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+[data-ui='v2'] .rf2-pub__card-foot {
+  margin-top: auto;
+  padding-top: var(--rf2-space-1-5);
+  border-top: 1px solid var(--rf2-divider);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-muted);
+}
+
+/* ── Detail & Apply Grids ─────────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-pub__detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rf2-space-3);
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  [data-ui='v2'] .rf2-pub__detail-grid {
+    grid-template-columns: minmax(0, 1fr) 290px;
+  }
+}
+
+[data-ui='v2'] .rf2-pub__section-title {
+  margin: 0;
+  font-size: var(--rf2-text-section);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-pub__subhead {
+  margin: 0;
+  font-size: var(--rf2-text-caption);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--rf2-muted);
+}
+
+[data-ui='v2'] .rf2-pub__prose {
+  margin: 0;
+  white-space: pre-line;
+  font-size: var(--rf2-text-body);
+  line-height: 1.7;
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-pub__divider-section {
+  padding-top: var(--rf2-space-2);
+  border-top: 1px solid var(--rf2-divider);
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-pub__skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-pub__skill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--rf2-radius-pill);
+  background: var(--rf2-info-tint);
+  border: 1px solid var(--rf2-info-border);
+  font-size: var(--rf2-text-caption);
+  font-weight: 600;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-pub__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rf2-space-2);
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-pub__fields--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+[data-ui='v2'] .rf2-pub__dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--rf2-space-2);
+  margin: 0;
+}
+
+[data-ui='v2'] .rf2-pub__dl dt {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--rf2-muted);
+}
+
+[data-ui='v2'] .rf2-pub__dl dd {
+  margin: 4px 0 0;
+  font-size: var(--rf2-text-body);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-pub__consent {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--rf2-space-1-5);
+  font-size: var(--rf2-text-label);
+  line-height: 1.5;
+  color: var(--rf2-ink-2);
+  cursor: pointer;
+}
+
+[data-ui='v2'] .rf2-pub__consent input[type='checkbox'] {
+  margin-top: 2px;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-pub__file-input {
+  display: block;
+  width: 100%;
+  font-size: var(--rf2-text-label);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-pub__file-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  padding: var(--rf2-space-1-5);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-well);
+  border: 1px solid var(--rf2-border);
+  font-size: var(--rf2-text-caption);
+}
+
+[data-ui='v2'] .rf2-pub__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--rf2-space-1-5);
+}
+
+[data-ui='v2'] .rf2-pub__center-card {
+  max-width: 600px;
+  width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  align-items: center;
+}
+
+[data-ui='v2'] .rf2-pub__ref {
+  width: 100%;
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-well);
+  border: 1px solid var(--rf2-border);
+  font-weight: 700;
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-pub__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-1);
+}
+
+[data-ui='v2'] .rf2-pub__list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rf2-space-1);
+  padding: var(--rf2-space-1-5) var(--rf2-space-2);
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-well);
+  border: 1px solid var(--rf2-divider);
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  color: var(--rf2-ink);
+}
+
+/* ── Self-Schedule Slot Picker ────────────────────────────────────────────────────── */
+[data-ui='v2'] .rf2-pub__date-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rf2-space-1-5);
+}
+
+@media (min-width: 640px) {
+  [data-ui='v2'] .rf2-pub__date-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+[data-ui='v2'] .rf2-pub__slot-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 54px;
+  padding: var(--rf2-space-1-5);
+  border-radius: var(--rf2-radius-row);
+  border: 1px solid var(--rf2-border);
+  background: var(--rf2-well);
+  color: var(--rf2-ink);
+  font-weight: 700;
+  font-size: var(--rf2-text-label);
+  cursor: pointer;
+  transition: border-color var(--rf2-motion-fast) var(--rf2-ease), background var(--rf2-motion-fast) var(--rf2-ease);
+}
+
+[data-ui='v2'] .rf2-pub__slot-btn:hover {
+  border-color: var(--rf2-action);
+  background: var(--rf2-info-tint);
+}
+
+[data-ui='v2'] .rf2-pub__slot-btn[aria-pressed='true'] {
+  background: var(--rf2-btn-primary-bg);
+  border-color: var(--rf2-action);
+  color: var(--rf2-on-action);
+  box-shadow: var(--rf2-btn-primary-shadow);
+}
+
+[data-ui='v2'] .rf2-pub__slot-btn--time {
+  flex-direction: row;
+  min-height: 46px;
+}
+
+[data-ui='v2'] .rf2-pub__slot-btn--time[aria-pressed='true'] {
+  background: var(--rf2-success);
+  border-color: var(--rf2-success);
+}
+
+[data-ui='v2'] .rf2-pub__slot-sub {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui='v2'] .rf2-pub__job-card,
+  [data-ui='v2'] .rf2-pub__slot-btn {
+    transition: none;
+  }
+  [data-ui='v2'] .rf2-pub__job-card:hover {
+    transform: none;
+  }
+}

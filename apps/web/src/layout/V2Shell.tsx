@@ -1,8 +1,6 @@
 import { useLayoutEffect } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { ApplicantProfilePolish } from '../components/candidate/ApplicantProfilePolish';
-import { CollapseInitialMatchSkills } from '../components/candidate/CollapseInitialMatchSkills';
 import { applyUiVersion } from '../theme/uiVersion';
 import { resolveSeat } from '../v2/seat';
 import { AppShellV2 } from '../components/v2/shell/AppShellV2';
@@ -15,8 +13,6 @@ import '../styles/source-integration.css';
 import '../styles/v2-parity.css';
 import '../styles/glass-neo.css';
 import '../styles/classic-in-shell.css';
-import '../pages/CommandCenterPolish.css';
-import '../pages/ApplicantProfilePolish.css';
 import '../styles/v2-unified-ux.css';
 import '../styles/v2-retained-workflows.css';
 
@@ -33,11 +29,5 @@ export function V2Shell() {
     navigate('/login', { replace: true, state: null });
     void logout();
   };
-  return (
-    <>
-      <ApplicantProfilePolish />
-      <CollapseInitialMatchSkills />
-      <AppShellV2 user={user} seat={resolveSeat(user)} onSignOut={handleSignOut} />
-    </>
-  );
+  return <AppShellV2 user={user} seat={resolveSeat(user)} onSignOut={handleSignOut} />;
 }

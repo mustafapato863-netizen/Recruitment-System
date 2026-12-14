@@ -28,24 +28,27 @@ import {
   type WorkflowPosition,
 } from './configApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
-import '../pages/jobs.css';
+import { useCachedResource } from '../api/useCachedResource';
+import '../styles/v2-layout.css';
 import './admin.css';
 
 /** A05 Pipeline template (Admin seat): ONE template; stages can be added or renamed, never deleted or added as a second template. */
 export function PipelineV2() {
-  const [data, setData] = useState<{ template: PipelineTemplate; stages: PipelineStage[] } | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<PipelineStage | null>(null);
   const [adding, setAdding] = useState(false);
   const [quickBusy, setQuickBusy] = useState<'prehire' | 'hired' | 'both' | null>(null);
   const [note, setNote] = useState<{ tone: 'success' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let live = true; setError(null); setData(undefined);
-    fetchPipeline().then((d) => live && setData(d)).catch((e: { message?: string }) => live && setError(e?.message || 'Something went wrong.'));
-    return () => { live = false; };
-  }, [attempt]);
+  const pipelineRes = useCachedResource<{ template: PipelineTemplate; stages: PipelineStage[] } | null>({
+    key: 'admin:pipeline',
+    attempt,
+    fetcher: fetchPipeline,
+  });
+  const data = pipelineRes.kind === 'ready' ? pipelineRes.data : undefined;
+  const error = pipelineRes.kind === 'error'
+    ? ((pipelineRes.error as { message?: string })?.message || 'Something went wrong.')
+    : null;
   const create = async () => {
     setBusy(true);
     try { await createPipeline(); setNote({ tone: 'success', text: 'Default pipeline created.' }); }

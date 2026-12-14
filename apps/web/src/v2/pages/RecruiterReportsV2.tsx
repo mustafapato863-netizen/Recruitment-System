@@ -27,6 +27,7 @@ import { cairoToday } from '../api/jobs';
 import { withReturnTo } from '../returnTarget';
 import { OperationalReportsPanel } from '../components/OperationalReportsPanel';
 import { DepartmentHiringReport } from '../components/DepartmentHiringReport';
+import { useCachedResource } from '../api/useCachedResource';
 import './jobs.css';
 import './reports-v2.css';
 
@@ -322,15 +323,57 @@ export function RecruiterReportsV2() {
   const [attempt, setAttempt] = useState(0);
   const [hoveredTrendIdx, setHoveredTrendIdx] = useState<number | null>(null);
 
-  const [state, setState] = useState<
+  const reportQueryString = useMemo(() => {
+    const q = new URLSearchParams();
+    for (const [name, value] of Object.entries(reportFilters)) if (value) q.set(name, value);
+    return q.toString();
+  }, [reportFilters]);
+
+  const overviewRes = useCachedResource<{ data: ReportOverview; filters: typeof reportFilters }>({
+    key: `reports:overview:${reportQueryString}`,
+    attempt,
+    fetcher: () =>
+      getApi<ReportOverview>(`/reports/overview?${reportQueryString}`).then((data) => ({
+        data,
+        filters: reportFilters,
+      })),
+  });
+
+  const entityRes = useCachedResource<EntityReport[]>({
+    key: `reports:by-entity:${reportQueryString}`,
+    attempt,
+    fetcher: () =>
+      getApi<EntityReport[]>(`/reports/by-entity?${reportQueryString}`).then((entities) =>
+        Array.isArray(entities) ? entities : [],
+      ),
+  });
+
+  const state:
     | { kind: 'loading' }
     | { kind: 'ready'; data: ReportOverview; filters: typeof reportFilters }
     | { kind: 'forbidden' }
-    | { kind: 'error'; message: string }
-  >({ kind: 'loading' });
+    | { kind: 'error'; message: string } = useMemo(() => (
+    overviewRes.kind === 'loading'
+      ? { kind: 'loading' }
+      : overviewRes.kind === 'error'
+        ? ((overviewRes.error as { statusCode?: number })?.statusCode === 403
+            ? { kind: 'forbidden' }
+            : {
+                kind: 'error',
+                message: (overviewRes.error as { message?: string })?.message || 'Could not load reports.',
+              })
+        : { kind: 'ready', data: overviewRes.data.data, filters: overviewRes.data.filters }
+  ), [overviewRes]);
 
   // Meeting notes 2026-11-25 (item 5): per-entity (per-branch) report for the same range.
-  const [entityState, setEntityState] = useState<EntityReportState>({ kind: 'loading' });
+  const entityState: EntityReportState = entityRes.kind === 'loading'
+    ? { kind: 'loading' }
+    : entityRes.kind === 'error'
+      ? {
+          kind: 'error',
+          message: (entityRes.error as { message?: string })?.message || 'Could not load the per-branch report.',
+        }
+      : { kind: 'ready', entities: entityRes.data };
 
   const updateParams = (
     patch: Partial<
@@ -347,38 +390,6 @@ export function RecruiterReportsV2() {
     }
     setParams(next);
   };
-
-  useEffect(() => {
-    let live = true;
-    setState({ kind: 'loading' });
-    const q = new URLSearchParams();
-    for (const [name, value] of Object.entries(reportFilters)) if (value) q.set(name, value);
-
-    getApi<ReportOverview>(`/reports/overview?${q.toString()}`)
-      .then((data) => {
-        if (live) setState({ kind: 'ready', data, filters: reportFilters });
-      })
-      .catch((e: { statusCode?: number; message?: string }) => {
-        if (!live) return;
-        if (e?.statusCode === 403) {
-          setState({ kind: 'forbidden' });
-        } else {
-          setState({ kind: 'error', message: e?.message || 'Could not load reports.' });
-        }
-      });
-    // Meeting notes 2026-11-25 (item 5): same range, per-branch breakdown.
-    setEntityState({ kind: 'loading' });
-    getApi<EntityReport[]>(`/reports/by-entity?${q.toString()}`)
-      .then((entities) => {
-        if (live) setEntityState({ kind: 'ready', entities: Array.isArray(entities) ? entities : [] });
-      })
-      .catch((e: { message?: string }) => {
-        if (live) setEntityState({ kind: 'error', message: e?.message || 'Could not load the per-branch report.' });
-      });
-    return () => {
-      live = false;
-    };
-  }, [reportFilters, attempt]);
 
   const jobOptions = useMemo(() => {
     if (state.kind !== 'ready') return [];

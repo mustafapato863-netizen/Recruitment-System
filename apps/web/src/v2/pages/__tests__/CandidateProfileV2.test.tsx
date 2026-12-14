@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
+import { axeViolations } from '../../../components/v2/__tests__/axe';
 import { CandidateProfileV2 } from '../CandidateProfileV2';
 
 vi.mock('../../../auth/AuthContext', () => ({
@@ -130,5 +131,12 @@ describe('candidate profile skills list', () => {
     expect(await screen.findByText('Skill 21')).toBeInTheDocument();
     expect(screen.getByText('Skill 20')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show fewer skills' })).toBeInTheDocument();
+  });
+
+  it('keeps the native V2 candidate profile accessible with zero axe violations', async () => {
+    serveCandidate(skillNames.slice(0, 6));
+    const { container } = renderProfile();
+    await screen.findByRole('heading', { name: 'Test Candidate', level: 1 });
+    expect(await axeViolations(container)).toEqual([]);
   });
 });
