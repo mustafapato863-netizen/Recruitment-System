@@ -270,6 +270,24 @@ export function findDescriptiveSkillMatch(
  */
 export const CV_TEXT_DOCUMENT_LIMIT = 1;
 
+/**
+ * Evidence rows that may still count: everything except CV text tied to a
+ * superseded CV. `currentCvIds` is the newest eligible CV per candidate
+ * (CV_TEXT_DOCUMENT_LIMIT). Two cases stay permissive: a CV_TEXT row with no
+ * document reference, and a candidate with no eligible CV to compare against
+ * (for example a newest CV whose text could not be extracted). The rule only
+ * drops CV text it can prove came from an older CV, and it never deletes rows.
+ */
+export function currentCvEvidence<T extends { sourceType: string; sourceRef?: string | null }>(
+  evidence: readonly T[],
+  currentCvIds: ReadonlySet<string>,
+): T[] {
+  if (currentCvIds.size === 0) return [...evidence];
+  return evidence.filter((row) => row.sourceType !== 'CV_TEXT'
+    || typeof row.sourceRef !== 'string'
+    || currentCvIds.has(row.sourceRef));
+}
+
 export function eligibleCvText(now = new Date()) {
   return {
     documentType: { equals: 'CV', mode: 'insensitive' as const },

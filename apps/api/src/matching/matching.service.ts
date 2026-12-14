@@ -20,6 +20,7 @@ import {
 import {
   CV_TEXT_DOCUMENT_LIMIT,
   EVIDENCE_SOURCE_TYPES,
+  currentCvEvidence,
   eligibleCvText,
   evidenceSkillKey,
   expandRequirementMatchTerms,
@@ -335,6 +336,8 @@ export class MatchingService {
     const profileSkillKeys = new Set((candidate.skills ?? []).map(evidenceSkillKey).filter(Boolean));
     const profileCertKeys = new Set((candidate.certifications ?? []).map((c) => catalogKey(c)).filter(Boolean));
     const rawText = candidate.rawText ?? '';
+    // Newest-CV-only: CV text evidence from a superseded CV no longer counts.
+    const currentCvIds = new Set((candidate.documents ?? []).map((doc) => doc.id));
     const lookupEvidence = (name: string) => {
       for (const doc of candidate.documents ?? []) {
         const snippet = findSkillEvidenceSnippet(doc.extractionText, name);
@@ -369,8 +372,10 @@ export class MatchingService {
     const evaluateSkill = (skill: { id: string | null; name: string }, kind: 'required_skill' | 'preferred_skill') => {
       const activeLinks = (candidate.skillLinks ?? []).filter((link) =>
         (link.skillId === skill.id || (link.skill && evidenceSkillKey(link.skill.name) === evidenceSkillKey(skill.name)))
-        && isSkillLinkActive(candidate.skills ?? undefined, link.skill?.name ?? skill.name, link.evidence));
-      const storedEvidence: EvidenceItem[] = activeLinks.flatMap((link) => link.evidence).map((e) => ({
+        && isSkillLinkActive(candidate.skills ?? undefined, link.skill?.name ?? skill.name, currentCvEvidence(link.evidence, currentCvIds)));
+      const storedEvidence: EvidenceItem[] = activeLinks
+        .flatMap((link) => currentCvEvidence(link.evidence, currentCvIds))
+        .map((e) => ({
         id: e.id,
         sourceType: e.sourceType,
         sourceRef: e.sourceRef,
@@ -1046,18 +1051,6 @@ export class MatchingService {
     ];
     const found: Array<{ skillId: string; skill: string; sourceType: EvidenceSourceType; sourceRef: string }> = [];
     await this.prisma.$transaction(async (tx) => {
-      // Newest-CV-only rule: CV text evidence recorded from a superseded CV stops
-      // counting once the newest eligible CV is the one being scanned here.
-      const currentCvIds = docs.map((doc) => doc.id);
-      if (currentCvIds.length > 0) {
-        await tx.candidateSkillEvidence.deleteMany({
-          where: {
-            sourceType: 'CV_TEXT',
-            candidateSkill: { candidateId },
-            OR: [{ sourceRef: null }, { sourceRef: { notIn: currentCvIds } }],
-          },
-        });
-      }
       for (const src of sources) {
         for (const skill of skills) {
           const snippet = findSkillEvidenceSnippet(src.text, skill.name);
