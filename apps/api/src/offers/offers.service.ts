@@ -1,4 +1,5 @@
-import { DECLINED_OFFER_REASON } from '../applications/application-gates';
+import { DECLINED_OFFER_REASON, assertStageGate } from '../applications/application-gates';
+import { pipelineSteps } from '../pipeline-settings/pipeline-steps';
 import { Injectable, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Optional } from '@nestjs/common';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { EmailOutboxService } from '../email/email-outbox.service';
@@ -891,6 +892,52 @@ export class OffersService {
     return this.submitDecision({ ...user, organizationId: orgId }, id, dto);
   }
 
+  /**
+   * An accepted offer moves the file to Pre-Hire, so it has to clear the same two
+   * checks every other stage move clears: the configured pipeline order (Pre-Hire is
+   * the next stage) and the Pre-Hire gate (an accepted offer on the file). A file
+   * anywhere else is refused with what is missing instead of being written straight
+   * to Pre-Hire.
+   */
+  private async assertAcceptOpensPreHire(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    application: { id: string; stage: string },
+  ): Promise<void> {
+    if (['Joined', 'Rejected', 'Withdrawn'].includes(application.stage)) {
+      throw new ConflictException({
+        code: 'FILE_CLOSED',
+        message: `This file is ${application.stage} (closed); an accepted offer cannot move it to Pre-Hire.`,
+      });
+    }
+    const template = await tx.pipelineTemplate.findFirst({
+      where: { organizationId, isDefault: true, status: { not: 'Archived' } },
+      include: {
+        stages: {
+          where: { status: { not: 'Archived' } },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        },
+      },
+    });
+    const steps = pipelineSteps(template?.stages ?? []);
+    if (steps.length) {
+      const index = steps.findIndex((step) => step.name === application.stage || step.stageKey === application.stage);
+      const next = index >= 0 ? steps[index + 1] : undefined;
+      if (!next || next.stageKey !== 'Pre-Hire') {
+        throw new ConflictException({
+          code: 'OFFER_ACCEPT_STAGE_BLOCKED',
+          message: `An accepted offer moves a file to Pre-Hire only from the stage just before it. This file is at ${application.stage} and its next stage is ${next ? next.name : 'none'}. Move the file forward first, then record the acceptance.`,
+        });
+      }
+    } else if (application.stage !== 'Offer') {
+      throw new ConflictException({
+        code: 'OFFER_ACCEPT_STAGE_BLOCKED',
+        message: `An accepted offer moves a file to Pre-Hire only from Offer. This file is at ${application.stage}.`,
+      });
+    }
+    await assertStageGate(tx, application, 'Pre-Hire');
+  }
+
   async updateOfferStatus(user: AuthUser, id: string, dto: UpdateOfferStatusDto) {
     const visibility = await this.applicationVisibility(user);
     const offer = await this.prisma.offer.findFirst({
@@ -952,6 +999,9 @@ export class OffersService {
       });
 
       if (dto.status === 'Accepted') {
+        const acceptedApp = await tx.application.findUnique({ where: { id: offer.applicationId }, select: { id: true, stage: true } });
+        if (!acceptedApp) throw new NotFoundException('Application not found');
+        await this.assertAcceptOpensPreHire(tx, user.organizationId, acceptedApp);
         await tx.applicationStatusHistory.create({
           data: {
             applicationId: offer.applicationId,
