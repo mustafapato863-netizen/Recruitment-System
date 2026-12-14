@@ -61,6 +61,17 @@ describe('layered glass containers preserve performance and reduced-transparency
     expect(ruleBody(jobs, "[data-ui='v2'] .rf2-jcard")).not.toMatch(/backdrop-filter/);
     expect(ruleBody(jobs, "[data-ui='v2'] .rf2-pipeline .rf2-kcard")).not.toMatch(/backdrop-filter/);
   });
+
+  it('never leaks circular 36px icon-button sizing onto .rf2-panel or card containers in jobs.css', () => {
+    expect(jobs).not.toMatch(/\.rf2-open__kpi,\s*(?:\/\*[\s\S]*?\*\/\s*)?\[data-ui='v2'\]\s*\.rf2-jobstatus-icon/);
+    // Inspect every rule, including later groups which override the base panel.
+    const rules = jobs.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g);
+    for (const [, selectors, declarations] of rules) {
+      if (selectors.split(',').some((s) => /\.rf2-(panel|kpi|kcard|jcard|open__kpi)$/.test(s.trim()))) {
+        expect(declarations, selectors).not.toMatch(/(?:^|;)\s*(?:width|height):\s*36px/);
+      }
+    }
+  });
 });
 
 describe('Apple glass shell header action and hero surfaces', () => {

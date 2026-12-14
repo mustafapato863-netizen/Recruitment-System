@@ -1589,7 +1589,7 @@ html[data-ui='v2'] .rf2-drawer:has(.rf2-sugg-content) { background: var(--color-
 [data-ui='v2'] .rf2-kpi,
 [data-ui='v2'] .rf2-kcard,
 [data-ui='v2'] .rf2-jcard,
-[data-ui='v2'] .rf2-open__kpi,
+[data-ui='v2'] .rf2-open__kpi { border: 0; outline: none; box-shadow: none; }
 
 /* Pause / Play status icon buttons & live hold timer */
 [data-ui='v2'] .rf2-jobstatus-icon {
