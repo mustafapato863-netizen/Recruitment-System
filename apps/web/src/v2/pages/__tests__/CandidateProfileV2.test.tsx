@@ -65,10 +65,10 @@ function serveCandidate(skills: string[]) {
   });
 }
 
-function renderProfile() {
+function renderProfile(path = '/candidates/c1') {
   document.documentElement.setAttribute('data-ui', 'v2');
   return render(
-    <MemoryRouter initialEntries={['/candidates/c1']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/candidates/:id" element={<CandidateProfileV2 />} />
       </Routes>
@@ -78,6 +78,27 @@ function renderProfile() {
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
+});
+
+it('offers a different open vacancy for a rejected candidate without duplicating the first job', async () => {
+  serveCandidate([]);
+  const fallback = api.getApi.getMockImplementation()!;
+  api.getApi.mockImplementation(async (path: string) => {
+    if (path.startsWith('/applications?')) return { data: [{ id: 'a1', vacancyId: 'v1', stage: 'Rejected' }], total: 1 };
+    if (path === '/vacancies') return ['v1', 'v2', 'v3'].map(id => ({
+      id, status: id === 'v3' ? 'Closed' : 'Open', vacancyCode: id, position: { title: id },
+    }));
+    return fallback(path);
+  });
+  renderProfile('/candidates/c1?assign=1');
+  expect(await screen.findByRole('option', { name: 'v2 (Open)' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /v1|v3/ })).not.toBeInTheDocument();
+  const submit = screen.getByRole('button', { name: 'Add to job' }) as HTMLButtonElement;
+  expect(submit).toBeEnabled();
+  expect(submit.form).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: /^Job/ })).toHaveValue('v2');
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/applications', { candidateId: 'c1', vacancyId: 'v2' }));
 });
 
 describe('candidate profile skills list', () => {
