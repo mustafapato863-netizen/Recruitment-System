@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export const WHATSAPP_TEMPLATE_CATEGORIES = [
   'ack',
@@ -9,6 +9,7 @@ export const WHATSAPP_TEMPLATE_CATEGORIES = [
 ] as const;
 export type WhatsAppTemplateCategory = (typeof WHATSAPP_TEMPLATE_CATEGORIES)[number];
 
+/** Standard fallback interview types; custom organization Master Data interview types are also accepted. */
 export const WHATSAPP_INTERVIEW_TYPES = [
   'Any',
   'Screening',
@@ -16,6 +17,7 @@ export const WHATSAPP_INTERVIEW_TYPES = [
   'Behavioral',
   'Managerial',
   'Executive',
+  'Assessment',
 ] as const;
 
 export class CreateWhatsAppTemplateDto {
@@ -29,7 +31,7 @@ export class CreateWhatsAppTemplateDto {
 
   @IsString()
   @IsOptional()
-  @IsIn(WHATSAPP_INTERVIEW_TYPES)
+  @MaxLength(60)
   interviewType?: string;
 
   @IsString()
@@ -48,7 +50,7 @@ export class UpdateWhatsAppTemplateDto {
 
   @IsString()
   @IsOptional()
-  @IsIn(WHATSAPP_INTERVIEW_TYPES)
+  @MaxLength(60)
   interviewType?: string;
 
   @IsString()

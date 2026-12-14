@@ -70,7 +70,7 @@ export function ScreeningPageV2() {
   const [screenMethods, setScreenMethods] = useState<string[]>([...SCREEN_METHODS]);
   const [screenOutcomes, setScreenOutcomes] = useState<string[]>([...SCREEN_OUTCOMES]);
   const [screenNextSteps, setScreenNextSteps] = useState<string[]>([...SCREEN_NEXT_STEPS]);
-  const [outcome, setOutcome] = useState<'Passed' | 'Failed' | 'On Hold'>('Passed');
+  const [outcome, setOutcome] = useState<string>('Passed');
   const [method, setMethod] = useState<string>('Phone');
   const [screenedAt, setScreenedAt] = useState<string>(() => todayInputDate());
   const [evidenceSource, setEvidenceSource] = useState('');
@@ -96,10 +96,18 @@ export function ScreeningPageV2() {
   const [draftBusy, setDraftBusy] = useState(false);
 
   const cursorRef = useRef<{ id: string; stage: FileStage; version: number } | null>(null);
+  const touchedRef = useRef<{ outcome: boolean; method: boolean; nextStep: boolean }>({
+    outcome: false,
+    method: false,
+    nextStep: false,
+  });
 
   useEffect(() => {
+    let alive = true;
     rejectionReasons()
-      .then((list) => setReasons(Array.from(new Set([...list, ...SYSTEM_REJECTION_REASONS]))))
+      .then((list) => {
+        if (alive) setReasons(Array.from(new Set([...list, ...SYSTEM_REJECTION_REASONS])));
+      })
       .catch(() => undefined);
     Promise.all([
       fetchScreeningCatalog('screening-methods'),
@@ -107,11 +115,28 @@ export function ScreeningPageV2() {
       fetchScreeningCatalog('screening-next-actions'),
     ])
       .then(([methods, outcomes, actions]) => {
-        if (methods.length > 0) setScreenMethods(methods);
-        if (outcomes.length > 0) setScreenOutcomes(outcomes);
-        if (actions.length > 0) setScreenNextSteps(actions);
+        if (!alive) return;
+        if (methods.length > 0) {
+          setScreenMethods(methods);
+          if (!touchedRef.current.method) {
+            setMethod((cur) => (methods.includes(cur) ? cur : methods[0]));
+          }
+        }
+        if (outcomes.length > 0) {
+          setScreenOutcomes(outcomes);
+          if (!touchedRef.current.outcome) {
+            setOutcome((cur) => (outcomes.includes(cur) ? cur : outcomes[0]));
+          }
+        }
+        if (actions.length > 0) {
+          setScreenNextSteps(actions);
+          if (!touchedRef.current.nextStep) {
+            setNextStep((cur) => (actions.includes(cur) ? cur : actions[0]));
+          }
+        }
       })
       .catch(() => undefined);
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
@@ -152,12 +177,19 @@ export function ScreeningPageV2() {
 
         if (draftRes.status === 'ready') {
           const d = draftRes.draft;
+          touchedRef.current.outcome = true;
           setOutcome(d.outcome);
           setNotes(d.notes ?? '');
           setNotice(d.noticePeriodDays == null ? '' : String(d.noticePeriodDays));
-          setMethod(d.method?.trim() ? d.method.trim() : 'Phone');
+          if (d.method?.trim()) {
+            touchedRef.current.method = true;
+            setMethod(d.method.trim());
+          }
           setEvidenceSource(d.evidenceSource ?? '');
-          setNextStep(d.nextStep?.trim() || 'Move to interview');
+          if (d.nextStep?.trim()) {
+            touchedRef.current.nextStep = true;
+            setNextStep(d.nextStep.trim());
+          }
         }
         setDirty(false);
         setLoading(false);
@@ -368,9 +400,9 @@ export function ScreeningPageV2() {
               <SelectV2
                 label="Outcome"
                 value={outcome}
-                onChange={(e) => { setOutcome(e.target.value as typeof outcome); setDirty(true); }}
+                onChange={(e) => { touchedRef.current.outcome = true; setOutcome(e.target.value); setDirty(true); }}
               >
-                {screenOutcomes.map((item) => (
+                {(outcome && !screenOutcomes.includes(outcome) ? [outcome, ...screenOutcomes] : screenOutcomes).map((item) => (
                   <option key={item} value={item}>{item === 'Passed' ? 'Pass' : item}</option>
                 ))}
               </SelectV2>
@@ -378,10 +410,10 @@ export function ScreeningPageV2() {
                 label="Method"
                 required
                 value={method}
-                onChange={(e) => { setMethod(e.target.value); setDirty(true); }}
+                onChange={(e) => { touchedRef.current.method = true; setMethod(e.target.value); setDirty(true); }}
                 error={errs.method}
               >
-                {screenMethods.map((item) => <option key={item} value={item}>{item}</option>)}
+                {(method && !screenMethods.includes(method) ? [method, ...screenMethods] : screenMethods).map((item) => <option key={item} value={item}>{item}</option>)}
               </SelectV2>
               <InputV2
                 label="Screening date"
@@ -495,10 +527,10 @@ export function ScreeningPageV2() {
                 label="Next step"
                 required
                 value={nextStep}
-                onChange={(e) => { setNextStep(e.target.value); setDirty(true); }}
+                onChange={(e) => { touchedRef.current.nextStep = true; setNextStep(e.target.value); setDirty(true); }}
                 error={errs.nextStep}
               >
-                {screenNextSteps.map((item) => <option key={item} value={item}>{item === 'Move to interview' && plan.name !== 'Interview' ? 'Move to ' + plan.name : item}</option>)}
+                {(nextStep && !screenNextSteps.includes(nextStep) ? [nextStep, ...screenNextSteps] : screenNextSteps).map((item) => <option key={item} value={item}>{item === 'Move to interview' && plan.name !== 'Interview' ? 'Move to ' + plan.name : item}</option>)}
               </SelectV2>
               {willRequestInfo ? (
                 <div className="rf2-drawer-form__row">

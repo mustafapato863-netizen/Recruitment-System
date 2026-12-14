@@ -1181,7 +1181,7 @@ export interface CvBankBackupStatus {
   lastBackupAt?: string | null;
 }
 
-export type ScreeningOutcome = 'Passed' | 'Failed' | 'On Hold';
+export type ScreeningOutcome = 'Passed' | 'Failed' | 'On Hold' | (string & {});
 
 export interface ScreeningLog {
   id: string;

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../database/prisma.service';
 import type { AccessControlService } from '../../access-control/access-control.service';
 import { ScreeningService } from '../screening.service';
-import { UpsertScreeningDraftDto } from '../screening.dto';
+import { CreateScreeningLogDto, UpsertScreeningDraftDto } from '../screening.dto';
 
 const ORG = '10000000-0000-4000-8000-000000000001';
 const APP = '20000000-0000-4000-8000-000000000001';
@@ -271,5 +271,41 @@ describe('Screening drafts', () => {
     expect(await service.getScreeningDraft(ORG, USER_A, APP)).toBeNull();
     await service.upsertScreeningDraft(ORG, USER_A, APP, { outcome: 'Failed', notes: 'New draft' });
     expect(await service.getScreeningDraft(ORG, USER_A, APP)).toMatchObject({ outcome: 'Failed', notes: 'New draft' });
+  });
+
+  it('accepts custom active Master Data screening outcomes and rejects reserved or inactive outcomes', async () => {
+    const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+    const logDto = await pipe.transform(
+      { applicationId: APP, outcome: '  Needs Manager Review  ', notes: 'Wait for clinical director.' },
+      { type: 'body', metatype: CreateScreeningLogDto },
+    );
+    expect(logDto.outcome).toBe('Needs Manager Review');
+
+    await expect(
+      pipe.transform({ outcome: '__discarded__', notes: 'bad' }, { type: 'body', metatype: UpsertScreeningDraftDto }),
+    ).rejects.toThrow();
+
+    const { service, prisma } = makeService();
+    (prisma as Record<string, unknown>).masterDataValue = {
+      findMany: vi.fn().mockResolvedValue([
+        { name: 'Passed', code: 'PASSED' },
+        { name: 'Needs Manager Review', code: null },
+      ]),
+    };
+
+    const created = await service.createScreeningLog(ORG, USER_A, {
+      applicationId: APP,
+      outcome: 'needs manager review',
+      notes: 'Escalated to department head.',
+    });
+    expect(created.outcome).toBe('Needs Manager Review');
+
+    await expect(
+      service.createScreeningLog(ORG, USER_A, {
+        applicationId: APP,
+        outcome: 'On Hold',
+        notes: 'Deactivated in Master Data.',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

@@ -1,4 +1,4 @@
-import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, NotEquals } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import type { ScreeningOutcome } from '@recruitflow/contracts';
 
@@ -12,7 +12,11 @@ export class CreateScreeningLogDto {
   @IsUUID()
   applicationId!: string;
 
-  @IsEnum(['Passed', 'Failed', 'On Hold'])
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  @NotEquals('__discarded__', { message: 'Invalid screening outcome.' })
   outcome!: ScreeningOutcome;
 
   @IsOptional()
@@ -73,7 +77,11 @@ export class CreateScreeningLogDto {
 }
 
 export class UpsertScreeningDraftDto {
-  @IsEnum(['Passed', 'Failed', 'On Hold'])
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  @NotEquals('__discarded__', { message: 'Invalid screening outcome.' })
   outcome!: ScreeningOutcome;
 
   @IsOptional()

@@ -33,7 +33,7 @@ import type {
   UpdateInterviewResponseDto,
 } from './interviews.dto';
 import { generateIcsCalendar } from './ics-generator';
-import { scorecardState, validateInterviewRoom } from './interview-rules';
+import { resolveActiveInterviewType, scorecardState, validateInterviewRoom } from './interview-rules';
 // Runtime service import must remain a value import for Nest DI metadata reflection.
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { AccessControlService } from '../access-control/access-control.service';
@@ -403,8 +403,9 @@ export class InterviewsService {
       }
     }
 
+    const resolvedInterviewType = await resolveActiveInterviewType(this.prisma, organizationId, dto.interviewType);
     const interviewCode = await this.nextInterviewCode();
-    const generatedTitle = dto.title?.trim() || `${app.candidate ? `${app.candidate.firstName} ${app.candidate.lastName}` : 'Candidate'} · ${app.vacancy?.position?.title || 'Position'} · ${dto.interviewType} Interview`;
+    const generatedTitle = dto.title?.trim() || `${app.candidate ? `${app.candidate.firstName} ${app.candidate.lastName}` : 'Candidate'} · ${app.vacancy?.position?.title || 'Position'} · ${resolvedInterviewType} Interview`;
     const attendeeProfiles = attendeeUserIds.length > 0
       ? await this.prisma.user.findMany({ where: { id: { in: attendeeUserIds }, organizationId }, select: { id: true, jobTitle: true } })
       : [];
@@ -417,7 +418,7 @@ export class InterviewsService {
           interviewCode,
           applicationId: dto.applicationId,
           title: generatedTitle,
-          interviewType: dto.interviewType,
+          interviewType: resolvedInterviewType,
           stageContext: dto.stageContext ?? (app.stage === 'Pre-Hire' ? 'Pre-Hire' : 'Interview'),
           scheduledStart: start,
           scheduledEnd: end,
@@ -465,7 +466,7 @@ export class InterviewsService {
           organizationId,
           applicationId: dto.applicationId,
           authorId: null,
-          content: `Scheduled ${dto.interviewType} Interview: "${generatedTitle}" for ${start.toLocaleString(
+          content: `Scheduled ${resolvedInterviewType} Interview: "${generatedTitle}" for ${start.toLocaleString(
             'en-US',
             { timeZone: dto.timezone || 'Asia/Riyadh' },
           )}.`,
@@ -530,7 +531,11 @@ export class InterviewsService {
 
     const dataToUpdate: Prisma.InterviewUpdateInput = {};
     if (dto.title) dataToUpdate.title = dto.title.trim();
-    if (dto.interviewType) dataToUpdate.interviewType = dto.interviewType;
+    if (dto.interviewType !== undefined) {
+      dataToUpdate.interviewType = await resolveActiveInterviewType(this.prisma, organizationId, dto.interviewType, {
+        allowUnchanged: existing.interviewType,
+      });
+    }
     if (dto.stageContext !== undefined) dataToUpdate.stageContext = dto.stageContext;
 
     const newStart = dto.scheduledStart ? new Date(dto.scheduledStart) : existing.scheduledStart;

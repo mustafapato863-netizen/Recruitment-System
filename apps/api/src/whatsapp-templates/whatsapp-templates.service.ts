@@ -180,7 +180,7 @@ export class WhatsAppTemplatesService {
         organizationId,
         name: dto.name.trim(),
         category: dto.category ?? 'misc',
-        interviewType: dto.interviewType ?? 'Any',
+        interviewType: dto.interviewType?.trim() || 'Any',
         bodyTemplate: dto.bodyTemplate.trim(),
         isDefault: false,
         status: 'Active',
@@ -204,7 +204,7 @@ export class WhatsAppTemplatesService {
       data: {
         ...(dto.name !== undefined && { name: dto.name.trim() }),
         ...(dto.category !== undefined && { category: dto.category }),
-        ...(dto.interviewType !== undefined && { interviewType: dto.interviewType }),
+        ...(dto.interviewType !== undefined && { interviewType: dto.interviewType.trim() || 'Any' }),
         ...(dto.bodyTemplate !== undefined && { bodyTemplate: dto.bodyTemplate.trim() }),
       },
     });

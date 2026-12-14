@@ -210,6 +210,35 @@ describe('A07 Template management', () => {
     await u.click(within(screen.getByRole('navigation', { name: 'WhatsApp templates' })).getByRole('button', { name: 'New' }));
     expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
   });
+  it('reads Master Data interview-types for interview_invite templates and saves custom types', async () => {
+    const u = userEvent.setup();
+    api.postApi.mockResolvedValue({ id: 'w3' });
+    serve({
+      '/master-data/catalog/interview-types': [
+        { id: 'it1', code: 'TECHNICAL', name: 'Technical', status: 'Active', version: 1, metadata: { defaultDuration: 60 } },
+        { id: 'it2', code: null, name: 'Clinical Panel', status: 'Active', version: 1, metadata: { defaultDuration: 45 } },
+        { id: 'it3', code: 'LEGACY', name: 'Legacy Screen', status: 'Archived', version: 1 },
+      ],
+    });
+    renderAt('/whatsapp-templates');
+    const nav = await screen.findByRole('navigation', { name: 'WhatsApp templates' });
+    await u.click(within(nav).getByRole('button', { name: 'New' }));
+    const typeSelect = await screen.findByLabelText(/^Interview type/);
+    await waitFor(() => expect(within(typeSelect).getByRole('option', { name: 'Clinical Panel' })).toBeInTheDocument());
+    expect(within(typeSelect).queryByRole('option', { name: 'Legacy Screen' })).toBeNull();
+    await u.selectOptions(typeSelect, 'Clinical Panel');
+    await u.type(screen.getByLabelText(/^Name/), 'Clinical panel invite');
+    await u.type(screen.getByLabelText(/^Body/), 'Hi {{{{candidateName}}, join your panel.');
+    await u.click(screen.getByRole('button', { name: 'Create template' }));
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/whatsapp-templates', {
+        name: 'Clinical panel invite',
+        category: 'interview_invite',
+        interviewType: 'Clinical Panel',
+        bodyTemplate: 'Hi {{candidateName}}, join your panel.',
+      }),
+    );
+  });
 });
 
 describe('A06 Master data', () => {
@@ -488,5 +517,56 @@ describe('A06 Master data', () => {
       }),
     );
     expect(await axeViolations(container)).toEqual([]);
+  });
+  it('exposes Interview types, Candidate sources, Grades, and deactivates Opening reasons via PATCH Inactive', async () => {
+    const u = userEvent.setup();
+    api.postApi.mockResolvedValue({ saved: 1 });
+    api.patchApi.mockResolvedValue({ id: 'or1', status: 'Inactive' });
+    serve({
+      '/master-data/catalog/interview-types': [
+        { id: 'it1', code: 'TECHNICAL', name: 'Technical', status: 'Active', version: 2, metadata: { defaultDuration: 60 } },
+      ],
+      '/master-data/catalog/candidate-sources': [v('cs1', 'LinkedIn'), v('cs2', 'Hospital Referral')],
+      '/master-data/catalog/opening-reasons': [v('or1', 'New clinic wing')],
+    });
+
+    renderAt('/master-data');
+    const interviewTypes = await screen.findByRole('region', { name: 'Interview types' });
+    expect(within(interviewTypes).getByText('Technical · 60 min')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Candidate sources' })).toHaveTextContent('Hospital Referral');
+    expect(await screen.findByRole('region', { name: 'Grades' })).toHaveTextContent('Grade 8');
+
+    // Add Interview type with defaultDuration metadata
+    await u.click(within(interviewTypes).getByRole('button', { name: 'Add to Interview types' }));
+    await u.type(within(interviewTypes).getByLabelText('New interview type'), 'Clinical Panel');
+    await u.type(within(interviewTypes).getByLabelText('Default duration (min)'), '45');
+    await u.click(within(interviewTypes).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/interview-types/batch', {
+        rows: [{ name: 'Clinical Panel', metadata: { defaultDuration: 45 } }],
+      }),
+    );
+
+    // Edit Interview type duration via drawer preserves code + updates metadata
+    api.postApi.mockClear();
+    await u.click(within(interviewTypes).getByRole('button', { name: 'Edit Technical' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit Technical' });
+    const durInput = within(drawer).getByLabelText('Default duration (min)');
+    await u.clear(durInput);
+    await u.type(durInput, '90');
+    await u.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(api.postApi).toHaveBeenCalledWith('/master-data/catalog/interview-types/batch', {
+        rows: [{ id: 'it1', name: 'Technical', status: 'Active', code: 'TECHNICAL', metadata: { defaultDuration: 90 }, expectedVersion: 2 }],
+      }),
+    );
+
+    // Opening reasons is a deactivate-only reason list -> PATCH Inactive, never DELETE
+    const openingReasons = await screen.findByRole('region', { name: 'Opening reasons' });
+    await u.click(within(openingReasons).getByRole('button', { name: 'Deactivate New clinic wing' }));
+    await waitFor(() =>
+      expect(api.patchApi).toHaveBeenCalledWith('/master-data/catalog/opening-reasons/or1', { status: 'Inactive' }),
+    );
+    expect(api.deleteApi).not.toHaveBeenCalledWith('/master-data/catalog/opening-reasons/or1');
   });
 });

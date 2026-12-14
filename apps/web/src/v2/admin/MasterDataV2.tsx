@@ -63,14 +63,32 @@ function branchTimezoneOf(v: CatalogValue): string | null {
   return null;
 }
 
+function interviewDurationOf(v: CatalogValue): number | null {
+  const raw = v.metadata?.defaultDuration;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 15 && raw <= 240 ? Math.round(raw) : null;
+}
+
+function parseOptionalDuration(raw: string): { value: number | null; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { value: null };
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 15 || parsed > 240) {
+    return { value: null, error: 'Enter a whole number of minutes between 15 and 240.' };
+  }
+  return { value: parsed };
+}
+
 function CatalogCard({ def }: { def: CatalogDef }) {
   const isBranches = def.category === 'branches';
+  const isInterviewTypes = def.category === 'interview-types';
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [timezone, setTimezone] = useState('');
+  const [defaultDuration, setDefaultDuration] = useState('');
   const [editingItem, setEditingItem] = useState<CatalogValue | null>(null);
   const [nameErr, setNameErr] = useState<string | undefined>();
+  const [durationErr, setDurationErr] = useState<string | undefined>();
   const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -88,8 +106,26 @@ function CatalogCard({ def }: { def: CatalogDef }) {
     if (!n) return setMsg({ tone: 'error', text: 'Enter a name.' });
     const existingDup = rows?.find((r) => catalogKey(r.name) === catalogKey(n));
     if (existingDup) return setMsg({ tone: 'error', text: `“${n}” is already on the list${existingDup.status !== 'Active' ? ' (inactive — reactivate it)' : ''}.` });
+    const parsedDuration = isInterviewTypes ? parseOptionalDuration(defaultDuration) : { value: null };
+    if (parsedDuration.error) {
+      setDurationErr(parsedDuration.error);
+      return;
+    }
     setBusy('add');
-    try { await addValue(def.category, n, isBranches ? { timezone } : undefined); setName(''); setTimezone(''); setAdding(false); setMsg({ tone: 'success', text: `“${n}” added.` }); setAttempt((x) => x + 1); }
+    try {
+      await addValue(
+        def.category,
+        n,
+        isBranches
+          ? { timezone }
+          : isInterviewTypes && parsedDuration.value !== null
+            ? { defaultDuration: parsedDuration.value }
+            : undefined,
+      );
+      setName(''); setTimezone(''); setDefaultDuration(''); setDurationErr(undefined); setAdding(false);
+      setMsg({ tone: 'success', text: `“${n}” added.` });
+      setAttempt((x) => x + 1);
+    }
     catch (e) {
       const fe = toFormErrs(e, { rows: 'name', name: 'name' }, 'Could not add.');
       setNameErr(fe.name);
@@ -148,17 +184,25 @@ function CatalogCard({ def }: { def: CatalogDef }) {
           {isBranches ? (
             <InputV2 label="Timezone (IANA)" placeholder="e.g. Africa/Cairo" value={timezone} onChange={(e) => { setTimezone(e.target.value); setMsg(null); }} onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} />
           ) : null}
+          {isInterviewTypes ? (
+            <InputV2 label="Default duration (min)" type="number" min={15} max={240} placeholder="e.g. 45" value={defaultDuration} onChange={(e) => { setDefaultDuration(e.target.value); setDurationErr(undefined); setMsg(null); }} onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} error={durationErr} />
+          ) : null}
           <ButtonV2 size="sm" loading={busy === 'add'} onClick={() => void add()}>Save</ButtonV2>
-          <ButtonV2 kind="tertiary" size="sm" onClick={() => { setAdding(false); setName(''); setTimezone(''); }}>Cancel</ButtonV2>
+          <ButtonV2 kind="tertiary" size="sm" onClick={() => { setAdding(false); setName(''); setTimezone(''); setDefaultDuration(''); setDurationErr(undefined); }}>Cancel</ButtonV2>
         </div>
       ) : null}
       {rows ? (
         <ul className="rf2-admin__values" aria-label={def.title}>
           {pageRows.map((v) => {
             const branchTz = branchTimezoneOf(v);
+            const duration = isInterviewTypes ? interviewDurationOf(v) : null;
             return (
               <li key={v.id} data-inactive={v.status !== 'Active' || undefined}>
-                <span className="rf2-admin__value-name">{v.name}{isBranches && branchTz ? ` · ${branchTz}` : ''}</span>
+                <span className="rf2-admin__value-name">
+                  {v.name}
+                  {isBranches && branchTz ? ` · ${branchTz}` : ''}
+                  {isInterviewTypes && duration ? ` · ${duration} min` : ''}
+                </span>
                 <span className="rf2-admin__value-actions">
                   <StatusChip tone={v.status === 'Active' ? 'success' : 'neutral'} label={v.status === 'Active' ? 'Active' : v.status === 'Archived' ? 'Archived' : 'Inactive'} />
                   <ButtonV2
@@ -242,24 +286,36 @@ function CatalogItemDrawer({
   onToggleStatus: () => Promise<void>;
 }) {
   const isBranches = def.category === 'branches';
+  const isInterviewTypes = def.category === 'interview-types';
   const initialTz = branchTimezoneOf(item) ?? '';
+  const initialDuration = interviewDurationOf(item)?.toString() ?? '';
   const [name, setName] = useState(item.name);
   const [timezone, setTimezone] = useState(initialTz);
-  const [errs, setErrs] = useState<{ name?: string; form?: string }>({});
+  const [defaultDuration, setDefaultDuration] = useState(initialDuration);
+  const [errs, setErrs] = useState<{ name?: string; duration?: string; form?: string }>({});
   const [busy, setBusy] = useState<'save' | 'remove' | null>(null);
 
-  const dirty = normalizeCatalogText(name) !== item.name || (isBranches && timezone.trim() !== initialTz);
+  const dirty =
+    normalizeCatalogText(name) !== item.name ||
+    (isBranches && timezone.trim() !== initialTz) ||
+    (isInterviewTypes && defaultDuration.trim() !== initialDuration);
 
   const save = async () => {
     const trimmed = normalizeCatalogText(name);
     if (!trimmed) return setErrs({ name: 'Enter a name.' });
     const dup = existingRows.find((r) => r.id !== item.id && catalogKey(r.name) === catalogKey(trimmed));
     if (dup) return setErrs({ name: `“${trimmed}” already exists in ${def.title}.` });
+    const parsedDuration = isInterviewTypes ? parseOptionalDuration(defaultDuration) : { value: null };
+    if (parsedDuration.error) return setErrs({ duration: parsedDuration.error });
 
     setBusy('save');
     setErrs({});
     try {
-      await updateCatalogValue(def.category, item, { name: trimmed, timezone: isBranches ? timezone : undefined });
+      await updateCatalogValue(def.category, item, {
+        name: trimmed,
+        ...(isBranches ? { timezone } : {}),
+        ...(isInterviewTypes ? { defaultDuration: parsedDuration.value } : {}),
+      });
       onUpdated(`“${trimmed}” updated.`);
     } catch (e) {
       const fe = toFormErrs(e, { rows: 'name', name: 'name' }, 'Could not save changes.');
@@ -326,6 +382,20 @@ function CatalogItemDrawer({
             disabled={busy !== null}
             onChange={(e) => { setTimezone(e.target.value); setErrs({}); }}
             hint="Used for interview scheduling and reporting cutoffs at this branch."
+          />
+        ) : null}
+        {isInterviewTypes ? (
+          <InputV2
+            label="Default duration (min)"
+            type="number"
+            min={15}
+            max={240}
+            placeholder="e.g. 45"
+            value={defaultDuration}
+            disabled={busy !== null}
+            onChange={(e) => { setDefaultDuration(e.target.value); setErrs({}); }}
+            error={errs.duration}
+            hint="Suggested interview length when scheduling this round."
           />
         ) : null}
         {errs.form ? <p className="rf2-form-error" role="alert">{errs.form}</p> : null}

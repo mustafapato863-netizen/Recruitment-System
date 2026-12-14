@@ -163,7 +163,6 @@ export class MasterDataService {
         // B2R-7: 'Archived' is the single deactivated-skill status (B2-21); the batch maps Inactive -> Archived.
         if (category === 'skills' && status === 'Inactive') status = 'Archived';
         if (category === 'branches') {
-          const country = this.normalizeBranchCountry(row.country);
           const duplicate = branchValues.find((value) =>
             value.id !== row.id &&
             ((Boolean(row.code?.trim()) && value.code === row.code?.trim()) || catalogKey(value.name) === catalogKey(name)),
@@ -178,8 +177,8 @@ export class MasterDataService {
             const result = await tx.branch.updateMany({ where: { id: row.id, organizationId, ...(row.expectedVersion === undefined ? {} : { version: row.expectedVersion }) }, data: {
               ...(row.code?.trim() ? { code: row.code.trim() } : {}),
               name,
-              country,
-              city: normalizeBranchCity(row.city),
+              ...(row.country !== undefined ? { country: this.normalizeBranchCountry(row.country) } : {}),
+              ...(row.city !== undefined ? { city: normalizeBranchCity(row.city) } : {}),
               ...(nextTz !== undefined ? { timezone: nextTz } : {}),
               status,
               version: { increment: 1 },
@@ -190,6 +189,7 @@ export class MasterDataService {
             if (idx >= 0) branchValues[idx] = { id: savedBranch.id, code: savedBranch.code, name: savedBranch.name };
             results.push(savedBranch);
           } else {
+            const country = this.normalizeBranchCountry(row.country);
             const city = normalizeBranchCity(row.city);
             const nextTz = typeof row.timezone === 'string'
               ? row.timezone.trim() || undefined
@@ -247,9 +247,9 @@ export class MasterDataService {
           if (row.id) {
             if (!existing || (row.expectedVersion !== undefined && existing.version !== row.expectedVersion)) throw new ConflictException(`${name} changed since it was loaded. Reload before saving.`);
             const savedValue = await tx.masterDataValue.update({ where: { id: row.id }, data: {
-              code: row.code?.trim() || null,
+              ...(row.code !== undefined ? { code: row.code?.trim() || null } : {}),
               name,
-              metadata: row.metadata == null ? Prisma.JsonNull : row.metadata as Prisma.InputJsonValue,
+              ...(row.metadata !== undefined ? { metadata: row.metadata == null ? Prisma.JsonNull : row.metadata as Prisma.InputJsonValue } : {}),
               status,
               version: { increment: 1 },
             } });

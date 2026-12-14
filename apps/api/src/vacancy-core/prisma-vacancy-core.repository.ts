@@ -172,11 +172,11 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async createRequest(input: CreateVacancyRequestInput): Promise<VacancyRequest> {
     const [branch, position, requester, replacedEmployee] = await Promise.all([
       this.prisma.branch.findFirst({
-        where: { id: input.branchId, organizationId: input.organizationId },
+        where: { id: input.branchId, organizationId: input.organizationId, status: 'Active' },
         select: { id: true },
       }),
       this.prisma.position.findFirst({
-        where: { id: input.positionId, organizationId: input.organizationId },
+        where: { id: input.positionId, organizationId: input.organizationId, status: 'Active' },
         select: { id: true },
       }),
       this.prisma.user.findFirst({
