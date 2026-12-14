@@ -16,7 +16,7 @@ import { EmptyStateV2, ForbiddenStateV2, SkeletonV2 } from '../../components/v2/
 import { InputV2, TextareaV2 } from '../../components/v2/Field';
 import '../../components/v2/v2-primitives.css';
 import './application-file.css';
-import { addNote, blockingSection, candidateName, downloadDocument, gateState, isClosedStage, isCvDoc, loadApplicationFile, loadMessageSection, reloadFileSection, setFollowUp, updateInterview, type ApplicationFile, type FileMessages, type FileSectionKey, type InterviewItem, type SectionState } from '../api/applicationFile';
+import { moveStage, fileSteps, isExtraStage, addNote, blockingSection, candidateName, downloadDocument, gateState, isClosedStage, isCvDoc, loadApplicationFile, loadMessageSection, reloadFileSection, setFollowUp, updateInterview, type ApplicationFile, type FileMessages, type FileSectionKey, type InterviewItem, type SectionState } from '../api/applicationFile';
 import { canRetrySection, isSectionKnown, SECTION_LABEL, sectionProblem } from '../api/sectionState';
 import { DocumentHistory, MessagesCard } from './FileHistory';
 import { DRAWERS, DRAWER_KEYS, errorText, sentBack, type DrawerKey } from '../drawers/FileDrawers';
@@ -50,7 +50,7 @@ const fmt = (iso: string, withTime = false) => {
 };
 
 /** Drawers that move or close a file: never open on a closed file (#21 FILE_CLOSED). */
-const MOVING_DRAWERS: DrawerKey[] = ['screen', 'schedule', 'offer', 'send', 'answer', 'prehire', 'reject', 'waiting'];
+const MOVING_DRAWERS: DrawerKey[] = ['stage', 'screen', 'schedule', 'offer', 'send', 'answer', 'prehire', 'reject', 'waiting'];
 
 const ACTIVE_OFFER = new Set(['Pending Approval', 'Approved', 'Sent', 'Accepted', 'Changes Requested', 'Expired', 'Withdrawn']);
 
@@ -93,6 +93,9 @@ export function primaryFor(file: ApplicationFile): { key: DrawerKey; label: stri
   const { stage } = file.workspace.application;
   const g = gateState(file);
   if ((stage === 'Screening' || stage === 'Interview') && offerLeadsFile(file)) return offerPrimary(file);
+  if (isExtraStage(stage) || (isExtraStage(file.workspace.nextStage) && (stage !== 'Screening' || g.screenNote))) {
+    return { key: 'stage', label: 'Review stage', icon: <Check /> };
+  }
   switch (stage) {
     case 'Applied':
     case 'Screening':
@@ -223,6 +226,11 @@ function nextCopy(file: ApplicationFile, mode: FileMode = 'owner'): { title: str
   const live = file.interviews.filter((i) => i.status !== 'Cancelled' && i.status !== 'No-show');
   const unscored = live.find((i) => !(file.scorecards[i.id] ?? []).some(isScorecardSubmitted));
   switch (primary?.key) {
+    case 'stage': {
+      const current = file.workspace.stages.find(s => s.isCurrent)?.name ?? app.stage;
+      const next = file.workspace.stages.find(s => s.isNext)?.name;
+      return { title: current, detail: next ? 'Review requirements before moving to ' + next + '.' : 'Review this stage and its requirements.', who: owner, status: current };
+    }
     case 'screen':
       return { title: 'Screening note still needed', detail: 'Interview stays locked until a screen note is saved.', who: owner, status: 'Screen note required' };
     case 'schedule':
@@ -309,16 +317,16 @@ export function isSystemNote(note: { authorId?: string | null; authorName?: stri
   return false;
 }
 
-const HIRING_STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire', 'Joined'] as const;
 
 /** Drawer a stage-rail click may open. A later stage whose gate is still open uses the current next action and does not move the file. */
 export function drawerForStage(file: ApplicationFile, target: string): DrawerKey | null {
   if (blockingSection(file)) return null;
-  const order = HIRING_STAGES as readonly string[];
+  const order = fileSteps(file.workspace).map(s => s.key);
   const current = file.workspace.application.stage;
   const cur = order.indexOf(current);
   const tgt = order.indexOf(target);
   if (tgt < 0) return null;
+  if (isExtraStage(target) || (cur >= 0 && tgt > cur && primaryFor(file)?.key === 'stage')) return 'stage';
   const blocked = gateRows(file).some((gate) => !gate.ok);
   if (cur >= 0 && tgt > cur && blocked) return primaryFor(file)?.key ?? null;
   const gates = gateState(file);
@@ -496,6 +504,41 @@ function markSectionLoading(file: ApplicationFile, key: FileSectionKey): Applica
   };
 }
 
+function RejectedActions({ app, onDone }: { app: ApplicationFile['workspace']['application']; onDone: () => void }) {
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const can = (permission: string) => user?.permissions?.includes(permission);
+  const id = app.candidateId && can('CANDIDATE_VIEW') ? encodeURIComponent(app.candidateId) : '';
+  async function reopen() {
+    if (!reason.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await moveStage(app, 'Screening', reason.trim());
+      onDone();
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <>
+      <div className="rf2-file__actions">
+        {id && can('VACANCY_VIEW') && can('APPLICATION_CREATE') && <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={'/candidates/' + id + '?assign=1'}>Apply to another job</Link>}
+        {id && can('CANDIDATE_EDIT') && <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={'/candidates/upload-cv?candidateId=' + id}>Update CV</Link>}
+        {can('APPLICATION_MOVE_STAGE') && <ButtonV2 kind="secondary" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>{open ? 'Cancel reopening' : 'Reopen application'}</ButtonV2>}
+      </div>
+      {open && <div className="rf2-drawer-form">
+        <TextareaV2 label="Reason for reopening" required rows={2} value={reason} disabled={busy}
+          onChange={event => setReason(event.target.value)} placeholder="What changed in the CV or qualifications?"
+          hint="The previous rejection stays in the application history." error={error || undefined} />
+        <ButtonV2 disabled={!reason.trim()} loading={busy} onClick={() => void reopen()}>Return to Screening</ButtonV2>
+      </div>}
+    </>
+  );
+}
+
 export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }: { load?: typeof loadApplicationFile; mode?: FileMode } = {}) {
   const { id = '' } = useParams();
   const { user } = useAuth();
@@ -634,14 +677,14 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const drawerWasOpenRef = useRef(false);
   const openDrawer = useCallback((key: DrawerKey, extra?: Record<string, string>) => {
     setParams((p) => {
-      const n = new URLSearchParams(p); n.set('drawer', key);
+      const n = new URLSearchParams(p); n.set('drawer', key); n.delete('step');
       n.delete('interview');
       n.delete('context');
       for (const [k, v] of Object.entries(extra ?? {})) n.set(k, v);
       return n;
     });
   }, [setParams]);
-  const closeDrawer = useCallback(() => setParams((p) => { const n = new URLSearchParams(p); n.delete('drawer'); n.delete('interview'); n.delete('context'); n.delete('decide'); return n; }), [setParams]);
+  const closeDrawer = useCallback(() => setParams((p) => { const n = new URLSearchParams(p); n.delete('drawer'); n.delete('step'); n.delete('interview'); n.delete('context'); n.delete('decide'); return n; }), [setParams]);
   const done = useCallback(() => { closeDrawer(); setAttempt((n) => n + 1); }, [closeDrawer]);
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -702,7 +745,8 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const defaultPipeline = `/vacancies/${encodeURIComponent(app.vacancyId)}`;
   const canOpenVacancy = mode === 'owner' && allowedReturnDest(defaultPipeline, actor) != null;
   const crumbs = crumbTrail(back, jobLabel, canOpenVacancy ? defaultPipeline : null, name);
-  const stageAt = HIRING_STAGES.findIndex((stage) => label(stage).toLowerCase() === label(app.stage).toLowerCase());
+  const steps = fileSteps(file.workspace);
+  const stageAt = steps.findIndex(s => s.key === app.stage || s.label === app.stage);
   const statusTone = closed ? 'closed' : /required/i.test(copy.status) ? 'attention' : 'steady';
   const scorecardFuture = (app.stage === 'Applied' || app.stage === 'Screening') && file.interviews.length === 0;
   const offerFuture = !file.offer && !facts.scorecard && (app.stage === 'Applied' || app.stage === 'Screening' || app.stage === 'Interview');
@@ -783,15 +827,15 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
         </div>
         <div className="rf2-file__stage">
           <ol className="rf2-rail" aria-label="Stages">
-            {HIRING_STAGES.map((stage, index) => {
+            {steps.map(({ key: stage, label: stageName, id: stepId }, index) => {
               const currentStep = index === stageAt;
               const place = stageAt < 0 ? 'later' : index < stageAt ? 'done' : currentStep ? 'current' : 'later';
               if (manager || closed) {
-                return <li key={stage}><span className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined}>{label(stage)}</span></li>;
+                return <li key={stage}><span className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined}>{stageName}</span></li>;
               }
               return (
                 <li key={stage}>
-                  <button type="button" className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined} disabled={actionBlocked != null} onClick={() => { const key = drawerForStage(file, stage); if (key) openDrawer(key); }}>{label(stage)}</button>
+                  <button type="button" className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined} disabled={actionBlocked != null} onClick={() => { const key = drawerForStage(file, stage); if (key) openDrawer(key, key === 'stage' && isExtraStage(stage) ? { step: stepId } : undefined); }}>{stageName}</button>
                 </li>
               );
             })}
@@ -799,7 +843,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
           <p className="rf2-file__status" data-tone={statusTone}>{copy.status}</p>
         </div>
         <p className="rf2-file__stage-note">
-          Current stage: <strong>{stageAt >= 0 ? label(HIRING_STAGES[stageAt]) : label(app.stage)}</strong>
+          Current stage: <strong>{stageAt >= 0 ? steps[stageAt].label : label(app.stage)}</strong>
           {!manager && !closed ? ' · Selecting a later stage opens the next required action without moving the file.' : null}
         </p>
       </section>
@@ -823,6 +867,9 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
             </ul>
           ) : null}
           <p className="rf2-file__muted">{copy.who}</p>
+          {app.stage === 'Rejected' && !licence && !approver && (
+            <RejectedActions key={app.id} app={app} onDone={done} />
+          )}
         </div>
         <div className="rf2-smart rf2-file__actions" ref={moreMenuRef} role="group" aria-label="Smart actions" onKeyDown={(event) => {
           if (event.key === 'Escape' && moreOpen) {

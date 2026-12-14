@@ -5,8 +5,8 @@ import { moveStage, type ApplicationFile, type FileStage } from '../api/applicat
 import { bannerError, fieldError, serverFormErrors, NO_SERVER_ERRORS, type ServerFormErrors } from '../forms/serverErrors';
 import { GATE_COPY, JOINING_CHECK_TYPES, domainError } from '../api/gates';
 
-export type DrawerKey = 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting' | 'send' | 'answer' | 'prehire' | 'reject';
-export const DRAWER_KEYS: DrawerKey[] = ['screen', 'schedule', 'scorecard', 'offer', 'waiting', 'send', 'answer', 'prehire', 'reject'];
+export type DrawerKey = 'stage' | 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting' | 'send' | 'answer' | 'prehire' | 'reject';
+export const DRAWER_KEYS: DrawerKey[] = ['stage', 'screen', 'schedule', 'scorecard', 'offer', 'waiting', 'send', 'answer', 'prehire', 'reject'];
 
 export interface DrawerProps {
   file: ApplicationFile;
@@ -79,11 +79,34 @@ export function Gate({ ok, unknown = false, label, hint }: { ok: boolean; unknow
   );
 }
 
+export function screeningPlan(file?: ApplicationFile | null) {
+  const steps = file?.workspace.stages ?? [];
+  const key = (step: typeof steps[number]) => step.stageKey ?? step.name;
+  const current = steps.findIndex(step => step.isCurrent);
+  const screening = steps.findIndex(step => key(step) === 'Screening');
+  const immediate = current >= 0 ? steps[current + 1] : undefined;
+  const direct = file?.workspace.application.stage === 'Applied' && immediate && key(immediate) !== 'Screening';
+  const configured = direct ? immediate : screening >= 0 ? steps[screening + 1] : undefined;
+  const destination = configured ? key(configured) : 'Interview';
+  return {
+    name: configured?.name ?? 'Interview',
+    async advance(ref: { current: StageCursor | null }) {
+      if (!ref.current) throw new Error('Reload the application and retry.');
+      if (!direct && ref.current.stage === 'Applied') {
+        const res = await moveStage(ref.current, 'Screening');
+        ref.current = { ...ref.current, stage: 'Screening', version: res?.version ?? ref.current.version + 1 };
+      }
+      await moveStage(ref.current, destination);
+    },
+  };
+}
+
 export type StageCursor = { id: string; stage: FileStage; version: number };
 
 /** Moves forward one stage at a time (Applied→Screening→Interview), refreshing the version in between and updating the caller's cursor ref. */
 export async function advanceTo(cursorRef: { current: StageCursor }, target: FileStage) {
   const order: FileStage[] = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire', 'Joined'];
+  if (!order.includes(cursorRef.current.stage)) throw new Error('Review the current pipeline stage before moving this file.');
   while (order.indexOf(cursorRef.current.stage) < order.indexOf(target)) {
     const next = order[order.indexOf(cursorRef.current.stage) + 1];
     const res = await moveStage(cursorRef.current, next);

@@ -24,7 +24,7 @@ import {
 export type { FileSectionKey, SectionState } from './sectionState';
 
 export const FILE_STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire', 'Joined'] as const;
-export type FileStage = (typeof FILE_STAGES)[number] | 'Rejected' | 'Withdrawn';
+export type FileStage = (typeof FILE_STAGES)[number] | 'Rejected' | 'Withdrawn' | (string & {});
 
 /** Application (contracts) without pay — only what E13 shows. */
 export interface FileApplication {
@@ -53,11 +53,21 @@ export interface FileApplication {
 export interface StageRequirement { id: string; code: string; label: string; kind: string; required: boolean; complete: boolean; blocking: boolean; reason?: string | null }
 export interface Workspace {
   application: FileApplication;
-  stages: Array<{ id: string; name: string; isCurrent: boolean; isCompleted: boolean; isNext: boolean; requirements: StageRequirement[] }>;
+  stages: Array<{ id: string; name: string; stageKey?: string; stageType?: string; isCurrent: boolean; isCompleted: boolean; isNext: boolean; requirements: StageRequirement[] }>;
   nextStage?: string | null;
   nextStageRequirements: StageRequirement[];
   canAdvance: boolean;
 }
+export function fileSteps(workspace: Workspace) {
+  const active = workspace.stages.filter(s => !/^(exit|withdrawn|rejected|declined)$/i.test(s.stageType ?? '') && !/^(withdrawn|rejected|declined)$/i.test(s.name));
+  return active.length
+    ? active.map(s => ({ id: s.id, key: s.stageKey ?? s.name, label: s.name === 'Pre-Hire' ? 'Pre-hire' : s.name }))
+    : FILE_STAGES.map(key => ({ id: key, key, label: key === 'Pre-Hire' ? 'Pre-hire' : key }));
+}
+
+export const isExtraStage = (stage?: string | null) =>
+  Boolean(stage && !isClosedStage(stage) && !FILE_STAGES.some(key => key === stage));
+
 export interface HistoryItem { id: string; fromStage?: string | null; toStage: string; changedByName?: string; reason?: string | null; createdAt: string }
 export interface NoteItem { id: string; authorName?: string; content: string; createdAt: string }
 export interface ScreeningItem {
@@ -676,8 +686,8 @@ export async function moveStage(app: Pick<FileApplication, 'id' | 'stage' | 'ver
 /** = CreateApplicationNoteDto. */
 export const addNote = (id: string, content: string) => postApi<NoteItem>(`/applications/${enc(id)}/notes`, { content });
 /** Ticket 08: server-side authorized wa.me link generation (never increments sent counters). */
-export const requestWhatsAppLink = (applicationId: string, body: { templateId?: string }) =>
-  postApi<{ waLink: string; message: string; templateId: string; templateName: string }>(
+export const requestWhatsAppLink = (applicationId: string, body: { templateId?: string; message?: string }) =>
+  postApi<{ waLink: string; message: string; templateId?: string; templateName?: string }>(
     `/applications/${enc(applicationId)}/whatsapp-link`,
     body,
   );

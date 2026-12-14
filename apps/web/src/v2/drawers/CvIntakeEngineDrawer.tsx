@@ -112,7 +112,7 @@ export function CvIntakeEngineCore({
     initialCandidateId ? { kind: 'link', candidateId: initialCandidateId } : { kind: 'create' },
   );
   const [selectedVacancyId, setSelectedVacancyId] = useState<string>(initialVacancyId || 'pool');
-  const [userPickedVacancy, setUserPickedVacancy] = useState(Boolean(initialVacancyId));
+  const [userPickedVacancy, setUserPickedVacancy] = useState(Boolean(initialVacancyId || initialCandidateId));
   const [source, setSource] = useState<string>('CV Intake Upload');
   const [referrerName, setReferrerName] = useState<string>('');
   const [decisionChoice, setDecisionChoice] = useState<DecisionChoice>('proceed_to_screening');
@@ -254,7 +254,7 @@ export function CvIntakeEngineCore({
     roleFitCacheRef.current.clear();
     setDecision(initialCandidateId ? { kind: 'link', candidateId: initialCandidateId } : { kind: 'create' });
     setSelectedVacancyId(initialVacancyId || 'pool');
-    setUserPickedVacancy(Boolean(initialVacancyId));
+    setUserPickedVacancy(Boolean(initialVacancyId || initialCandidateId));
     setSource('CV Intake Upload');
     setReferrerName('');
     setDecisionChoice('proceed_to_screening');
@@ -265,6 +265,15 @@ export function CvIntakeEngineCore({
     setSaving(false);
     setSavedResult(null);
     setCopiedCode(false);
+  };
+
+  const startManual = () => {
+    resetAll();
+    setSource('Direct Application');
+    const blank = { firstName: '', lastName: '', skills: [], certifications: [], languages: [] };
+    setProfile(blank);
+    setInitialProfile(blank);
+    setStep(1);
   };
 
   const handleFile = async (picked: File | undefined) => {
@@ -620,7 +629,7 @@ export function CvIntakeEngineCore({
     if (step === 1) {
       return (
         <ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => { setError(null); setStep(0); }}>
-          Upload another file
+          {file ? 'Upload another file' : 'Back to intake options'}
         </ButtonV2>
       );
     }
@@ -662,6 +671,12 @@ export function CvIntakeEngineCore({
         </div>
       ) : null}
 
+      {step === 0 && !initialCandidateId && (
+        <div className="rf2-intake__page-foot">
+          <span>No CV yet? Enter the candidate’s details and attach a CV later.</span>
+          <ButtonV2 type="button" kind="secondary" disabled={parsing} onClick={startManual}>Add manually</ButtonV2>
+        </div>
+      )}
       {step === 0 ? (
         <CvIntakeUploadStep
           isPage={isPage}
@@ -691,7 +706,7 @@ export function CvIntakeEngineCore({
           nationality={nationality}
           nationalityOptions={nationalityOptions}
           source={source}
-          sourceOptions={sourceOptions}
+          sourceOptions={file || sourceOptions.includes('Direct Application') ? sourceOptions : ['Direct Application', ...sourceOptions]}
           referrerName={referrerName}
           newSkill={newSkill}
           newCert={newCert}

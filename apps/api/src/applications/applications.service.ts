@@ -1,3 +1,4 @@
+import { pipelineSteps } from '../pipeline-settings/pipeline-steps';
 import { gateStates, REOPEN_TARGETS, WITHDRAWN_BY_CANDIDATE_REASON, assertReopenAllowed, assertStageGate, resolveRejectionReason } from './application-gates';
 import { assertJobAcceptsApplications, recordJoin } from '../vacancy-core/vacancy-lifecycle';
 import {
@@ -397,7 +398,7 @@ export class ApplicationsService {
         include: {
           stages: {
             where: { status: { not: 'Archived' } },
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
           },
         },
       }),
@@ -435,21 +436,12 @@ export class ApplicationsService {
       }),
     ]);
 
-    const stages = template?.stages ?? [];
-    // The application file stores "Interview" even when the template labels
-    // the first interview round differently. Never jump over a custom step
-    // or alias a separate, explicitly configured Interview stage.
-    const screeningIndex = stages.findIndex((stage) => stage.name === 'Screening');
-    const round = screeningIndex >= 0 ? stages[screeningIndex + 1] : undefined;
-    const interviewAlias = round && !stages.some((stage) => stage.name === 'Interview')
-      && !Object.hasOwn(ALLOWED_STAGE_TRANSITIONS, round.name)
-      && (round.stageType.trim().toLowerCase() === 'interview'
-        || (/^(?:screening|custom)$/i.test(round.stageType)
-          && /^(?:(?:hr|technical|panel|final)[ _-]+)?interview$/i.test(round.name.trim())))
-      ? round : undefined;
-    const currentIndex = application.stage === 'Interview' && interviewAlias
-      ? screeningIndex + 1
-      : stages.findIndex((stage) => stage.name === application.stage);
+    const configured = template?.stages ?? [];
+    const steps = pipelineSteps(configured);
+    const byId = new Map(configured.map(stage => [stage.id, stage]));
+    const stages = steps.map(step => ({ ...byId.get(step.id)!, stageKey: step.stageKey }));
+    const currentIndex = stages.findIndex(stage =>
+      stage.name === application.stage || stage.stageKey === application.stage);
     const hasCurrentStage = currentIndex >= 0;
     const allowedTransitions = new Set(application.allowedTransitions);
     const context: GateContext = {
@@ -469,7 +461,7 @@ export class ApplicationsService {
       const isAvailable =
         isCurrent ||
         (hasCurrentStage && index <= currentIndex) ||
-        allowedTransitions.has(stage === interviewAlias ? 'Interview' : stage.name);
+        isNext || (!hasCurrentStage && allowedTransitions.has(stage.stageKey));
       const requirements = [
         ...this.buildGateRequirements(stage.id, stage.entryGate, 'entry', stage.required, context),
         ...this.buildGateRequirements(stage.id, stage.exitGate, 'exit', stage.required, context),
@@ -479,6 +471,7 @@ export class ApplicationsService {
         id: stage.id,
         name: stage.name,
         stageType: stage.stageType,
+        stageKey: stage.stageKey,
         sortOrder: stage.sortOrder,
         slaDays: stage.slaDays,
         defaultOwner: stage.defaultOwner,
@@ -502,9 +495,8 @@ export class ApplicationsService {
       (stage) => stage !== 'Rejected' && stage !== 'Withdrawn',
     ) ?? null;
     const currentStageConfig = stages[currentIndex];
-    const nextStageConfig = hasCurrentStage ? stages[currentIndex + 1] : stages.find((stage) => stage.name === legacyNextStage);
-    const nextStage = nextStageConfig && nextStageConfig === interviewAlias
-      ? 'Interview' : nextStageConfig?.name ?? (hasCurrentStage ? null : legacyNextStage);
+    const nextStageConfig = hasCurrentStage ? stages[currentIndex + 1] : stages.find((stage) => stage.stageKey === legacyNextStage);
+    const nextStage = nextStageConfig?.stageKey ?? (hasCurrentStage ? null : legacyNextStage);
     const nextStageRequirements = [
       ...this.buildGateRequirements(
         currentStageConfig?.id ?? `${id}:current`,
@@ -732,8 +724,10 @@ export class ApplicationsService {
     const allowed = ALLOWED_STAGE_TRANSITIONS[application.stage] ?? [];
     const workspace = await this.getWorkspace(organizationId, id, user);
     const configuredNext = workspace.stages.find((stage) => stage.isNext);
-    const configuredNextAllowed = configuredNext &&
-      (workspace.nextStage === dto.stage || configuredNext.name === dto.stage);
+    if (configuredNext?.name === dto.stage && configuredNext.stageKey) {
+      dto = { ...dto, stage: configuredNext.stageKey };
+    }
+    const configuredNextAllowed = configuredNext && workspace.nextStage === dto.stage;
     const hasPersistedCurrentStage = workspace.stages.some((stage) => stage.isCurrent);
     const isTerminalEscape = dto.stage === 'Rejected';
     const transitionAllowed = hasPersistedCurrentStage
@@ -760,7 +754,7 @@ export class ApplicationsService {
 
     const gateRequirements = workspace.nextStage === gateStage
       ? workspace.nextStageRequirements
-      : workspace.stages.find((stage) => stage.name === dto.stage)?.requirements ?? [];
+      : workspace.stages.find((stage) => (stage.stageKey ?? stage.name) === dto.stage)?.requirements ?? [];
     const blockingRequirements = gateRequirements.filter((requirement) => requirement.blocking);
     if (blockingRequirements.length > 0) {
       throw new BadRequestException({
