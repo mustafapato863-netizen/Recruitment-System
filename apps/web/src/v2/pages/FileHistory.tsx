@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Download, Eye, FileText, MessageCircle, RotateCw } from 'lucide-react';
-import { ApiError, downloadFileApi, getApi, patchApi, postApi } from '../../api/client';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Download, Eye, FileText, MessageCircle, RotateCw, UploadCloud } from 'lucide-react';
+import { ApiError, downloadFileApi, getApi, patchApi, postApi, postFormDataApi } from '../../api/client';
 import { ButtonV2 } from '../../components/v2/Button';
 import { InputV2, SelectV2 } from '../../components/v2/Field';
 import { StatusChip } from '../../components/v2/StatusChip';
+import { Modal } from '../../components/Modal';
 import { downloadDocument, loadMessageSection, requestWhatsAppLink, type FileDocument, type FileMessages, type FileWhatsAppTemplate, type SectionState } from '../api/applicationFile';
 import { canRetrySection, classifyReadError, isSectionKnown, sectionProblem } from '../api/sectionState';
 
@@ -69,9 +70,20 @@ type HistoryRead =
   | { status: 'unavailable' }
   | { status: 'error'; failure: 'domain' | 'transient'; message: string };
 
+const CV_TYPES = ['cv', 'resume'];
+const CV_MAX_BYTES = 10 * 1024 * 1024;
+const CV_FILE_PATTERN = /\.(pdf|doc|docx)$/i;
+
+/** A CV row is the candidate's own CV/Resume document, whatever its case. */
+function isCvType(type: string | null | undefined): boolean {
+  return CV_TYPES.includes((type ?? '').trim().toLowerCase());
+}
+
 /** Versions, stored files, downloads and requests. Fallback rows stay visible if document-history fails. */
 export function DocumentHistory({
   applicationId,
+  candidateId,
+  canReplaceCv = false,
   fallback,
   fallbackKnown = true,
   section,
@@ -80,6 +92,8 @@ export function DocumentHistory({
   onToast,
 }: {
   applicationId: string;
+  candidateId?: string;
+  canReplaceCv?: boolean;
   fallback: FileDocument[];
   fallbackKnown?: boolean;
   section?: SectionState<FileDocument[]>;
@@ -95,6 +109,11 @@ export function DocumentHistory({
   const [portalCopied, setPortalCopied] = useState(false);
   const [err, setErr] = useState<string | undefined>();
   const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replaceFile, setReplaceFile] = useState<File | null>(null);
+  const [replaceError, setReplaceError] = useState<string | undefined>();
+  const [replacing, setReplacing] = useState(false);
+  const [fillFromCv, setFillFromCv] = useState(true);
   const [reload, setReload] = useState(0);
   const hasSection = section !== undefined;
   const parentKnown = section ? isSectionKnown(section) : fallbackKnown;
@@ -230,6 +249,72 @@ export function DocumentHistory({
     }
   };
 
+  const currentCv = shown.find((doc) => isCvType(doc.type) && doc.hasFile !== false) ?? null;
+
+  const openReplace = () => {
+    setReplaceError(undefined);
+    setReplaceFile(null);
+    setReplaceOpen(true);
+  };
+
+  const closeReplace = () => {
+    if (replacing) return;
+    setReplaceOpen(false);
+    setReplaceError(undefined);
+  };
+
+  const replaceCv = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!canReplaceCv || !candidateId || replacing) return;
+    if (!replaceFile) {
+      setReplaceError('Choose the new CV file first.');
+      return;
+    }
+    if (!CV_FILE_PATTERN.test(replaceFile.name) || replaceFile.size === 0 || replaceFile.size > CV_MAX_BYTES) {
+      setReplaceError('Choose a PDF, DOC or DOCX file up to 10 MB.');
+      return;
+    }
+    setReplacing(true);
+    setReplaceError(undefined);
+    try {
+      // CV text powers matching and ATS; parsing first keeps the newest-CV-only rule working.
+      let extractionText = '';
+      try {
+        const parseBody = new FormData();
+        parseBody.append('file', replaceFile);
+        const parsed = await postFormDataApi<{ rawText?: string }>('/resume/parse', parseBody);
+        extractionText = (parsed?.rawText ?? '').trim().slice(0, 50_000);
+      } catch {
+        extractionText = '';
+      }
+      const body = new FormData();
+      body.append('candidateId', candidateId);
+      body.append('documentType', 'CV');
+      body.append('file', replaceFile);
+      if (extractionText) body.append('extractionText', extractionText);
+      const uploaded = await postFormDataApi<{ id?: string }>('/documents/upload', body);
+      if (!uploaded?.id) throw new Error('The upload was not confirmed by the server.');
+      let fillFailed = false;
+      if (fillFromCv) {
+        try {
+          await postApi(`/candidates/${encodeURIComponent(candidateId)}/fill-from-cv`, { documentId: uploaded.id });
+        } catch {
+          fillFailed = true;
+        }
+      }
+      setReplaceOpen(false);
+      setReplaceFile(null);
+      setReload((n) => n + 1);
+      onToast(fillFailed
+        ? 'CV replaced. The previous version stays in the history. Filling empty profile fields failed; run it again from the candidate profile.'
+        : 'CV replaced. The previous version stays in the history.');
+    } catch (e) {
+      setReplaceError(problem(e, 'Could not replace the CV.'));
+    } finally {
+      setReplacing(false);
+    }
+  };
+
   return (
     <>
       {showLoading ? <p className="rf2-file__muted">Loading document history.</p> : null}
@@ -266,6 +351,18 @@ export function DocumentHistory({
           })}
         </ul>
       )}
+      {canReplaceCv && candidateId ? (
+        <div className="rf2-file__request" aria-label="Candidate CV version">
+          <span className="rf2-file__muted">
+            {currentCv
+              ? `Current CV: ${currentCv.name}${typeof currentCv.version === 'number' ? ` (version ${currentCv.version})` : ''}. Replacing it keeps this version in the history.`
+              : 'No CV on file yet.'}
+          </span>
+          <ButtonV2 kind="secondary" size="sm" type="button" icon={<UploadCloud />} onClick={openReplace}>
+            {currentCv ? 'Replace CV' : 'Upload CV'}
+          </ButtonV2>
+        </div>
+      ) : null}
       {requests && requests.length > 0 ? (
         <ul className="rf2-docs" aria-label="Document requests">
           {requests.map((row) => {
@@ -348,6 +445,44 @@ export function DocumentHistory({
           </div>
         </div>
       ) : null}
+      <Modal
+        isOpen={replaceOpen}
+        onClose={closeReplace}
+        title={currentCv ? 'Replace CV' : 'Upload CV'}
+        subtitle={currentCv ? `${currentCv.name}${typeof currentCv.version === 'number' ? ` · version ${currentCv.version}` : ''}` : 'This candidate has no CV on file yet.'}
+      >
+        <form onSubmit={(event) => void replaceCv(event)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <p className="rf2-file__muted">
+            The new file is stored as the next CV version. The current version stays in the document history with its downloads.
+          </p>
+          {currentCv ? (
+            <div>
+              <ButtonV2 kind="secondary" size="sm" type="button" icon={<Eye />} onClick={() => void openPreview(currentCv)}>Preview current CV</ButtonV2>
+            </div>
+          ) : null}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label htmlFor="replace-cv-file" className="rf2-field__label">New CV file</label>
+            <input
+              id="replace-cv-file"
+              type="file"
+              accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={(event) => { setReplaceFile(event.target.files?.[0] ?? null); setReplaceError(undefined); }}
+              disabled={replacing}
+            />
+            <span className="rf2-field__hint">PDF, DOC or DOCX, maximum 10 MB.</span>
+            {replaceFile ? <span className="rf2-field__hint">{replaceFile.name}</span> : null}
+          </div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input type="checkbox" checked={fillFromCv} onChange={(event) => setFillFromCv(event.target.checked)} disabled={replacing} />
+            <span>Fill empty profile fields from the new CV</span>
+          </label>
+          {replaceError ? <p className="rf2-form-error" role="alert">{replaceError}</p> : null}
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <ButtonV2 kind="secondary" type="button" onClick={closeReplace} disabled={replacing}>Cancel</ButtonV2>
+            <ButtonV2 type="submit" loading={replacing} disabled={!replaceFile}>{currentCv ? 'Save new version' : 'Upload CV'}</ButtonV2>
+          </div>
+        </form>
+      </Modal>
     </>
   );
 }

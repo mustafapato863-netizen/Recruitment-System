@@ -19,6 +19,8 @@ export class AuditService {
     entityId: string;
     result: string;
     reason?: string;
+    beforeData?: Prisma.InputJsonValue;
+    afterData?: Prisma.InputJsonValue;
   }): Promise<void> {
     await this.prisma.auditLog.create({
       data,
