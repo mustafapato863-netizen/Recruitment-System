@@ -352,15 +352,17 @@ export function DocumentHistory({
         </ul>
       )}
       {canReplaceCv && candidateId ? (
-        <div className="rf2-file__request" aria-label="Candidate CV version">
-          <span className="rf2-file__muted">
+        <div className="rf2-file__request rf2-file__request--end" aria-label="Candidate CV version">
+          <span className="rf2-file__muted rf2-file__request-text">
             {currentCv
               ? `Current CV: ${currentCv.name}${typeof currentCv.version === 'number' ? ` (version ${currentCv.version})` : ''}. Replacing it keeps this version in the history.`
               : 'No CV on file yet.'}
           </span>
-          <ButtonV2 kind="secondary" size="sm" type="button" icon={<UploadCloud />} onClick={openReplace}>
-            {currentCv ? 'Replace CV' : 'Upload CV'}
-          </ButtonV2>
+          <div className="rf2-file__request-actions">
+            <ButtonV2 kind="secondary" size="sm" type="button" icon={<UploadCloud />} onClick={openReplace}>
+              {currentCv ? 'Replace CV' : 'Upload CV'}
+            </ButtonV2>
+          </div>
         </div>
       ) : null}
       {requests && requests.length > 0 ? (
@@ -388,51 +390,53 @@ export function DocumentHistory({
             <InputV2 label="Document type" value={type} disabled={requestDisabled} onChange={(e) => setType(e.target.value)} error={err} />
             <ButtonV2 kind="secondary" size="sm" type="submit" loading={busy} disabled={requestDisabled}>Request this document</ButtonV2>
           </form>
-          <div className="rf2-file__request" aria-label="Candidate upload link">
-            <span className="rf2-file__muted">
+          <div className="rf2-file__request rf2-file__request--end" aria-label="Candidate upload link">
+            <span className="rf2-file__muted rf2-file__request-text">
               {portalActive
                 ? `Upload link active${portalExpiresAt ? ` until ${day(portalExpiresAt)}` : ''}.${issuedPortalLink ? ` ${issuedPortalLink.portalPath}` : ''}`
                 : portalLink?.status === 'revoked'
                   ? 'Upload link revoked — requests stay internal until a new link is issued.'
                   : 'No candidate upload link active — requests stay internal on this file.'}
             </span>
-            {issuedPortalLink?.portalPath ? (
+            <div className="rf2-file__request-actions">
+              {issuedPortalLink?.portalPath ? (
+                <ButtonV2
+                  kind="secondary"
+                  size="sm"
+                  type="button"
+                  disabled={requestDisabled}
+                  onClick={() => {
+                    const full = typeof window !== 'undefined' ? `${window.location.origin}${issuedPortalLink.portalPath}` : issuedPortalLink.portalPath;
+                    void navigator.clipboard?.writeText(full);
+                    setPortalCopied(true);
+                  }}
+                >
+                  {portalCopied ? 'Copied upload link' : 'Copy upload link'}
+                </ButtonV2>
+              ) : null}
               <ButtonV2
                 kind="secondary"
                 size="sm"
                 type="button"
-                disabled={requestDisabled}
-                onClick={() => {
-                  const full = typeof window !== 'undefined' ? `${window.location.origin}${issuedPortalLink.portalPath}` : issuedPortalLink.portalPath;
-                  void navigator.clipboard?.writeText(full);
-                  setPortalCopied(true);
-                }}
-              >
-                {portalCopied ? 'Copied upload link' : 'Copy upload link'}
-              </ButtonV2>
-            ) : null}
-            <ButtonV2
-              kind="secondary"
-              size="sm"
-              type="button"
-              loading={portalBusy === 'issue'}
-              disabled={requestDisabled || Boolean(portalBusy)}
-              onClick={() => void managePortalLink('issue')}
-            >
-              {portalActive ? 'Reissue upload link' : 'Issue upload link'}
-            </ButtonV2>
-            {portalActive ? (
-              <ButtonV2
-                kind="secondary"
-                size="sm"
-                type="button"
-                loading={portalBusy === 'revoke'}
+                loading={portalBusy === 'issue'}
                 disabled={requestDisabled || Boolean(portalBusy)}
-                onClick={() => void managePortalLink('revoke')}
+                onClick={() => void managePortalLink('issue')}
               >
-                Revoke upload link
+                {portalActive ? 'Reissue upload link' : 'Issue upload link'}
               </ButtonV2>
-            ) : null}
+              {portalActive ? (
+                <ButtonV2
+                  kind="secondary"
+                  size="sm"
+                  type="button"
+                  loading={portalBusy === 'revoke'}
+                  disabled={requestDisabled || Boolean(portalBusy)}
+                  onClick={() => void managePortalLink('revoke')}
+                >
+                  Revoke upload link
+                </ButtonV2>
+              ) : null}
+            </div>
           </div>
         </>
       ) : null}
