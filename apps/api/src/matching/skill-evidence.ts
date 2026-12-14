@@ -263,6 +263,13 @@ export function findDescriptiveSkillMatch(
 }
 
 /** Use only CVs still eligible for review. Applies to direct reads and background evidence derivation. */
+/**
+ * Newest-CV-only rule (approved 2026-12-14): when a candidate has more than one CV
+ * on file, only the newest eligible CV counts as CV text for matching, ATS and skill
+ * evidence. Superseded CVs stay stored and downloadable in the file history.
+ */
+export const CV_TEXT_DOCUMENT_LIMIT = 1;
+
 export function eligibleCvText(now = new Date()) {
   return {
     documentType: { equals: 'CV', mode: 'insensitive' as const },

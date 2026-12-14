@@ -18,6 +18,7 @@ import {
   type SkillGapAnalysis,
 } from './nvidia-matching.helper';
 import {
+  CV_TEXT_DOCUMENT_LIMIT,
   EVIDENCE_SOURCE_TYPES,
   eligibleCvText,
   evidenceSkillKey,
@@ -728,7 +729,7 @@ export class MatchingService {
         documents: {
           where: { organizationId: user.organizationId, ...eligibleCvText() },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: 3,
+          take: CV_TEXT_DOCUMENT_LIMIT,
           select: { id: true, extractionText: true, createdAt: true },
         },
         applications: { where: { vacancyId }, select: { id: true, stage: true }, take: 1 },
@@ -776,7 +777,7 @@ export class MatchingService {
         documents: {
           where: { organizationId: user.organizationId, ...eligibleCvText() },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: 3,
+          take: CV_TEXT_DOCUMENT_LIMIT,
           select: { id: true, extractionText: true, createdAt: true },
         },
         availability: true,
@@ -1025,7 +1026,12 @@ export class MatchingService {
     await this.candidateOrThrow(organizationId, candidateId);
     const [skills, docs, screens, cards] = await Promise.all([
       this.prisma.masterDataValue.findMany({ where: { organizationId, category: 'skills', status: 'Active' }, select: { id: true, name: true } }),
-      this.prisma.candidateDocument.findMany({ where: { organizationId, candidateId, ...eligibleCvText() }, select: { id: true, extractionText: true } }),
+      this.prisma.candidateDocument.findMany({
+        where: { organizationId, candidateId, ...eligibleCvText() },
+        select: { id: true, extractionText: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        take: CV_TEXT_DOCUMENT_LIMIT,
+      }),
       this.prisma.screeningLog.findMany({ where: { organizationId, application: { candidateId } }, select: { id: true, notes: true } }),
       this.prisma.interviewScorecard.findMany({
         where: { status: 'Submitted', interview: { organizationId, application: { candidateId } } },
@@ -1040,6 +1046,18 @@ export class MatchingService {
     ];
     const found: Array<{ skillId: string; skill: string; sourceType: EvidenceSourceType; sourceRef: string }> = [];
     await this.prisma.$transaction(async (tx) => {
+      // Newest-CV-only rule: CV text evidence recorded from a superseded CV stops
+      // counting once the newest eligible CV is the one being scanned here.
+      const currentCvIds = docs.map((doc) => doc.id);
+      if (currentCvIds.length > 0) {
+        await tx.candidateSkillEvidence.deleteMany({
+          where: {
+            sourceType: 'CV_TEXT',
+            candidateSkill: { candidateId },
+            OR: [{ sourceRef: null }, { sourceRef: { notIn: currentCvIds } }],
+          },
+        });
+      }
       for (const src of sources) {
         for (const skill of skills) {
           const snippet = findSkillEvidenceSnippet(src.text, skill.name);

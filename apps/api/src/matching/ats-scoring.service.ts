@@ -17,6 +17,7 @@ import type {
 import { PrismaService } from '../database/prisma.service';
 import { AccessControlService } from '../access-control/access-control.service';
 import {
+  CV_TEXT_DOCUMENT_LIMIT,
   eligibleCvText,
   evidenceSkillKey,
   findDescriptiveSkillMatch,
@@ -239,7 +240,7 @@ export class AtsScoringService {
               where: { organizationId, ...eligibleCvText() },
               select: { extractionText: true },
               orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-              take: 3,
+              take: CV_TEXT_DOCUMENT_LIMIT,
             },
           },
         },
@@ -439,7 +440,7 @@ export class AtsScoringService {
           where: { organizationId, ...eligibleCvText() },
           select: { extractionText: true },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: 3,
+          take: CV_TEXT_DOCUMENT_LIMIT,
         },
       },
     });

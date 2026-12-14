@@ -38,7 +38,16 @@ export class CandidateFillService {
       where: {
         organizationId: user.organizationId,
         candidateId,
-        ...(input.documentId ? { id: input.documentId } : { documentType: { in: ['CV', 'Resume'] } }),
+        ...(input.documentId
+          ? { id: input.documentId }
+          : {
+              documentType: { in: ['CV', 'Resume'] },
+              // Newest CV that can actually be read: a failed-scan replacement is
+              // stored without bytes and must not hide the previous good CV.
+              scanStatus: 'Clean',
+              storageProvider: { not: 'metadata-only' },
+              NOT: { storageKey: { startsWith: 'metadata-only/' } },
+            }),
         deletedAt: null,
       },
       orderBy: { createdAt: 'desc' },

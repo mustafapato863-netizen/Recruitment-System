@@ -1175,7 +1175,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                   ))}
                 </ul>
               )
-            ) : <DocumentHistory applicationId={app.id} fallback={file.documents} fallbackKnown={documentsKnown} section={file.sections?.documents} onRetrySection={() => retrySection('documents')} hideUnavailableAlert={Boolean(unavailableNote && file.sections?.documents?.status === 'unavailable')} onToast={setToast} />}
+            ) : <DocumentHistory applicationId={app.id} candidateId={app.candidateId} canReplaceCv={Boolean(user?.permissions?.includes('CANDIDATE_EDIT'))} fallback={file.documents} fallbackKnown={documentsKnown} section={file.sections?.documents} onRetrySection={() => retrySection('documents')} hideUnavailableAlert={Boolean(unavailableNote && file.sections?.documents?.status === 'unavailable')} onToast={setToast} />}
           </section>
         ) : null}
       </div>
