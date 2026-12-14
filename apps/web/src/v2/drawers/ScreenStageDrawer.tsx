@@ -1,3 +1,5 @@
+import { InformationWhatsApp } from '../components/InformationWhatsApp';
+import { screeningPlan } from '../drawers/fileDrawerShared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ClipboardCheck, DollarSign, MessageSquare } from 'lucide-react';
@@ -18,7 +20,7 @@ import {
 } from '../pages/screeningShared';
 import { SYSTEM_REJECTION_REASONS } from '../api/gates';
 import {
-  ApplicationStagePage, FormError, Note, advanceTo, errorText, useSubmit,
+  ApplicationStagePage, FormError, Note, errorText, useSubmit,
   type DrawerProps, type StageCursor,
 } from './fileDrawerShared';
 
@@ -68,6 +70,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
     'notes', 'noticePeriodDays', 'outcome', 'method', 'evidenceSource', 'nextStep',
     'reason', 'note', 'screenedAt', 'currentSalary', 'expectedSalary', 'salaryCurrency', 'salaryPeriod',
   ]);
+  const plan = screeningPlan(file);
   const canMove = ['Applied', 'Screening'].includes(cursorRef.current.stage);
 
   const gate = gateState(file);
@@ -218,7 +221,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
     if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryPeriod) {
       next.salaryPeriod = 'Choose the pay period explicitly.';
     }
-    if (willRequestInfo && (infoNote.trim() || notes.trim()).length < OTHER_NOTE_MIN) {
+    if (willRequestInfo && infoNote.trim().length < OTHER_NOTE_MIN) {
       next.infoNote = 'Specify what information is needed from the candidate.';
     }
     if (nextStep === 'Do not proceed' && canMove) {
@@ -271,15 +274,15 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
       }
       if (nextStep === 'Move to interview' && canMove && outcome === 'Passed') {
         try {
-          await advanceTo(cursorRef, 'Interview');
+          await plan.advance(cursorRef);
         } catch (err) {
-          setPartialNotice('Screening note saved, but moving to Interview did not finish. Retry to complete the stage move without logging a duplicate screen.');
+          setPartialNotice('Screening note saved, but moving to ' + plan.name + ' did not finish. Retry to complete the stage move without logging a duplicate screen.');
           throw err;
         }
       } else if (willRequestInfo) {
         try {
           await requestApplicationInformation(app.id, {
-            note: infoNote.trim() || notes.trim(),
+            note: infoNote.trim(),
             ...(followUpDate ? { followUpDate } : {}),
           });
         } catch (err) {
@@ -300,7 +303,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   const primaryLabel = willReject
     ? 'Save and reject'
     : willMoveToInterview
-      ? 'Save and move to Interview'
+      ? 'Save and move to ' + plan.name
       : willRequestInfo
         ? 'Save and request information'
         : 'Save screen';
@@ -394,7 +397,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
               <h2 id="drawer-next-step-h" className="rf2-card__title">Decision &amp; next step</h2>
               <StageFormSection title="Workflow outcome" icon={MessageSquare}>
                 <SelectV2 label="Next step" required placeholder="Choose next step" value={nextStep} onChange={(e) => { touch('nextStep'); setNextStep(e.target.value); }} error={errs.nextStep ?? s.at('nextStep')}>
-                  {screenNextSteps.map((item) => <option key={item} value={item}>{item}</option>)}
+                  {screenNextSteps.map((item) => <option key={item} value={item}>{item === 'Move to interview' && plan.name !== 'Interview' ? 'Move to ' + plan.name : item}</option>)}
                 </SelectV2>
                 {willRequestInfo ? (
                   <div className="rf2-drawer-form__row">
@@ -405,6 +408,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
                       onChange={(e) => { touch('followUpDate'); setFollowUpDate(e.target.value); }} />
                   </div>
                 ) : null}
+                {willRequestInfo && app && <InformationWhatsApp key={app.id} app={app} request={infoNote} />}
                 {willReject ? (
                   <>
                     <SelectV2 label="Rejection reason" required value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Choose a reason" error={errs.rejectReason ?? s.at('reason')}>
