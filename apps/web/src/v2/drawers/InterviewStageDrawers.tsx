@@ -33,7 +33,9 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
   const app = file.workspace.application;
   const openInterview = file.interviews.find((i) => i.id === params?.get('interview') && (i.status === 'Scheduled' || i.status === 'Rescheduled'));
   const preHireContext = !openInterview && (params?.get('context') === 'prehire' || app.stage === 'Pre-Hire');
-  const [type, setType] = useState(preHireContext ? 'Assessment' : 'Technical');
+  const current = file.workspace.stages.find(step => step.isCurrent);
+  const assessment = current?.stageType?.toLowerCase() === 'assessment' || /assessment/i.test(current?.name ?? '');
+  const [type, setType] = useState(preHireContext || assessment ? 'Assessment' : 'Technical');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('10:00');
   const [duration, setDuration] = useState('60');
@@ -78,7 +80,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
           applicationId: app.id,
           title: `${type} interview: ${candidateName(app)}`,
           interviewType: type,
-          ...(preHireContext || type === 'Assessment' ? { stageContext: 'Pre-Hire' as const } : {}),
+          ...(preHireContext || (type === 'Assessment' && !assessment) ? { stageContext: 'Pre-Hire' as const } : {}),
           scheduledStart: start,
           scheduledEnd: end,
           timezone: TZ,

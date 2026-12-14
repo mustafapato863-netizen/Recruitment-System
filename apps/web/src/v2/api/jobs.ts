@@ -13,7 +13,7 @@
  * Error codes: the registry is the normalizer allowlist now, so B3/B5/B6 codes arrive as `code`. No message matching.
  * Nothing here carries pay; every response goes through stripPay() anyway.
  */
-import type { HiringPriority } from '@recruitflow/contracts';
+import type { HiringPriority, PipelineStep } from '@recruitflow/contracts';
 import { getApi, patchApi, postApi } from '../../api/client';
 import { stripPay } from './paySafety';
 import { fetchAllPages } from './paged';
@@ -70,6 +70,8 @@ export interface JobWorkQueueItem {
 
 /** The subset of Vacancy (contracts + B3/B4 additions) the v2 screens read. */
 export interface JobDetail {
+  pipelineStages?: PipelineStep[];
+  legacyStages?: string[];
   id: string;
   vacancyCode: string;
   status: JobStatus;
@@ -117,8 +119,8 @@ export interface BoardApplication {
   applicationCode: string;
   vacancyId: string;
   candidateId: string;
-  stage: FileStage;
-  allowedTransitions: FileStage[];
+  stage: string;
+  allowedTransitions: string[];
   version: number;
   source?: string | null;
   appliedAt: string;
@@ -143,14 +145,14 @@ export interface BoardApplication {
  */
 const NEXT_GATE: Partial<Record<FileStage, GateKey>> = { Screening: 'screen-note', Interview: 'scorecard', Offer: 'offer-accepted', 'Pre-Hire': 'joining-checks' };
 export function blockingGate(app: Pick<BoardApplication, 'stage' | 'gates' | 'interview'>): FileGate | null {
-  const key = NEXT_GATE[app.stage];
+  const key = NEXT_GATE[app.stage as FileStage];
   if (!key) return null;
   if (key === 'scorecard' && app.interview?.when !== 'last') return null;
   const g = app.gates?.find((x) => x.gate === key);
   return g && !g.met ? g : null;
 }
 
-export type CardDrawer = 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting' | 'send' | 'answer' | 'prehire';
+export type CardDrawer = 'stage' | 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting' | 'send' | 'answer' | 'prehire';
 
 type NextActionApp = {
   stage: string;
@@ -179,8 +181,15 @@ export function offerWorkflow(app: NextActionApp): { key: CardDrawer; label: str
 }
 
 /** The file drawer this card should open, from the stage, gates, interview, and offer the board already loaded. */
-export function cardNextAction(app: NextActionApp): { key: CardDrawer; label: string } | null {
+export function cardNextAction(app: NextActionApp, job?: JobDetail): { key: CardDrawer; label: string } | null {
   if (isClosedStage(app.stage)) return null;
+  const index = job?.pipelineStages?.findIndex(step => step.stageKey === app.stage) ?? -1;
+  const next = index >= 0 ? job?.pipelineStages?.[index + 1] : undefined;
+  if (!BOARD_STAGES.some(key => key === app.stage) ||
+      (next && !BOARD_STAGES.some(key => key === next.stageKey) &&
+        (app.stage !== 'Screening' || app.gates?.some(row => row.gate === 'screen-note' && row.met)))) {
+    return { key: 'stage', label: 'Review stage' };
+  }
   const offerLeads = Boolean(app.offerSentBack || (app.offerStatus && OFFER_LEADS.has(app.offerStatus)));
   if (offerLeads && app.stage !== 'Pre-Hire') return offerWorkflow(app);
   const unmet = (gate: GateKey) => !app.gates?.some((row) => row.gate === gate && row.met);
@@ -200,9 +209,9 @@ export function cardNextAction(app: NextActionApp): { key: CardDrawer; label: st
   }
 }
 
-export function cardFileHref(app: Pick<BoardApplication, 'id' | 'stage' | 'gates' | 'interview'>): string {
+export function cardFileHref(app: Pick<BoardApplication, 'id' | 'stage' | 'gates' | 'interview'>, job?: JobDetail): string {
   const file = `/applications/${encodeURIComponent(app.id)}`;
-  const next = cardNextAction(app);
+  const next = cardNextAction(app, job);
   return next ? `${file}?drawer=${next.key}` : file;
 }
 
@@ -263,8 +272,21 @@ export async function fetchOpenJobs(): Promise<OpenJobs> {
 
 // ── Job pipeline (E09) ───────────────────────────────────────────────────────
 export const BOARD_STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire'] as const;
-export type BoardStage = (typeof BOARD_STAGES)[number];
+export type BoardStage = string;
 export const BOARD_LABEL: Record<BoardStage, string> = { Applied: 'Applied', Screening: 'Screening', Interview: 'Interview', Offer: 'Offer', 'Pre-Hire': 'Pre-hire' };
+
+export function boardStages(job: JobDetail): readonly string[] {
+  const order = job.pipelineStages?.length ? job.pipelineStages.map(s => s.stageKey) : [...BOARD_STAGES];
+  for (const key of job.legacyStages ?? []) {
+    if (key === 'Applied') order.unshift(key);
+    else order.push(key);
+  }
+  return order;
+}
+export function boardLabel(job: JobDetail, key: string) {
+  return job.pipelineStages?.find(s => s.stageKey === key)?.name
+    ?? (Object.hasOwn(BOARD_LABEL, key) ? BOARD_LABEL[key] : key);
+}
 
 export interface JobBoard {
   job: JobDetail | RedactedJob;
@@ -291,10 +313,14 @@ export async function loadJobBoard(id: string): Promise<JobBoard> {
   if (!job || typeof job !== 'object' || Array.isArray(job) || !job.id) throw Object.assign(new Error('Job not found'), { statusCode: 404 });
   if (isRedactedJob(job)) return { job, apps: [], closed: { rejected: 0, joined: 0, withdrawn: 0 } };
   const all = await loadVacancyApplications(id);
-  void all;
+  const steps = job.pipelineStages?.filter(s => !isClosedStage(s.stageKey)) ?? [];
+  const apps = all.filter(a => !isClosedStage(a.stage));
+  // Keep legacy files visible even when the current template lacks their column.
+  const missing = [...new Set(apps.map(a => a.stage))].filter(key =>
+    !(steps.length ? steps.some(s => s.stageKey === key) : BOARD_STAGES.some(s => s === key)));
   return {
-    job,
-    apps: all.filter((a) => (BOARD_STAGES as readonly string[]).includes(a.stage)),
+    job: { ...job, pipelineStages: steps, legacyStages: missing },
+    apps,
     closed: {
       rejected: all.filter((a) => a.stage === 'Rejected').length,
       joined: all.filter((a) => a.stage === 'Joined').length,
@@ -366,19 +392,25 @@ export function moveCheck(app: BoardApplication, target: BoardStage, job: JobDet
   if (isClosedStage(app.stage)) return { ok: false, reason: `${app.stage} files are closed and do not move.` };
   if (job.status === 'Closed') return { ok: false, reason: 'This job is closed.' };
   if (target === app.stage) return { ok: false, reason: 'Already here.' };
-  const from = BOARD_STAGES.indexOf(app.stage as BoardStage);
-  const to = BOARD_STAGES.indexOf(target);
+  const order = boardStages(job);
+  const from = order.indexOf(app.stage);
+  const to = order.indexOf(target);
+  const configured = job.pipelineStages;
+  if (configured?.some(s => s.stageKey === app.stage)) {
+    const next = configured[configured.findIndex(s => s.stageKey === app.stage) + 1];
+    if (next?.stageKey === target) return { ok: true };
+    return { ok: false, reason: next ? next.name + ' comes first.' : 'No further active stage.' };
+  }
   if (from < 0) return { ok: false, reason: `${app.stage} files are not on the board.` };
-  if (Math.abs(to - from) !== 1) return { ok: false, reason: `Move one stage at a time; ${BOARD_LABEL[BOARD_STAGES[from + Math.sign(to - from)]]} comes first.` };
-  if (!app.allowedTransitions?.includes(target)) return { ok: false, reason: `${BOARD_LABEL[app.stage as BoardStage]} cannot move to ${BOARD_LABEL[target]}.` };
+  if (Math.abs(to - from) !== 1) return { ok: false, reason: `Move one stage at a time; ${boardLabel(job, order[from + Math.sign(to - from)])} comes first.` };
+  if (!app.allowedTransitions?.some(stage => stage === target)) return { ok: false, reason: `${boardLabel(job, app.stage)} cannot move to ${boardLabel(job, target)}.` };
   return { ok: true };
 }
 
 /** A forward column the gate still blocks. The stage stays; the card's next action opens instead. */
 export function gateRefusesMove(app: BoardApplication, target: BoardStage, job: JobDetail | RedactedJob): boolean {
   if (!moveCheck(app, target, job).ok) return false;
-  const from = BOARD_STAGES.indexOf(app.stage as BoardStage);
-  return BOARD_STAGES.indexOf(target) > from && Boolean(blockingGate(app));
+  return !isRedactedJob(job) && boardStages(job).indexOf(target) > boardStages(job).indexOf(app.stage) && Boolean(blockingGate(app));
 }
 
 /** The gate each forward move needs (#11), for the hint under "Move to…". */
