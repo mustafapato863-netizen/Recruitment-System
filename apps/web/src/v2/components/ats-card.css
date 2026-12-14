@@ -248,3 +248,11 @@
   display: flex;
   justify-content: flex-start;
 }
+
+/* One-line summary: "matches 2 of 3 required skills" that opens the breakdown. */
+.rf2-ats-card__header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rf2-space-1); }
+.rf2-ats-card__toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }
+.rf2-ats-card__summary { margin: 0; color: var(--rf2-ink-2); font-size: var(--rf2-text-label); }
+.rf2-ats-card__summary strong { font-size: var(--rf2-text-section); font-weight: 700; color: var(--rf2-ink); }
+.rf2-ats-card__summary-missing { color: var(--rf2-muted); }
+.rf2-ats-card__body { display: flex; flex-direction: column; gap: var(--rf2-space-2); }

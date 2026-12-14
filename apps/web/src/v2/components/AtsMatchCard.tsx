@@ -10,13 +10,16 @@ import './ats-card.css';
 interface AtsMatchCardProps {
   applicationId: string;
   onSuggestJobs?: () => void;
+  /** One line ("matches 2 of 3 required skills") that opens the full breakdown. */
+  collapsible?: boolean;
 }
 
-export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps) {
+export function AtsMatchCard({ applicationId, onSuggestJobs, collapsible = false }: AtsMatchCardProps) {
   const [data, setData] = useState<AtsEvaluationResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showEvidence, setShowEvidence] = useState(false);
+  const [open, setOpen] = useState(!collapsible);
 
   useEffect(() => {
     let alive = true;
@@ -103,10 +106,26 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
       <header className="rf2-ats-card__header">
         <div className="rf2-ats-card__title-group">
           <FileSearch className="rf2-ats-card__icon" aria-hidden="true" />
-          <h3 id="ats-fit-heading" className="rf2-card__title">ATS Fit & Requirement Analysis</h3>
+          <h3 id="ats-fit-heading" className="rf2-card__title">{collapsible ? 'Skills & fit' : 'ATS Fit & Requirement Analysis'}</h3>
         </div>
-        <StatusChip tone={scoreTone} label={scoreLabel} />
+        <div className="rf2-ats-card__header-actions">
+          <StatusChip tone={scoreTone} label={scoreLabel} />
+          {collapsible ? (
+            <button type="button" className="rf2-link rf2-ats-card__toggle" aria-expanded={open} aria-controls="ats-fit-body" onClick={() => setOpen((value) => !value)}>
+              {open ? 'Hide detail' : 'See detail'}
+              {open ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
+            </button>
+          ) : null}
+        </div>
       </header>
+      {collapsible ? (
+        <p className="rf2-ats-card__summary">
+          <strong>{breakdown.mustHaveMatchedCount} of {breakdown.mustHaveTotalCount}</strong> required skills matched
+          {breakdown.missingKeywords.length > 0 ? <span className="rf2-ats-card__summary-missing"> · {breakdown.missingKeywords.join(', ')} missing</span> : null}
+        </p>
+      ) : null}
+      {open ? (
+        <div id="ats-fit-body" className="rf2-ats-card__body">
 
       {!atsKnockoutPass ? (
         <div className="rf2-ats-card__alert rf2-ats-card__alert--warning" role="alert">
@@ -247,6 +266,8 @@ export function AtsMatchCard({ applicationId, onSuggestJobs }: AtsMatchCardProps
           >
             Suggest Other Open Roles
           </ButtonV2>
+        </div>
+      ) : null}
         </div>
       ) : null}
     </section>
