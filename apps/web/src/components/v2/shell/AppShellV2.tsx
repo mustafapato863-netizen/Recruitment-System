@@ -440,7 +440,11 @@ export function AppShellV2(props: AppShellV2Props) {
   const [approvalCount, setApprovalCount] = useState<number | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantMounted, setAssistantMounted] = useState(false);
-  const [assistantSeedQuestion, setAssistantSeedQuestion] = useState<string | null>(null);
+  const [assistantSeed, setAssistantSeed] = useState<{
+    question?: string;
+    errorCode?: string;
+    autoSubmit?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     setPreferredSeat(
@@ -452,9 +456,23 @@ export function AppShellV2(props: AppShellV2Props) {
 
   useEffect(() => {
     const onOpenAssistant = (event: Event) => {
-      const detail = (event as CustomEvent<{ question?: string }>).detail;
-      if (typeof detail?.question === 'string' && detail.question.trim()) {
-        setAssistantSeedQuestion(detail.question.trim());
+      const detail = (event as CustomEvent<{
+        question?: string;
+        errorCode?: string;
+        autoSubmit?: boolean;
+      }>).detail;
+      const trimmedQuestion = typeof detail?.question === 'string' && detail.question.trim()
+        ? detail.question.trim()
+        : undefined;
+      const trimmedCode = typeof detail?.errorCode === 'string' && detail.errorCode.trim()
+        ? detail.errorCode.trim().toUpperCase()
+        : undefined;
+      if (trimmedQuestion || trimmedCode) {
+        setAssistantSeed({
+          ...(trimmedQuestion ? { question: trimmedQuestion } : {}),
+          ...(trimmedCode ? { errorCode: trimmedCode } : {}),
+          ...(detail?.autoSubmit ? { autoSubmit: true } : {}),
+        });
       }
       setAssistantMounted(true);
       setAssistantOpen(true);
@@ -493,8 +511,10 @@ export function AppShellV2(props: AppShellV2Props) {
           <AssistantDrawer
             open={assistantOpen}
             seat={seat}
-            initialQuestion={assistantSeedQuestion}
-            onInitialQuestionConsumed={() => setAssistantSeedQuestion(null)}
+            initialQuestion={assistantSeed?.question ?? null}
+            initialErrorCode={assistantSeed?.errorCode ?? null}
+            autoSubmit={assistantSeed?.autoSubmit ?? false}
+            onInitialQuestionConsumed={() => setAssistantSeed(null)}
             onClose={() => setAssistantOpen(false)}
           />
         </Suspense>

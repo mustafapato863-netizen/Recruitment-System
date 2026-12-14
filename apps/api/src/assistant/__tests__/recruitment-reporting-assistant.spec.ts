@@ -78,6 +78,21 @@ describe('RecruitFlow live report answers', () => {
     const result = await service.ask(user, { question: 'How many seats are filled this month?' });
     expect(result.mode).toBe('live-report');
     expect(result.answer).toContain('10 of 20 planned seats filled (50%)');
+    expect(result.followUpQuestions.length).toBeGreaterThan(0);
     expect(synthesize).not.toHaveBeenCalled();
+  });
+
+  it('answers Arabic live reporting queries with localized follow-up suggestions', async () => {
+    const { source, report } = fixture();
+    const res = await report.answer(user, 'manager', true, 'كام شخص اتعين الشهر ده في الإمارات؟');
+    expect(source).toHaveBeenCalledWith(user.organizationId, { month: '2026-11', country: 'ARE' }, user);
+    expect(res?.mode).toBe('live-report');
+    expect(res?.answer).toContain('1 actual starts');
+    expect(res?.suggestedActions[0]?.label).toBe('افتح التقرير المصدر');
+    expect(res?.followUpQuestions.length).toBeGreaterThanOrEqual(2);
+    expect(res?.followUpQuestions.every((q) => /[\u0600-\u06FF]/.test(q))).toBe(true);
+
+    const howTo = await report.answer(user, 'manager', true, 'إزاي أضيف نوع مقابلة جديد في الماستر داتا؟');
+    expect(howTo).toBeNull();
   });
 });

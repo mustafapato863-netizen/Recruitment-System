@@ -19,6 +19,7 @@ type ProviderKind = 'gemini' | 'openai-compatible';
 
 interface ResolvedProviderConfig {
   kind: ProviderKind;
+  providerLabel: string;
   apiKey: string;
   model: string;
   baseUrl?: string | undefined;
@@ -26,7 +27,10 @@ interface ResolvedProviderConfig {
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
-const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
+const DEFAULT_NVIDIA_MODEL = 'meta/llama-3.3-70b-instruct';
+const DEFAULT_TIMEOUT_MS = 20_000;
+const MAX_OUTPUT_TOKENS = 1100;
 
 @Injectable()
 export class AssistantLlmProvider {
@@ -36,7 +40,7 @@ export class AssistantLlmProvider {
 
   private readEnv(key: string): string | undefined {
     const fromConfig = this.configService?.get<string>(key);
-    const val = fromConfig ?? process.env[key];
+    const val = fromConfig !== undefined ? fromConfig : process.env[key];
     return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
   }
 
@@ -51,27 +55,60 @@ export class AssistantLlmProvider {
     const explicitProvider = this.readEnv('AI_ASSISTANT_PROVIDER')?.toLowerCase();
     const geminiKey = this.readEnv('GEMINI_API_KEY');
     const genericKey = this.readEnv('AI_ASSISTANT_API_KEY');
+    const nvidiaKey = this.readEnv('NVIDIA_API_KEY');
     const baseUrl = this.readEnv('AI_ASSISTANT_BASE_URL');
+    const nvidiaBaseUrl = this.readEnv('NVIDIA_BASE_URL') ?? DEFAULT_NVIDIA_BASE_URL;
+    const nvidiaModel =
+      this.readEnv('AI_ASSISTANT_MODEL') ??
+      this.readEnv('NVIDIA_ASSISTANT_MODEL') ??
+      this.readEnv('NVIDIA_RESUME_MODEL') ??
+      DEFAULT_NVIDIA_MODEL;
+
+    if (explicitProvider === 'nvidia') {
+      const apiKey = nvidiaKey ?? genericKey;
+      if (!apiKey) return null;
+      return {
+        kind: 'openai-compatible',
+        providerLabel: 'nvidia',
+        apiKey,
+        model: nvidiaModel,
+        baseUrl: (baseUrl ?? nvidiaBaseUrl).replace(/\/+$/, ''),
+      };
+    }
 
     if (explicitProvider === 'openai-compatible' || (baseUrl && !geminiKey && genericKey)) {
-      const apiKey = genericKey ?? geminiKey;
+      const apiKey = genericKey ?? geminiKey ?? nvidiaKey;
       if (!apiKey || !baseUrl) return null;
       return {
         kind: 'openai-compatible',
+        providerLabel: 'openai-compatible',
         apiKey,
         model: this.readEnv('AI_ASSISTANT_MODEL') ?? DEFAULT_OPENAI_MODEL,
         baseUrl: baseUrl.replace(/\/+$/, ''),
       };
     }
 
-    const apiKey = geminiKey ?? genericKey;
-    if (!apiKey) return null;
+    const geminiOrGenericKey = geminiKey ?? genericKey;
+    if (geminiOrGenericKey) {
+      return {
+        kind: 'gemini',
+        providerLabel: 'gemini',
+        apiKey: geminiOrGenericKey,
+        model: this.readEnv('AI_ASSISTANT_MODEL') ?? DEFAULT_GEMINI_MODEL,
+      };
+    }
 
-    return {
-      kind: 'gemini',
-      apiKey,
-      model: this.readEnv('AI_ASSISTANT_MODEL') ?? DEFAULT_GEMINI_MODEL,
-    };
+    if (nvidiaKey) {
+      return {
+        kind: 'openai-compatible',
+        providerLabel: 'nvidia',
+        apiKey: nvidiaKey,
+        model: nvidiaModel,
+        baseUrl: nvidiaBaseUrl.replace(/\/+$/, ''),
+      };
+    }
+
+    return null;
   }
 
   isLlmConfigured(): boolean {
@@ -123,7 +160,7 @@ export class AssistantLlmProvider {
         contents,
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: 900,
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
         },
       }),
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
@@ -172,13 +209,13 @@ export class AssistantLlmProvider {
         model: cfg.model,
         messages,
         temperature: 0.2,
-        max_tokens: 900,
+        max_tokens: MAX_OUTPUT_TOKENS,
       }),
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
 
     if (!res.ok) {
-      this.logger.warn(`OpenAI-compatible endpoint returned HTTP ${res.status}; using grounded fallback.`);
+      this.logger.warn(`${cfg.providerLabel} endpoint returned HTTP ${res.status}; using grounded fallback.`);
       return null;
     }
 
@@ -187,6 +224,6 @@ export class AssistantLlmProvider {
     };
     const text = data.choices?.[0]?.message?.content?.trim();
     if (!text) return null;
-    return { text, provider: `openai-compatible:${cfg.model}` };
+    return { text, provider: `${cfg.providerLabel}:${cfg.model}` };
   }
 }

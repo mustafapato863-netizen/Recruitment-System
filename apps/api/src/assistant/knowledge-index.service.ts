@@ -43,15 +43,20 @@ const ROUTE_LABELS: Readonly<Record<string, string>> = {
   '/my-work': 'Open My Work',
   '/vacancies': 'Open Jobs',
   '/vacancies/:id': 'Open Job Detail',
+  '/vacancies/:id/upload-cv': 'Upload CV to Job',
   '/candidates': 'Open Candidates',
+  '/candidates/upload-cv': 'Upload CV / Add Candidate',
   '/candidates/compare': 'Open Candidate Compare',
   '/cv-bank': 'Open CV Bank',
   '/sourcing-match': 'Open Smart Sourcing & Match',
   '/interviews': 'Open Interviews',
   '/interviews/calendar': 'Open Interview Calendar',
+  '/interviews/:id/scorecard': 'Open Scorecard',
   '/my-interviews': 'Open My Interviews',
+  '/applications/:id/screening': 'Open Screening Workspace',
   '/offers': 'Open Offers',
   '/hires': 'Open Hires & Joining',
+  '/joinings': 'Open Joinings',
   '/hires/approvals/inbox': 'Open Final Approval Inbox',
   '/licenses': 'Open Medical Licenses',
   '/my-result': 'Open My Result',
@@ -78,7 +83,34 @@ const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'what', 'when', 'where',
   'why', 'how', 'can', 'does', 'not', 'are', 'you', 'your', 'into', 'about',
   'have', 'has', 'was', 'were', 'will', 'only', 'after', 'before', 'without',
+  'في', 'من', 'على', 'الي', 'عن', 'مع', 'هل', 'ما', 'هذا', 'هذه', 'ده', 'دي',
+  'اللي', 'التي', 'الذي', 'هو', 'هي', 'انا', 'ان', 'او', 'ولا', 'ليه', 'ازاي', 'كيف', 'فين', 'ايه',
 ]);
+
+const BILINGUAL_SYNONYMS: ReadonlyArray<[RegExp, readonly string[]]> = [
+  [/\b(compare|comparison|rating|ratings|recommendation|verdict|weight|weights|close call)\b|مقارن|قارن|تقييم|نسب|توصي|ترشيح|افضل مرشح/i, ['compare', 'rating', 'recommendation', 'decision', 'perspectives', 'candidates']],
+  [/\b(interview type|interview types|default duration)\b|نوع مقابل|انواع المقابل|انترفيو|مده المقابل/i, ['interview-types', 'interview', 'master-data', 'duration', 'schedule']],
+  [/\b(master data|catalog|catalogs|positions|job titles|departments|branches|grades|screening outcomes)\b|ماستر داتا|بيانات اساس|مسمي وظيف|وظائف اساس|اقسام|فروع|درجات/i, ['master-data', 'positions', 'job-titles', 'departments', 'branches', 'catalog']],
+  [/\b(pipeline|pre-hire|prehire|hired stage|custom stage|stages)\b|بايبلاين|مراحل التوظيف|مرحله|قبل التعيين|تعيين/i, ['pipeline', 'pipeline-settings', 'pre-hire', 'hired', 'stage', 'gate']],
+  [/\b(manual|without cv|no cv|upload cv|cv bank|resume|parse|nvidia|skill gap|duplicate|duplicates)\b|سي في|سيره ذات|بدون سي في|يدوي|مهار|تكرار|مكرر|فجوه/i, ['cv', 'resume', 'upload-cv', 'manual', 'duplicate', 'nvidia', 'skills', 'gap']],
+  [/\b(screen|screening|fit note|whatsapp|template|templates)\b|سكرين|فحص|واتساب|قالب|قوالب|رساله/i, ['screening', 'whatsapp', 'whatsapp-templates', 'gate_screen_note_missing']],
+  [/\b(scorecard|interviewer|self-schedule|room url|zoom|teams|meet)\b|سكوركارد|تقييم المقابل|مقابل|رابط الاجتماع/i, ['scorecard', 'interview', 'schedule', 'gate_scorecard_not_submitted']],
+  [/\b(offer|offers|salary|compensation|grade band|package)\b|اوفر|عرض عمل|راتب|مرتب|بدل|موافقه العرض/i, ['offer', 'offers', 'gradeband', 'offer_pay_view', 'gate_offer_not_accepted']],
+  [/\b(joining|join|license|licence|scfhs|compliance|pre-hire|final approval)\b|انضمام|ترخيص|رخصه|هيئه التخصص|موافقه نهائ/i, ['joining', 'hiring', 'licenses', 'scfhs_licence', 'gate_joining_checks_incomplete']],
+  [/\b(reject|rejected|reopen|reapply|withdraw)\b|رفض|مرفوض|اعاده فتح|تقديم تاني|انسحاب/i, ['rejected', 'reopen', 'reopen_reason_required', 'gate_reject_reason_required']],
+  [/\b(reassign|transfer|owner|reporting tree|org chart|manager|users|roles|permissions)\b|تحويل|نقل ملف|شجره|هيكل تنظيم|صلاحيات|مستخدمين|ادمن/i, ['reassign', 'users', 'roles', 'tree', 'rbac', 'admin']],
+  [/\b(requisition|vacancy request|due date|headcount|seats|on hold)\b|طلب توظيف|احتياج|شاغر|تاريخ مستهدف|تعليق/i, ['vacancy-requests', 'requisition', 'due_date_required', 'seats']],
+  [/\b(report|reports|kpi|kpis|funnel|targets|results)\b|تقرير|تقارير|مؤشرات|ارقام|تارجت|نتائج/i, ['reports', 'results', 'targets', 'funnel']],
+];
+
+function normalizeArabic(text: string): string {
+  return text
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/[ىئ]/g, 'ي')
+    .replace(/ؤ/g, 'و');
+}
 
 export function resolveSystemGuideDir(startDir = __dirname): string | null {
   const candidates = [
@@ -123,6 +155,10 @@ export function normalizeRoutePattern(raw?: string): string | undefined {
 }
 
 function stemToken(token: string): string {
+  if (/^[\u0600-\u06FF]+$/.test(token)) {
+    if (token.length >= 5 && token.startsWith('ال')) return token.slice(2);
+    return token;
+  }
   if (token.length >= 6 && token.endsWith('ing')) return token.slice(0, -3);
   if (token.length >= 5 && token.endsWith('ed')) return token.slice(0, -2);
   if (token.length >= 5 && token.endsWith('es')) return token.slice(0, -2);
@@ -130,11 +166,12 @@ function stemToken(token: string): string {
   return token;
 }
 
-function tokenize(text: string): string[] {
-  const camelSplit = text.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
-  const rawTokens = `${text} ${camelSplit}`
+function tokenize(text: string, expandSynonyms = false): string[] {
+  const normalized = normalizeArabic(text);
+  const camelSplit = normalized.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  const rawTokens = `${normalized} ${camelSplit}`
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, ' ')
+    .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
     .split(/\s+/)
     .map((t) => t.replace(/^[-_]+|[-_]+$/g, ''))
     .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
@@ -143,8 +180,8 @@ function tokenize(text: string): string[] {
   for (const tok of rawTokens) {
     expanded.add(tok);
     expanded.add(stemToken(tok));
-    if (tok.includes('_')) {
-      for (const part of tok.split('_')) {
+    if (tok.includes('_') || tok.includes('-')) {
+      for (const part of tok.split(/[_-]+/)) {
         if (part.length >= 2 && !STOP_WORDS.has(part)) {
           expanded.add(part);
           expanded.add(stemToken(part));
@@ -152,6 +189,18 @@ function tokenize(text: string): string[] {
       }
     }
   }
+
+  if (expandSynonyms) {
+    for (const [pattern, synonyms] of BILINGUAL_SYNONYMS) {
+      if (pattern.test(normalized)) {
+        for (const syn of synonyms) {
+          expanded.add(syn);
+          expanded.add(stemToken(syn));
+        }
+      }
+    }
+  }
+
   return [...expanded];
 }
 
@@ -334,7 +383,7 @@ export class KnowledgeIndexService implements OnModuleInit {
     const mentionedRoutes = (questionText.match(/\/[a-z0-9_/?:=.-]+/gi) ?? [])
       .map((r) => normalizeRoutePattern(r))
       .filter((r): r is string => Boolean(r));
-    const queryTokens = tokenize(`${questionText} ${mentionedCodes.join(' ')} ${normalizedCurrent ?? ''}`);
+    const queryTokens = tokenize(`${questionText} ${mentionedCodes.join(' ')} ${normalizedCurrent ?? ''}`, true);
 
     const devOpsAsked = /\b(api|prisma|model|schema|worker|bullmq|cron|sweeper|docker|ci|pnpm|eslint|vitest|bundle|token|compression|brotli|gzip|csrf|cookie|logout|migration|database|health|readiness)\b/i.test(
       questionText,
@@ -463,7 +512,7 @@ export class KnowledgeIndexService implements OnModuleInit {
     if (route === '/reports') {
       return opts.seat === 'manager' || opts.seat === 'admin' || opts.isAdministrator;
     }
-    if (['/my-work', '/vacancies', '/candidates', '/candidates/compare', '/cv-bank', '/sourcing-match', '/interviews', '/interviews/calendar', '/offers', '/hires', '/my-result'].includes(route)) {
+    if (['/my-work', '/vacancies', '/candidates', '/candidates/upload-cv', '/candidates/compare', '/cv-bank', '/sourcing-match', '/interviews', '/interviews/calendar', '/offers', '/hires', '/joinings', '/my-result'].includes(route)) {
       return opts.seat === 'employee' || opts.seat === 'manager';
     }
     if (route === '/licenses') {

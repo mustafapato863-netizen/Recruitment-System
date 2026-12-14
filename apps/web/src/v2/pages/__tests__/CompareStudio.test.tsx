@@ -355,4 +355,23 @@ describe('Ticket 15 — Compare candidates uses only real backend data', () => {
     expect(screen.getByRole('rowheader', { name: /Docker/i })).toBeInTheDocument();
     expect(screen.getByRole('rowheader', { name: /Location/i })).toBeInTheDocument();
   });
+
+  it('opens the AI Guide with an auto-submitted explanation when clicking How ratings work', async () => {
+    const received: unknown[] = [];
+    const listener = (ev: Event) => received.push((ev as CustomEvent).detail);
+    window.addEventListener('rf2:open-assistant', listener);
+    try {
+      renderCompare();
+      const helpBtn = await screen.findByRole('button', { name: /How ratings work/i });
+      fireEvent.click(helpBtn);
+      expect(received).toEqual([
+        expect.objectContaining({
+          question: expect.stringContaining('overall % rating'),
+          autoSubmit: true,
+        }),
+      ]);
+    } finally {
+      window.removeEventListener('rf2:open-assistant', listener);
+    }
+  });
 });
