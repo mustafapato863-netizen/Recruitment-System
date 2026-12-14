@@ -213,7 +213,8 @@ describe('E13 application file', () => {
     serve('interview');
     renderFile();
     expect(await screen.findByRole('heading', { name: 'Ahmed Embaby', level: 2 })).toBeInTheDocument();
-    expect(screen.getByText('HRIS Developer · Offshore Cairo · Owner: Mariam Farag')).toBeInTheDocument();
+    expect(screen.getByText('HRIS Developer · Offshore Cairo')).toBeInTheDocument();
+    expect(screen.getAllByText('Mariam Farag').length).toBeGreaterThan(0);
     const stages = screen.getByRole('list', { name: 'Stages' });
     expect(within(stages).getByRole('button', { name: 'Interview' })).toHaveAttribute('aria-current', 'step');
     const bar = screen.getByRole('group', { name: 'Smart actions' });
@@ -238,13 +239,14 @@ describe('E13 application file', () => {
     expect(screen.getAllByText(/Fit note/).length).toBeGreaterThan(0);
     expect(screen.getByText('Screening notes · recorded by Mariam Farag')).toBeInTheDocument();
     expect(screen.getByText('ahmed.embaby@example.com')).toBeInTheDocument();
-    expect(screen.getByText('Source: LinkedIn')).toBeInTheDocument();
-    expect(screen.getByText('Notice: 30 days')).toBeInTheDocument();
+    expect(screen.getByText('LinkedIn')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'More' }));
+    expect((await screen.findAllByText('30 days')).length).toBeGreaterThan(0);
     expect(screen.getByText('Follow-up date').parentElement).toHaveTextContent('12 Oct 2026');
     expect(screen.getByText(/Application follow-up date applies to this job file only/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Person contact & timed follow-up' })).toHaveAttribute('aria-expanded', 'false');
     expect(api.getApi.mock.calls.some(([path]) => String(path).includes('/activities'))).toBe(false);
     expect(screen.queryByRole('heading', { name: 'Latest activity' })).not.toBeInTheDocument();
+    await u.click(screen.getByRole('tab', { name: /History/ }));
     expect(screen.getAllByText('Moved Screening → Interview').length).toBeGreaterThan(0);
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(crumbs).getByRole('link', { name: 'HRIS Developer' })).toHaveAttribute('href', '/vacancies/j1');
@@ -252,10 +254,11 @@ describe('E13 application file', () => {
     expect(screen.getByRole('link', { name: 'HRIS Developer pipeline' })).toHaveAttribute('href', '/vacancies/j1');
     const recorded = screen.getByRole('list', { name: 'Chatter' });
     expect(recorded).not.toHaveTextContent('Technical interview: Ahmed Embaby — 6 Oct 2026, 10:00');
+    await u.click(screen.getByRole('tab', { name: /Interviews & scorecards/ }));
     const interviews = screen.getByRole('list', { name: 'Interviews' });
     expect(interviews).toHaveTextContent('Technical interview: Ahmed Embaby — 6 Oct 2026, 10:00');
     expect(interviews).toHaveTextContent('Appointment on the file');
-    await u.click(screen.getByRole('button', { name: 'Documents' }));
+    await u.click(screen.getByRole('tab', { name: /CV & documents/ }));
     const docs = screen.getByRole('region', { name: 'Documents' });
     expect(docs).toHaveTextContent('Ahmed_Embaby_CV.pdf');
     expect(docs).toHaveTextContent('CV · 1 Oct 2026 · by Mariam Farag');
@@ -415,7 +418,7 @@ describe('E13 application file', () => {
         attempts: [{ id: 'm1', templateId: 't1', templateName: 'Screen follow-up', state: 'Queued', reason: null, retryOf: null, at: '2026-10-02T12:00:00.000Z' }],
       },
     });
-    renderFile();
+    renderFile('/applications/a1?tab=history');
     const chatter = await screen.findByRole('list', { name: 'Chatter' });
     const titles = within(chatter).getAllByRole('listitem').map((item) => item.textContent ?? '');
     const note = titles.findIndex((text) => text.includes('Note by Mariam Farag'));
@@ -476,6 +479,8 @@ describe('E13 application file', () => {
     expect(screen.getByText(/Application follow-up date applies to this job file only/)).toBeInTheDocument();
     expect(screen.getByText(/person contact & timed follow-up applies to the candidate across applications/i)).toBeInTheDocument();
     expect(api.getApi.mock.calls.some(([path]) => String(path).includes('/activities'))).toBe(false);
+    await u.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByRole('button', { name: 'Person contact & timed follow-up' })).toHaveAttribute('aria-expanded', 'false');
     await u.click(screen.getByRole('button', { name: 'Person contact & timed follow-up' }));
     expect(screen.getByRole('button', { name: 'Person contact & timed follow-up' })).toHaveAttribute('aria-expanded', 'true');
     const activity = await screen.findByRole('region', { name: 'Candidate activity' });
@@ -521,8 +526,8 @@ describe('E13 application file', () => {
     serve('interview');
     const viewed = renderFile('/applications/a1?tab=documents');
     expect(await screen.findByRole('button', { name: 'Documents' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('region', { name: 'Chatter' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Documents' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Chatter' })).not.toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Open scorecard' }));
     await findScorecardPage();
     expect(screen.getByTestId('loc')).toHaveTextContent('returnTo=%2Fapplications%2Fa1%3Ftab%3Ddocuments');
@@ -617,14 +622,16 @@ describe('E13 application file', () => {
     const row = within(recorded).getByText(/Interview recorded/).closest('li');
     expect(row?.querySelector('time')).toHaveAttribute('dateTime', '2026-10-04T09:00:00.000Z');
     expect(recorded).toHaveTextContent('4 Oct 2026');
+    fireEvent.click(screen.getByRole('tab', { name: /Interviews & scorecards/ }));
     const commitments = screen.getByRole('list', { name: 'Interviews' });
     expect(commitments).toHaveTextContent('Technical interview: Ahmed Embaby — 20 Oct 2026, 10:00');
     expect(commitments.querySelector('time')).toHaveAttribute('dateTime', '2026-10-04T09:00:00.000Z');
     recordedView.unmount();
     serve('interview', { '/interviews': [{ ...interviews[0], status: 'Scheduled', scheduledStart: '2026-10-20T07:00:00.000Z' }] });
-    renderFile('/applications/a1?tab=activity');
+    renderFile('/applications/a1?tab=interviews');
     const planned = await screen.findByRole('list', { name: 'Interviews' });
     expect(planned).toHaveTextContent('Scheduled commitment');
+    fireEvent.click(screen.getByRole('tab', { name: /History/ }));
     expect(screen.getByRole('list', { name: 'Chatter' })).not.toHaveTextContent('Interview recorded');
   });
 
@@ -987,7 +994,7 @@ describe('E15 Schedule', () => {
         attendees: [{ userId: 'u-karim', displayName: 'Karim Hassan' }, { userId: 'u-mariam', displayName: 'Mariam Farag' }],
       }],
     });
-    renderFile('/applications/a1?tab=activity');
+    renderFile('/applications/a1?tab=interviews');
     expect(await screen.findByTestId('next-appointment')).toHaveTextContent('Next appointment: Technical interview: Ahmed Embaby · 20 Oct 2026, 10:00');
     expect(screen.getByRole('list', { name: 'Interviews' })).toHaveTextContent('0 scorecards submitted · 2 outstanding');
   });
@@ -1485,7 +1492,7 @@ describe('application workspace navigation', () => {
     expect(sessionStorage.getItem('rf2:file-note-draft:a1')).toBe('Call back tomorrow');
     first.unmount();
 
-    const second = renderFile();
+    const second = renderFile('/applications/a1?tab=history');
     expect(await screen.findByLabelText('Add a note')).toHaveValue('Call back tomorrow');
     api.postApi.mockRejectedValueOnce(new ApiError(500, 'Could not save the note.'));
     await u.click(screen.getByRole('button', { name: 'Save note' }));
@@ -1539,7 +1546,7 @@ describe('Truthful activity and evidence', () => {
         attempts: [{ id: 'm-new', templateId: 't1', templateName: 'Interview reminder', state: 'Sent', reason: 'Candidate asked for the time', retryOf: null, at: '2026-10-11T09:00:00.000Z' }],
       },
     });
-    renderFile();
+    renderFile('/applications/a1?tab=history');
     const chatter = await screen.findByRole('list', { name: 'Chatter' });
     await waitFor(() => expect(chatter).toHaveTextContent('Message Sent: Interview reminder'));
     const items = within(chatter).getAllByRole('listitem');
@@ -1562,7 +1569,7 @@ describe('Truthful activity and evidence', () => {
         { id: 'n-stale', organizationId: 'o', applicationId: 'a1', authorId: null, authorName: 'System', content: '[Automation] Stale applicant alert: no owner action for 14 days.', createdAt: '2026-10-20T08:00:00.000Z' },
       ],
     });
-    renderFile();
+    renderFile('/applications/a1?tab=history');
     const chatter = await screen.findByRole('list', { name: 'Chatter' });
     await waitFor(() => expect(chatter).toHaveTextContent('System activity — automated stale alert'));
     const items = within(chatter).getAllByRole('listitem');
@@ -1570,6 +1577,7 @@ describe('Truthful activity and evidence', () => {
     expect(firstHuman).toHaveTextContent('Note by Mariam Farag');
     expect(firstHuman).toHaveTextContent('Panel went well.');
     expect(chatter).toHaveTextContent('[Automation] Stale applicant alert: no owner action for 14 days.');
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
     expandEvidence();
     const evidence = screen.getByRole('region', { name: 'Evidence and fit' });
     expect(evidence).not.toHaveTextContent('Stale applicant alert');
@@ -1584,10 +1592,11 @@ describe('Truthful activity and evidence', () => {
       '/applications/a1/history': [],
       '/applications/a1/notes': [{ id: 'n-only', organizationId: 'o', applicationId: 'a1', authorId: null, authorName: 'System', content: '[Automation] Stale applicant alert: waiting on a recruiter.', createdAt: '2026-10-04T08:00:00.000Z' }],
     });
-    renderFile();
+    renderFile('/applications/a1?tab=history');
     const chatter = await screen.findByRole('list', { name: 'Chatter' });
     expect(within(chatter).getAllByRole('listitem')[0]).toHaveTextContent('System activity — automated stale alert');
     expect(chatter).toHaveTextContent('[Automation] Stale applicant alert: waiting on a recruiter.');
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
     expect(screen.getByRole('region', { name: 'Evidence and fit' })).toHaveTextContent('No screening note or fit evidence is recorded on this file yet.');
   });
 
@@ -1600,7 +1609,7 @@ describe('Truthful activity and evidence', () => {
         { id: 'n-stale-2', organizationId: 'o', applicationId: 'a1', authorId: null, authorName: 'System', content: '[Automation] Stale applicant alert: second.', createdAt: '2026-10-05T08:00:00.000Z' },
       ],
     });
-    renderFile();
+    renderFile('/applications/a1?tab=history');
     const chatter = await screen.findByRole('list', { name: 'Chatter' });
     const show = within(chatter).getByRole('button', { name: 'Show full history (2 system alerts)' });
     expect(show).toHaveAttribute('aria-expanded', 'false');
@@ -1620,13 +1629,14 @@ describe('Truthful activity and evidence', () => {
       },
     });
     document.documentElement.setAttribute('data-ui', 'v2');
-    render(<MemoryRouter initialEntries={['/applications/a1']}><Routes><Route path="/applications/:id" element={<ApplicationFileV2 mode="manager" />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/applications/a1?tab=interviews']}><Routes><Route path="/applications/:id" element={<ApplicationFileV2 mode="manager" />} /></Routes></MemoryRouter>);
     const fit = await screen.findByRole('region', { name: 'Scorecards and fit' });
     expect(fit).toHaveTextContent('1 submitted · average 4 / 5');
     expect(fit).toHaveTextContent('1 Hire');
     expect(fit).toHaveTextContent('Strong HRIS fit from the interview.');
     expect(fit.textContent).not.toMatch(/fit\s+\d+\s*%/i);
     expect(document.body.textContent).not.toMatch(/91%|Fit 91%/);
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
     expandEvidence();
     const evidence = screen.getByRole('region', { name: 'Evidence and fit' });
     expect(within(evidence).getByText('Scorecard · recorded by Karim Hassan')).toBeInTheDocument();
@@ -1649,7 +1659,7 @@ describe('Truthful activity and evidence', () => {
         { id: 'n-zebra', authorId: 'u-zoe', authorName: 'Zoe Adel', content: 'Zebra detail', createdAt: tie },
       ],
     });
-    renderFile();
+    renderFile('/applications/a1?tab=history');
     const chatter = await screen.findByRole('list', { name: 'Chatter' });
     const items = within(chatter).getAllByRole('listitem');
     const tied = items.filter((item) => item.querySelector('time')?.getAttribute('dateTime') === tie);
@@ -1666,6 +1676,7 @@ describe('Truthful activity and evidence', () => {
     expect(items[0]).toHaveTextContent('Note by Amy Adel');
     expect(items[0]).toHaveTextContent('Apple detail');
     expect(items[0]).not.toHaveTextContent('Zebra detail');
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
     expandEvidence();
     const evidence = screen.getByRole('region', { name: 'Evidence and fit' });
     expect(within(evidence).getAllByText('Apple detail')).toHaveLength(1);
@@ -1748,5 +1759,81 @@ describe('Truthful activity and evidence', () => {
     await u.click(within(d).getByRole('button', { name: 'Record answer' }));
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/applications/a1/stage', { stage: 'Rejected', expectedStage: 'Offer', expectedVersion: 7, reason: 'Withdrawn by candidate' }));
     expect(api.patchApi).not.toHaveBeenCalledWith('/offers/o1/status', expect.anything());
+  });
+});
+
+describe('File layout: hero, glance strip and tabs', () => {
+  it('opens on Overview with four tabs, and one hero card holds the stage rail, the gate and the single primary action', async () => {
+    serve('interview');
+    renderFile();
+    await screen.findByRole('heading', { name: 'Ahmed Embaby', level: 2 });
+    const tabs = screen.getByRole('tablist', { name: 'Application file sections' });
+    const labels = within(tabs).getAllByRole('tab').map((tab) => tab.textContent ?? '');
+    expect(labels).toHaveLength(4);
+    expect(labels[0]).toBe('Overview');
+    expect(labels[1]).toContain('CV & documents');
+    expect(labels[2]).toContain('Interviews & scorecards');
+    expect(labels[3]).toContain('History');
+    expect(within(tabs).getByRole('tab', { name: /Overview/ })).toHaveAttribute('aria-selected', 'true');
+
+    const hero = screen.getByRole('region', { name: 'Ahmed Embaby' });
+    expect(within(hero).getByRole('list', { name: 'Stages' })).toBeInTheDocument();
+    expect(within(hero).getByRole('list', { name: 'Gate to Offer' })).toBeInTheDocument();
+    expect(within(hero).getByRole('heading', { name: "Waiting on Karim Hassan's scorecard" })).toBeInTheDocument();
+    // The stage is named once in the rail; the hero carries exactly one primary action.
+    expect(document.querySelectorAll('.rf2-file__hero .rf2-btn--primary')).toHaveLength(1);
+    expect(within(hero).getByRole('button', { name: 'Open scorecard' })).toBeInTheDocument();
+  });
+
+  it('shows the six glance fields and keeps the rest behind More', async () => {
+    serve('interview');
+    renderFile();
+    await screen.findByRole('heading', { name: 'Ahmed Embaby', level: 2 });
+    const glance = screen.getByRole('region', { name: 'At a glance' });
+    expect(within(glance).getAllByRole('term').map((term) => term.textContent)).toEqual([
+      'Email', 'Phone', 'Source', 'Stage', 'Owner', 'Applied',
+    ]);
+    expect(within(glance).queryByText('Record ID')).toBeNull();
+    expect(within(glance).queryByText('Notice period')).toBeNull();
+
+    const more = within(glance).getByRole('button', { name: 'More' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
+    expect(within(glance).getByText('Record ID')).toBeInTheDocument();
+    expect(within(glance).getByText('Notice period')).toBeInTheDocument();
+    expect(within(glance).getByRole('button', { name: 'Person contact & timed follow-up' })).toBeInTheDocument();
+  });
+
+  it('moves between the four panels and keeps the open tab in the URL', async () => {
+    serve('interview');
+    renderFile();
+    await screen.findByRole('heading', { name: 'Ahmed Embaby', level: 2 });
+    expect(screen.getByRole('region', { name: 'Evidence and fit' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /CV & documents/ }));
+    expect(screen.getByTestId('loc')).toHaveTextContent('tab=documents');
+    expect(screen.getByRole('region', { name: 'Documents' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Evidence and fit' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Interviews & scorecards/ }));
+    expect(screen.getByTestId('loc')).toHaveTextContent('tab=interviews');
+    expect(screen.getByRole('list', { name: 'Interviews' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Chatter' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: /History/ }));
+    expect(screen.getByTestId('loc')).toHaveTextContent('tab=history');
+    expect(screen.getByRole('list', { name: 'Chatter' })).toBeInTheDocument();
+  });
+
+  it('keeps old tab links working: ?tab=activity opens History and ?tab=cv opens CV & documents', async () => {
+    serve('interview');
+    const history = renderFile('/applications/a1?tab=activity');
+    expect(await screen.findByRole('list', { name: 'Chatter' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /History/ })).toHaveAttribute('aria-selected', 'true');
+    history.unmount();
+
+    renderFile('/applications/a1?tab=cv');
+    expect(await screen.findByRole('region', { name: 'Documents' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /CV & documents/ })).toHaveAttribute('aria-selected', 'true');
   });
 });

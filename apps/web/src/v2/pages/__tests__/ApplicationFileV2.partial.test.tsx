@@ -91,7 +91,7 @@ describe('partial application file', () => {
     expect(await screen.findByRole('button', { name: 'Action unavailable' })).toBeDisabled();
     expect(screen.getByText('Screening could not be loaded. Try again.')).toBeInTheDocument();
     expect(screen.getByText('Documents is not available for this role.')).toBeInTheDocument();
-    expect(screen.getByText('Notice: could not be checked')).toBeInTheDocument();
+    expect(screen.getByText('Could not be checked')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Log screen' })).not.toBeInTheDocument();
     expect(screen.queryByText('No screening note or fit evidence is recorded on this file yet.')).not.toBeInTheDocument();
     await openMore(user);
@@ -144,7 +144,9 @@ describe('partial application file', () => {
     expect(await screen.findByText('Messages could not be loaded. Try again.')).toBeInTheDocument();
     expect(screen.queryByText('No attempts yet.')).not.toBeInTheDocument();
     expect(screen.queryByText('Message history is not available on this file.')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('tab', { name: /History/ }));
     expect(screen.getByRole('list', { name: 'Chatter' })).toHaveTextContent('Screening logged');
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
     expect(screen.getByRole('button', { name: 'Retry messages' })).toBeInTheDocument();
     failed.unmount();
 
@@ -159,6 +161,7 @@ describe('partial application file', () => {
   it('does not say scorecards are missing when the scorecard read failed', async () => {
     serve('interview', { '/interviews/iv1/scorecard': new ApiError(500, 'Scorecard down.') });
     renderFile();
+    fireEvent.click(await screen.findByRole('tab', { name: /Interviews & scorecards/ }));
     expect(await screen.findByText(/Scorecard could not be checked/)).toBeInTheDocument();
     expect(screen.queryByText(/0 scorecards submitted/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open scorecard' })).not.toBeInTheDocument();
@@ -189,7 +192,7 @@ describe('partial application file', () => {
     expect(await screen.findByRole('heading', { name: 'Rania Otaibi' })).toBeInTheDocument();
     expect(seen.sort()).toEqual(['/applications/a1', '/documents/candidate/c1']);
     expect(screen.getByText(/Not requested for this role:/)).toBeInTheDocument();
-    expect(screen.getByText('Notice: not available for this role')).toBeInTheDocument();
+    expect(screen.getByText('Not available for this role')).toBeInTheDocument();
     expect(screen.queryByText('No screening note or fit evidence is recorded on this file yet.')).not.toBeInTheDocument();
     expect(screen.queryByText('No submitted scorecards yet.')).not.toBeInTheDocument();
     expect(screen.queryByText('No documents yet.')).not.toBeInTheDocument();
@@ -422,6 +425,7 @@ describe('partial application file', () => {
     await user.click(screen.getByRole('button', { name: 'Retry interviews' }));
     expect(await screen.findByRole('button', { name: 'Draft offer' })).toBeEnabled();
     expect(within(screen.getByRole('list', { name: 'Gate to Offer' })).getByText(/Scorecard submitted/).closest('li')).toHaveAttribute('data-ok', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: /Interviews & scorecards/ }));
     expect(screen.getByRole('list', { name: 'Interviews' })).toHaveTextContent('1 scorecard submitted');
     expect(api.getApi.mock.calls.map(([path]) => path).filter((path) => path.startsWith('/interviews'))).toEqual(['/interviews?applicationId=a1', '/interviews/iv1/scorecard']);
   });
@@ -490,7 +494,7 @@ describe('partial application file', () => {
     responses['/screening/application/a1'] = fileResponses('offer-pending')['/screening/application/a1'];
     api.getApi.mockClear();
     await user.click(screen.getByRole('button', { name: 'Retry screening' }));
-    expect(await screen.findByText('Notice: 30 days')).toBeInTheDocument();
+    expect(await screen.findAllByText('30 days')).not.toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Review offer' })).toBeEnabled();
     expect(requestedPaths()).toEqual(['/screening/application/a1']);
   });

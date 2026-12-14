@@ -1,5 +1,5 @@
 /** B2-23 (Figma 09 "Approval on the same file") + B2-15 (decision body = B7 ManagerDecisionDto; API errors shown). */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,10 +40,11 @@ describe('B2-23: the Manager decides on the same file', () => {
     expect(team.length).toBeGreaterThan(0);
     for (const link of team) expect(link).toHaveAttribute('href', '/team-work');
     expect(screen.queryByRole('link', { name: 'Back to Candidates' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Scorecards and fit' })).toHaveTextContent('1 submitted · average 4 / 5');
     const salary = screen.getByRole('region', { name: 'Salary' });
     expect(salary).toHaveTextContent('35,000 EGP');
     expect(salary).toHaveTextContent('42,000 EGP');
+    fireEvent.click(screen.getByRole('tab', { name: /Interviews & scorecards/ }));
+    expect(screen.getByRole('region', { name: 'Scorecards and fit' })).toHaveTextContent('1 submitted · average 4 / 5');
     expect(screen.getByRole('button', { name: 'Review offer' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Add a note')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: (value) => value === 'Reject' || value === 'Schedule' || value === 'Offer' || value === 'Note' })).not.toBeInTheDocument();
