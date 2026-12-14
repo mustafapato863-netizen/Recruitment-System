@@ -170,6 +170,12 @@
   [data-ui='v2'] .rf2-file__status { margin-inline-start: 0; white-space: normal; }
   [data-ui='v2'] .rf2-file__stage { overflow: visible; }
   [data-ui='v2'] .rf2-rail { flex-wrap: wrap; overflow: visible; }
+  /* One column at phone width: a 96px label plus an auto action column leaves the row
+     about 150px wide, so appointment and chatter rows collapse into one word per line. */
+  [data-ui='v2'] .rf2-timeline__row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  [data-ui='v2'] .rf2-timeline__row time { font-size: var(--rf2-text-label); }
+  [data-ui='v2'] .rf2-timeline__actions { grid-column: auto; justify-content: flex-start; gap: var(--rf2-space-1); }
+  [data-ui='v2'] .rf2-timeline__row p { overflow-wrap: anywhere; }
 }
 
 /* Application file hierarchy: identity, next action, glance tiles, evidence, chatter. */
