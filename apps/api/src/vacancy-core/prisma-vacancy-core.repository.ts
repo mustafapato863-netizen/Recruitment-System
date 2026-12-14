@@ -1,3 +1,4 @@
+import { pipelineSteps } from '../pipeline-settings/pipeline-steps';
 import { buildTargetChip, hiringPriority, vacancyRequestStatusLabel } from '@recruitflow/contracts';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
@@ -387,8 +388,17 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
 
     if (!vacancy || vacancy.organizationId !== organizationId) return null;
 
+    const template = await this.prisma.pipelineTemplate.findFirst({
+      where: { organizationId, isDefault: true, status: { not: 'Archived' } },
+      select: { stages: {
+        where: { status: { not: 'Archived' } },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        select: { id: true, name: true, stageType: true, isHiredStage: true },
+      } },
+    });
     return {
       ...this.toVacancy(vacancy),
+      pipelineStages: pipelineSteps(template?.stages ?? []),
       vacancyRequest: vacancy.vacancyRequest ? this.toVacancyRequest(vacancy.vacancyRequest) : undefined,
       organizationName: vacancy.organization.name,
       organizationCode: vacancy.organization.code,

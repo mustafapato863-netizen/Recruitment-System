@@ -586,10 +586,13 @@ function AddStageDrawer({
 }) {
   const existingKeys = new Set([...stages, ...exits].map((s) => normStageKey(s.name)));
   const missingPresets = STAGE_PRESETS.filter((p) => !existingKeys.has(normStageKey(p.name)));
-  const initialPreset = missingPresets[0] ?? { name: '', stageType: 'Pre-Hire', isHiredStage: false };
+  const initialPreset = missingPresets[0] ?? { name: '', stageType: 'Custom', isHiredStage: false };
   const [name, setName] = useState(initialPreset.name);
   const [stageType, setStageType] = useState(initialPreset.stageType);
-  const [placement, setPlacement] = useState<'end' | string>('end');
+  const terminal = stages.find(s => s.isHiredStage || canonicalStageTypeValue(s.stageType) === 'Joined');
+  const [placement, setPlacement] = useState(
+    initialPreset.stageType === 'Custom' ? stages.find(s => s.stageType.toLowerCase() === 'offer')?.id ?? 'end' : 'end',
+  );
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -602,7 +605,7 @@ function AddStageDrawer({
     setErr(null);
     try {
       const sortOrder = placement === 'end'
-        ? undefined
+        ? stageType !== 'exit' && canonicalStageTypeValue(stageType) !== 'Joined' ? terminal?.sortOrder : undefined
         : stages.find((s) => s.id === placement)?.sortOrder;
       const isHiredStage = canonicalStageTypeValue(stageType) === 'Joined';
       await createStage(templateId, {
@@ -679,8 +682,8 @@ function AddStageDrawer({
             disabled={busy}
             onChange={(e) => setPlacement(e.target.value)}
           >
-            <option value="end">At end of active stages (after {stages[stages.length - 1]?.name})</option>
-            {stages.map((s) => (
+            <option value="end">{terminal ? 'Before ' + terminal.name : 'At end of active stages (after ' + stages[stages.length - 1]?.name + ')'}</option>
+            {stages.filter(s => !terminal || s.sortOrder < terminal.sortOrder).map((s) => (
               <option key={s.id} value={s.id}>Before {s.name}</option>
             ))}
           </SelectV2>
