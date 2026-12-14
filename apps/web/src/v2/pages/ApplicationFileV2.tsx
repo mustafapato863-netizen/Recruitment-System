@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, Award, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp,
-  CircleCheck, ClipboardCheck, Clock, Compass, Download, FileSignature, FileText, Mail,
+  CircleCheck, ClipboardCheck, Clock, Compass, Download, FileSignature, FileText, Lock, Mail,
   MapPin, MessageSquare, Phone, RotateCw, Send, Sparkles, Star, UserCheck, XCircle,
 } from 'lucide-react';
 import { AtsMatchCard } from '../components/AtsMatchCard';
@@ -778,6 +778,22 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const nextAppointment = [...file.interviews].filter((i) => i.status === 'Scheduled' || i.status === 'Rescheduled').sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart))[0] ?? null;
   const latestInterview = [...file.interviews].sort((a, b) => b.scheduledStart.localeCompare(a.scheduledStart))[0] ?? null;
   const interviewForMessage = nextAppointment ?? latestInterview;
+  const onMoreMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('.rf2-file__menu-item:not(:disabled)'),
+    );
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    if (event.key === 'Home') { items[0].focus(); return; }
+    if (event.key === 'End') { items[items.length - 1].focus(); return; }
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const next = current === -1
+      ? (delta > 0 ? 0 : items.length - 1)
+      : (current + delta + items.length) % items.length;
+    items[next].focus();
+  };
 
   return (
     <div className="rf2-file">
@@ -893,28 +909,121 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
               <>
                 {actionBlocked && !closed ? <ButtonV2 size="md" disabled>Action unavailable</ButtonV2> : primary && !closed ? <ButtonV2 size="md" icon={primary.icon} onClick={() => openDrawer(primary.key)}>{primary.label}</ButtonV2> : null}
                 {actionBlocked && canRetrySection(file.sections?.[actionBlocked]) ? <ButtonV2 kind="secondary" size="md" icon={<RotateCw />} onClick={() => retrySection(actionBlocked)}>Retry {retryName(actionBlocked)}</ButtonV2> : null}
-                <ButtonV2 ref={moreButtonRef} kind="secondary" size="md" aria-expanded={moreOpen} aria-controls={moreOpen ? 'file-more-actions' : undefined} onClick={() => setMoreOpen((open) => !open)}>More actions</ButtonV2>
+                <div className="rf2-file__menu-anchor">
+                  <ButtonV2
+                    ref={moreButtonRef}
+                    kind="secondary"
+                    size="md"
+                    className="rf2-file__more-trigger"
+                    aria-expanded={moreOpen}
+                    aria-haspopup="true"
+                    aria-controls={moreOpen ? 'file-more-actions' : undefined}
+                    onClick={() => setMoreOpen((open) => !open)}
+                  >
+                    More actions
+                    <ChevronDown className="rf2-file__more-chevron" aria-hidden="true" />
+                  </ButtonV2>
                   {moreOpen ? (
-                    <div id="file-more-actions" className="rf2-file__menu-panel" role="group" aria-label="More actions">
-                      <p className="rf2-file__muted" id="file-later-hint">Locked actions wait for the current step. They do not move the file.</p>
-                      <ButtonV2 kind="secondary" size="md" icon={<FileText />} onClick={focusNote}>Note</ButtonV2>
-                      <ButtonV2 kind="secondary" size="md" icon={<FileText />} aria-pressed={showDocuments} onClick={openDocuments}>Documents</ButtonV2>
-                      <ButtonV2 kind="secondary" size="md" icon={<Briefcase />} onClick={() => { setMoreOpen(false); setSuggestJobsOpen(true); }}>Suggest roles</ButtonV2>
+                    <div
+                      id="file-more-actions"
+                      className="rf2-file__menu-panel"
+                      role="group"
+                      aria-label="More actions"
+                      onKeyDown={onMoreMenuKeyDown}
+                    >
+                      <span className="rf2-file__menu-section" aria-hidden="true">File tools</span>
+                      <button type="button" className="rf2-file__menu-item" onClick={focusNote}>
+                        <FileText aria-hidden="true" />
+                        <span>Note</span>
+                      </button>
+                      <button type="button" className="rf2-file__menu-item" aria-pressed={showDocuments} onClick={openDocuments}>
+                        <FileText aria-hidden="true" />
+                        <span>Documents</span>
+                        {showDocuments ? <span className="rf2-file__menu-active-dot" aria-hidden="true" /> : null}
+                      </button>
+                      <button type="button" className="rf2-file__menu-item" onClick={() => { setMoreOpen(false); setSuggestJobsOpen(true); }}>
+                        <Briefcase aria-hidden="true" />
+                        <span>Suggest roles</span>
+                      </button>
                       {!closed ? (
                         <>
-                          <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={withReturnTo(`/applications/${encodeURIComponent(app.id)}/screening`, back.href)}>Screening page</Link>
-                          <ButtonV2 kind="secondary" size="md" icon={<CalendarDays />} disabled={facts.unknown.interviews || ((app.stage === 'Applied' || app.stage === 'Screening') && facts.unknown.screening)} onClick={() => openDrawer('schedule')}>Schedule</ButtonV2>
+                          <div className="rf2-file__menu-divider" role="separator" />
+                          <span className="rf2-file__menu-section" aria-hidden="true">Stage actions</span>
+                          <Link className="rf2-file__menu-item" to={withReturnTo(`/applications/${encodeURIComponent(app.id)}/screening`, back.href)}>
+                            <ClipboardCheck aria-hidden="true" />
+                            <span>Screening page</span>
+                          </Link>
+                          <button
+                            type="button"
+                            className="rf2-file__menu-item"
+                            disabled={facts.unknown.interviews || ((app.stage === 'Applied' || app.stage === 'Screening') && facts.unknown.screening)}
+                            onClick={() => openDrawer('schedule')}
+                          >
+                            <CalendarDays aria-hidden="true" />
+                            <span>Schedule</span>
+                          </button>
                           {app.stage === 'Pre-Hire' ? (
-                            <ButtonV2 kind="secondary" size="md" icon={<CalendarDays />} disabled={facts.unknown.interviews} onClick={() => openDrawer('schedule', { context: 'prehire' })}>Assessment interview</ButtonV2>
+                            <button
+                              type="button"
+                              className="rf2-file__menu-item"
+                              disabled={facts.unknown.interviews}
+                              onClick={() => openDrawer('schedule', { context: 'prehire' })}
+                            >
+                              <CalendarDays aria-hidden="true" />
+                              <span>Assessment interview</span>
+                            </button>
                           ) : null}
-                          <ButtonV2 kind="secondary" size="md" icon={<Star />} disabled={facts.unknown.interviews || facts.unknown.scorecards || scorecardFuture} data-future={scorecardFuture ? 'true' : undefined} aria-describedby={scorecardFuture ? 'file-later-hint' : undefined} onClick={() => openDrawer('scorecard')}>Scorecard</ButtonV2>
-                          <ButtonV2 kind="secondary" size="md" icon={<Send />} disabled={facts.unknown.offer || (app.stage === 'Interview' && facts.unknown.scorecards) || offerFuture} data-future={offerFuture ? 'true' : undefined} aria-describedby={offerFuture ? 'file-later-hint' : undefined} onClick={() => openDrawer(offerDrawerFor(file))}>Offer</ButtonV2>
-                          <ButtonV2 kind="secondary" size="md" icon={<CircleCheck />} disabled={facts.unknown.offer || facts.unknown.hiring || facts.unknown.joining || prehireFuture} data-future={prehireFuture ? 'true' : undefined} aria-describedby={prehireFuture ? 'file-later-hint' : undefined} onClick={() => openDrawer('prehire')}>Pre-hire</ButtonV2>
-                          <ButtonV2 kind="danger" size="md" icon={<XCircle />} onClick={() => openDrawer('reject')}>Reject</ButtonV2>
+                          <button
+                            type="button"
+                            className="rf2-file__menu-item"
+                            disabled={facts.unknown.interviews || facts.unknown.scorecards || scorecardFuture}
+                            data-future={scorecardFuture ? 'true' : undefined}
+                            aria-describedby={scorecardFuture ? 'file-later-hint' : undefined}
+                            onClick={() => openDrawer('scorecard')}
+                          >
+                            <Star aria-hidden="true" />
+                            <span>Scorecard</span>
+                            {scorecardFuture ? <Lock className="rf2-file__menu-lock" aria-hidden="true" /> : null}
+                          </button>
+                          <button
+                            type="button"
+                            className="rf2-file__menu-item"
+                            disabled={facts.unknown.offer || (app.stage === 'Interview' && facts.unknown.scorecards) || offerFuture}
+                            data-future={offerFuture ? 'true' : undefined}
+                            aria-describedby={offerFuture ? 'file-later-hint' : undefined}
+                            onClick={() => openDrawer(offerDrawerFor(file))}
+                          >
+                            <Send aria-hidden="true" />
+                            <span>Offer</span>
+                            {offerFuture ? <Lock className="rf2-file__menu-lock" aria-hidden="true" /> : null}
+                          </button>
+                          <button
+                            type="button"
+                            className="rf2-file__menu-item"
+                            disabled={facts.unknown.offer || facts.unknown.hiring || facts.unknown.joining || prehireFuture}
+                            data-future={prehireFuture ? 'true' : undefined}
+                            aria-describedby={prehireFuture ? 'file-later-hint' : undefined}
+                            onClick={() => openDrawer('prehire')}
+                          >
+                            <CircleCheck aria-hidden="true" />
+                            <span>Pre-hire</span>
+                            {prehireFuture ? <Lock className="rf2-file__menu-lock" aria-hidden="true" /> : null}
+                          </button>
+                          <p className="rf2-file__menu-hint" id="file-later-hint">Locked actions wait for the current step. They do not move the file.</p>
+                          <div className="rf2-file__menu-divider" role="separator" />
+                          <button
+                            type="button"
+                            className="rf2-file__menu-item rf2-file__menu-item--danger"
+                            onClick={() => openDrawer('reject')}
+                          >
+                            <XCircle aria-hidden="true" />
+                            <span>Reject</span>
+                          </button>
                         </>
                       ) : null}
                     </div>
                   ) : null}
+                </div>
               </>
             )}
           </div>

@@ -287,6 +287,35 @@ describe('E13 application file', () => {
     expect(screen.getByLabelText('Add a note')).toBeInTheDocument();
   });
 
+  it('supports keyboard Arrow/Home/End navigation across enabled More actions menu items and passes axe', async () => {
+    const u = userEvent.setup();
+    serve('interview');
+    const { container } = renderFile();
+    expect(await screen.findByRole('heading', { name: 'Ahmed Embaby', level: 2 })).toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'More actions' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'true');
+    await openMore(u);
+    const menu = screen.getByRole('group', { name: 'More actions' });
+    expect(within(menu).getAllByRole('separator')).toHaveLength(2);
+
+    const noteBtn = within(menu).getByRole('button', { name: 'Note' });
+    const docsBtn = within(menu).getByRole('button', { name: 'Documents' });
+    const rejectBtn = within(menu).getByRole('button', { name: 'Reject' });
+
+    noteBtn.focus();
+    await u.keyboard('{ArrowDown}');
+    expect(docsBtn).toHaveFocus();
+    await u.keyboard('{End}');
+    expect(rejectBtn).toHaveFocus();
+    await u.keyboard('{ArrowDown}');
+    expect(noteBtn).toHaveFocus();
+    await u.keyboard('{ArrowUp}');
+    expect(rejectBtn).toHaveFocus();
+    await u.keyboard('{Home}');
+    expect(noteBtn).toHaveFocus();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
   it.each([
     ['applied', 'Log screen'], ['screened', 'Schedule interview'], ['interview', 'Open scorecard'], ['scored', 'Draft offer'],
     ['offer-pending', 'View approval'], ['offer-approved', 'Send offer'], ['offer-sent', 'Record answer'], ['offer-accepted', 'Move to Pre-hire'], ['prehire', 'Pre-hire checklist'],
