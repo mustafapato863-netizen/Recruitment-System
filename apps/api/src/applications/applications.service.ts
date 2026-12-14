@@ -1,3 +1,4 @@
+import { pipelineSteps } from '../pipeline-settings/pipeline-steps';
 import { gateStates, REOPEN_TARGETS, WITHDRAWN_BY_CANDIDATE_REASON, assertReopenAllowed, assertStageGate, resolveRejectionReason } from './application-gates';
 import { assertJobAcceptsApplications, recordJoin } from '../vacancy-core/vacancy-lifecycle';
 import {
@@ -397,7 +398,7 @@ export class ApplicationsService {
         include: {
           stages: {
             where: { status: { not: 'Archived' } },
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
           },
         },
       }),
@@ -435,8 +436,12 @@ export class ApplicationsService {
       }),
     ]);
 
-    const stages = template?.stages ?? [];
-    const currentIndex = stages.findIndex((stage) => stage.name === application.stage);
+    const configured = template?.stages ?? [];
+    const steps = pipelineSteps(configured);
+    const byId = new Map(configured.map(stage => [stage.id, stage]));
+    const stages = steps.map(step => ({ ...byId.get(step.id)!, stageKey: step.stageKey }));
+    const currentIndex = stages.findIndex(stage =>
+      stage.name === application.stage || stage.stageKey === application.stage);
     const hasCurrentStage = currentIndex >= 0;
     const allowedTransitions = new Set(application.allowedTransitions);
     const context: GateContext = {
@@ -451,12 +456,12 @@ export class ApplicationsService {
     };
 
     const workspaceStages: ApplicationWorkspaceStage[] = stages.map((stage, index) => {
-      const isCurrent = stage.name === application.stage;
+      const isCurrent = index === currentIndex;
       const isNext = hasCurrentStage && index === currentIndex + 1;
       const isAvailable =
         isCurrent ||
         (hasCurrentStage && index <= currentIndex) ||
-        allowedTransitions.has(stage.name as ApplicationStage);
+        isNext || (!hasCurrentStage && allowedTransitions.has(stage.stageKey));
       const requirements = [
         ...this.buildGateRequirements(stage.id, stage.entryGate, 'entry', stage.required, context),
         ...this.buildGateRequirements(stage.id, stage.exitGate, 'exit', stage.required, context),
@@ -466,6 +471,7 @@ export class ApplicationsService {
         id: stage.id,
         name: stage.name,
         stageType: stage.stageType,
+        stageKey: stage.stageKey,
         sortOrder: stage.sortOrder,
         slaDays: stage.slaDays,
         defaultOwner: stage.defaultOwner,
@@ -488,9 +494,9 @@ export class ApplicationsService {
     const legacyNextStage = application.allowedTransitions.find(
       (stage) => stage !== 'Rejected' && stage !== 'Withdrawn',
     ) ?? null;
-    const nextStage = workspaceStages.find((stage) => stage.isNext)?.name ?? legacyNextStage;
-    const currentStageConfig = stages.find((stage) => stage.name === application.stage);
-    const nextStageConfig = stages.find((stage) => stage.name === nextStage);
+    const currentStageConfig = stages[currentIndex];
+    const nextStageConfig = hasCurrentStage ? stages[currentIndex + 1] : stages.find((stage) => stage.stageKey === legacyNextStage);
+    const nextStage = nextStageConfig?.stageKey ?? (hasCurrentStage ? null : legacyNextStage);
     const nextStageRequirements = [
       ...this.buildGateRequirements(
         currentStageConfig?.id ?? `${id}:current`,
@@ -717,17 +723,23 @@ export class ApplicationsService {
     }
     const allowed = ALLOWED_STAGE_TRANSITIONS[application.stage] ?? [];
     const workspace = await this.getWorkspace(organizationId, id, user);
-    const configuredNextAllowed = workspace.stages.some(
-      (stage) => stage.isNext && stage.name === dto.stage,
-    );
+    const configuredNext = workspace.stages.find((stage) => stage.isNext);
+    // Normalize explicit display labels before validation, history and persistence.
+    if (configuredNext?.name === dto.stage && configuredNext.stageKey) {
+      dto = { ...dto, stage: configuredNext.stageKey };
+    }
+    const configuredNextAllowed = configuredNext && workspace.nextStage === dto.stage;
     const hasPersistedCurrentStage = workspace.stages.some((stage) => stage.isCurrent);
     const isTerminalEscape = dto.stage === 'Rejected';
     const transitionAllowed = hasPersistedCurrentStage
       ? configuredNextAllowed || isTerminalEscape
       : allowed.includes(dto.stage);
     if (!transitionAllowed) {
+      const choices = hasPersistedCurrentStage
+        ? [workspace.nextStage, 'Rejected'].filter((stage) => stage && stage !== 'Withdrawn')
+        : allowed;
       throw new BadRequestException(
-        `Cannot transition application from ${application.stage} to ${dto.stage}. Allowed transitions: ${allowed.join(', ')}.`,
+        `Cannot transition application from ${application.stage} to ${dto.stage}. Allowed transitions: ${[...new Set(choices)].join(', ')}.`,
       );
     }
 
@@ -742,7 +754,7 @@ export class ApplicationsService {
 
     const gateRequirements = workspace.nextStage === dto.stage
       ? workspace.nextStageRequirements
-      : workspace.stages.find((stage) => stage.name === dto.stage)?.requirements ?? [];
+      : workspace.stages.find((stage) => (stage.stageKey ?? stage.name) === dto.stage)?.requirements ?? [];
     const blockingRequirements = gateRequirements.filter((requirement) => requirement.blocking);
     if (blockingRequirements.length > 0) {
       throw new BadRequestException({

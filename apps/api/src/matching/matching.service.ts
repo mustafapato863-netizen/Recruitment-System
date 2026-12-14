@@ -94,12 +94,39 @@ export interface SuggestionsResponse {
   orderedBy: string[];
   suggestions: Suggestion[];
 }
+export interface CompareCandidateScreening {
+  outcome: string | null;
+  method: string | null;
+  note: string | null;
+  noticePeriodDays: number | null;
+  screenedAt: string | null;
+  by: { id: string; name: string } | null;
+}
+export interface CompareCandidateInterviews {
+  evaluationCount: number;
+  averageRating: number | null;
+  maxRating: number;
+  recommendations: string[];
+  hrRecommendations: string[];
+  technicalRecommendations: string[];
+  finalDecisions: string[];
+  strengths: string[];
+  concerns: string[];
+}
+export interface CompareVacancyRequirements {
+  minExperienceYears: number | null;
+  requiredCertifications: string[];
+  requiredEducation: string[];
+  requiredLanguages: Array<{ language: string; minProficiency?: string }>;
+  preferredSkills: string[];
+}
 export type CompareCell = { candidateId: string; status: 'evidence' | 'no-evidence' | 'missing'; evidence: EvidenceItem[] };
 export interface CompareResponse {
   unmappedRequiredSkills: string[];
   vacancyId: string;
   /** Meeting notes 2026-11-25 (item 2): the job's nationality preference (soft signal; never a filter). */
   nationalityPreference: string[];
+  vacancyRequirements?: CompareVacancyRequirements;
   candidates: Array<Suggestion['candidate'] & {
     currentCompany: string | null;
     languages: string[];
@@ -107,6 +134,8 @@ export interface CompareResponse {
     education: string[];
     profileSkills: string[];
     application: { id: string; stage: string } | null;
+    screening?: CompareCandidateScreening | null;
+    interviews?: CompareCandidateInterviews | null;
   }>;
   roleFits?: Record<string, RoleFitSummary>;
   rows: Array<{ skill: SkillRef; cells: CompareCell[] }>;
@@ -767,12 +796,94 @@ export class MatchingService {
     const shaped = ids.map((id) => this.shape(profiles.get(id)!, allRequiredSkills, req));
     await this.enrichShapedWithNvidia(shaped, allRequiredSkills, profiles);
     // Info rows come from this job's files only (the caller has access to this job); never from other files.
-    // TODO(B1): also use files on other jobs the caller owns once #4 merges.
+    // Pay fields are strictly excluded from compare queries.
     const logs = await this.prisma.screeningLog.findMany({
       where: { organizationId: user.organizationId, application: { vacancyId, candidateId: { in: ids } } },
       orderBy: { screenedAt: 'desc' },
-      select: { notes: true, noticePeriodDays: true, screenedAt: true, application: { select: { candidateId: true } }, screener: { select: { id: true, displayName: true } } },
+      select: {
+        outcome: true,
+        method: true,
+        notes: true,
+        noticePeriodDays: true,
+        screenedAt: true,
+        application: { select: { candidateId: true } },
+        screener: { select: { id: true, displayName: true } },
+      },
     });
+    const rawInterviewEvaluations = typeof this.prisma.interviewScorecard?.findMany === 'function'
+      ? await this.prisma.interviewScorecard.findMany({
+          where: {
+            status: 'Submitted',
+            interview: { organizationId: user.organizationId, application: { vacancyId, candidateId: { in: ids } } },
+          },
+          orderBy: [{ revision: 'desc' }, { submittedAt: 'desc' }],
+          select: {
+            id: true,
+            interviewId: true,
+            interviewerId: true,
+            revision: true,
+            submittedAt: true,
+            overallRating: true,
+            recommendation: true,
+            hrRecommendation: true,
+            technicalRecommendation: true,
+            finalDecision: true,
+            strengths: true,
+            concerns: true,
+            notes: true,
+            interview: { select: { application: { select: { candidateId: true } } } },
+          },
+        })
+      : [];
+    const latestInterviewEvaluations = latestSubmittedScorecards(rawInterviewEvaluations);
+    const screeningFor = (id: string): CompareCandidateScreening | null => {
+      const latest = logs.find((l) => l.application.candidateId === id);
+      if (!latest) return null;
+      return {
+        outcome: latest.outcome ?? null,
+        method: latest.method ?? null,
+        note: latest.notes?.trim() ? latest.notes.trim().slice(0, 500) : null,
+        noticePeriodDays: latest.noticePeriodDays ?? null,
+        screenedAt: latest.screenedAt ? latest.screenedAt.toISOString() : null,
+        by: latest.screener ? { id: latest.screener.id, name: latest.screener.displayName } : null,
+      };
+    };
+    const interviewsFor = (id: string): CompareCandidateInterviews | null => {
+      const cards = latestInterviewEvaluations.filter((c) => c.interview.application.candidateId === id);
+      if (cards.length === 0) return null;
+      const validRatings = cards
+        .map((c) => c.overallRating)
+        .filter((r): r is number => typeof r === 'number' && Number.isFinite(r) && r >= 1 && r <= 5);
+      const averageRating = validRatings.length > 0
+        ? Math.round((validRatings.reduce((sum, r) => sum + r, 0) / validRatings.length) * 10) / 10
+        : null;
+      const uniqueStrings = (values: Array<string | null | undefined>, max = 4) =>
+        [...new Set(values.map((v) => v?.trim()).filter((v): v is string => Boolean(v)))].slice(0, max);
+      return {
+        evaluationCount: cards.length,
+        averageRating,
+        maxRating: 5,
+        recommendations: uniqueStrings(cards.map((c) => c.recommendation), 5),
+        hrRecommendations: uniqueStrings(cards.map((c) => c.hrRecommendation), 4),
+        technicalRecommendations: uniqueStrings(cards.map((c) => c.technicalRecommendation), 4),
+        finalDecisions: uniqueStrings(cards.map((c) => c.finalDecision), 4),
+        strengths: uniqueStrings(cards.map((c) => c.strengths), 3).map((s) => s.slice(0, 220)),
+        concerns: uniqueStrings(cards.map((c) => c.concerns), 3).map((s) => s.slice(0, 220)),
+      };
+    };
+    const criteria = (vacancy.jdCriteria as JdCriteriaDefinition | null | undefined) ?? null;
+    const vacancyRequirements: CompareVacancyRequirements = {
+      minExperienceYears: req.minExperienceYears,
+      requiredCertifications: req.requiredCertifications,
+      requiredEducation: [...new Set((criteria?.educationLevels ?? []).map((e) => e.trim()).filter(Boolean))],
+      requiredLanguages: (criteria?.languages ?? [])
+        .filter((item) => Boolean(item?.language?.trim()))
+        .map((item) => ({
+          language: item.language.trim(),
+          ...(item.minProficiency?.trim() ? { minProficiency: item.minProficiency.trim() } : {}),
+        })),
+      preferredSkills: req.preferredSkills.map((skill) => skill.name),
+    };
     const nationality = (id: string): CompareInfoCell => {
       // Meeting notes 2026-11-25 (item 2): shown for information only — never a filter.
       const value = profiles.get(id)?.nationality?.trim() || null;
@@ -813,6 +924,7 @@ export class MatchingService {
       vacancyId,
       unmappedRequiredSkills: unmapped,
       nationalityPreference: vacancy.nationalityPreference ?? [],
+      vacancyRequirements,
       candidates: shaped.map(({ candidate }) => {
         const profile = profiles.get(candidate.id)!;
         return {
@@ -823,6 +935,8 @@ export class MatchingService {
           education: recordedEducation(profile.metadata),
           profileSkills: profile.skills ?? [],
           application: profile.applications?.[0] ?? null,
+          screening: screeningFor(candidate.id),
+          interviews: interviewsFor(candidate.id),
         };
       }),
       roleFits,

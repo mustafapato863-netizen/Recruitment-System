@@ -96,4 +96,122 @@ describe('meeting notes item 2 — nationality on Compare', () => {
     expect(res.suggestions[0]?.candidate).toMatchObject({ id: 'c1', nationality: 'Egyptian' });
     expect(res.suggestions[1]?.candidate).toMatchObject({ id: 'c2', nationality: null });
   });
+
+  it('returns vacancy requirements, screening outcomes, and latest submitted interview evaluations without pay or score keys', async () => {
+    const { prisma, svc } = serviceFor();
+    prisma.vacancy.findFirst.mockResolvedValue({
+      id: 'vac',
+      status: 'Open',
+      primaryRecruiterId: 'owner',
+      requiredSkills: ['SQL'],
+      minExperienceYears: 5,
+      nationalityPreference: [],
+      jdCriteria: {
+        minExperienceYears: 5,
+        mustHaveSkills: [{ id: 's1', name: 'SQL' }],
+        niceToHaveSkills: [{ id: 's2', name: 'Power BI' }],
+        requiredCertifications: ['AWS'],
+        educationLevels: ['Bachelors'],
+        languages: [{ language: 'English', minProficiency: 'Fluent' }],
+      },
+      assignments: [],
+    });
+    prisma.screeningLog.findMany.mockResolvedValue([
+      {
+        outcome: 'Passed',
+        method: 'Phone',
+        notes: 'Strong analytical communication',
+        noticePeriodDays: 15,
+        screenedAt: new Date('2026-04-01T10:00:00Z'),
+        application: { candidateId: 'c1' },
+        screener: { id: 'u1', displayName: 'Mariam Farag' },
+      },
+    ]);
+    (prisma as Record<string, unknown>).interviewScorecard = {
+      findMany: vi.fn().mockResolvedValue([
+        // Older revision for same (interviewId, interviewerId) — must be ignored
+        {
+          id: 'sc-old',
+          interviewId: 'iv-1',
+          interviewerId: 'u-int-1',
+          revision: 1,
+          submittedAt: new Date('2026-04-02T09:00:00Z'),
+          overallRating: 2,
+          recommendation: 'No Hire',
+          hrRecommendation: 'Hold',
+          technicalRecommendation: 'Hold',
+          finalDecision: 'On hold',
+          strengths: 'Old draft text',
+          concerns: 'Old concern',
+          notes: null,
+          interview: { application: { candidateId: 'c1' } },
+        },
+        // Latest revision for same (interviewId, interviewerId) — must be used
+        {
+          id: 'sc-new',
+          interviewId: 'iv-1',
+          interviewerId: 'u-int-1',
+          revision: 2,
+          submittedAt: new Date('2026-04-03T09:00:00Z'),
+          overallRating: 5,
+          recommendation: 'Strong Hire',
+          hrRecommendation: 'Recommend',
+          technicalRecommendation: 'Recommend',
+          finalDecision: 'Select',
+          strengths: 'Deep SQL design',
+          concerns: null,
+          notes: null,
+          interview: { application: { candidateId: 'c1' } },
+        },
+        // Second interviewer
+        {
+          id: 'sc-2',
+          interviewId: 'iv-1',
+          interviewerId: 'u-int-2',
+          revision: 1,
+          submittedAt: new Date('2026-04-03T11:00:00Z'),
+          overallRating: 4,
+          recommendation: 'Hire',
+          hrRecommendation: null,
+          technicalRecommendation: 'Recommend',
+          finalDecision: 'Select',
+          strengths: 'Clear architecture',
+          concerns: 'Needs BI onboarding',
+          notes: null,
+          interview: { application: { candidateId: 'c1' } },
+        },
+      ]),
+    };
+
+    const res = await svc.compare(owner, 'vac', ['c1', 'c2']);
+    expect(res.vacancyRequirements).toEqual({
+      minExperienceYears: 5,
+      requiredCertifications: ['AWS'],
+      requiredEducation: ['Bachelors'],
+      requiredLanguages: [{ language: 'English', minProficiency: 'Fluent' }],
+      preferredSkills: ['Power BI'],
+    });
+    expect(res.candidates[0]?.screening).toEqual({
+      outcome: 'Passed',
+      method: 'Phone',
+      note: 'Strong analytical communication',
+      noticePeriodDays: 15,
+      screenedAt: '2026-04-01T10:00:00.000Z',
+      by: { id: 'u1', name: 'Mariam Farag' },
+    });
+    expect(res.candidates[0]?.interviews).toEqual({
+      evaluationCount: 2,
+      averageRating: 4.5,
+      maxRating: 5,
+      recommendations: ['Strong Hire', 'Hire'],
+      hrRecommendations: ['Recommend'],
+      technicalRecommendations: ['Recommend'],
+      finalDecisions: ['Select'],
+      strengths: ['Deep SQL design', 'Clear architecture'],
+      concerns: ['Needs BI onboarding'],
+    });
+    expect(res.candidates[1]?.screening).toBeNull();
+    expect(res.candidates[1]?.interviews).toBeNull();
+    expect(JSON.stringify(res)).not.toMatch(/score|percent|salary|compensation/i);
+  });
 });
