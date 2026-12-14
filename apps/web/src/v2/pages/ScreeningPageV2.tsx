@@ -1,3 +1,5 @@
+import { InformationWhatsApp } from '../components/InformationWhatsApp';
+import { screeningPlan } from '../drawers/fileDrawerShared';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ClipboardCheck, DollarSign, MessageSquare, RotateCw } from 'lucide-react';
@@ -176,6 +178,7 @@ export function ScreeningPageV2() {
   const fitBadge = FIT_BADGE[liveFit];
 
   const app = file?.workspace.application;
+  const plan = screeningPlan(file);
   const canMove = Boolean(app && ['Applied', 'Screening'].includes(app.stage));
   const willMoveToInterview = canMove && outcome === 'Passed' && nextStep === 'Move to interview';
   const willRequestInfo = canMove && nextStep === 'Request information';
@@ -249,7 +252,7 @@ export function ScreeningPageV2() {
     if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryPeriod) {
       next.salaryPeriod = 'Choose the pay period explicitly.';
     }
-    if (willRequestInfo && (infoNote.trim() || notes.trim()).length < OTHER_NOTE_MIN) {
+    if (willRequestInfo && infoNote.trim().length < OTHER_NOTE_MIN) {
       next.infoNote = 'Specify what information is needed from the candidate.';
     }
     if (willReject) {
@@ -279,19 +282,10 @@ export function ScreeningPageV2() {
       });
 
       if (willMoveToInterview) {
-        const order: FileStage[] = ['Applied', 'Screening', 'Interview'];
-        while (order.indexOf(cursorRef.current.stage) >= 0 && order.indexOf(cursorRef.current.stage) < order.indexOf('Interview')) {
-          const nextStage: FileStage = order[order.indexOf(cursorRef.current.stage) + 1]!;
-          const res = await moveStage(cursorRef.current, nextStage);
-          cursorRef.current = {
-            id: cursorRef.current.id,
-            stage: nextStage,
-            version: typeof res?.version === 'number' ? res.version : cursorRef.current.version + 1,
-          };
-        }
+        await plan.advance(cursorRef);
       } else if (willRequestInfo) {
         await requestApplicationInformation(app.id, {
-          note: infoNote.trim() || notes.trim(),
+          note: infoNote.trim(),
           ...(followUpDate ? { followUpDate } : {}),
         });
       } else if (willReject) {
@@ -504,7 +498,7 @@ export function ScreeningPageV2() {
                 onChange={(e) => { setNextStep(e.target.value); setDirty(true); }}
                 error={errs.nextStep}
               >
-                {screenNextSteps.map((item) => <option key={item} value={item}>{item}</option>)}
+                {screenNextSteps.map((item) => <option key={item} value={item}>{item === 'Move to interview' && plan.name !== 'Interview' ? 'Move to ' + plan.name : item}</option>)}
               </SelectV2>
               {willRequestInfo ? (
                 <div className="rf2-drawer-form__row">
@@ -525,6 +519,7 @@ export function ScreeningPageV2() {
                   />
                 </div>
               ) : null}
+              {willRequestInfo && app && <InformationWhatsApp key={app.id} app={app} request={infoNote} />}
               {willReject ? (
                 <>
                   <SelectV2
@@ -559,7 +554,7 @@ export function ScreeningPageV2() {
               <ButtonV2 type="submit" kind={willReject ? 'danger' : 'primary'} loading={busy} disabled={draftBusy}>
                 {nextQueuedId
                   ? (willReject ? 'Save, reject & next' : willMoveToInterview ? 'Save, move & next candidate' : willRequestInfo ? 'Save, request info & next' : 'Save & next candidate')
-                  : (willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to Interview' : willRequestInfo ? 'Save and request information' : 'Save screening')}
+                  : (willReject ? 'Save and reject' : willMoveToInterview ? 'Save and move to ' + plan.name : willRequestInfo ? 'Save and request information' : 'Save screening')}
               </ButtonV2>
               <ButtonV2 type="button" kind="secondary" loading={draftBusy} disabled={busy} onClick={() => void handleSaveDraft()}>
                 Save draft
