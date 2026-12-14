@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, Award, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp,
-  CircleCheck, ClipboardCheck, Clock, Compass, Download, FileSignature, FileText, Lock, Mail,
-  MapPin, MessageSquare, Phone, RotateCw, Send, Sparkles, Star, UserCheck, XCircle,
+  CircleCheck, ClipboardCheck, Clock, Download, FileSignature, FileText, Lock,
+  MapPin, MessageSquare, RotateCw, Send, Sparkles, Star, UserCheck, XCircle,
 } from 'lucide-react';
 import { AtsMatchCard } from '../components/AtsMatchCard';
 import { SuggestJobsDrawer } from '../drawers/SuggestJobsDrawer';
@@ -14,6 +14,7 @@ import { ButtonV2 } from '../../components/v2/Button';
 import { StatusChip } from '../../components/v2/StatusChip';
 import { EmptyStateV2, ForbiddenStateV2, SkeletonV2 } from '../../components/v2/PageStates';
 import { InputV2, TextareaV2 } from '../../components/v2/Field';
+import { TabsV2, TabPanelV2 } from '../../components/v2/Tabs';
 import '../../components/v2/v2-primitives.css';
 import './application-file.css';
 import { moveStage, fileSteps, isExtraStage, addNote, blockingSection, candidateName, downloadDocument, gateState, isClosedStage, isCvDoc, loadApplicationFile, loadMessageSection, reloadFileSection, setFollowUp, updateInterview, type ApplicationFile, type FileMessages, type FileSectionKey, type InterviewItem, type SectionState } from '../api/applicationFile';
@@ -135,9 +136,15 @@ function gateRows(file: ApplicationFile): Array<{ to: string; label: string; ok:
   return [];
 }
 
-type HubTab = 'overview' | 'activity' | 'documents';
+type FileTab = 'overview' | 'documents' | 'interviews' | 'history';
 type FileMode = 'owner' | 'manager' | 'approver' | 'licence';
-const hubTab = (raw: string | null): HubTab => (raw === 'activity' || raw === 'documents' ? raw : 'overview');
+/** The file's tabs. Old links keep working: ?tab=activity opens History, ?tab=cv opens CV & documents. */
+const hubTab = (raw: string | null): FileTab => {
+  if (raw === 'documents' || raw === 'cv') return 'documents';
+  if (raw === 'interviews' || raw === 'scorecards') return 'interviews';
+  if (raw === 'activity' || raw === 'history') return 'history';
+  return 'overview';
+};
 
 function fallbackBack(actor: RoutePolicy): { href: string; label: string; crumb: string } {
   const landing = authorizedLanding(actor);
@@ -323,12 +330,20 @@ export function drawerForStage(file: ApplicationFile, target: string): DrawerKey
   if (blockingSection(file)) return null;
   const order = fileSteps(file.workspace).map(s => s.key);
   const current = file.workspace.application.stage;
-  const cur = order.indexOf(current);
+  const found = order.indexOf(current);
+  // A file whose stage is not in the configured pipeline (a brand-new "Applied" file
+  // when the first configured stage is named "Screening", for example) has no
+  // position. Treat it as the earliest stage so a later stage can never fall through
+  // to its own drawer: only the review-only drawer or the current next action opens.
+  const cur = found < 0 ? 0 : found;
   const tgt = order.indexOf(target);
   if (tgt < 0) return null;
-  if (isExtraStage(target) || (cur >= 0 && tgt > cur && primaryFor(file)?.key === 'stage')) return 'stage';
-  const blocked = gateRows(file).some((gate) => !gate.ok);
-  if (cur >= 0 && tgt > cur && blocked) return primaryFor(file)?.key ?? null;
+  if (isExtraStage(target) || tgt > cur) {
+    if (primaryFor(file)?.key === 'stage') return 'stage';
+    const blocked = gateRows(file).some((gate) => !gate.ok);
+    if (blocked) return primaryFor(file)?.key ?? null;
+    return 'stage';
+  }
   const gates = gateState(file);
   if (target === 'Applied' || target === 'Screening') return gates.screenNote ? 'schedule' : 'screen';
   if (target === 'Interview') {
@@ -557,6 +572,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const [noteSignal, setNoteSignal] = useState(0);
   const [params, setParams] = useSearchParams();
   const [contactOpen, setContactOpen] = useState(() => params.get('contact') === '1');
+  const [glanceOpen, setGlanceOpen] = useState(false);
   const [suggestJobsOpen, setSuggestJobsOpen] = useState(false);
   setViewCacheUser(user?.id ?? null);
   const fileCacheKey = `application-file:${id}:pay=${showPay ? 1 : 0}:mode=${mode}`;
@@ -772,8 +788,9 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
     const problem = sectionProblem(SECTION_LABEL[key], section);
     return problem ? [{ key, problem, retry: canRetrySection(section) }] : [];
   });
-  const openDocuments = () => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', 'documents'); return n; });
-  const focusNote = () => { setMoreOpen(true); setNoteSignal((n) => n + 1); };
+  const openTab = (key: FileTab) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', key); return n; });
+  const openDocuments = () => openTab('documents');
+  const focusNote = () => { setMoreOpen(true); openTab('history'); setNoteSignal((n) => n + 1); };
   const initials = getInitials(name);
   const nextAppointment = [...file.interviews].filter((i) => i.status === 'Scheduled' || i.status === 'Rescheduled').sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart))[0] ?? null;
   const latestInterview = [...file.interviews].sort((a, b) => b.scheduledStart.localeCompare(a.scheduledStart))[0] ?? null;
@@ -797,7 +814,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
 
   return (
     <div className="rf2-file">
-      <section className="rf2-file__head rf2-file__header" aria-labelledby="file-name">
+      <section className="rf2-card rf2-file__head rf2-file__hero" aria-labelledby="file-name">
         <div className="rf2-file__navline">
           <Link className="rf2-file__back" to={back.href}><ArrowLeft aria-hidden="true" /> {back.label}</Link>
           <nav className="rf2-file__crumbs" aria-label="Breadcrumb">
@@ -834,9 +851,13 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
           <span className="rf2-file__avatar" aria-hidden="true">{initials}</span>
           <div className="rf2-file__intro">
             <h2 ref={fileHeadingRef} id="file-name" tabIndex={-1} className="rf2-file__name">{name}</h2>
-            <p className="rf2-file__meta rf2-file__sub">{[app.positionTitle, app.vacancyBranchName ?? app.vacancyLocation, app.primaryRecruiterName ? `Owner: ${app.primaryRecruiterName}` : null].filter(Boolean).join(' · ')}</p>
+            <p className="rf2-file__meta rf2-file__sub">{[app.positionTitle, app.vacancyBranchName ?? app.vacancyLocation].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="rf2-file__identity-meta">
+            <span className="rf2-file__stage-pill" data-tone={statusTone}>
+              {stageAt >= 0 ? steps[stageAt].label : label(app.stage)}
+              {stageAt >= 0 && steps.length > 1 ? <span className="rf2-file__stage-step">step {stageAt + 1} of {steps.length}</span> : null}
+            </span>
             <span className="rf2-file__code-pill">{app.applicationCode}</span>
             {!manager && ((app.candidate?.phone && !/^\*+$/.test(app.candidate.phone.trim())) || (messages.status === 'ready' && messages.data.whatsappReady)) ? <a href="#msgs-h" className="rf2-file__wa-pill">WhatsApp candidate</a> : null}
           </div>
@@ -851,42 +872,37 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
               }
               return (
                 <li key={stage}>
-                  <button type="button" className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined} disabled={actionBlocked != null} onClick={() => { const key = drawerForStage(file, stage); if (key) openDrawer(key, key === 'stage' && isExtraStage(stage) ? { step: stepId } : undefined); }}>{stageName}</button>
+                  <button type="button" className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined} disabled={actionBlocked != null} onClick={() => { const key = drawerForStage(file, stage); if (key) openDrawer(key, key === 'stage' ? { step: stepId } : undefined); }}>{stageName}</button>
                 </li>
               );
             })}
           </ol>
           <p className="rf2-file__status" data-tone={statusTone}>{copy.status}</p>
         </div>
-        <p className="rf2-file__stage-note">
-          Current stage: <strong>{stageAt >= 0 ? steps[stageAt].label : label(app.stage)}</strong>
-          {!manager && !closed ? ' · Selecting a later stage opens the next required action without moving the file.' : null}
-        </p>
-      </section>
-      {toast ? <p className="rf2-inline-note" role="status">{toast}</p> : null}
-      <section className="rf2-card rf2-file__next" aria-labelledby="next-h">
-        <div className="rf2-file__next-copy">
-          <h3 id="next-h" className="rf2-card__title rf2-file__next-title">{copy.title}</h3>
-          {blockedProblem ? (
-            <div className="rf2-file__section" role={blockedProblem.tone === 'loading' ? 'status' : 'alert'} data-tone={blockedProblem.tone === 'transient' || blockedProblem.tone === 'loading' ? 'warning' : blockedProblem.tone === 'unavailable' ? 'unavailable' : 'danger'}>
-              <p>{blockedProblem.message}</p>
-            </div>
-          ) : (
-            <p className={closed ? 'rf2-file__closed' : undefined} role={closed ? 'note' : undefined} data-testid={closed && app.stage !== 'Rejected' ? 'file-closed' : undefined}>{copy.detail}</p>
-          )}
-          {gates.length ? (
-            <ul className="rf2-gates rf2-gates--inline" aria-label={`Gate to ${gates[0].to}`}>
-              <li className="rf2-gates__title">To move to {gates[0].to}:</li>
-              {gates.map((g) => (
-                <li key={g.label} className="rf2-gate" data-ok={g.unknown ? 'unknown' : g.ok ? 'true' : 'false'}>{g.ok && !g.unknown ? <CircleCheck aria-hidden="true" /> : <Clock aria-hidden="true" />}<span>{g.label}{g.unknown ? <span className="rf2-gate__hint"> — could not be checked</span> : null}</span><span className="rf2-visually-hidden">{g.unknown ? '(unknown)' : g.ok ? '(done)' : '(not done)'}</span></li>
-              ))}
-            </ul>
-          ) : null}
-          <p className="rf2-file__muted">{copy.who}</p>
-          {app.stage === 'Rejected' && !licence && !approver && (
-            <RejectedActions key={app.id} app={app} onDone={done} />
-          )}
-        </div>
+        <div className="rf2-file__hero-next">
+          <div className="rf2-file__next-copy">
+            <p className="rf2-file__next-cap">What&apos;s next</p>
+            <h3 id="next-h" className="rf2-card__title rf2-file__next-title">{copy.title}</h3>
+            {blockedProblem ? (
+              <div className="rf2-file__section" role={blockedProblem.tone === 'loading' ? 'status' : 'alert'} data-tone={blockedProblem.tone === 'transient' || blockedProblem.tone === 'loading' ? 'warning' : blockedProblem.tone === 'unavailable' ? 'unavailable' : 'danger'}>
+                <p>{blockedProblem.message}</p>
+              </div>
+            ) : (
+              <p className={closed ? 'rf2-file__closed' : 'rf2-file__next-detail'} role={closed ? 'note' : undefined} data-testid={closed && app.stage !== 'Rejected' ? 'file-closed' : undefined}>{copy.detail}</p>
+            )}
+            {gates.length ? (
+              <ul className="rf2-gates rf2-gates--inline" aria-label={`Gate to ${gates[0].to}`}>
+                <li className="rf2-gates__title">To move to {gates[0].to}:</li>
+                {gates.map((g) => (
+                  <li key={g.label} className="rf2-gate" data-ok={g.unknown ? 'unknown' : g.ok ? 'true' : 'false'}>{g.ok && !g.unknown ? <CircleCheck aria-hidden="true" /> : <Clock aria-hidden="true" />}<span>{g.label}{g.unknown ? <span className="rf2-gate__hint"> — could not be checked</span> : null}</span><span className="rf2-visually-hidden">{g.unknown ? '(unknown)' : g.ok ? '(done)' : '(not done)'}</span></li>
+                ))}
+              </ul>
+            ) : null}
+            <p className="rf2-file__muted">{copy.who}</p>
+            {app.stage === 'Rejected' && !licence && !approver && (
+              <RejectedActions key={app.id} app={app} onDone={done} />
+            )}
+          </div>
         <div className="rf2-smart rf2-file__actions" ref={moreMenuRef} role="group" aria-label="Smart actions" onKeyDown={(event) => {
           if (event.key === 'Escape' && moreOpen) {
             setMoreOpen(false);
@@ -1027,62 +1043,96 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
               </>
             )}
           </div>
+        </div>
       </section>
-      <div className="rf2-file__stack">
-            {unavailableNote ? <p className="rf2-file__section" role="note" data-tone="unavailable">{unavailableNote}</p> : null}
-            {sectionRows.map((row) => (
-              <div key={row.key} className="rf2-file__section" role={row.problem.tone === 'loading' ? 'status' : 'alert'} data-tone={row.problem.tone === 'transient' || row.problem.tone === 'loading' ? 'warning' : row.problem.tone === 'unavailable' ? 'unavailable' : 'danger'}>
-                <p>{row.problem.message}</p>
-                {row.retry ? <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => retrySection(row.key)}>Retry {retryName(row.key)}</ButtonV2> : null}
-              </div>
-            ))}
-            <section className="rf2-card" aria-labelledby="glance-h">
-              <div className="rf2-file__card-head">
-                <span className="rf2-file__card-icon" data-tone="info" aria-hidden="true"><Compass /></span>
-                <h3 id="glance-h" className="rf2-card__title">At a glance</h3>
-              </div>
-              <div className="rf2-file__glance-grid">
-                <div className="rf2-file__fact-tile">
-                  <span className="rf2-file__fact-label"><Mail aria-hidden="true" /> Email</span>
-                  <span className="rf2-file__fact-val">{app.candidate?.email ?? 'Email not recorded'}</span>
-                </div>
-                {app.candidate?.phone ? (
-                  <div className="rf2-file__fact-tile">
-                    <span className="rf2-file__fact-label"><Phone aria-hidden="true" /> Phone</span>
-                    <span className="rf2-file__fact-val">{app.candidate.phone}</span>
-                  </div>
-                ) : null}
-                <div className="rf2-file__fact-tile">
-                  <span className="rf2-file__fact-label"><Sparkles aria-hidden="true" /> Application source</span>
-                  <span className="rf2-file__fact-val">Source: {app.source ?? 'Not recorded'}</span>
-                </div>
-                <div className="rf2-file__fact-tile">
-                  <span className="rf2-file__fact-label"><Clock aria-hidden="true" /> Notice period</span>
-                  <span className="rf2-file__fact-val">Notice: {!screeningKnown ? (file.sections?.screening?.status === 'unavailable' ? 'not available for this role' : 'could not be checked') : noticeDays != null ? `${noticeDays} days` : 'Not recorded'}</span>
-                </div>
-                <div className="rf2-file__fact-tile">
-                  <span className="rf2-file__fact-label"><CalendarDays aria-hidden="true" /> File follow-up</span>
-                  <div className="rf2-file__fact-val">
-                    {manager
-                      ? <span>Follow-up: {app.followUpDate ? fmt(`${app.followUpDate}T12:00:00Z`) : 'Not set'}</span>
-                      : <FollowUp id={app.id} value={app.followUpDate ?? null} closed={closed} onSaved={() => setAttempt((n) => n + 1)} />}
-                  </div>
-                </div>
-                <div className="rf2-file__fact-tile">
-                  <span className="rf2-file__fact-label"><FileText aria-hidden="true" /> Record ID</span>
-                  <span className="rf2-file__fact-val">File {app.applicationCode}</span>
+      {toast ? <p className="rf2-inline-note" role="status">{toast}</p> : null}
+
+      <section className="rf2-card rf2-file__glance-strip" aria-labelledby="glance-h">
+        <h3 id="glance-h" className="rf2-visually-hidden">At a glance</h3>
+        <div className="rf2-file__glance-row">
+        <dl className="rf2-file__glance-list">
+          <div><dt>Email</dt><dd>{app.candidate?.email ?? 'Not recorded'}</dd></div>
+          <div><dt>Phone</dt><dd>{app.candidate?.phone ?? 'Not recorded'}</dd></div>
+          <div><dt>Source</dt><dd>{app.source ?? 'Not recorded'}</dd></div>
+          <div><dt>Stage</dt><dd data-tone="action">{stageAt >= 0 ? steps[stageAt].label : label(app.stage)}</dd></div>
+          <div><dt>Owner</dt><dd data-tone={app.primaryRecruiterName ? undefined : 'attention'}>{app.primaryRecruiterName ?? 'Not named'}</dd></div>
+          <div><dt>Applied</dt><dd>{fmt(app.appliedAt)}</dd></div>
+        </dl>
+        <button type="button" className="rf2-file__glance-more" aria-expanded={glanceOpen} aria-controls="file-glance-more" onClick={() => setGlanceOpen((open) => !open)}>
+          More <ChevronDown aria-hidden="true" />
+        </button>
+        </div>
+        {glanceOpen ? (
+          <div id="file-glance-more" className="rf2-file__glance-extra">
+            <p className="rf2-file__fact-line"><span>Notice period</span><strong>{!screeningKnown ? (file.sections?.screening?.status === 'unavailable' ? 'not available for this role' : 'could not be checked') : noticeDays != null ? `${noticeDays} days` : 'Not recorded'}</strong></p>
+            <p className="rf2-file__fact-line"><span>Record ID</span><strong>File {app.applicationCode}</strong></p>
+            <p className="rf2-file__fact-line"><span>Last updated</span><strong>{fmt(app.updatedAt)}</strong></p>
+            {!manager && app.candidateId ? (
+              <div id="person-contact-follow-up" className="rf2-file__person-contact">
+                <button type="button" className="rf2-link rf2-link-btn" aria-expanded={contactOpen} aria-controls="person-contact-panel" onClick={() => setContactOpen((open) => !open)}>Person contact &amp; timed follow-up</button>
+                <div id="person-contact-panel">
+                  {contactOpen ? <CandidateActivityPanel candidateId={app.candidateId} contextLabel="Person contact & timed follow-up — shared across this person's applications (distinct from application follow-up date)" /> : null}
                 </div>
               </div>
-              <p className="rf2-file__muted rf2-file__glance-note">Application follow-up date applies to this job file only. Person contact & timed follow-up applies to the candidate across applications.</p>
-              {!manager && app.candidateId ? (
-                <div id="person-contact-follow-up">
-                  <button type="button" className="rf2-link rf2-link-btn" aria-expanded={contactOpen} aria-controls="person-contact-panel" onClick={() => setContactOpen((open) => !open)}>Person contact & timed follow-up</button>
-                  <div id="person-contact-panel">
-                    {contactOpen ? <CandidateActivityPanel candidateId={app.candidateId} contextLabel="Person contact & timed follow-up — shared across this person's applications (distinct from application follow-up date)" /> : null}
-                  </div>
-                </div>
-              ) : null}
-            </section>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      {!approver && !licence ? (
+        <AtsMatchCard applicationId={app.id} collapsible onSuggestJobs={!manager && app.candidateId ? () => setSuggestJobsOpen(true) : undefined} />
+      ) : null}
+
+      {unavailableNote ? <p className="rf2-file__section" role="note" data-tone="unavailable">{unavailableNote}</p> : null}
+      {sectionRows.map((row) => (
+        <div key={row.key} className="rf2-file__section" role={row.problem.tone === 'loading' ? 'status' : 'alert'} data-tone={row.problem.tone === 'transient' || row.problem.tone === 'loading' ? 'warning' : row.problem.tone === 'unavailable' ? 'unavailable' : 'danger'}>
+          <p>{row.problem.message}</p>
+          {row.retry ? <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => retrySection(row.key)}>Retry {retryName(row.key)}</ButtonV2> : null}
+        </div>
+      ))}
+      <TabsV2
+        ariaLabel="Application file sections"
+        activeKey={tab}
+        onChange={(key) => openTab(key as FileTab)}
+        items={[
+          { key: 'overview', label: 'Overview', controls: 'file-panel-overview' },
+          { key: 'documents', label: 'CV & documents', count: documentsKnown ? file.documents.length : undefined, controls: 'file-panel-documents' },
+          { key: 'interviews', label: 'Interviews & scorecards', count: sectionKnown(file, 'interviews') ? file.interviews.length : undefined, controls: 'file-panel-interviews' },
+          { key: 'history', label: 'History', count: activityKnown ? file.history.length + file.notes.length : undefined, controls: 'file-panel-history' },
+        ]}
+      />
+
+      <TabPanelV2 id="file-panel-overview" labelledBy="rf2-tab-overview" hidden={tab !== 'overview'}>
+        <div className="rf2-file__panel">
+          <EvidenceCard items={evidence} known={evidenceKnown} />
+
+          <section className="rf2-card" aria-labelledby="terms-h">
+            <div className="rf2-file__card-head">
+              <span className="rf2-file__card-icon" data-tone="info" aria-hidden="true"><Clock /></span>
+              <h3 id="terms-h" className="rf2-card__title">Availability &amp; terms</h3>
+            </div>
+            <dl className="rf2-terms">
+              <dt>Notice period</dt><dd>{!screeningKnown ? (file.sections?.screening?.status === 'unavailable' ? 'Not available for this role' : 'Could not be checked') : noticeDays != null ? `${noticeDays} days` : 'Not recorded'}</dd>
+              {showPay ? <><dt>Current salary</dt><dd>{amountOf(latestScreen?.currentSalary, latestScreen?.salaryCurrency)}</dd></> : null}
+              {showPay ? <><dt>Expected salary</dt><dd>{amountOf(latestScreen?.expectedSalary, latestScreen?.salaryCurrency)}</dd></> : null}
+              <dt>Latest screening</dt><dd>{latestScreen ? `${fmt(latestScreen.screenedAt)}${latestScreen.method ? ` · ${latestScreen.method}` : ''}` : 'Not screened yet'}</dd>
+            </dl>
+            <p className="rf2-file__muted">From the latest screening on this file. The band range shows in the offer decision.</p>
+          </section>
+
+          <section className="rf2-card" aria-labelledby="follow-h">
+            <div className="rf2-file__card-head">
+              <span className="rf2-file__card-icon" data-tone="info" aria-hidden="true"><CalendarDays /></span>
+              <h3 id="follow-h" className="rf2-card__title">Follow-up</h3>
+            </div>
+            <div className="rf2-file__follow-body">
+              {manager
+                ? <p className="rf2-file__follow"><CalendarDays aria-hidden="true" /> <strong>Follow-up date</strong> <span>{app.followUpDate ? fmt(`${app.followUpDate}T12:00:00Z`) : 'Not set'}</span></p>
+                : <FollowUp id={app.id} value={app.followUpDate ?? null} closed={closed} onSaved={() => setAttempt((n) => n + 1)} />}
+            </div>
+            <p className="rf2-file__muted">Application follow-up date applies to this job file only. Person contact &amp; timed follow-up applies to the candidate across applications.</p>
+          </section>
+
             {file.offer ? (() => {
               const offerVer = file.offer.currentVersion ?? file.offer.versions?.[0];
               const isSentBack = sentBack(file.offer);
@@ -1123,11 +1173,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                 </section>
               );
             })() : null}
-            {manager ? <ScorecardFit file={file} /> : null}
-            <EvidenceCard items={evidence} known={evidenceKnown} />
-            {!approver && !licence ? (
-              <AtsMatchCard applicationId={app.id} onSuggestJobs={!manager && app.candidateId ? () => setSuggestJobsOpen(true) : undefined} />
-            ) : null}
+
             {showPay && screeningKnown ? (
               <section className="rf2-card" aria-labelledby="salary-h">
                 <h3 id="salary-h" className="rf2-card__title">Salary</h3>
@@ -1138,32 +1184,52 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                 <p className="rf2-file__muted">From the latest screening. The band range shows in the offer decision.</p>
               </section>
             ) : null}
-            <Timeline file={file} messages={chatterMessages} chatterKnown={chatterKnown} interviewsKnown={sectionKnown(file, 'interviews')} scorecardsKnown={sectionKnown(file, 'scorecards')} writable={!manager} onScorecard={manager ? undefined : (iid) => openDrawer('scorecard', { interview: iid })} onReschedule={manager ? undefined : (iid) => openDrawer('schedule', iid ? { interview: iid } : undefined)} onChanged={() => setAttempt((n) => n + 1)} />
-            {manager ? null : <Notes file={file} signal={noteSignal} onAdded={() => setAttempt((n) => n + 1)} />}
-            {manager ? null : (
-              <MessagesCard
-                applicationId={app.id}
-                followUpDate={app.followUpDate ?? null}
-                omitAttempts
-                showDeliveryDestination
-                read={messages}
-                onReload={() => setMessageAttempt((n) => n + 1)}
-                whatsappContext={{
-                  candidateId: app.candidateId,
-                  phone: app.candidate?.phone ?? '',
-                  candidateName: name,
-                  positionTitle: app.positionTitle ?? '',
-                  organizationName: 'Saudi German Health',
-                  stageName: app.stage,
-                  interviewType: interviewForMessage?.interviewType ?? '',
-                  interviewDate: nextAppointment ? fmt(nextAppointment.scheduledStart) : latestInterview ? fmt(latestInterview.scheduledStart) : '',
-                  interviewerName: interviewForMessage?.interviewerName ?? '',
-                  roomLink: interviewForMessage?.locationUrl ?? '',
-                  recruiterName: app.primaryRecruiterName || user?.displayName || 'Recruiter',
-                }}
-              />
+
+          <section className="rf2-card" aria-labelledby="docs-summary-h">
+            <div className="rf2-file__card-head">
+              <span className="rf2-file__card-icon" data-tone="info" aria-hidden="true"><FileText /></span>
+              <h3 id="docs-summary-h" className="rf2-card__title">Documents on this file</h3>
+              <div className="rf2-file__card-badges">
+                <ButtonV2 kind="secondary" size="sm" icon={<FileText />} onClick={() => openTab('documents')}>CV &amp; documents</ButtonV2>
+              </div>
+            </div>
+            {!documentsKnown ? null : file.documents.length === 0 ? <p className="rf2-file__muted">No documents yet.</p> : (
+              <ul className="rf2-docs">
+                {[...file.documents].sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt)).slice(0, 2).map((d) => (
+                  <li key={d.id}><FileText aria-hidden="true" /><div><p>{d.name}</p><p className="rf2-timeline__sub">{[d.type, fmt(d.uploadedAt), d.uploadedBy ? `by ${d.uploadedBy.name}` : null].filter(Boolean).join(' · ')}</p></div></li>
+                ))}
+              </ul>
             )}
-        {showDocuments ? (
+          </section>
+
+          {manager ? null : (
+            <MessagesCard
+              applicationId={app.id}
+              followUpDate={app.followUpDate ?? null}
+              omitAttempts
+              showDeliveryDestination
+              read={messages}
+              onReload={() => setMessageAttempt((n) => n + 1)}
+              whatsappContext={{
+                candidateId: app.candidateId,
+                phone: app.candidate?.phone ?? '',
+                candidateName: name,
+                positionTitle: app.positionTitle ?? '',
+                organizationName: 'Saudi German Health',
+                stageName: app.stage,
+                interviewType: interviewForMessage?.interviewType ?? '',
+                interviewDate: nextAppointment ? fmt(nextAppointment.scheduledStart) : latestInterview ? fmt(latestInterview.scheduledStart) : '',
+                interviewerName: interviewForMessage?.interviewerName ?? '',
+                roomLink: interviewForMessage?.locationUrl ?? '',
+                recruiterName: app.primaryRecruiterName || user?.displayName || 'Recruiter',
+              }}
+            />
+          )}
+        </div>
+      </TabPanelV2>
+
+      <TabPanelV2 id="file-panel-documents" labelledBy="rf2-tab-documents" hidden={tab !== 'documents'}>
+        <div className="rf2-file__panel">
           <section className="rf2-card" aria-labelledby="docs-h">
             <h3 id="docs-h" className="rf2-card__title">Documents</h3>
             {manager ? (
@@ -1175,11 +1241,32 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                   ))}
                 </ul>
               )
-            ) : <DocumentHistory applicationId={app.id} fallback={file.documents} fallbackKnown={documentsKnown} section={file.sections?.documents} onRetrySection={() => retrySection('documents')} hideUnavailableAlert={Boolean(unavailableNote && file.sections?.documents?.status === 'unavailable')} onToast={setToast} />}
+            ) : <DocumentHistory applicationId={app.id} candidateId={app.candidateId} canReplaceCv={Boolean(user?.permissions?.includes('CANDIDATE_EDIT'))} fallback={file.documents} fallbackKnown={documentsKnown} section={file.sections?.documents} onRetrySection={() => retrySection('documents')} hideUnavailableAlert={Boolean(unavailableNote && file.sections?.documents?.status === 'unavailable')} onToast={setToast} />}
           </section>
-        ) : null}
-      </div>
+        </div>
+      </TabPanelV2>
 
+      <TabPanelV2 id="file-panel-interviews" labelledBy="rf2-tab-interviews" hidden={tab !== 'interviews'}>
+        <div className="rf2-file__panel">
+          {manager ? <ScorecardFit file={file} /> : null}
+          <InterviewList
+            file={file}
+            interviewsKnown={sectionKnown(file, 'interviews')}
+            scorecardsKnown={sectionKnown(file, 'scorecards')}
+            writable={!manager}
+            onScorecard={manager ? undefined : (iid) => openDrawer('scorecard', { interview: iid })}
+            onReschedule={manager ? undefined : (iid) => openDrawer('schedule', iid ? { interview: iid } : undefined)}
+            onChanged={() => setAttempt((n) => n + 1)}
+          />
+        </div>
+      </TabPanelV2>
+
+      <TabPanelV2 id="file-panel-history" labelledBy="rf2-tab-history" hidden={tab !== 'history'}>
+        <div className="rf2-file__panel">
+          <Timeline file={file} messages={chatterMessages} chatterKnown={chatterKnown} />
+          {manager ? null : <Notes file={file} signal={noteSignal} onAdded={() => setAttempt((n) => n + 1)} />}
+        </div>
+      </TabPanelV2>
       {decideId ? (
         <OfferDecisionDrawer offerId={decideId} ownerName={app.primaryRecruiterName ?? null} showPay={showPay} onClose={closeDrawer}
           onDone={(m) => { setToast(m); done(); }} />
@@ -1347,14 +1434,75 @@ function groupSystemAlerts(rows: ActivityRow[]): TimelineEntry[] {
   return entries;
 }
 
-function Timeline({ file, messages = [], chatterKnown = true, interviewsKnown = true, scorecardsKnown = true, writable, onScorecard, onReschedule, onChanged }: { file: ApplicationFile; messages?: MessageAttempt[]; chatterKnown?: boolean; interviewsKnown?: boolean; scorecardsKnown?: boolean; writable?: boolean; onScorecard?: (interviewId: string) => void; onReschedule?: (interviewId: string) => void; onChanged: () => void }) {
+/** Interviews & scorecards tab: every appointment on the file with its scorecard state and actions. */
+function InterviewList({ file, interviewsKnown, scorecardsKnown, writable, onScorecard, onReschedule, onChanged }: {
+  file: ApplicationFile;
+  interviewsKnown: boolean;
+  scorecardsKnown: boolean;
+  writable?: boolean;
+  onScorecard?: (interviewId: string) => void;
+  onReschedule?: (interviewId: string) => void;
+  onChanged: () => void;
+}) {
   const [err, setErr] = useState<string | null>(null);
-  const [chatterFilter, setChatterFilter] = useState<'all' | 'team'>('all');
-  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
   const markNoShow = async (interview: InterviewItem) => {
     setErr(null);
     try { await updateInterview(interview.id, { status: 'No-show' }); onChanged(); } catch (e) { setErr(errorText(e)); }
   };
+  const interviews = [...file.interviews].sort((a, b) => b.scheduledStart.localeCompare(a.scheduledStart));
+  const nextAppointment = [...file.interviews].filter((i) => i.status === 'Scheduled' || i.status === 'Rescheduled').sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart))[0] ?? null;
+  const submitted = Object.values(file.scorecards).flat().filter(isScorecardSubmitted).length;
+  return (
+    <section className="rf2-card rf2-file__interviews" aria-labelledby="interviews-h">
+      <div className="rf2-file__card-head">
+        <span className="rf2-file__card-icon" data-tone="info" aria-hidden="true"><CalendarDays /></span>
+        <h3 id="interviews-h" className="rf2-card__title">Interviews &amp; scorecards</h3>
+        <div className="rf2-file__card-badges">
+          {scorecardsKnown ? <span className="rf2-file__mini-code">{submitted} scorecard{submitted === 1 ? '' : 's'} submitted</span> : null}
+        </div>
+      </div>
+      {err ? <p className="rf2-inline-note" role="alert">{err}</p> : null}
+      {nextAppointment ? <p className="rf2-file__muted" data-testid="next-appointment">Next appointment: {nextAppointment.title} · {fmt(nextAppointment.scheduledStart, true)}</p> : null}
+      {interviews.length === 0 ? (interviewsKnown ? <p className="rf2-file__muted">No interviews on this file.</p> : null) : (
+        <ol className="rf2-timeline" aria-label="Interviews">
+          {interviews.map((i) => {
+            const cards = file.scorecards[i.id] ?? [];
+            const submittedForInterview = cards.filter(isScorecardSubmitted).length;
+            const open = i.status === 'Scheduled' || i.status === 'Rescheduled';
+            const commitment = !i.createdAt && (open ? 'Scheduled commitment' : 'Appointment on the file');
+            const outstanding = scorecardsKnown && i.attendees && i.attendees.length > submittedForInterview && i.status !== 'Cancelled' && i.status !== 'No-show'
+              ? `${i.attendees.length - submittedForInterview} outstanding`
+              : null;
+            return (
+              <li key={i.id} className="rf2-timeline__row rf2-file__appointment">
+                {i.createdAt ? <time dateTime={i.createdAt}>{fmt(i.createdAt)}</time> : <time>On file</time>}
+                <div>
+                  <p className="rf2-timeline__title">{`${i.title} — ${fmt(i.scheduledStart, true)}${i.status !== 'Scheduled' ? ` (${i.status})` : ''}`}</p>
+                  <p className="rf2-timeline__sub">{[commitment, i.locationUrl ? 'Room link' : i.roomName, i.interviewerName, scorecardsKnown ? `${submittedForInterview} scorecard${submittedForInterview === 1 ? '' : 's'} submitted` : 'Scorecard could not be checked', outstanding].filter(Boolean).join(' · ')}</p>
+                </div>
+                <span className="rf2-timeline__actions">
+                  {writable && open ? <button type="button" className="rf2-link" onClick={() => void markNoShow(i)}>Mark no-show</button> : null}
+                  {writable && open && onReschedule ? <button type="button" className="rf2-link" onClick={() => onReschedule(i.id)}>Reschedule</button> : null}
+                  {writable && i.status === 'No-show' && onReschedule ? <button type="button" className="rf2-link" onClick={() => onReschedule('')}>Schedule new interview</button> : null}
+                  {i.status !== 'Cancelled' && i.status !== 'No-show' && onScorecard ? (
+                    <>
+                      <button type="button" className="rf2-link" onClick={() => onScorecard(i.id)}>Scorecards</button>
+                      <Link className="rf2-link" to={`/interviews/${encodeURIComponent(i.id)}/scorecard`}>SGH form</Link>
+                    </>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function Timeline({ file, messages = [], chatterKnown = true }: { file: ApplicationFile; messages?: MessageAttempt[]; chatterKnown?: boolean }) {
+  const [chatterFilter, setChatterFilter] = useState<'all' | 'team'>('all');
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
   const recorded = recordedRows(file, messages);
   const shown = chatterFilter === 'team' ? recorded.filter((r) => !r.title.startsWith('System activity')) : recorded;
   const entries = groupSystemAlerts(shown);
@@ -1366,8 +1514,6 @@ function Timeline({ file, messages = [], chatterKnown = true, interviewsKnown = 
       return next;
     });
   };
-  const interviews = [...file.interviews].sort((a, b) => b.scheduledStart.localeCompare(a.scheduledStart));
-  const nextAppointment = [...file.interviews].filter((i) => i.status === 'Scheduled' || i.status === 'Rescheduled').sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart))[0] ?? null;
   return (
     <section className="rf2-card rf2-file__chatter" aria-labelledby="chatter-h">
       <div className="rf2-file__chatter-head">
@@ -1377,7 +1523,6 @@ function Timeline({ file, messages = [], chatterKnown = true, interviewsKnown = 
           <button type="button" aria-pressed={chatterFilter === 'team'} onClick={() => setChatterFilter('team')}>Team only</button>
         </div>
       </div>
-      {err ? <p className="rf2-inline-note" role="alert">{err}</p> : null}
       {entries.length === 0 ? (chatterKnown ? <p className="rf2-file__muted">{recorded.length === 0 ? 'Nothing recorded yet.' : 'No team events in this list.'}</p> : null) : (
         <ol className="rf2-timeline" aria-label="Chatter">
           {entries.map((entry) => entry.kind === 'row' ? (
@@ -1406,41 +1551,6 @@ function Timeline({ file, messages = [], chatterKnown = true, interviewsKnown = 
               </div>
             </li>
           ))}
-        </ol>
-      )}
-      <h4 className="rf2-file__subhead">Interviews</h4>
-      {nextAppointment ? <p className="rf2-file__muted" data-testid="next-appointment">Next appointment: {nextAppointment.title} · {fmt(nextAppointment.scheduledStart, true)}</p> : null}
-      {interviews.length === 0 ? (interviewsKnown ? <p className="rf2-file__muted">No interviews on this file.</p> : null) : (
-        <ol className="rf2-timeline" aria-label="Interviews">
-          {interviews.map((i) => {
-            const cards = file.scorecards[i.id] ?? [];
-            const submitted = cards.filter(isScorecardSubmitted).length;
-            const open = i.status === 'Scheduled' || i.status === 'Rescheduled';
-            const commitment = !i.createdAt && (open ? 'Scheduled commitment' : 'Appointment on the file');
-            const outstanding = scorecardsKnown && i.attendees && i.attendees.length > submitted && i.status !== 'Cancelled' && i.status !== 'No-show'
-              ? `${i.attendees.length - submitted} outstanding`
-              : null;
-            return (
-              <li key={i.id} className="rf2-timeline__row rf2-file__appointment">
-                {i.createdAt ? <time dateTime={i.createdAt}>{fmt(i.createdAt)}</time> : <time>On file</time>}
-                <div>
-                  <p className="rf2-timeline__title">{`${i.title} — ${fmt(i.scheduledStart, true)}${i.status !== 'Scheduled' ? ` (${i.status})` : ''}`}</p>
-                  <p className="rf2-timeline__sub">{[commitment, i.locationUrl ? 'Room link' : i.roomName, i.interviewerName, scorecardsKnown ? `${submitted} scorecard${submitted === 1 ? '' : 's'} submitted` : 'Scorecard could not be checked', outstanding].filter(Boolean).join(' · ')}</p>
-                </div>
-                <span className="rf2-timeline__actions">
-                  {writable && open ? <button type="button" className="rf2-link" onClick={() => void markNoShow(i)}>Mark no-show</button> : null}
-                  {writable && open && onReschedule ? <button type="button" className="rf2-link" onClick={() => onReschedule(i.id)}>Reschedule</button> : null}
-                  {writable && i.status === 'No-show' && onReschedule ? <button type="button" className="rf2-link" onClick={() => onReschedule('')}>Schedule new interview</button> : null}
-                  {i.status !== 'Cancelled' && i.status !== 'No-show' && onScorecard ? (
-                    <>
-                      <button type="button" className="rf2-link" onClick={() => onScorecard(i.id)}>Scorecards</button>
-                      <Link className="rf2-link" to={`/interviews/${encodeURIComponent(i.id)}/scorecard`}>SGH form</Link>
-                    </>
-                  ) : null}
-                </span>
-              </li>
-            );
-          })}
         </ol>
       )}
     </section>

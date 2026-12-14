@@ -17,6 +17,8 @@ import type {
 import { PrismaService } from '../database/prisma.service';
 import { AccessControlService } from '../access-control/access-control.service';
 import {
+  CV_TEXT_DOCUMENT_LIMIT,
+  currentCvEvidence,
   eligibleCvText,
   evidenceSkillKey,
   findDescriptiveSkillMatch,
@@ -79,16 +81,19 @@ function buildSkillMatcher(candidate: {
   currentTitle?: string | null;
   summary?: string | null;
   metadata?: unknown;
-  skillLinks: Array<{ skill: { name: string }; evidence: Array<{ sourceType: string; snippet?: string | null }> }>;
-  documents: Array<{ extractionText: string | null }>;
+  skillLinks: Array<{ skill: { name: string }; evidence: Array<{ sourceType: string; sourceRef?: string | null; snippet?: string | null }> }>;
+  documents: Array<{ id?: string; extractionText: string | null }>;
 }) {
   const linkedEvidence = new Map<string, { sourceType: string; snippet?: string | null; name: string }>();
+  // Newest-CV-only: CV text evidence from a superseded CV no longer counts.
+  const currentCvIds = new Set((candidate.documents ?? []).map((doc) => doc.id).filter((id): id is string => typeof id === 'string'));
   for (const link of candidate.skillLinks) {
-    if (!link.evidence.length || !isSkillLinkActive(candidate.skills, link.skill.name, link.evidence)) continue;
+    const evidence = currentCvEvidence(link.evidence, currentCvIds);
+    if (!evidence.length || !isSkillLinkActive(candidate.skills, link.skill.name, evidence)) continue;
     const key = evidenceSkillKey(link.skill.name);
-    const evidence = link.evidence.find((entry) => entry.snippet?.trim()) ?? link.evidence[0]!;
-    if (!linkedEvidence.has(key) || evidence.snippet?.trim()) {
-      linkedEvidence.set(key, { ...evidence, name: link.skill.name });
+    const entry = evidence.find((item) => item.snippet?.trim()) ?? evidence[0]!;
+    if (!linkedEvidence.has(key) || entry.snippet?.trim()) {
+      linkedEvidence.set(key, { ...entry, name: link.skill.name });
     }
   }
   const texts = collectCandidateEvidenceTexts(candidate);
@@ -237,9 +242,9 @@ export class AtsScoringService {
             },
             documents: {
               where: { organizationId, ...eligibleCvText() },
-              select: { extractionText: true },
+              select: { id: true, extractionText: true },
               orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-              take: 3,
+              take: CV_TEXT_DOCUMENT_LIMIT,
             },
           },
         },
@@ -437,9 +442,9 @@ export class AtsScoringService {
         skillLinks: { include: { skill: { select: { name: true } }, evidence: { select: { sourceType: true, snippet: true }, take: 2 } } },
         documents: {
           where: { organizationId, ...eligibleCvText() },
-          select: { extractionText: true },
+          select: { id: true, extractionText: true },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: 3,
+          take: CV_TEXT_DOCUMENT_LIMIT,
         },
       },
     });

@@ -28,3 +28,35 @@ export function pipelineSteps(stages: Stage[]): PipelineStep[] {
     return { id, name, stageType, stageKey };
   });
 }
+
+const CANONICAL_STAGE_KEYS = new Set(['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire', 'Joined']);
+
+/**
+ * The stage values a stage filter should match. Files on a configured round store that
+ * round's own name ("Technical Interview"), so a filter for "Interview" has to reach
+ * every configured round in that group, and a filter for a round name has to reach its
+ * group too. The pipeline order decides the groups: a stage belongs to the group of the
+ * last canonical stage before it.
+ */
+export function stageFilterValues(steps: PipelineStep[], requested: string): string[] {
+  const wanted = requested.trim();
+  if (!wanted) return [];
+  if (!steps.length) return [wanted];
+  const groups = new Map<string, Set<string>>();
+  let group = steps[0]?.stageKey ?? '';
+  for (const step of steps) {
+    if (CANONICAL_STAGE_KEYS.has(step.stageKey)) group = step.stageKey;
+    const set = groups.get(group) ?? new Set<string>();
+    set.add(step.name);
+    set.add(step.stageKey);
+    groups.set(group, set);
+  }
+  const direct = steps.find((step) => step.name === wanted || step.stageKey === wanted);
+  const groupKey = direct
+    ? (CANONICAL_STAGE_KEYS.has(direct.stageKey)
+      ? direct.stageKey
+      : [...groups.entries()].find(([, names]) => names.has(direct.name))?.[0] ?? wanted)
+    : wanted;
+  const values = groups.get(groupKey);
+  return values ? [...values] : [wanted];
+}

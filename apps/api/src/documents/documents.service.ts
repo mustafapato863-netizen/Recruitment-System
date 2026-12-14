@@ -22,6 +22,9 @@ import type { ArchiveCandidateDocumentDto, UpdateDocumentRetentionDto, UploadCan
 
 type UploadedCandidateFile = { buffer: Buffer; originalname: string; mimetype: string; size: number };
 
+/** Document types treated as the candidate's CV. A new upload of one of these replaces the previous version. */
+const CV_DOCUMENT_TYPES = ['CV', 'Resume'];
+
 @Injectable()
 export class DocumentsService {
   constructor(
@@ -204,6 +207,29 @@ export class DocumentsService {
 
     const scan = this.scanner.scan(file.buffer, safeName, resolvedMime);
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+    const documentType = dto.documentType.trim() || 'CV';
+    const isCvUpload = CV_DOCUMENT_TYPES.some((type) => type.toLowerCase() === documentType.toLowerCase());
+    // A replacement never overwrites: the previous CV row stays in the file history and
+    // this audit row names both versions.
+    const previousCv = isCvUpload
+      ? await this.prisma.candidateDocument.findFirst({
+          where: {
+            organizationId,
+            candidateId: candidate.id,
+            documentType: { in: CV_DOCUMENT_TYPES },
+            deletedAt: null,
+            storageProvider: { not: 'metadata-only' },
+            NOT: { storageKey: { startsWith: 'metadata-only/' } },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, fileName: true, createdAt: true },
+        })
+      : null;
+    const cvVersion = isCvUpload
+      ? await this.prisma.candidateDocument.count({
+          where: { organizationId, candidateId: candidate.id, documentType: { in: CV_DOCUMENT_TYPES } },
+        })
+      : 0;
     let stored: { storageKey: string; provider: string } | undefined;
     if (scan.status === 'Clean') {
       stored = await this.storage.put(organizationId, candidate.id, safeName, file.buffer);
@@ -213,7 +239,7 @@ export class DocumentsService {
         data: {
           organizationId,
           candidateId: candidate.id,
-          documentType: dto.documentType.trim() || 'CV',
+          documentType,
           fileName: safeName,
           fileSize: file.size,
           mimeType: resolvedMime,
@@ -242,6 +268,29 @@ export class DocumentsService {
         result: scan.status === 'Clean' ? 'SUCCESS' : 'REJECTED',
         reason: scan.message,
       }).catch(() => undefined);
+      if (previousCv && scan.status === 'Clean') {
+        void this.auditService.log({
+          action: 'CV_REPLACE',
+          actorUserId: uploadedById,
+          organizationId,
+          entityType: 'CandidateDocument',
+          entityId: created.id,
+          result: 'SUCCESS',
+          reason: `CV replaced for candidate ${candidate.candidateCode}: version ${cvVersion} to ${cvVersion + 1}`,
+          beforeData: {
+            documentId: previousCv.id,
+            fileName: previousCv.fileName,
+            uploadedAt: previousCv.createdAt.toISOString(),
+            version: cvVersion,
+          },
+          afterData: {
+            documentId: created.id,
+            fileName: created.fileName,
+            sha256,
+            version: cvVersion + 1,
+          },
+        }).catch(() => undefined);
+      }
       return this.toCandidateDocument(created);
     } catch (error) {
       if (stored) await this.storage.remove(stored.storageKey);

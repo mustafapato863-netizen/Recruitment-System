@@ -1138,7 +1138,17 @@ export class InterviewsService {
     });
     if (!interview) throw new NotFoundException(`Interview ${interviewId} was not found.`);
     const cv = await this.prisma.candidateDocument.findFirst({
-      where: { organizationId, candidateId: interview.application.candidateId, documentType: { in: ['CV', 'Resume'] }, deletedAt: null },
+      where: {
+        organizationId,
+        candidateId: interview.application.candidateId,
+        documentType: { in: ['CV', 'Resume'] },
+        deletedAt: null,
+        // Prefer the newest CV that can actually be served: a replacement that failed
+        // its scan is stored without bytes and must never hide the previous good CV.
+        scanStatus: 'Clean',
+        storageProvider: { not: 'metadata-only' },
+        NOT: { storageKey: { startsWith: 'metadata-only/' } },
+      },
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     });

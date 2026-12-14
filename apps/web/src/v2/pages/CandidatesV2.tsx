@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2, StatusChip, TabsV2, WorkspaceHeaderV2, type StatusTone } from '../../components/v2';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
-import { downloadCandidateCv, fetchActiveApplications, fetchBank, OPEN_APPLICATION_STAGES, type ActiveRow, type BankRow } from '../api/matching';
+import { downloadCandidateCv, fetchActiveApplications, fetchBank, stageMatchesFilter, OPEN_APPLICATION_STAGES, type ActiveRow, type BankRow } from '../api/matching';
 import { useCachedResource } from '../api/useCachedResource';
 import { loadCachedView, readViewCache } from '../api/viewCache';
 import { buildCandidatesHref, buildCompareHref, parseCompareIds, withReturnTo } from '../returnTarget';
@@ -63,7 +63,8 @@ function listCount(tab: 'active' | 'bank', count: number, selected: number, trun
 }
 
 function knownStage(value: string) {
-  return (OPEN_APPLICATION_STAGES as readonly string[]).includes(value) ? value : '';
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= 50 ? trimmed : '';
 }
 
 /** E23 Candidates: active applications (one row per file) and the bank. No contact details or pay. */
@@ -202,13 +203,21 @@ export function CandidatesV2() {
   }, [tab, bankKey, q, attempt]);
 
   const effectiveActive = narrowedActive?.kind === 'ready' ? narrowedActive : active;
+  // A file on a configured pipeline round ("Technical Interview", "Assessment"…) has to be
+  // filterable by its own name, so the list offers every stage the loaded window shows.
+  const stageOptions = useMemo(() => {
+    const options = new Set<string>(OPEN_APPLICATION_STAGES);
+    if (effectiveActive.kind === 'ready') for (const row of effectiveActive.rows) options.add(row.stage);
+    if (stage) options.add(stage);
+    return [...options];
+  }, [effectiveActive, stage]);
   const activeRows = useMemo(() => {
     if (effectiveActive.kind !== 'ready') return [];
     const needle = q.trim().toLowerCase();
     return effectiveActive.rows.filter((row) => {
       if (job && row.vacancyId !== job) return false;
       if (source && row.source !== source) return false;
-      if (stage && row.stage !== stage) return false;
+      if (!stageMatchesFilter(row.stage, stage)) return false;
       if (!needle) return true;
       return `${row.name} ${row.title ?? ''} ${row.job}`.toLowerCase().includes(needle);
     });
@@ -379,7 +388,7 @@ export function CandidatesV2() {
             <>
               <SelectV2 label="Job" fieldClassName="rf2-sr-label" value={job} onChange={(e) => updateQuery({ job: e.target.value || null })}><option value="">{isManagerSeat ? 'Team jobs' : 'My jobs'}</option>{jobs.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</SelectV2>
               <SelectV2 label="Source" fieldClassName="rf2-sr-label" value={source} onChange={(e) => updateQuery({ source: e.target.value || null })}><option value="">All sources</option>{sources.map((item) => <option key={item} value={item}>{item}</option>)}</SelectV2>
-              <SelectV2 label="Stage" fieldClassName="rf2-sr-label" value={stage} onChange={(e) => updateQuery({ stage: e.target.value || null })}><option value="">All stages</option>{OPEN_APPLICATION_STAGES.map((item) => <option key={item} value={item}>{STAGE_LABEL[item] ?? item}</option>)}</SelectV2>
+              <SelectV2 label="Stage" fieldClassName="rf2-sr-label" value={stage} onChange={(e) => updateQuery({ stage: e.target.value || null })}><option value="">All stages</option>{stageOptions.map((item) => <option key={item} value={item}>{STAGE_LABEL[item] ?? item}</option>)}</SelectV2>
             </>
           ) : null}
           {hasFilters ? (

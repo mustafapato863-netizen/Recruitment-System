@@ -201,6 +201,16 @@ export async function activateVacancyRequest(
     throw new BadRequestException({ code: 'DUE_DATE_REQUIRED', field: 'targetFillDate', message: `Request ${request.requestCode} needs a due date before activation.` });
   }
   validateRequestPlan(request, true);
+  // A grade is locked once a requisition is active, and an offer can only be approved
+  // against a pay band that hangs off the grade. A job activated without one can never
+  // have an offer approved, so the grade has to be set while the requisition is editable.
+  if (!request.gradeId) {
+    throw new BadRequestException({
+      code: 'GRADE_REQUIRED',
+      field: 'gradeId',
+      message: `Request ${request.requestCode} needs a grade before activation. Without a grade there is no pay band, and no offer on the job could be approved.`, 
+    });
+  }
   const assigneeId = input.assignedEmployeeId ?? request.assignedEmployeeId ?? null;
   if (!assigneeId) {
     throw new BadRequestException({ code: 'ASSIGNEE_REQUIRED', field: 'assignedEmployeeId', message: `Request ${request.requestCode} needs an assigned employee before activation.` });
