@@ -33,7 +33,7 @@ export function SelfScheduleModal({
   const [selectedInterviewerIds, setSelectedInterviewerIds] = useState<string[]>([]);
   const [meetingLink, setMeetingLink] = useState('');
   const [availableUsers, setAvailableUsers] = useState<OrganizationUser[]>([]);
-  const { options: interviewTypeOptions, isLoading: isLoadingInterviewTypes } = useInterviewTypeOptions();
+  const { options: interviewTypeOptions, isLoading: isLoadingInterviewTypes } = useInterviewTypeOptions({ enabled: isOpen });
 
   useEffect(() => {
     if (interviewTypeOptions.length === 0) return;

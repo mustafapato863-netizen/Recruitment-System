@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, CircleCheck, Clock, MessageSquare, Users } from 'lucide-react';
 import { ButtonV2 } from '../../components/v2/Button';
 import { DrawerV2 } from '../../components/v2/Drawer';
@@ -9,6 +9,7 @@ import {
   type UserOption,
   type UserPickerAdapter,
 } from '../../components/v2/UserPicker';
+import { useInterviewTypeOptions } from '../../hooks/useInterviewTypeOptions';
 import { cairoIso } from './FileDrawers';
 import { scheduleInterview, updateInterview } from '../api/applicationFile';
 import { StageFormSection } from './StageFormSection';
@@ -76,22 +77,44 @@ export function InterviewScheduleDrawerV2({
   const [positionTitle, setPositionTitle] = useState(initialValues.positionTitle);
   const [screenNoteSaved, setScreenNoteSaved] = useState(initialValues.screenNoteSaved ?? true);
 
+  const { options: catalogInterviewTypes } = useInterviewTypeOptions({ enabled: open });
   const [type, setType] = useState(initialValues.interviewType || 'Technical');
   const [date, setDate] = useState(initialValues.date || '');
   const [time, setTime] = useState(initialValues.time || '10:00');
   const [duration, setDuration] = useState(initialValues.duration || '60');
+  const typeTouchedRef = useRef(false);
+  const durationTouchedRef = useRef(false);
   const [room, setRoom] = useState(initialValues.roomUrl || '');
   const [people, setPeople] = useState<UserOption[]>(initialValues.interviewers || []);
   const [reason, setReason] = useState('');
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const interviewerIds = [...new Set(people.map((person) => person.id))];
-  const durationOptions = ['30', '45', '60', '90'].includes(duration) ? ['30', '45', '60', '90'] : [duration, '30', '45', '60', '90'];
+  const interviewTypeOptions = useMemo(() => {
+    const initialType = initialValues.interviewType?.trim();
+    if (
+      mode === 'edit' &&
+      initialType &&
+      !catalogInterviewTypes.some((item) => item.name.toLowerCase() === initialType.toLowerCase())
+    ) {
+      return [
+        { code: initialType, name: initialType, defaultDuration: Number(initialValues.duration) || 60 },
+        ...catalogInterviewTypes,
+      ];
+    }
+    return catalogInterviewTypes;
+  }, [catalogInterviewTypes, mode, initialValues.interviewType, initialValues.duration]);
+  const durationOptions = useMemo(
+    () => [...new Set(['30', '45', '60', '90', duration])].sort((a, b) => Number(a) - Number(b)),
+    [duration],
+  );
 
   const adapter = useMemo(() => createResilientInterviewersAdapter(), []);
 
   useEffect(() => {
     if (!open) return;
+    typeTouchedRef.current = false;
+    durationTouchedRef.current = false;
     setSelectedAppId(initialValues.applicationId ?? '');
     setCandidateName(initialValues.candidateName);
     setPositionTitle(initialValues.positionTitle);
@@ -105,6 +128,22 @@ export function InterviewScheduleDrawerV2({
     setReason('');
     setErrs({});
   }, [open, initialValues]);
+
+  useEffect(() => {
+    if (!open || mode !== 'create' || typeTouchedRef.current || interviewTypeOptions.length === 0) return;
+    const existing = interviewTypeOptions.find((item) => item.code === type);
+    if (!existing) {
+      const first = interviewTypeOptions[0];
+      setType(first.code);
+      if (!durationTouchedRef.current && !initialValues.duration) {
+        setDuration(String(first.defaultDuration));
+      }
+      return;
+    }
+    if (!durationTouchedRef.current && !initialValues.duration && existing.defaultDuration && String(existing.defaultDuration) !== duration) {
+      setDuration(String(existing.defaultDuration));
+    }
+  }, [open, mode, interviewTypeOptions, type, duration, initialValues.duration]);
 
   const submit = async () => {
     const next: Record<string, string> = {};
@@ -215,11 +254,19 @@ export function InterviewScheduleDrawerV2({
           <SelectV2
             label="Interview type"
             value={type}
-            onChange={(e) => setType(e.target.value)}
+            onChange={(e) => {
+              const nextType = e.target.value;
+              typeTouchedRef.current = true;
+              setType(nextType);
+              if (mode === 'create' && !durationTouchedRef.current && !initialValues.duration) {
+                const matched = interviewTypeOptions.find((item) => item.code === nextType);
+                if (matched?.defaultDuration) setDuration(String(matched.defaultDuration));
+              }
+            }}
           >
-            {['Screening', 'Technical', 'Behavioral', 'Managerial', 'Assessment'].map((t) => (
-              <option key={t} value={t}>
-                {t}
+            {interviewTypeOptions.map((item) => (
+              <option key={item.code} value={item.code}>
+                {item.name}
               </option>
             ))}
           </SelectV2>
@@ -244,7 +291,10 @@ export function InterviewScheduleDrawerV2({
             <SelectV2
               label="Length"
               value={duration}
-              onChange={(e) => setDuration(e.target.value)}
+              onChange={(e) => {
+                durationTouchedRef.current = true;
+                setDuration(e.target.value);
+              }}
             >
               {durationOptions.map((m) => (
                 <option key={m} value={m}>

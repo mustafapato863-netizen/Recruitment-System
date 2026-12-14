@@ -39,7 +39,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   const [screenOutcomes, setScreenOutcomes] = useState<string[]>([...SCREEN_OUTCOMES]);
   const [screenNextSteps, setScreenNextSteps] = useState<string[]>([...SCREEN_NEXT_STEPS]);
   const [screenContext, setScreenContext] = useState<ScreeningContext | null>(null);
-  const [outcome, setOutcome] = useState<'Passed' | 'Failed' | 'On Hold'>('Passed');
+  const [outcome, setOutcome] = useState<string>('Passed');
   const [notes, setNotes] = useState('');
   const [notice, setNotice] = useState('');
   const [method, setMethod] = useState<string>('Phone');
@@ -81,30 +81,51 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   const draftFailed = !screeningUnknown && (draftRead.status === 'error' || draftRead.status === 'unavailable');
   const draftBlocked = screeningUnknown || !draftKnown;
 
+  const draftLoadedRef = useRef<{ outcome: boolean; method: boolean }>({ outcome: false, method: false });
+  const catalogDefaultsRef = useRef<{ outcome: string; method: string }>({ outcome: 'Passed', method: 'Phone' });
+
   useEffect(() => {
-    rejectionReasons().then((list) => setReasons(Array.from(new Set([...list, ...SYSTEM_REJECTION_REASONS])))).catch(() => undefined);
+    let alive = true;
+    rejectionReasons().then((list) => {
+      if (alive) setReasons(Array.from(new Set([...list, ...SYSTEM_REJECTION_REASONS])));
+    }).catch(() => undefined);
     Promise.all([
       fetchScreeningCatalog('screening-methods'),
       fetchScreeningCatalog('screening-outcomes'),
       fetchScreeningCatalog('screening-next-actions'),
     ])
       .then(([methods, outcomes, actions]) => {
-        if (methods.length > 0) setScreenMethods(methods);
-        if (outcomes.length > 0) setScreenOutcomes(outcomes);
+        if (!alive) return;
+        if (methods.length > 0) {
+          setScreenMethods(methods);
+          catalogDefaultsRef.current.method = methods.includes('Phone') ? 'Phone' : methods[0];
+          if (!dirty.current.has('method') && !draftLoadedRef.current.method) {
+            setMethod((cur) => (methods.includes(cur) ? cur : methods[0]));
+          }
+        }
+        if (outcomes.length > 0) {
+          setScreenOutcomes(outcomes);
+          catalogDefaultsRef.current.outcome = outcomes.includes('Passed') ? 'Passed' : outcomes[0];
+          if (!dirty.current.has('outcome') && !draftLoadedRef.current.outcome) {
+            setOutcome((cur) => (outcomes.includes(cur) ? cur : outcomes[0]));
+          }
+        }
         if (actions.length > 0) setScreenNextSteps(actions);
       })
       .catch(() => undefined);
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
     dirty.current.clear();
+    draftLoadedRef.current = { outcome: false, method: false };
     cursorRef.current = { id: app.id, stage: app.stage as FileStage, version: app.version };
     loggedKeyRef.current = null;
     setPartialNotice(null);
-    setOutcome('Passed');
+    setOutcome(catalogDefaultsRef.current.outcome);
     setNotes('');
     setNotice('');
-    setMethod('Phone');
+    setMethod(catalogDefaultsRef.current.method);
     setScreenedAt(todayInputDate());
     setEvidenceSource('');
     setCurrentSalary('');
@@ -154,10 +175,19 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
       if (result.status !== 'ready') return;
       const draft = result.draft;
       const edited = dirty.current;
-      if (!edited.has('outcome')) setOutcome(draft.outcome);
+      if (!edited.has('outcome')) {
+        draftLoadedRef.current.outcome = true;
+        setOutcome(draft.outcome);
+      }
       if (!edited.has('notes')) setNotes(draft.notes ?? '');
       if (!edited.has('notice')) setNotice(draft.noticePeriodDays == null ? '' : String(draft.noticePeriodDays));
-      if (!edited.has('method')) setMethod(draft.method?.trim() ? draft.method.trim() : 'Phone');
+      if (!edited.has('method')) {
+        const draftMethod = draft.method?.trim();
+        if (draftMethod) {
+          draftLoadedRef.current.method = true;
+          setMethod(draftMethod);
+        }
+      }
       if (!edited.has('evidenceSource')) setEvidenceSource(draft.evidenceSource ?? '');
       if (!edited.has('nextStep')) setNextStep(draft.nextStep ?? '');
     });
@@ -334,13 +364,13 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
             <h2 id="drawer-screen-details-h" className="rf2-card__title">Screening evidence</h2>
             <StageFormSection title="Call & evidence" icon={ClipboardCheck}>
               <div className="rf2-drawer-form__row">
-                <SelectV2 label="Outcome" value={outcome} onChange={(e) => { touch('outcome'); setOutcome(e.target.value as typeof outcome); }} error={s.at('outcome')}>
-                  {screenOutcomes.map((item) => (
+                <SelectV2 label="Outcome" value={outcome} onChange={(e) => { touch('outcome'); setOutcome(e.target.value); }} error={s.at('outcome')}>
+                  {(outcome && !screenOutcomes.includes(outcome) ? [outcome, ...screenOutcomes] : screenOutcomes).map((item) => (
                     <option key={item} value={item}>{item === 'Passed' ? 'Pass' : item}</option>
                   ))}
                 </SelectV2>
                 <SelectV2 label="Method" required value={method} onChange={(e) => { touch('method'); setMethod(e.target.value); }} error={errs.method ?? s.at('method')}>
-                  {screenMethods.map((item) => <option key={item} value={item}>{item}</option>)}
+                  {(method && !screenMethods.includes(method) ? [method, ...screenMethods] : screenMethods).map((item) => <option key={item} value={item}>{item}</option>)}
                 </SelectV2>
                 <InputV2 label="Screening date" type="date" value={screenedAt} onChange={(e) => { touch('screenedAt'); setScreenedAt(e.target.value); }} error={s.at('screenedAt')} />
               </div>
@@ -397,7 +427,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
               <h2 id="drawer-next-step-h" className="rf2-card__title">Decision &amp; next step</h2>
               <StageFormSection title="Workflow outcome" icon={MessageSquare}>
                 <SelectV2 label="Next step" required placeholder="Choose next step" value={nextStep} onChange={(e) => { touch('nextStep'); setNextStep(e.target.value); }} error={errs.nextStep ?? s.at('nextStep')}>
-                  {screenNextSteps.map((item) => <option key={item} value={item}>{item === 'Move to interview' && plan.name !== 'Interview' ? 'Move to ' + plan.name : item}</option>)}
+                  {(nextStep && !screenNextSteps.includes(nextStep) ? [nextStep, ...screenNextSteps] : screenNextSteps).map((item) => <option key={item} value={item}>{item === 'Move to interview' && plan.name !== 'Interview' ? 'Move to ' + plan.name : item}</option>)}
                 </SelectV2>
                 {willRequestInfo ? (
                   <div className="rf2-drawer-form__row">

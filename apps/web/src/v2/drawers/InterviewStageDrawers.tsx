@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { CalendarClock, ClipboardCheck, Clock, MessageSquare, Users } from 'lucide-react';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { useAuth } from '../../auth/AuthContext';
+import { useInterviewTypeOptions } from '../../hooks/useInterviewTypeOptions';
 import { ButtonV2 } from '../../components/v2/Button';
 import { InputV2, SelectV2, TextareaV2 } from '../../components/v2/Field';
 import { StatusChip } from '../../components/v2/StatusChip';
@@ -35,10 +36,19 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
   const preHireContext = !openInterview && (params?.get('context') === 'prehire' || app.stage === 'Pre-Hire');
   const current = file.workspace.stages.find(step => step.isCurrent);
   const assessment = current?.stageType?.toLowerCase() === 'assessment' || /assessment/i.test(current?.name ?? '');
+  const { options: catalogInterviewTypes } = useInterviewTypeOptions({ enabled: !openInterview });
+  const interviewTypeOptions = useMemo(() => {
+    if ((preHireContext || assessment) && !catalogInterviewTypes.some((item) => item.name.toLowerCase() === 'assessment')) {
+      return [...catalogInterviewTypes, { code: 'Assessment' as const, name: 'Assessment', defaultDuration: 60 }];
+    }
+    return catalogInterviewTypes;
+  }, [catalogInterviewTypes, preHireContext, assessment]);
   const [type, setType] = useState(preHireContext || assessment ? 'Assessment' : 'Technical');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('10:00');
   const [duration, setDuration] = useState('60');
+  const typeTouchedRef = useRef(false);
+  const durationTouchedRef = useRef(false);
   const [room, setRoom] = useState(openInterview?.locationUrl ?? '');
   const [reason, setReason] = useState('');
   const [people, setPeople] = useState<UserOption[]>([]);
@@ -47,6 +57,30 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
   const cursorRef = useRef<StageCursor>({ id: app.id, stage: app.stage as FileStage, version: app.version });
   const adapter = useMemo(() => interviewersAdapter(), []);
   const interviewerIds = [...new Set(people.map((person) => person.id))];
+  const durationOptions = useMemo(
+    () => [...new Set(['30', '45', '60', '90', duration])].sort((a, b) => Number(a) - Number(b)),
+    [duration],
+  );
+
+  useEffect(() => {
+    if (openInterview || interviewTypeOptions.length === 0 || typeTouchedRef.current) return;
+    if (preHireContext || assessment) {
+      const matchedAssessment = interviewTypeOptions.find((item) => item.name.toLowerCase() === 'assessment');
+      if (matchedAssessment) {
+        if (type !== matchedAssessment.code) setType(matchedAssessment.code);
+        if (!durationTouchedRef.current) setDuration(String(matchedAssessment.defaultDuration));
+      }
+      return;
+    }
+    const existing = interviewTypeOptions.find((item) => item.code === type);
+    if (!existing) {
+      const first = interviewTypeOptions[0];
+      setType(first.code);
+      if (!durationTouchedRef.current) setDuration(String(first.defaultDuration));
+    } else if (!durationTouchedRef.current && existing.defaultDuration && String(existing.defaultDuration) !== duration) {
+      setDuration(String(existing.defaultDuration));
+    }
+  }, [openInterview, interviewTypeOptions, preHireContext, assessment, type, duration]);
   const s = useSubmit(onDone, ['scheduledStart', 'scheduledEnd', 'locationUrl', 'attendeeUserIds', 'interviewType', 'title', 'rescheduleReason']);
   const gate = gateState(file);
   const needsMove = ['Applied', 'Screening'].includes(cursorRef.current.stage);
@@ -119,15 +153,35 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
         ) : null}
         <StageFormSection headingLevel={2} title="Time & location" icon={CalendarClock}>
           {openInterview ? null : (
-            <SelectV2 label="Interview type" value={type} onChange={(e) => setType(e.target.value)}>
-              {['Screening', 'Technical', 'Behavioral', 'Managerial', 'Assessment'].map((t) => <option key={t}>{t}</option>)}
+            <SelectV2
+              label="Interview type"
+              value={type}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                typeTouchedRef.current = true;
+                setType(nextType);
+                if (!durationTouchedRef.current) {
+                  const matched = interviewTypeOptions.find((item) => item.code === nextType);
+                  if (matched?.defaultDuration) setDuration(String(matched.defaultDuration));
+                }
+              }}
+              error={s.at('interviewType')}
+            >
+              {interviewTypeOptions.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
             </SelectV2>
           )}
           <div className="rf2-drawer-form__row">
             <InputV2 label="Date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} error={errs.date ?? s.at('scheduledStart')} />
             <InputV2 label="Start (Cairo)" type="time" required value={time} onChange={(e) => setTime(e.target.value)} error={errs.time ?? s.at('scheduledEnd')} />
-            <SelectV2 label="Length" value={duration} onChange={(e) => setDuration(e.target.value)}>
-              {['30', '45', '60', '90'].map((m) => <option key={m} value={m}>{m} min</option>)}
+            <SelectV2
+              label="Length"
+              value={duration}
+              onChange={(e) => {
+                durationTouchedRef.current = true;
+                setDuration(e.target.value);
+              }}
+            >
+              {durationOptions.map((m) => <option key={m} value={m}>{m} min</option>)}
             </SelectV2>
           </div>
           <InputV2 label="Room URL (optional)" type="url" placeholder="https:// (optional)" value={room} onChange={(e) => setRoom(e.target.value)} error={errs.room ?? s.at('locationUrl')}

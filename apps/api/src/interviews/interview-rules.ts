@@ -75,3 +75,55 @@ export function scorecardState(sc: {
     submittedAt: (sc.submittedAt ?? sc.createdAt).toISOString(),
   };
 }
+
+export interface InterviewTypeCatalogReader {
+  masterDataValue?: {
+    findMany?: (args: {
+      where: { organizationId: string; category: string; status: string };
+      select: { name: true; code: true };
+    }) => Promise<Array<{ name: string; code: string | null }>>;
+  };
+}
+
+/**
+ * Validates and canonicalizes an interview type against the organization's active
+ * Master Data `interview-types` catalog when configured. Preserves an unchanged
+ * historical type on edit and allows standard scheduling if the catalog is not seeded.
+ */
+export async function resolveActiveInterviewType(
+  prisma: InterviewTypeCatalogReader,
+  organizationId: string,
+  rawType: string,
+  options?: { allowUnchanged?: string | null },
+): Promise<string> {
+  const trimmed = typeof rawType === 'string' ? rawType.trim() : '';
+  if (!trimmed) {
+    throw new BadRequestException({
+      code: 'VALIDATION_ERROR',
+      field: 'interviewType',
+      message: 'Choose an interview type.',
+    });
+  }
+  if (options?.allowUnchanged && options.allowUnchanged.trim().toLowerCase() === trimmed.toLowerCase()) {
+    return options.allowUnchanged.trim();
+  }
+  const findMany = prisma.masterDataValue?.findMany;
+  if (!findMany) return trimmed;
+  const configured = await findMany({
+    where: { organizationId, category: 'interview-types', status: 'Active' },
+    select: { name: true, code: true },
+  });
+  if (configured.length === 0) return trimmed;
+  const lowered = trimmed.toLowerCase();
+  const matched = configured.find(
+    (item) => item.name.trim().toLowerCase() === lowered || (item.code && item.code.trim().toLowerCase() === lowered),
+  );
+  if (!matched) {
+    throw new BadRequestException({
+      code: 'VALIDATION_ERROR',
+      field: 'interviewType',
+      message: `"${trimmed}" is not an active interview type.`,
+    });
+  }
+  return matched.name.trim();
+}

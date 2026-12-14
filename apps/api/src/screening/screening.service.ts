@@ -17,6 +17,7 @@ import type { AuthUser } from '@recruitflow/contracts';
 // Drafts are private working records. Keep their contents when discarded, in line
 // with the no-hard-delete policy; this reserved value is never returned as an outcome.
 const DISCARDED_DRAFT = '__discarded__';
+const DEFAULT_SCREENING_OUTCOMES = ['Passed', 'Failed', 'On Hold'] as const;
 
 function blankToNull(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
@@ -103,13 +104,14 @@ export class ScreeningService {
     if (screenedAt && Number.isNaN(screenedAt.getTime())) {
       throw new BadRequestException({ code: 'VALIDATION_ERROR', field: 'screenedAt', message: 'Invalid screening date.' });
     }
+    const resolvedOutcome = await this.resolveScreeningOutcome(organizationId, dto.outcome);
 
     const created = await this.prisma.screeningLog.create({
       data: {
         organizationId,
         applicationId: dto.applicationId,
         screenerId,
-        outcome: dto.outcome,
+        outcome: resolvedOutcome,
         notes: dto.notes?.trim() ?? null,
         noticePeriodDays: dto.noticePeriodDays ?? null,
         // Ticket 11: expectedSalary is always stored when recorded during screening (required before Interview).
@@ -159,8 +161,9 @@ export class ScreeningService {
   ): Promise<ScreeningDraft> {
     rejectUnstorableDraftKeys(dto);
     await this.requireApplication(organizationId, applicationId, user);
+    const resolvedOutcome = await this.resolveScreeningOutcome(organizationId, dto.outcome);
     const data = {
-      outcome: dto.outcome,
+      outcome: resolvedOutcome,
       notes: blankToNull(dto.notes),
       noticePeriodDays: dto.noticePeriodDays ?? null,
       method: blankToNull(dto.method),
@@ -302,6 +305,53 @@ export class ScreeningService {
       ...(options.viewSalary ? { latestCurrentSalary } : {}),
       salaryFit,
     };
+  }
+
+  private async resolveScreeningOutcome(organizationId: string, rawOutcome: string): Promise<string> {
+    const trimmed = typeof rawOutcome === 'string' ? rawOutcome.trim() : '';
+    if (!trimmed || trimmed === DISCARDED_DRAFT) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'outcome',
+        message: 'Choose a valid screening outcome.',
+      });
+    }
+    const masterData = (this.prisma as unknown as {
+      masterDataValue?: {
+        findMany?: (args: {
+          where: { organizationId: string; category: string; status: string };
+          select: { name: true; code: true };
+        }) => Promise<Array<{ name: string; code: string | null }>>;
+      };
+    }).masterDataValue;
+    if (!masterData?.findMany) return trimmed;
+    const configured = await masterData.findMany({
+      where: { organizationId, category: 'screening-outcomes', status: 'Active' },
+      select: { name: true, code: true },
+    });
+    const lowered = trimmed.toLowerCase();
+    if (configured.length > 0) {
+      const matched = configured.find(
+        (item) => item.name.trim().toLowerCase() === lowered || (item.code && item.code.trim().toLowerCase() === lowered),
+      );
+      if (!matched) {
+        throw new BadRequestException({
+          code: 'VALIDATION_ERROR',
+          field: 'outcome',
+          message: `"${trimmed}" is not an active screening outcome.`,
+        });
+      }
+      return matched.name.trim();
+    }
+    const fallbackMatch = DEFAULT_SCREENING_OUTCOMES.find((item) => item.toLowerCase() === lowered);
+    if (!fallbackMatch) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'outcome',
+        message: `"${trimmed}" is not an active screening outcome.`,
+      });
+    }
+    return fallbackMatch;
   }
 
   private async requireApplication(organizationId: string, applicationId: string, user?: AuthUser): Promise<void> {

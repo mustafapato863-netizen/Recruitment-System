@@ -3,15 +3,35 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, CircleCheck, Info, MessageCircle, Plus, RotateCw, Save, Search } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, EmptyStateV2, InputV2, SelectV2, SkeletonV2, TextareaV2, WorkspaceHeaderV2 } from '../../components/v2';
 import { useAuth } from '../../auth/AuthContext';
+import { useInterviewTypeOptions } from '../../hooks/useInterviewTypeOptions';
 import { CATEGORIES, VARIABLES, archiveTemplate, fetchTemplates, render, saveTemplate, unknownVars, type MessageTemplate } from './configApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
 import { useCachedResource } from '../api/useCachedResource';
 import '../styles/v2-layout.css';
 import './admin.css';
 
-type Draft = { id: string | null; name: string; category: string; bodyTemplate: string; isDefault?: boolean };
-const blank = (): Draft => ({ id: null, name: '', category: 'interview_invite', bodyTemplate: '' });
-const toDraft = (t: MessageTemplate): Draft => ({ id: t.id, name: t.name, category: t.category, bodyTemplate: t.bodyTemplate, isDefault: t.isDefault });
+type Draft = {
+  id: string | null;
+  name: string;
+  category: string;
+  interviewType: string;
+  interviewTypeDirty?: boolean;
+  bodyTemplate: string;
+  isDefault?: boolean;
+};
+const normalizeTemplateInterviewType = (value?: string | null) => {
+  const trimmed = value?.trim() ?? '';
+  return !trimmed || trimmed.toLowerCase() === 'any' ? 'Any' : trimmed;
+};
+const blank = (): Draft => ({ id: null, name: '', category: 'interview_invite', interviewType: 'Any', bodyTemplate: '' });
+const toDraft = (t: MessageTemplate): Draft => ({
+  id: t.id,
+  name: t.name,
+  category: t.category,
+  interviewType: normalizeTemplateInterviewType(t.interviewType),
+  bodyTemplate: t.bodyTemplate,
+  isDefault: t.isDefault,
+});
 
 /** WhatsApp templates used when writing to a candidate. Email templates remain stored for v3 and are not edited here. */
 export function TemplatesV2() {
@@ -24,6 +44,7 @@ export function TemplatesV2() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const body = useRef<HTMLTextAreaElement>(null);
+  const { options: interviewTypeOptions } = useInterviewTypeOptions({ enabled: canManage });
   const templatesRes = useCachedResource<MessageTemplate[]>({
     key: 'admin:templates:whatsapp',
     attempt,
@@ -53,9 +74,19 @@ export function TemplatesV2() {
     setErrs(e); if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      const saved = await saveTemplate('whatsapp', draft.id, { name: draft.name.trim(), category: draft.category, bodyTemplate: draft.bodyTemplate });
-      setNote(`“${draft.name.trim()}” saved.`); setDraft((d) => d && { ...d, id: saved?.id ?? d.id }); setAttempt((n) => n + 1);
-    } catch (x) { setErrs(toFormErrs(x, { name: 'name', bodyTemplate: 'body', body: 'body', category: 'category' }, 'Could not save.')); } finally { setBusy(false); }
+      const includeInterviewType =
+        draft.category === 'interview_invite' &&
+        (draft.interviewTypeDirty || draft.interviewType !== 'Any');
+      const saved = await saveTemplate('whatsapp', draft.id, {
+        name: draft.name.trim(),
+        category: draft.category,
+        ...(includeInterviewType ? { interviewType: draft.interviewType } : {}),
+        bodyTemplate: draft.bodyTemplate,
+      });
+      setNote(`“${draft.name.trim()}” saved.`);
+      setDraft((d) => d && { ...d, id: saved?.id ?? d.id, interviewTypeDirty: false });
+      setAttempt((n) => n + 1);
+    } catch (x) { setErrs(toFormErrs(x, { name: 'name', bodyTemplate: 'body', body: 'body', category: 'category', interviewType: 'interviewType' }, 'Could not save.')); } finally { setBusy(false); }
   };
   const archive = async () => {
     if (!canManage || !draft?.id) return;
@@ -68,6 +99,14 @@ export function TemplatesV2() {
     } catch (x) { setErrs(toFormErrs(x, {}, 'Could not archive.')); } finally { setBusy(false); }
   };
   const used = (c: string) => CATEGORIES.whatsapp.find(([k]) => k === c)?.[1] ?? c;
+  const interviewTypeChoices = useMemo(() => {
+    const active = interviewTypeOptions.map((item) => item.name);
+    const current = draft?.interviewType?.trim();
+    if (current && current !== 'Any' && !active.some((item) => item.toLowerCase() === current.toLowerCase())) {
+      return [current, ...active];
+    }
+    return active;
+  }, [interviewTypeOptions, draft?.interviewType]);
   const visibleItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return items ?? [];
@@ -112,6 +151,23 @@ export function TemplatesV2() {
                     {CATEGORIES.whatsapp.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </SelectV2>
                 </div>
+                {draft.category === 'interview_invite' ? (
+                  <SelectV2
+                    label="Interview type"
+                    value={draft.interviewType}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDraft((d) => (d ? { ...d, interviewType: next, interviewTypeDirty: true } : d));
+                      setErrs({});
+                    }}
+                    error={errs.interviewType}
+                  >
+                    <option value="Any">Any interview type</option>
+                    {interviewTypeChoices.map((option) => (
+                      <option key={option} value={option}>{option}</option>
+                    ))}
+                  </SelectV2>
+                ) : null}
                 <TextareaV2 ref={body} label="Body" required rows={8} value={draft.bodyTemplate} onChange={(e) => set('bodyTemplate')(e.target.value)} error={errs.body} />
                 <div><p className="rf2-field__label">Insert variable</p>
                   <div className="rf2-admin__vars">{VARIABLES.map((v) => <button key={v} type="button" className="rf2-admin__var" onClick={() => insert(v)}>{`{{${v}}}`}</button>)}</div>

@@ -149,7 +149,10 @@ export const unknownVars = (t: string) => [...new Set([...t.matchAll(/\{\{\s*(\w
 export async function fetchTemplates(ch: Channel): Promise<MessageTemplate[]> {
   return list(await getApi<MessageTemplate[] | { data: MessageTemplate[] }>(TPL_PATH[ch])).filter((t) => t.status !== 'Archived' && t.status !== 'Inactive').sort((a, b) => a.name.localeCompare(b.name));
 }
-export type TemplateInput = Pick<MessageTemplate, 'name' | 'category' | 'bodyTemplate'> & { subject?: string };
+export type TemplateInput = Pick<MessageTemplate, 'name' | 'category' | 'bodyTemplate'> & {
+  subject?: string;
+  interviewType?: string;
+};
 export const saveTemplate = (ch: Channel, id: string | null, body: TemplateInput) =>
   (id ? patchApi<MessageTemplate>(`${TPL_PATH[ch]}/${enc(id)}`, body) : postApi<MessageTemplate>(TPL_PATH[ch], body));
 /** B2F-8: DELETE soft-archives (status Archived); nothing is hard-deleted. Archived templates drop out of the list. */
@@ -163,6 +166,9 @@ export const CATALOGS: CatalogDef[] = [
   { category: 'departments', title: 'Departments', hint: 'Owning department on a requisition' },
   { category: 'job-titles', title: 'Positions', hint: 'Standard positions available on requisitions' },
   { category: 'branches', title: 'Branches & Sites', hint: 'Hospital branches and clinic locations' },
+  { category: 'grades', title: 'Grades', hint: 'Pay grades referenced by requisitions and grade bands' },
+  { category: 'interview-types', title: 'Interview types', hint: 'Interview rounds offered when scheduling interviews and templates' },
+  { category: 'candidate-sources', title: 'Candidate sources', hint: 'Sourcing channels offered during CV intake and candidate creation' },
   { category: 'nationalities', title: 'Nationalities', hint: 'Optional soft preference on requisitions and bank profiles' },
   { category: 'opening-reasons', title: 'Opening reasons', hint: 'Structured reasons for opening a requisition' },
   { category: 'screening-methods', title: 'Screening methods', hint: 'Agreed screening contact methods (Phone, Video, In person, WhatsApp)' },
@@ -182,18 +188,42 @@ export const normalizeCatalogText = (value: string) =>
   value.replace(/[\u00a0\u2007\u202f]/g, ' ').trim().replace(/\s+/g, ' ');
 export const catalogKey = (value: string) => normalizeCatalogText(value).toLowerCase();
 
-export const addValue = (category: string, name: string, extra?: { timezone?: string }) => {
+export const addValue = (
+  category: string,
+  name: string,
+  extra?: { timezone?: string; defaultDuration?: number | null },
+) => {
   const cleanName = normalizeCatalogText(name);
+  const metadata =
+    category === 'interview-types' && typeof extra?.defaultDuration === 'number' && Number.isFinite(extra.defaultDuration)
+      ? { defaultDuration: Math.round(extra.defaultDuration) }
+      : undefined;
   return postApi(`/master-data/catalog/${enc(category)}/batch`, {
-    rows: [{ name: cleanName, ...(extra?.timezone?.trim() ? { timezone: extra.timezone.trim() } : {}) }],
+    rows: [
+      {
+        name: cleanName,
+        ...(extra?.timezone?.trim() ? { timezone: extra.timezone.trim() } : {}),
+        ...(metadata ? { metadata } : {}),
+      },
+    ],
   });
 };
 export const updateCatalogValue = (
   category: string,
   v: CatalogValue,
-  updates: { name: string; timezone?: string | null },
-) =>
-  postApi(`/master-data/catalog/${enc(category)}/batch`, {
+  updates: { name: string; timezone?: string | null; defaultDuration?: number | null },
+) => {
+  let nextMetadata = v.metadata;
+  if (category === 'interview-types' && updates.defaultDuration !== undefined) {
+    const merged: Record<string, unknown> = { ...(v.metadata ?? {}) };
+    if (updates.defaultDuration === null) {
+      delete merged.defaultDuration;
+    } else {
+      merged.defaultDuration = Math.round(updates.defaultDuration);
+    }
+    nextMetadata = Object.keys(merged).length > 0 ? merged : null;
+  }
+  return postApi(`/master-data/catalog/${enc(category)}/batch`, {
     rows: [
       {
         id: v.id,
@@ -205,12 +235,13 @@ export const updateCatalogValue = (
             ? { ...(v.code ? { code: v.code } : {}) }
             : {
                 ...(v.code !== undefined ? { code: v.code } : {}),
-                ...(v.metadata !== undefined ? { metadata: v.metadata } : {}),
+                ...(nextMetadata !== undefined ? { metadata: nextMetadata } : {}),
               }),
         ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}),
       },
     ],
   });
+};
 export const updateBranchTimezone = (v: CatalogValue, timezone: string | null) =>
   postApi('/master-data/catalog/branches/batch', {
     rows: [{ id: v.id, name: v.name, timezone: timezone?.trim() ?? '', ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}) }],
@@ -222,7 +253,13 @@ export const updateBranchTimezone = (v: CatalogValue, timezone: string | null) =
  * their DELETE and PATCH both store 'Inactive', so they keep PATCH {status:'Inactive'}. Reactivating is PATCH {status:'Active'}
  * (or batch save for branches).
  */
-export const REASON_LISTS: ReadonlySet<string> = new Set(['rejection-reasons', 'hold-reasons', 'close-reasons', 'reassign-reasons']);
+export const REASON_LISTS: ReadonlySet<string> = new Set([
+  'opening-reasons',
+  'rejection-reasons',
+  'hold-reasons',
+  'close-reasons',
+  'reassign-reasons',
+]);
 export const ARCHIVED_ON_DEACTIVATE = { has: (category: string) => !REASON_LISTS.has(category) } as const;
 export const deactivatedStatus = (category: string): 'Archived' | 'Inactive' => (ARCHIVED_ON_DEACTIVATE.has(category) ? 'Archived' : 'Inactive');
 export const setValueStatus = (category: string, v: CatalogValue, status: 'Active' | 'Inactive') => {

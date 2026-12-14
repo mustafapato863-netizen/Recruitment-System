@@ -4,7 +4,7 @@
  * Employee seat never holds pay in state. Writes never carry pay (offer drafts
  * send components: []; screening never sends salary fields).
  */
-import type { ScreeningDraft, UpsertScreeningDraftInput } from '@recruitflow/contracts';
+import type { ScreeningDraft, ScreeningOutcome, UpsertScreeningDraftInput } from '@recruitflow/contracts';
 import { ApiError, downloadFileApi, getApi, patchApi, postApi, putApi } from '../../api/client';
 import { invalidateViewCache } from './viewCache';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
@@ -71,7 +71,7 @@ export const isExtraStage = (stage?: string | null) =>
 export interface HistoryItem { id: string; fromStage?: string | null; toStage: string; changedByName?: string; reason?: string | null; createdAt: string }
 export interface NoteItem { id: string; authorName?: string; content: string; createdAt: string }
 export interface ScreeningItem {
-  id: string; screenerName?: string; outcome: 'Passed' | 'Failed' | 'On Hold'; notes?: string | null; noticePeriodDays?: number | null; screenedAt: string;
+  id: string; screenerName?: string; outcome: ScreeningOutcome; notes?: string | null; noticePeriodDays?: number | null; screenedAt: string;
   method?: string | null;
   evidenceSource?: string | null;
   nextStep?: string | null;
@@ -219,7 +219,8 @@ const isNoteRow = (row: Record<string, unknown>): boolean =>
 
 const isScreeningRow = (row: Record<string, unknown>): boolean =>
   nonEmptyString(row.id) &&
-  (row.outcome === 'Passed' || row.outcome === 'Failed' || row.outcome === 'On Hold') &&
+  nonEmptyString(row.outcome) &&
+  row.outcome !== '__discarded__' &&
   nonEmptyString(row.screenedAt) &&
   (row.notes === undefined || row.notes === null || typeof row.notes === 'string');
 
@@ -776,7 +777,7 @@ export async function loadScreeningDraft(applicationId: string): Promise<Screeni
     if (draft.applicationId && draft.applicationId !== applicationId) {
       return { status: 'error', failure: 'domain', statusCode: null, message: 'The draft belonged to another application and was not applied.' };
     }
-    if (draft.outcome !== 'Passed' && draft.outcome !== 'Failed' && draft.outcome !== 'On Hold') {
+    if (!nonEmptyString(draft.outcome) || draft.outcome === '__discarded__') {
       return { status: 'error', failure: 'domain', statusCode: null, message: 'The screening draft could not be read.' };
     }
     return {

@@ -157,22 +157,10 @@ export function CvIntakeEngineCore({
     return () => { alive = false; };
   }, [active]);
 
-  // Load recent intake batches and master-data options only in full-page studio mode
+  // Load Master Data candidate sources and rejection reasons in both page and drawer modes
   useEffect(() => {
-    if (!active || !isPage) return;
+    if (!active) return;
     let alive = true;
-    setLoadingRecentJobs(true);
-    getApi<PaginatedResult<ImportJobSummary>>('/candidates/import/jobs?page=1&pageSize=4')
-      .then((res) => {
-        if (alive && Array.isArray(res?.data)) setRecentJobs(res.data);
-      })
-      .catch(() => {
-        if (alive) setRecentJobs([]);
-      })
-      .finally(() => {
-        if (alive) setLoadingRecentJobs(false);
-      });
-
     fetchCandidateSources()
       .then((list) => {
         if (alive && list.length > 0) {
@@ -189,6 +177,27 @@ export function CvIntakeEngineCore({
         }
       })
       .catch(() => undefined);
+
+    return () => {
+      alive = false;
+    };
+  }, [active]);
+
+  // Load recent intake batches only in full-page studio mode
+  useEffect(() => {
+    if (!active || !isPage) return;
+    let alive = true;
+    setLoadingRecentJobs(true);
+    getApi<PaginatedResult<ImportJobSummary>>('/candidates/import/jobs?page=1&pageSize=4')
+      .then((res) => {
+        if (alive && Array.isArray(res?.data)) setRecentJobs(res.data);
+      })
+      .catch(() => {
+        if (alive) setRecentJobs([]);
+      })
+      .finally(() => {
+        if (alive) setLoadingRecentJobs(false);
+      });
 
     return () => {
       alive = false;

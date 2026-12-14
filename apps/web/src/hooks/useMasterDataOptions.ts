@@ -37,16 +37,22 @@ function toOption(record: CatalogRecord): MasterDataOption | null {
 export function useMasterDataOptions(
   category: CatalogCategory,
   fallback: readonly string[] = EMPTY_FALLBACK,
+  config?: { enabled?: boolean },
 ) {
+  const enabled = config?.enabled ?? true;
   const fallbackOptions = useMemo<MasterDataOption[]>(
     () => fallback.map((name, index) => ({ id: `fallback-${category}-${index}`, code: null, name, metadata: null })),
     [category, fallback],
   );
   const [options, setOptions] = useState<MasterDataOption[]>(fallbackOptions);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(enabled);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
+    if (!enabled) {
+      setIsLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     setIsLoading(true);
     setError(null);
@@ -71,7 +77,7 @@ export function useMasterDataOptions(
     return () => {
       cancelled = true;
     };
-  }, [category, fallbackOptions]);
+  }, [category, enabled, fallbackOptions]);
 
   return { options, isLoading, error };
 }

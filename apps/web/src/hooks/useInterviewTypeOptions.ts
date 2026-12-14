@@ -21,20 +21,23 @@ function toInterviewTypeOption(option: MasterDataOption): InterviewTypeOption | 
   if (!name) return null;
 
   // Match known standard fallback types (case-insensitively by name or code)
+  // to inherit a sensible default duration when metadata.defaultDuration is absent.
   const fallback = INTERVIEW_TYPE_FALLBACK.find((item) =>
     item.name.toLowerCase() === name.toLowerCase() ||
     (option.code && item.code.toLowerCase() === option.code.trim().toLowerCase())
   );
 
-  const code = (fallback ? fallback.code : (option.code?.trim() || name)) as InterviewType;
+  // Store the Master Data display name so renames and custom interview types
+  // reflect directly in scheduling, titles, calendar cards, and WhatsApp invites.
+  const code = name as InterviewType;
   const defaultDuration = durationFrom(option, fallback?.defaultDuration ?? 45);
 
   return { code, name, defaultDuration };
 }
 
-export function useInterviewTypeOptions() {
+export function useInterviewTypeOptions(config?: { enabled?: boolean }) {
   const fallbackNames = useMemo(() => INTERVIEW_TYPE_FALLBACK.map((item) => item.name), []);
-  const result = useMasterDataOptions('interview-types', fallbackNames);
+  const result = useMasterDataOptions('interview-types', fallbackNames, config);
   const options = useMemo(() => {
     const deduped = new Map<string, InterviewTypeOption>();
     result.options.forEach((option) => {

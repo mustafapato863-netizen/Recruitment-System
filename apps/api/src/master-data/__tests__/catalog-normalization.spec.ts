@@ -90,4 +90,94 @@ describe('catalog normalization', () => {
       expect.objectContaining({ data: expect.objectContaining({ title: 'QA Engineer' }) }),
     );
   });
+
+  it('preserves existing branch country and city when partial batch updates omit them', async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const savedBranch = {
+      id: 'branch-riyadh',
+      organizationId: 'org-1',
+      code: 'BR-RUH',
+      name: 'SGH Riyadh Central',
+      country: 'SAU',
+      city: 'Riyadh',
+      timezone: 'Asia/Riyadh',
+      status: 'Active',
+      version: 4,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const tx = {
+      $executeRaw: vi.fn(),
+      branch: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'branch-riyadh', code: 'BR-RUH', name: 'SGH Riyadh' },
+        ]),
+        updateMany,
+        findUniqueOrThrow: vi.fn().mockResolvedValue(savedBranch),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+      branch: { findMany: vi.fn().mockResolvedValue([savedBranch]) },
+    };
+    const service = new MasterDataService(prisma as never);
+
+    await service.saveCatalogBatch('org-1', 'branches', [
+      { id: 'branch-riyadh', name: 'SGH Riyadh Central', status: 'Active', expectedVersion: 3 },
+    ]);
+
+    const updateArg = updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(updateArg.data.name).toBe('SGH Riyadh Central');
+    expect(updateArg.data.status).toBe('Active');
+    expect('country' in updateArg.data).toBe(false);
+    expect('city' in updateArg.data).toBe(false);
+  });
+
+  it('preserves existing code and metadata when partial batch updates on MasterDataValue omit them', async () => {
+    const update = vi.fn().mockResolvedValue({
+      id: 'it-1',
+      organizationId: 'org-1',
+      category: 'interview-types',
+      code: 'TECHNICAL',
+      name: 'Technical Panel',
+      metadata: { defaultDuration: 60 },
+      status: 'Active',
+      version: 2,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const tx = {
+      $executeRaw: vi.fn(),
+      masterDataValue: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'it-1', code: 'TECHNICAL', name: 'Technical' },
+        ]),
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'it-1',
+          organizationId: 'org-1',
+          category: 'interview-types',
+          code: 'TECHNICAL',
+          name: 'Technical',
+          metadata: { defaultDuration: 60 },
+          status: 'Active',
+          version: 1,
+        }),
+        update,
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+      masterDataValue: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const service = new MasterDataService(prisma as never);
+
+    await service.saveCatalogBatch('org-1', 'interview-types', [
+      { id: 'it-1', name: 'Technical Panel', status: 'Active', expectedVersion: 1 },
+    ]);
+
+    const updateArg = update.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(updateArg.data.name).toBe('Technical Panel');
+    expect('code' in updateArg.data).toBe(false);
+    expect('metadata' in updateArg.data).toBe(false);
+  });
 });

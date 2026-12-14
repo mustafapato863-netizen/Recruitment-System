@@ -15,7 +15,15 @@ export class MasterDataCatalogController {
   constructor(private readonly masterDataService: MasterDataService) {}
 
   @Get(':category')
-  @RequireAnyPermissions('MASTER_DATA_VIEW', 'VACANCY_VIEW', 'VACANCY_REQUEST_VIEW', 'CANDIDATE_VIEW', 'APPLICATION_VIEW')
+  @RequireAnyPermissions(
+    'MASTER_DATA_VIEW',
+    'VACANCY_VIEW',
+    'VACANCY_REQUEST_VIEW',
+    'CANDIDATE_VIEW',
+    'APPLICATION_VIEW',
+    'INTERVIEW_VIEW',
+    'INTERVIEW_MANAGE',
+  )
   list(@CurrentUser() user: AuthUser, @Param('category') category: string) {
     return this.masterDataService.listCatalog(user.organizationId, category);
   }
