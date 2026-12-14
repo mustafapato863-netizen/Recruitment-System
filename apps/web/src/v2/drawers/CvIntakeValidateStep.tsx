@@ -123,7 +123,7 @@ export function CvIntakeValidateStep({
               <div className="rf2-intake__profile-badges">
                 <h2 className="rf2-intake__profile-name">{fullCandidateName}</h2>
                 {profile.title ? <StatusChip tone="info" label={profile.title} /> : null}
-                <StatusChip tone="success" label={`Parsed from ${file?.name || 'Manual intake'}`} />
+                <StatusChip tone="success" label={file ? 'Parsed from ' + file.name : 'Manual entry'} />
                 {profile.parserSource ? (
                   <StatusChip
                     tone={profile.parserSource === 'legacy' ? 'warning' : 'info'}

@@ -1,3 +1,4 @@
+import { ACCEPTING_JOB_STATUSES } from '../api/jobs';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -133,8 +134,8 @@ export function CandidateDetailPage() {
   const [offersPage, setOffersPage] = useState(1);
   const [docsPage, setDocsPage] = useState(1);
 
-  const [isApplyDrawerOpen, setIsApplyDrawerOpen] = useState(false);
-  const [selectedVacancyId, setSelectedVacancyId] = useState('');
+  const [isApplyDrawerOpen, setIsApplyDrawerOpen] = useState(canAssign && searchParams.get('assign') === '1');
+  const [pickedVacancyId, setSelectedVacancyId] = useState('');
   const [applySubmitting, setApplySubmitting] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
 
@@ -208,7 +209,7 @@ export function CandidateDetailPage() {
   const offersError = bundle?.offers.error ?? null;
   const documents = useMemo(() => bundle?.documents.data ?? [], [bundle]);
   const documentsError = bundle?.documents.error ?? null;
-  const vacancies = useMemo(() => bundle?.vacancies ?? [], [bundle]);
+  const vacancies = useMemo(() => (bundle?.vacancies ?? []).filter(job => ACCEPTING_JOB_STATUSES.some(status => status === job.status) && !applications.some(a => a.vacancyId === job.id)), [bundle, applications]);
   const redactedVacancies = useMemo(() => bundle?.redactedVacancies ?? [], [bundle]);
 
   const candidateDisplayName = candidate
@@ -225,11 +226,8 @@ export function CandidateDetailPage() {
     setDocsPage(1);
   }, [id]);
 
-  useEffect(() => {
-    if (vacancies.length > 0 && !selectedVacancyId) {
-      setSelectedVacancyId(vacancies[0].id);
-    }
-  }, [vacancies, selectedVacancyId]);
+  const selectedVacancyId = vacancies.some(job => job.id === pickedVacancyId)
+    ? pickedVacancyId : vacancies[0]?.id ?? '';
 
   const interviewStats = useMemo(() => computeInterviewsStats(interviews), [interviews]);
   const appsPager = usePaginatedView({ items: applications, page: appsPage, cacheKeyPrefix: `cp:${id}:apps` });

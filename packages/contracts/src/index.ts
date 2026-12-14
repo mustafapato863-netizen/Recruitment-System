@@ -527,7 +527,16 @@ export interface ApprovalInboxItem {
   isAssignedToCurrentUser: boolean;
 }
 
+export interface PipelineStep {
+  id: string;
+  name: string;
+  stageType: string;
+  /** Stored application stage, independent of the admin-facing label. */
+  stageKey: string;
+}
+
 export interface VacancyDetailView extends Vacancy {
+  pipelineStages?: PipelineStep[];
   vacancyRequest?: VacancyRequest | undefined;
   organizationName?: string | undefined;
   organizationCode?: string | undefined;
@@ -1299,6 +1308,7 @@ export interface ApplicationStageRequirement {
 }
 
 export interface ApplicationWorkspaceStage {
+  stageKey?: string;
   id: string;
   name: string;
   stageType: string;

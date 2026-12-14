@@ -11,7 +11,7 @@ import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2
 import { patchApi } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  ACCEPTING_JOB_STATUSES, BOARD_LABEL, BOARD_STAGES, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, changeJobStatus, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, pauseJob, savePipelineSourceSet, updateJobBlocker,
+  ACCEPTING_JOB_STATUSES, boardLabel, boardStages, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, changeJobStatus, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, pauseJob, savePipelineSourceSet, updateJobBlocker,
   type AssignablePerson, type BoardApplication, type BoardStage, type JobBoard, type JobDetail,
 } from '../api/jobs';
 import { GATE_COPY, type GateCode } from '../api/gates';
@@ -199,24 +199,26 @@ export function JobPipelineV2() {
 
   const move = async (app: BoardApplication, target: BoardStage) => {
     if (state.kind !== 'ready') return;
-    const check = moveCheck(app, target, state.board.job);
+    const job = state.board.job;
+    if (isRedactedJob(job)) return;
+    const check = moveCheck(app, target, job);
     const name = cardName(app);
-    if (!check.ok) { setToast({ tone: 'danger', title: `Can't move ${name} to ${BOARD_LABEL[target]}`, body: check.reason }); return; }
-    if (gateRefusesMove(app, target, state.board.job)) { navigate(withReturnTo(cardFileHref(app), pageReturn)); return; }
+    if (!check.ok) { setToast({ tone: 'danger', title: `Can't move ${name} to ${boardLabel(job, target)}`, body: check.reason }); return; }
+    if (gateRefusesMove(app, target, state.board.job)) { navigate(withReturnTo(cardFileHref(app, job), pageReturn)); return; }
     setMoving(app.id);
     setToast(null);
     try {
       await patchApi(`/applications/${encodeURIComponent(app.id)}/stage`, { stage: target, expectedStage: app.stage, expectedVersion: app.version });
-      setToast({ tone: 'success', title: `${name} moved to ${BOARD_LABEL[target]}` });
+      setToast({ tone: 'success', title: `${name} moved to ${boardLabel(job, target)}` });
       reload();
     } catch (e) {
       const d = jobErrorFromError(e);
       const gate = d && 'gate' in d && d.gate ? GATE_COPY[d.gate as GateCode] : null;
-      if (gate) { navigate(withReturnTo(cardFileHref(app), pageReturn)); return; }
+      if (gate) { navigate(withReturnTo(cardFileHref(app, job), pageReturn)); return; }
       const closedFile = d?.code === 'FILE_CLOSED';
       const body = isStaleStage(e) ? 'Someone changed this file first. The board was refreshed.'
         : closedFile ? `${d?.message || 'This file is closed.'} The board was refreshed.` : errorMessage(e, 'The move failed.');
-      setToast({ tone: 'danger', title: `Can't move ${name} to ${BOARD_LABEL[target]}`, body });
+      setToast({ tone: 'danger', title: `Can't move ${name} to ${boardLabel(job, target)}`, body });
       if (isStaleStage(e) || closedFile) reload();
     } finally { setMoving(null); }
   };
@@ -255,7 +257,8 @@ export function JobPipelineV2() {
   const filteredApps = blockerFilter === 'blocked' ? blockedApps
     : blockerFilter === 'ready' ? matchingApps.filter((app) => !blockingGate(app))
     : matchingApps;
-  const columns = Object.fromEntries(BOARD_STAGES.map((stage) => [stage, filteredApps.filter((a) => a.stage === stage)])) as Record<BoardStage, BoardApplication[]>;
+  const stages = boardStages(job);
+  const columns = Object.fromEntries(stages.map((stage) => [stage, filteredApps.filter((a) => a.stage === stage)])) as Record<BoardStage, BoardApplication[]>;
 
   const pipeline = fullMatching ? null : (
     <div className="rf2-jobs rf2-pipeline">
@@ -359,7 +362,7 @@ export function JobPipelineV2() {
         <InputV2 label="Search candidates" fieldClassName="rf2-jobs__search rf2-sr-label" placeholder="Search candidates in this job" leadingIcon={<Search />} value={q} onChange={(event) => updateFilter('q', event.target.value)} />
         <SelectV2 label="Stage filter" fieldClassName="rf2-jobs__select rf2-sr-label" value={stageFilter} onChange={(event) => updateFilter('filterStage', event.target.value)}>
           <option value="">All active stages</option>
-          {BOARD_STAGES.map((stage) => <option key={stage} value={stage}>{BOARD_LABEL[stage]}</option>)}
+          {stages.map((stage) => <option key={stage} value={stage}>{boardLabel(job, stage)}</option>)}
         </SelectV2>
         <SelectV2 label="Next-step filter" fieldClassName="rf2-jobs__select rf2-sr-label" value={blockerFilter} onChange={(event) => updateFilter('blocked', event.target.value)}>
           <option value="">Any next-step status</option>
@@ -389,16 +392,16 @@ export function JobPipelineV2() {
           if (event.activeContainer === event.overContainer) return;
           const app = columns[event.activeContainer as BoardStage]?.[event.activeIndex];
           const target = event.overContainer as BoardStage;
-          if (!app || !(BOARD_STAGES as readonly string[]).includes(target)) return;
+          if (!app || !stages.includes(target)) return;
           if (!moveCheck(app, target, job).ok) return;
           void move(app, target);
         }}
       >
         <p id="pipeline-board-help" className="rf2-sr-only">
-          This pipeline has five stages. Drag a file by its initials, or move it with the Move to menu.
+          This pipeline has {stages.length === 5 ? 'five' : stages.length} stages. Drag a file by its initials, or move it with the Move to menu.
         </p>
-        <KanbanBoard className="rf2-board" aria-describedby="pipeline-board-help" aria-label={`${title} pipeline`} role="region" tabIndex={0}>
-          {BOARD_STAGES.map((stage) => (
+        <KanbanBoard className="rf2-board" data-expanded={stages.length > 5 || undefined} aria-describedby="pipeline-board-help" aria-label={`${title} pipeline`} role="region" tabIndex={0}>
+          {stages.map((stage) => (
             <Column key={stage} stage={stage} apps={columns[stage]} allApps={filteredApps} job={job} moving={moving} onMove={move} />
           ))}
         </KanbanBoard>
@@ -406,7 +409,7 @@ export function JobPipelineV2() {
           {({ value, variant }) => {
             if (variant !== 'item') return null;
             const app = filteredApps.find((item) => item.id === value);
-            return app ? <CardFace app={app} /> : null;
+            return app ? <CardFace job={job} app={app} /> : null;
           }}
         </KanbanOverlay>
       </Kanban>
@@ -588,12 +591,12 @@ function Column({ stage, apps, allApps, job, moving, onMove }: { stage: BoardSta
   const overId = over?.id != null ? String(over.id) : '';
   const overHere = overId === stage || apps.some((item) => item.id === overId);
   const showDrop = Boolean(activeApp && overHere && moveCheck(activeApp, stage, job).ok);
-  const headId = `col-${stage}-h`;
+  const headId = `col-${encodeURIComponent(stage)}-h`;
   return (
     <KanbanColumn value={stage} className="rf2-col" data-drop={showDrop || undefined} role="region" aria-labelledby={headId}>
-      <h2 id={headId} className="rf2-col__head"><span>{BOARD_LABEL[stage]}</span><span className="rf2-col__count" aria-label={`${apps.length} files`}>{apps.length}</span></h2>
+      <h2 id={headId} className="rf2-col__head"><span>{boardLabel(job, stage)}</span><span className="rf2-col__count" aria-label={`${apps.length} files`}>{apps.length}</span></h2>
       <KanbanColumnContent value={stage} className="rf2-col__list">
-        {apps.length === 0 ? <p className="rf2-col__empty">No files in {BOARD_LABEL[stage]}</p> : apps.map((a) => (
+        {apps.length === 0 ? <p className="rf2-col__empty">No files in {boardLabel(job, stage)}</p> : apps.map((a) => (
           <Card key={a.id} app={a} job={job} moving={moving === a.id} onMove={onMove} />
         ))}
       </KanbanColumnContent>
@@ -633,9 +636,9 @@ function CardSignals({ app, preview = false }: { app: BoardApplication; preview?
   );
 }
 
-function CardFace({ app }: { app: BoardApplication }) {
+function CardFace({ app, job }: { app: BoardApplication; job: JobDetail }) {
   const name = cardName(app);
-  const next = cardNextAction(app);
+  const next = cardNextAction(app, job);
   return (
     <article className="rf2-kcard" aria-hidden="true">
       <CardTag app={app} />
@@ -654,7 +657,7 @@ function CardFace({ app }: { app: BoardApplication }) {
 
 function MoveMenu({ app, job, moving, onMove }: { app: BoardApplication; job: JobDetail; moving: boolean; onMove: (a: BoardApplication, s: BoardStage) => void }) {
   const name = cardName(app);
-  const targets = BOARD_STAGES.filter((s) => s !== app.stage).map((s) => ({ stage: s, ...moveCheck(app, s, job) }));
+  const targets = boardStages(job).filter((s) => s !== app.stage).map((s) => ({ stage: s, ...moveCheck(app, s, job) }));
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -682,7 +685,7 @@ function MoveMenu({ app, job, moving, onMove }: { app: BoardApplication; job: Jo
           {targets.map((t) => (
             <button key={t.stage} type="button" role="menuitem" aria-disabled={!t.ok || undefined} className="rf2-menu__item"
               onClick={() => { if (!t.ok) return; setMenu(false); btnRef.current?.focus(); onMove(app, t.stage); }}>
-              <span>{BOARD_LABEL[t.stage]}</span>
+              <span>{boardLabel(job, t.stage)}</span>
               <span className="rf2-menu__hint">{t.ok ? MOVE_GATE_HINT[t.stage] ?? '' : t.reason}</span>
             </button>
           ))}
@@ -695,12 +698,12 @@ function MoveMenu({ app, job, moving, onMove }: { app: BoardApplication; job: Jo
 function Card({ app, job, moving, onMove }: { app: BoardApplication; job: JobDetail; moving: boolean; onMove: (a: BoardApplication, s: BoardStage) => void }) {
   const pageReturn = usePageReturn();
   const name = cardName(app);
-  const targets = BOARD_STAGES.filter((s) => s !== app.stage).map((s) => ({ stage: s, ...moveCheck(app, s, job) }));
+  const targets = boardStages(job).filter((s) => s !== app.stage).map((s) => ({ stage: s, ...moveCheck(app, s, job) }));
   const canDrag = targets.some((t) => t.ok) && !moving;
-  const next = cardNextAction(app);
+  const next = cardNextAction(app, job);
   return (
     <KanbanItem value={app.id} asChild disabled={!canDrag}>
-    <article className="rf2-kcard" aria-busy={moving || undefined} aria-label={`${name}, ${BOARD_LABEL[app.stage as BoardStage]}`}>
+    <article className="rf2-kcard" aria-busy={moving || undefined} aria-label={`${name}, ${boardLabel(job, app.stage)}`}>
       <CardTag app={app} />
       <div className="rf2-kcard__top">
         <KanbanItemHandle asChild>
@@ -714,7 +717,7 @@ function Card({ app, job, moving, onMove }: { app: BoardApplication; job: JobDet
       <CardSignals app={app} />
       <div className="rf2-kcard__foot">
       <CardStamp app={app} />
-      {next ? <Link className="rf2-kcard__next" to={withReturnTo(cardFileHref(app), pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : null}
+      {next ? <Link className="rf2-kcard__next" to={withReturnTo(cardFileHref(app, job), pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : null}
       <MoveMenu app={app} job={job} moving={moving} onMove={onMove} />
       </div>
     </article>
@@ -744,8 +747,8 @@ function PipelineList({ title, apps, job, moving, onMove, pageReturn }: { title:
                 const role = cardRole(app);
                 const facts = cardFacts(app);
                 const factLine = [facts.code, facts.applied, facts.source].filter(Boolean).join(' · ');
-                const next = cardNextAction(app);
-                const stageLabel = (BOARD_STAGES as readonly string[]).includes(app.stage) ? BOARD_LABEL[app.stage as BoardStage] : app.stage;
+                const next = cardNextAction(app, job);
+                const stageLabel = boardLabel(job, app.stage);
                 return (
                   <tr key={app.id}>
                     <td>
@@ -756,7 +759,7 @@ function PipelineList({ title, apps, job, moving, onMove, pageReturn }: { title:
                     <td><StatusChip tone="neutral" label={stageLabel} /></td>
                     <td>{app.primaryRecruiterName?.trim() || jobOwner(job)?.name || 'Unassigned'}</td>
                     <td><CardSignals app={app} /></td>
-                    <td>{next ? <Link className="rf2-kcard__next" to={withReturnTo(cardFileHref(app), pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : '—'}</td>
+                    <td>{next ? <Link className="rf2-kcard__next" to={withReturnTo(cardFileHref(app, job), pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : '—'}</td>
                     <td><MoveMenu app={app} job={job} moving={moving === app.id} onMove={onMove} /></td>
                   </tr>
                 );

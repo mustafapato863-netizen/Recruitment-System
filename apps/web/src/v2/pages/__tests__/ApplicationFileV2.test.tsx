@@ -75,19 +75,24 @@ async function findStageWorkspace(name?: string | RegExp) {
 }
 
 async function fillRequiredSghEvaluation(user: ReturnType<typeof userEvent.setup>) {
+  const groups = screen.getAllByRole('radiogroup');
   for (const criterion of SGH_EVALUATION_CRITERIA) {
-    const group = screen.getByRole('radiogroup', { name: criterion.name });
-    await user.click(within(group).getByRole('radio', { name: /^4/ }));
+    const group = groups.find(item => item.getAttribute('aria-label') === criterion.name);
+    if (!group) throw new Error('Missing rating group for ' + criterion.name);
+    expect(group).toHaveAccessibleName(criterion.name);
+    fireEvent.click(within(group).getByLabelText(/^4 ./));
   }
-  await user.type(screen.getByLabelText(/HR evidence \/ examples/), 'Clear examples of accountable, respectful collaboration.');
+  fireEvent.change(screen.getByLabelText(/HR evidence \/ examples/), { target: { value: 'Clear examples of accountable, respectful collaboration.' } });
   await user.selectOptions(screen.getByLabelText(/^HR recommendation/), 'Recommend');
   await user.selectOptions(screen.getByLabelText(/^Technical \/ hiring manager recommendation/), 'Recommend');
   const technicalNotesSection = screen.getByRole('heading', { name: 'Technical assessment notes' }).closest('section');
   if (!technicalNotesSection) throw new Error('Technical notes section is missing.');
-  await user.type(within(technicalNotesSection).getByRole('textbox', { name: /^Technical assessment notes/ }), 'Explained the practical workflow and trade-offs clearly.');
-  await user.click(screen.getByRole('radio', { name: '4' }));
+  fireEvent.change(within(technicalNotesSection).getByRole('textbox', { name: /^Technical assessment notes/ }), { target: { value: 'Explained the practical workflow and trade-offs clearly.' } });
+  const overall = screen.getByLabelText('4', { selector: 'input[name="overall-rating"]' });
+  expect(overall).toHaveAccessibleName('4');
+  await user.click(overall);
   await user.selectOptions(screen.getByLabelText(/^Final recommendation/), 'Select');
-  await user.type(screen.getByLabelText(/^Decision rationale/), 'Strong evidence across the interview criteria.');
+  fireEvent.change(screen.getByLabelText(/^Decision rationale/), { target: { value: 'Strong evidence across the interview criteria.' } });
   await user.click(screen.getByLabelText('None'));
 }
 
@@ -168,6 +173,41 @@ describe('licence file', () => {
 });
 
 describe('E13 application file', () => {
+  it('opens a configured assessment page and records the next transition with a decision', async () => {
+    const u = userEvent.setup();
+    serve('interview');
+    const ws = responses['/applications/a1/workspace'] as Record<string, unknown>;
+    Object.assign(ws.application as object, { stage: 'Skills task', version: 11 });
+    Object.assign(ws, { stages: [
+      { id: 'a', name: 'Skills task', stageKey: 'Skills task', stageType: 'Assessment', isCurrent: true, requirements: [] },
+      { id: 'b', name: 'Panel review', stageKey: 'Panel review', stageType: 'Custom', isNext: true, requirements: [] },
+    ], nextStage: 'Panel review', canAdvance: true });
+    renderFile();
+    const rail = await screen.findByRole('list', { name: 'Stages' });
+    await u.click(within(rail).getByRole('button', { name: 'Skills task' }));
+    const page = await findStageWorkspace('Skills task');
+    expect(within(page).getByRole('link', { name: 'Schedule assessment' })).toHaveAttribute('href', expect.stringContaining('drawer=schedule'));
+    await u.type(within(page).getByLabelText(/Decision note/), 'Ready for review');
+    await u.click(within(page).getByRole('button', { name: 'Move to Panel review' }));
+    await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/applications/a1/stage', {
+      expectedVersion: 11, expectedStage: 'Skills task', stage: 'Panel review', reason: 'Ready for review',
+    }));
+  });
+
+  it('keeps a custom stage blocked when required evidence is missing', async () => {
+    serve('interview');
+    const ws = responses['/applications/a1/workspace'] as Record<string, unknown>;
+    Object.assign(ws, { stages: [
+      { id: 'a', name: 'Interview', isCurrent: true, requirements: [] },
+      { id: 'b', name: 'Review', isNext: true, requirements: [] },
+    ], nextStage: 'Review', canAdvance: false, nextStageRequirements: [
+      { id: 'doc', label: 'Portfolio required', required: true, complete: false, blocking: true },
+    ] });
+    renderFile('/applications/a1?drawer=stage&step=b');
+    expect(await screen.findByRole('button', { name: 'Move to Review' })).toBeDisabled();
+    expect(screen.getByText('Portfolio required')).toBeInTheDocument();
+    expect(api.patchApi).not.toHaveBeenCalled();
+  });
   it('renders the stage rail, smart action bar, next action, gate, evidence and documents', async () => {
     const u = userEvent.setup();
     serve('interview');
@@ -255,6 +295,44 @@ describe('E13 application file', () => {
     renderFile();
     const btn = await screen.findByRole('button', { name: label });
     expect(btn).toHaveClass('rf2-btn--primary');
+  });
+
+  it('requires a reason to reopen a rejected file and preserves the version check', async () => {
+    authState.user.permissions = ['APPLICATION_MOVE_STAGE', 'APPLICATION_CREATE', 'VACANCY_VIEW', 'CANDIDATE_VIEW', 'CANDIDATE_EDIT'];
+    const u = userEvent.setup();
+    serve('rejected');
+    renderFile();
+    await u.click(await screen.findByRole('button', { name: 'Reopen application' }));
+    expect(screen.getByRole('link', { name: 'Apply to another job' })).toHaveAttribute('href', expect.stringContaining('?assign=1'));
+    expect(screen.getByRole('link', { name: 'Update CV' })).toHaveAttribute('href', expect.stringContaining('candidateId='));
+    const confirm = screen.getByRole('button', { name: 'Return to Screening' });
+    expect(confirm).toBeDisabled();
+    await u.type(screen.getByLabelText(/^Reason for reopening/), 'Updated CV');
+    await u.click(confirm);
+    expect(api.patchApi).toHaveBeenCalledWith('/applications/a1/stage', {
+      expectedStage: 'Rejected', expectedVersion: expect.any(Number), stage: 'Screening', reason: 'Updated CV',
+    });
+  });
+
+  it('drafts a WhatsApp request without private screen notes or saving the screen', async () => {
+    const u = userEvent.setup();
+    serve('applied');
+    renderFile('/applications/a1?drawer=screen');
+    const d = within(await findStageWorkspace());
+    await u.selectOptions(d.getByLabelText(/^Next step/), 'Request information');
+    const button = d.getByRole('button', { name: 'Open WhatsApp' });
+    expect(button).toBeDisabled();
+    await u.type(d.getByLabelText(/Screen note/), 'Private');
+    await u.type(d.getByLabelText(/^Information requested/), 'Portfolio');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      api.postApi.mockResolvedValueOnce({ waLink: 'https://wa.me/123' });
+      await u.click(button);
+      expect(api.postApi).toHaveBeenCalledTimes(1);
+      expect(api.postApi).toHaveBeenCalledWith('/applications/a1/whatsapp-link', { message: expect.stringContaining('Portfolio') });
+      expect(api.postApi.mock.calls[0][1].message).not.toContain('Private');
+      expect(open).toHaveBeenCalledWith('https://wa.me/123', '_blank', 'noopener,noreferrer');
+    } finally { open.mockRestore(); }
   });
 
   it('rejected file: closed note, no actions', async () => {
@@ -924,7 +1002,7 @@ describe('E16 Scorecard', () => {
     expect(d).toHaveTextContent('Submitted');
     await u.click(within(d).getByRole('button', { name: 'Revise with a reason' }));
     await fillRequiredSghEvaluation(u);
-    await u.type(within(d).getByLabelText(/^Reason for revising/), 'Corrected evidence and review outcome.');
+    fireEvent.change(within(d).getByLabelText(/^Reason for revising/), { target: { value: 'Corrected evidence and review outcome.' } });
     await u.click(within(d).getByRole('button', { name: 'Submit revision' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews/iv1/scorecard/revisions', expect.objectContaining({ reason: 'Corrected evidence and review outcome.', evaluationTemplate: 'SGH_V2', overallRating: 4 })));
   });
