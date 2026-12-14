@@ -1049,6 +1049,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
 
       <section className="rf2-card rf2-file__glance-strip" aria-labelledby="glance-h">
         <h3 id="glance-h" className="rf2-visually-hidden">At a glance</h3>
+        <div className="rf2-file__glance-row">
         <dl className="rf2-file__glance-list">
           <div><dt>Email</dt><dd>{app.candidate?.email ?? 'Not recorded'}</dd></div>
           <div><dt>Phone</dt><dd>{app.candidate?.phone ?? 'Not recorded'}</dd></div>
@@ -1060,6 +1061,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
         <button type="button" className="rf2-file__glance-more" aria-expanded={glanceOpen} aria-controls="file-glance-more" onClick={() => setGlanceOpen((open) => !open)}>
           More <ChevronDown aria-hidden="true" />
         </button>
+        </div>
         {glanceOpen ? (
           <div id="file-glance-more" className="rf2-file__glance-extra">
             <p className="rf2-file__fact-line"><span>Notice period</span><strong>{!screeningKnown ? (file.sections?.screening?.status === 'unavailable' ? 'not available for this role' : 'could not be checked') : noticeDays != null ? `${noticeDays} days` : 'Not recorded'}</strong></p>
