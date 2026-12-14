@@ -1719,3 +1719,15 @@ html[data-ui='v2'] .rf2-drawer:has(.rf2-sugg-content) { background: var(--color-
   [data-ui='v2'] .rf2-jobstatus-icon { width: 44px; height: 44px; }
   [data-ui='v2'] .rf2-open__pill { min-height: 44px; }
 }
+
+[data-ui='v2'] .rf2-pipeline .rf2-col__head > span:first-child { overflow-wrap: anywhere; min-width: 0; }
+@media (min-width: 1280px) {
+  [data-ui='v2'] .rf2-pipeline .rf2-board[data-expanded] {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(15rem, 1fr);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    padding-bottom: var(--rf2-space-1);
+  }
+}
