@@ -83,9 +83,8 @@ export class ApplicationQueryDto {
 
   @IsOptional()
   @IsString()
-  @IsOptional()
-  @IsString()
-  stage?: ApplicationStage;
+  @MaxLength(50)
+  stage?: string;
 
   @IsOptional()
   @IsString()

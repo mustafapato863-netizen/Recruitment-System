@@ -323,12 +323,20 @@ export function drawerForStage(file: ApplicationFile, target: string): DrawerKey
   if (blockingSection(file)) return null;
   const order = fileSteps(file.workspace).map(s => s.key);
   const current = file.workspace.application.stage;
-  const cur = order.indexOf(current);
+  const found = order.indexOf(current);
+  // A file whose stage is not in the configured pipeline (a brand-new "Applied" file
+  // when the first configured stage is named "Screening", for example) has no
+  // position. Treat it as the earliest stage so a later stage can never fall through
+  // to its own drawer: only the review-only drawer or the current next action opens.
+  const cur = found < 0 ? 0 : found;
   const tgt = order.indexOf(target);
   if (tgt < 0) return null;
-  if (isExtraStage(target) || (cur >= 0 && tgt > cur && primaryFor(file)?.key === 'stage')) return 'stage';
-  const blocked = gateRows(file).some((gate) => !gate.ok);
-  if (cur >= 0 && tgt > cur && blocked) return primaryFor(file)?.key ?? null;
+  if (isExtraStage(target) || tgt > cur) {
+    if (primaryFor(file)?.key === 'stage') return 'stage';
+    const blocked = gateRows(file).some((gate) => !gate.ok);
+    if (blocked) return primaryFor(file)?.key ?? null;
+    return 'stage';
+  }
   const gates = gateState(file);
   if (target === 'Applied' || target === 'Screening') return gates.screenNote ? 'schedule' : 'screen';
   if (target === 'Interview') {
@@ -851,7 +859,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
               }
               return (
                 <li key={stage}>
-                  <button type="button" className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined} disabled={actionBlocked != null} onClick={() => { const key = drawerForStage(file, stage); if (key) openDrawer(key, key === 'stage' && isExtraStage(stage) ? { step: stepId } : undefined); }}>{stageName}</button>
+                  <button type="button" className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined} disabled={actionBlocked != null} onClick={() => { const key = drawerForStage(file, stage); if (key) openDrawer(key, key === 'stage' ? { step: stepId } : undefined); }}>{stageName}</button>
                 </li>
               );
             })}

@@ -1,4 +1,4 @@
-import { pipelineSteps } from '../pipeline-settings/pipeline-steps';
+import { pipelineSteps, stageFilterValues } from '../pipeline-settings/pipeline-steps';
 import { gateStates, REOPEN_TARGETS, WITHDRAWN_BY_CANDIDATE_REASON, assertReopenAllowed, assertStageGate, resolveRejectionReason } from './application-gates';
 import { assertJobAcceptsApplications, recordJoin } from '../vacancy-core/vacancy-lifecycle';
 import {
@@ -157,6 +157,26 @@ export class ApplicationsService {
     private readonly accessControl: AccessControlService,
   ) {}
 
+  /**
+   * A stage filter names a stage the way the pipeline shows it. Files on a configured
+   * round store that round's own name ("Technical Interview"), so filtering by
+   * "Interview" has to reach every configured round in that group, and filtering by a
+   * round name has to reach its whole group too. The default pipeline's order decides
+   * the groups: a stage belongs to the group of the last canonical stage before it.
+   */
+  private async expandStageFilter(organizationId: string, requested: string): Promise<string[]> {
+    const template = await this.prisma.pipelineTemplate.findFirst({
+      where: { organizationId, isDefault: true, status: { not: 'Archived' } },
+      include: {
+        stages: {
+          where: { status: { not: 'Archived' } },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        },
+      },
+    });
+    return stageFilterValues(pipelineSteps(template?.stages ?? []), requested);
+  }
+
   async listApplications(
     organizationId: string,
     query: ApplicationQueryDto,
@@ -187,8 +207,11 @@ export class ApplicationsService {
 
     if (query.vacancyId) where.vacancyId = query.vacancyId;
     if (query.candidateId) where.candidateId = query.candidateId;
-    if (query.stage) where.stage = query.stage;
-    if (query.primaryRecruiterId) where.primaryRecruiterId = query.primaryRecruiterId;
+    if (query.stage) {
+      const stageValues = await this.expandStageFilter(organizationId, query.stage);
+      const [first, ...rest] = stageValues;
+      where.stage = rest.length > 0 ? { in: stageValues } : (first ?? query.stage);
+    }    if (query.primaryRecruiterId) where.primaryRecruiterId = query.primaryRecruiterId;
     if (query.source) where.source = query.source;
 
     if (query.search?.trim()) {

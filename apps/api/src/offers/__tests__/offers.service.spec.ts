@@ -180,3 +180,64 @@ describe('OffersService three-role approvals', () => {
     expect(tx.offerApproval.update).not.toHaveBeenCalled();
   });
 });
+
+describe('OffersService accepting an offer', () => {
+  function acceptHarness(applicationStage: string) {
+    const notifications = { create: vi.fn().mockResolvedValue(undefined) };
+    const tx = {
+      offerVersion: { update: vi.fn().mockResolvedValue({}), count: vi.fn().mockResolvedValue(1) },
+      offer: { update: vi.fn().mockResolvedValue({}) },
+      application: { findUnique: vi.fn().mockResolvedValue({ id: 'a1', stage: applicationStage }), update: vi.fn().mockResolvedValue({}) },
+      applicationStatusHistory: { create: vi.fn().mockResolvedValue({}) },
+      applicationNote: { create: vi.fn().mockResolvedValue({}) },
+      hiringCase: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      pipelineTemplate: {
+        findFirst: vi.fn().mockResolvedValue({
+          stages: [
+            { id: 's1', name: 'Screening', stageType: 'Applied' },
+            { id: 's2', name: 'HR Interview', stageType: 'Screening' },
+            { id: 's3', name: 'Offer', stageType: 'Offer' },
+            { id: 's4', name: 'Pre-hire', stageType: 'Pre-Hire' },
+            { id: 's5', name: 'Hired', stageType: 'Joined' },
+          ],
+        }),
+      },
+    };
+    const prisma = {
+      offer: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'o1', organizationId: ORG, applicationId: 'a1', offerCode: 'OFF-1',
+          currentVersionId: 'v1', status: 'Sent',
+          versions: [{ id: 'v1', versionNumber: 1, status: 'Sent', proposedJoiningDate: null }],
+        }),
+      },
+      application: { findUnique: vi.fn().mockResolvedValue({ primaryRecruiterId: null }), findFirst: vi.fn().mockResolvedValue(null) },
+      user: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    };
+    const accessControl = {
+      getApplicationVisibilityWhere: vi.fn().mockResolvedValue({ organizationId: ORG }),
+      getApplicationReadVisibilityWhere: vi.fn().mockResolvedValue({ organizationId: ORG }),
+    };
+    const service = new OffersService(
+      prisma as unknown as PrismaService,
+      notifications as unknown as NotificationsService,
+      accessControl as unknown as AccessControlService,
+    );
+    return { service, tx };
+  }
+
+  it('moves the file to Pre-Hire when Pre-Hire is the next stage', async () => {
+    const { service, tx } = acceptHarness('Offer');
+    await service.updateOfferStatus(actor(['RECRUITER']), 'o1', { status: 'Accepted' });
+    expect(tx.application.update).toHaveBeenCalledWith({ where: { id: 'a1' }, data: { stage: 'Pre-Hire' } });
+  });
+
+  it('refuses to move a file that is not at the stage before Pre-Hire', async () => {
+    const { service, tx } = acceptHarness('HR Interview');
+    await expect(service.updateOfferStatus(actor(['RECRUITER']), 'o1', { status: 'Accepted' }))
+      .rejects.toMatchObject({ response: { code: 'OFFER_ACCEPT_STAGE_BLOCKED' } });
+    expect(tx.application.update).not.toHaveBeenCalled();
+    expect(tx.applicationStatusHistory.create).not.toHaveBeenCalled();
+  });
+});

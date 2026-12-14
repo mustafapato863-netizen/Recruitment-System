@@ -53,7 +53,15 @@ function defaultGet(path: string) {
   if (p === '/applications' && query.get('candidateId')) {
     return { data: [{ id: 'app-heba', candidateId: query.get('candidateId'), vacancyId: query.get('vacancyId') }], total: 1 };
   }
-  if (p === '/applications') return structuredClone(mfx.myApplications);
+  if (p === '/applications') {
+    // The API narrows by stage (a canonical stage also covers the configured rounds in it).
+    const rows = structuredClone(mfx.myApplications);
+    const stage = query.get('stage');
+    if (!stage) return rows;
+    const list = Array.isArray(rows) ? rows : rows.data;
+    const filtered = list.filter((row) => (row as { stage?: string }).stage === stage);
+    return Array.isArray(rows) ? filtered : { ...rows, data: filtered, total: filtered.length };
+  }
   if (p === '/candidates') return structuredClone(mfx.bank);
   if (p === '/vacancies/work-queue') return { data: [openJob], total: 1 };
   throw new ApiError(404, 'not found');

@@ -121,6 +121,19 @@ type RawCand = { id: string; candidateCode: string; firstName: string; lastName:
 const list = <T,>(r: T[] | { data: T[] } | null | undefined): T[] => (Array.isArray(r) ? r : r?.data ?? []);
 /** Open files on the candidates list. Same bound as the bank loader: 10 pages of 100. */
 export const OPEN_APPLICATION_STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire'] as const;
+/** A file on a configured pipeline round stores that round's own name, so open files are decided by what is closed. */
+export const CLOSED_APPLICATION_STAGES = ['Joined', 'Rejected', 'Withdrawn'] as const;
+/**
+ * A file on a configured round stores that round's own name ("Technical Interview"),
+ * so a filter for a canonical stage also covers the rounds named after it.
+ */
+const STAGE_FILTER_ALIASES: Record<string, RegExp> = { Interview: /interview/i };
+export function stageMatchesFilter(rowStage: string, filter: string): boolean {
+  if (!filter) return true;
+  if (rowStage === filter) return true;
+  const alias = STAGE_FILTER_ALIASES[filter];
+  return alias ? alias.test(rowStage) : false;
+}
 const ACTIVE_PAGE_SIZE = 100;
 const ACTIVE_MAX_PAGES = 10;
 
@@ -173,8 +186,8 @@ export async function fetchActiveApplications(filters?: ActiveApplicationFilters
     if (rows.length < ACTIVE_PAGE_SIZE || (total !== null && raw.length >= total)) break;
     if (page === ACTIVE_MAX_PAGES && total !== null && raw.length < total) truncated = true;
   }
-  const open = new Set<string>(OPEN_APPLICATION_STAGES);
-  return { rows: raw.filter((a) => open.has(a.stage)).map(toActiveRow), truncated, loaded: raw.length, total };
+  const closed = new Set<string>(CLOSED_APPLICATION_STAGES);
+  return { rows: raw.filter((a) => !closed.has(a.stage)).map(toActiveRow), truncated, loaded: raw.length, total };
 }
 
 /** Bank = everyone Active in the org (CoS: all seats see the whole bank, never contact fields). Pages through up to 1000. */
