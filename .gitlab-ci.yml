@@ -1,6 +1,13 @@
 # Mirror pushes from this GitLab repo to GitHub.
 # Why: github.com is blocked on the work network (Zscaler), gitlab.com is not.
 # GitHub stays the deploy source, so each push lands there about a minute later.
+#
+# When GitHub has commits this repo does not have (a pull request merged on GitHub),
+# a plain push cannot fast-forward and the pipeline used to fail, leaving the work
+# stranded here. The job now merges GitHub's branch into the commit being mirrored,
+# pushes that merge, and writes the same merge commit back here so both sides stay
+# identical. Nothing is force-pushed and no history is rewritten; a real merge
+# conflict still fails the job visibly.
 mirror-to-github:
   image: alpine:3.20
   variables:
@@ -11,16 +18,45 @@ mirror-to-github:
   script:
     - apk add --no-cache git
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
-    - git fetch --no-tags origin '+refs/heads/*:refs/mirror/*'
-    - git push "https://x-access-token:${GITHUB_TOKEN}@github.com/mustafapato863-netizen/Recruitment-System.git" "refs/mirror/${CI_COMMIT_REF_NAME}:refs/heads/${CI_COMMIT_REF_NAME}"
-    - git fetch --tags origin '+refs/tags/*:refs/tags/*'
-    - git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/mustafapato863-netizen/Recruitment-System.git" --tags
-    - echo "mirrored ${CI_COMMIT_REF_NAME} to github.com/mustafapato863-netizen/Recruitment-System"
+    - git config user.name "gitlab-sync"
+    - git config user.email "sync@zainx.cloud"
+    - |
+      set -eu
+      GH="https://x-access-token:${GITHUB_TOKEN}@github.com/mustafapato863-netizen/Recruitment-System.git"
+      GL="https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+      B="${CI_COMMIT_REF_NAME}"
+      git fetch --no-tags origin "+refs/heads/*:refs/mirror/*"
+      SRC="refs/mirror/${B}"
+      MERGED=0
+      if git fetch --no-tags "${GH}" "+refs/heads/${B}:refs/github/${B}" 2>/dev/null; then
+        if git merge-base --is-ancestor "refs/github/${B}" "${SRC}"; then
+          echo "GitHub ${B} is behind or level with GitLab: fast-forward push"
+        else
+          echo "GitHub ${B} has commits GitLab does not have: merging them in before pushing"
+          git checkout -q --detach "${SRC}"
+          git merge --no-ff "refs/github/${B}" -m "sync merge GitHub ${B} into GitLab ${B}"
+          SRC="HEAD"
+          MERGED=1
+        fi
+      else
+        echo "${B} does not exist on GitHub yet"
+      fi
+      git push "${GH}" "${SRC}:refs/heads/${B}"
+      if [ "${MERGED}" = "1" ]; then
+        if git push "${GL}" "HEAD:refs/heads/${B}"; then
+          echo "wrote the merge commit back to GitLab ${B}"
+        else
+          echo "could not write the merge commit back to GitLab (someone pushed meanwhile); the next run reconciles"
+        fi
+      fi
+      git fetch --tags origin '+refs/tags/*:refs/tags/*'
+      git push --force "${GH}" --tags
+      echo "mirrored ${B} to github.com/mustafapato863-netizen/Recruitment-System"
 
-# Optional reverse sync: pull GitHub main into GitLab main on a schedule.
-# Why: GitLab pull mirroring is Premium-only; this runs as a scheduled pipeline instead.
-# Enable: CI/CD > Schedules > New schedule, target main, interval daily.
-# The job is inert in normal push and merge request pipelines.
+# Reverse sync on a schedule: pull GitHub main into GitLab main, and push anything
+# GitLab has that GitHub does not, so a failed push-time mirror heals on the next run
+# instead of waiting for another push.
+# Why: GitLab pull mirroring is Premium-only, this runs as a scheduled pipeline instead.
 # Pushing with CI_JOB_TOKEN does not trigger a new pipeline, so there is no mirror loop.
 sync-from-github:
   image: alpine:3.20
@@ -34,8 +70,23 @@ sync-from-github:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - git config user.name "gitlab-sync"
     - git config user.email "sync@zainx.cloud"
-    - git fetch --no-tags "https://x-access-token:${GITHUB_TOKEN}@github.com/mustafapato863-netizen/Recruitment-System.git" "+refs/heads/main:refs/remotes/github/main"
-    - git checkout -B main origin/main
-    - if git merge-base --is-ancestor refs/remotes/github/main HEAD; then echo "GitLab main already contains GitHub main; nothing to do"; exit 0; fi
-    - git merge --no-ff refs/remotes/github/main -m "sync merge GitHub main into GitLab main"
-    - git push "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "HEAD:refs/heads/main"
+    - |
+      set -eu
+      GH="https://x-access-token:${GITHUB_TOKEN}@github.com/mustafapato863-netizen/Recruitment-System.git"
+      GL="https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+      git fetch --no-tags "${GH}" "+refs/heads/main:refs/remotes/github/main"
+      git checkout -q -B main origin/main
+      if git merge-base --is-ancestor refs/remotes/github/main HEAD; then
+        echo "GitLab main already contains GitHub main"
+      else
+        echo "GitHub main has commits GitLab main does not have: merging into GitLab main"
+        git merge --no-ff refs/remotes/github/main -m "sync merge GitHub main into GitLab main"
+        git push "${GL}" "HEAD:refs/heads/main"
+      fi
+      if git merge-base --is-ancestor HEAD refs/remotes/github/main; then
+        echo "GitHub main already contains GitLab main"
+      else
+        echo "GitLab main has commits GitHub main does not have: pushing them to GitHub"
+        git push "${GH}" "HEAD:refs/heads/main"
+      fi
+      echo "GitLab main and GitHub main are both at $(git rev-parse --short HEAD)"
