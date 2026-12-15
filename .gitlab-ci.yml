@@ -8,6 +8,8 @@
 # pushes that merge, and writes the same merge commit back here so both sides stay
 # identical. Nothing is force-pushed and no history is rewritten; a real merge
 # conflict still fails the job visibly.
+# Manual runs (CI/CD > Pipelines > Run pipeline): on main the sync job reconciles
+# both directions; on any other branch the mirror job pushes that branch.
 mirror-to-github:
   image: alpine:3.20
   variables:
@@ -15,6 +17,7 @@ mirror-to-github:
     GIT_DEPTH: "0"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH'
   script:
     - apk add --no-cache git
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
@@ -65,6 +68,7 @@ sync-from-github:
     GIT_DEPTH: "0"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
     - apk add --no-cache git
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
