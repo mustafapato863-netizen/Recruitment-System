@@ -108,7 +108,7 @@ const TEXT: Record<string, { field?: 'reason' | 'pay'; text: string }> = {
   OFFER_NOT_PENDING_APPROVAL: { text: 'This version is no longer waiting for a decision (someone already decided, or it was revised). Reload to see it.' },
   GRADE_BAND_MISSING: { text: 'No active pay band for this grade, site and currency, so it cannot be approved. Ask an admin to add the band, or request changes.' },
   OFFER_PAY_OUTSIDE_BAND: { text: 'Base pay is outside the band. Request changes, or ask for the band to be reviewed.' },
-  OFFER_BASE_PAY_MISSING: { text: 'This offer has no base pay (Salary) yet, so the band cannot be checked. Request changes.' },
+  OFFER_BASE_PAY_MISSING: { text: 'This offer has no base pay (Salary) to check. Request changes.' },
   OFFER_BASE_CURRENCY_MIXED: { text: 'Base pay uses more than one currency. Request changes.' },
   DECISION_REASON_REQUIRED: { field: 'reason', text: 'Write a comment to request changes or reject.' },
   DECISION_INVALID: { text: 'That decision is not allowed.' },
@@ -122,6 +122,10 @@ const PAY_CODE_FIELD: Record<string, 'basePay' | 'currency'> = { OFFER_PAY_OUTSI
 export function decisionError(e: unknown): DecisionError {
   const d = domainError(e);
   const env = (e instanceof ApiError ? e.details : null) as { band?: Record<string, string | number | null>; offeredMonthlyBase?: number } | null;
+  if (d?.code === 'OFFER_PAY_OUTSIDE_BUDGET' || d?.code === 'OFFER_BUDGET_CURRENCY_MISMATCH' || d?.code === 'OFFER_BASE_PAY_INVALID') {
+    const field = d.code === 'OFFER_BUDGET_CURRENCY_MISMATCH' ? 'currency' : 'basePay';
+    return { code: d.code, field: 'pay', text: d.message, inline: { byField: { [field]: d.message }, message: null, code: d.code } };
+  }
   if (d && TEXT[d.code]) {
     const base = { code: d.code, ...TEXT[d.code], ...(env?.band ? { band: env.band } : {}), ...(typeof env?.offeredMonthlyBase === 'number' ? { offered: env.offeredMonthlyBase } : {}) };
     // B2V-3: band/base-pay 409s belong to the pay input (aria-invalid + aria-describedby via the field), not a loose banner.
