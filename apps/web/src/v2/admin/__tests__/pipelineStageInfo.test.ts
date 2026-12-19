@@ -99,6 +99,12 @@ describe('pipeline stage copy', () => {
     expect(info(renamed, 'Screening')?.actions).toBe('Move to Panel Interview · Reject');
   });
 
+  it('keeps the exit copy on Rejected and Withdrawn, which sit outside the active stages', () => {
+    const withExits = [...standard, stage('e1', 'Rejected', 'exit', 6), stage('e2', 'Withdrawn', 'exit', 7)];
+    expect(stageInfo(withExits, withExits[6]!)).toMatchObject({ drawer: 'Reject drawer · reason required · the person stays in the Candidates bank' });
+    expect(stageInfo(withExits, withExits[7]!).drawer).toBe('Candidate pulled out or declined the offer · reason required · stays in the bank');
+  });
+
   it('falls back to the stage type for a stage it cannot name, and shows nothing for an unknown one', () => {
     const custom = [stage('c1', 'Skills test', 'Assessment', 0), stage('c2', 'Mystery', 'Something else', 1)];
     expect(stageKind(custom[0]!)).toBe('assessment');
