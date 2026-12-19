@@ -95,7 +95,7 @@ describe('M3 offer decision (B7)', () => {
     renderAt();
     const d = await screen.findByRole('dialog', { name: 'Offer for Lina Hassan' });
     await within(d).findByText('Submitted by Mariam Farag');
-    expect(within(d).getByRole('region', { name: 'Pay band' })).toHaveTextContent('No active band for Grade 8');
+    expect(within(d).getByRole('region', { name: 'Pay band' })).toHaveTextContent('No active band applies. Approve checks the requisition salary budget instead.');
     await u.click(within(d).getByRole('button', { name: 'Approve offer' }));
     expect(await within(d).findByRole('alert')).toHaveTextContent('Base pay is outside the band.');
     // B2V-3: the message is the pay input's own error (aria-invalid + aria-describedby), shown once.
@@ -111,6 +111,18 @@ describe('M3 offer decision (B7)', () => {
     expect(within(d).getByRole('region', { name: 'Pay band' })).toHaveTextContent('No active band for Grade 8 at Offshore Cairo in EGP. Approve is refused until an admin adds it (GRADE_BAND_MISSING).');
     await u.click(within(d).getByRole('button', { name: 'Approve offer' }));
     expect(await within(d).findByText('Only the manager of this file’s owner can decide. If you co-own the file, your own manager decides it.')).toBeInTheDocument();
+  });
+  it('uses the requisition budget when no band applies and places the refusal on base pay', async () => {
+    const u = userEvent.setup();
+    serve({ '/offers/o1': { ...fx.pendingOffers[0], grade: null }, '/master-data/grade-bands': [] });
+    const message = 'Base pay is outside the requisition salary budget (EGP 58,000 to 60,000 monthly).';
+    api.postApi.mockRejectedValueOnce(new ApiError(409, message, { code: 'OFFER_PAY_OUTSIDE_BUDGET', message }, { code: 'OFFER_PAY_OUTSIDE_BUDGET' }));
+    renderAt();
+    const d = await screen.findByRole('dialog', { name: 'Offer for Lina Hassan' });
+    expect(await within(d).findByText('No active band applies. Approve checks the requisition salary budget instead.')).toBeInTheDocument();
+    await u.click(within(d).getByRole('button', { name: 'Approve offer' }));
+    expect(await within(d).findByRole('alert')).toHaveTextContent(message);
+    expect(within(d).getByTestId('base-pay')).toHaveAttribute('aria-invalid', 'true');
   });
   it('no OFFER_PAY_VIEW → no pay, no band amounts, ever (even if the API sent them)', async () => {
     auth.perms = ['APPLICATION_VIEW'];

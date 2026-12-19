@@ -120,7 +120,7 @@ export function OfferDecisionDrawer({ offerId, ownerName, showPay, onClose, onDo
                   ))}
                   <div className="rf2-row-between">
                     <ButtonV2 kind="tertiary" size="sm" icon={<Plus />} onClick={() => setForm({ ...form, allowances: [...form.allowances, { name: '', amount: '' }] })}>Add allowance</ButtonV2>
-                    <p className="rf2-jtable__sub">Allowances {money(allowTotal, form.currency)} / month · not counted in the band</p>
+                    <p className="rf2-jtable__sub">Allowances {money(allowTotal, form.currency)} / month · not counted in the {band ? 'band' : 'base pay check'}</p>
                   </div>
                   {baseNum !== null && baseNum > 0 ? (
                     <div className="rf2-decide__package-total">
@@ -151,10 +151,12 @@ export function OfferDecisionDrawer({ offerId, ownerName, showPay, onClose, onDo
 function BandPanel({ band, grade, amount, pos, code, bandsListed }: { band: GradeBand | null; grade: string | null; amount: number | null; pos: 'inside' | 'below' | 'above' | null; code?: string; bandsListed: boolean }) {
   const has = band && typeof band.minMonthlyBase === 'number' && typeof band.maxMonthlyBase === 'number';
   if (!has) {
+    const refused = code === 'GRADE_BAND_MISSING';
+    const Icon = refused ? TriangleAlert : Info;
     return (
-      <section className="rf2-decide__band" aria-label="Pay band" data-state="missing">
-        <p className="rf2-jtable__name"><TriangleAlert aria-hidden="true" /> {grade ? `${grade} band` : 'Pay band'}</p>
-        <p className="rf2-jtable__sub">{code === 'GRADE_BAND_MISSING' || (bandsListed && !band) ? `No active band for ${grade ?? 'this job (no grade)'}${band?.site ? ` at ${band.site.name}` : ''}${band?.currency ? ` in ${band.currency}` : ''}. Approve is refused until an admin adds it (GRADE_BAND_MISSING).` : 'The band list is not available to you; Approve still checks the band.'}</p>
+      <section className="rf2-decide__band" aria-label="Pay band" data-state={refused ? 'missing' : 'unknown'}>
+        <p className="rf2-jtable__name"><Icon aria-hidden="true" /> {grade ? `${grade} band` : 'Pay band'}</p>
+        <p className="rf2-jtable__sub">{refused ? `No active band for ${grade ?? 'this job (no grade)'}${band?.site ? ` at ${band.site.name}` : ''}${band?.currency ? ` in ${band.currency}` : ''}. Approve is refused until an admin adds it (GRADE_BAND_MISSING).` : (bandsListed && !band) || !grade ? 'No active band applies. Approve checks the requisition salary budget instead.' : 'The band list is not available to you; Approve checks the applicable band or requisition salary budget.'}</p>
       </section>
     );
   }
