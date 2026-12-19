@@ -102,7 +102,7 @@ describe('pipeline stage copy', () => {
   it('keeps the exit copy on Rejected and Withdrawn, which sit outside the active stages', () => {
     const withExits = [...standard, stage('e1', 'Rejected', 'exit', 6), stage('e2', 'Withdrawn', 'exit', 7)];
     expect(stageInfo(withExits, withExits[6]!)).toMatchObject({ drawer: 'Reject drawer · reason required · the person stays in the Candidates bank' });
-    expect(stageInfo(withExits, withExits[7]!).drawer).toBe('Candidate pulled out or declined the offer · reason required · stays in the bank');
+    expect(stageInfo(withExits, withExits[7]!)?.drawer).toBe('Candidate pulled out or declined the offer · reason required · stays in the bank');
   });
 
   it('falls back to the stage type for a stage it cannot name, and shows nothing for an unknown one', () => {
