@@ -84,6 +84,33 @@ describe('A05 Pipeline template (single)', () => {
     expect(screen.queryByRole('button', { name: /new template|duplicate|delete/i })).toBeNull();
     expect(await axeViolations(container)).toEqual([]);
   });
+  it('names the step that actually follows each renamed interview round', async () => {
+    // The SGH template: stages renamed in place, so every stage type sits one step behind its stage.
+    const shifted = [
+      st('p1', 'Screening', 'Applied', 1),
+      st('p2', 'HR Interview', 'Screening', 2),
+      st('p3', 'Technical Interview', 'Interview', 3),
+      st('p4', 'Final Interview', 'Offer', 4),
+      st('p5', 'Assessment', 'Pre-Hire', 5),
+      st('p6', 'Offer', 'Joined', 6),
+      st('p7', 'Pre-hire', 'Pre-Hire', 7),
+      st('p8', 'Hired', 'Joined', 8),
+    ];
+    serve({ '/pipeline-templates/t1': { ...tpl, stageCount: 8, stages: shifted } });
+    renderAt('/pipeline-settings');
+    const sec = await screen.findByRole('region', { name: 'Stages' });
+    const rows = within(sec).getAllByRole('listitem').map((li) => li.textContent ?? '');
+    expect(rows).toHaveLength(8);
+    expect(rows[0]).toContain('Move to HR Interview · Reject');
+    expect(rows[0]).toContain('Gate: screen note saved before HR Interview');
+    expect(rows[1]).toContain('Schedule interview: user-picker interviewer, room link');
+    expect(rows[1]).toContain('Scorecard by the interviewer · Move to Technical Interview');
+    expect(rows[2]).toContain('Scorecard by the interviewer · Move to Final Interview');
+    expect(rows[3]).toContain('Scorecard by the interviewer · Move to Assessment');
+    expect(rows[4]).toContain('Gate: scorecard submitted before Offer');
+    expect(rows[5]).toContain('Offer draft (no pay)');
+    expect(rows.join(' ')).not.toContain('{next}');
+  });
   it('rename a stage via PATCH stages/:id', async () => {
     const u = userEvent.setup();
     api.patchApi.mockResolvedValue({});

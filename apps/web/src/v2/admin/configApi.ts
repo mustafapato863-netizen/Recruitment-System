@@ -113,11 +113,15 @@ export function canonicalStageTypeValue(stageType: string, isHiredStage?: boolea
   return stageType;
 }
 
-/** What each v2 stage does (Roadmap §7–§8), keyed by stage name or type; unknown names show "—". */
+/**
+ * What each v2 stage does (Roadmap §7–§8), keyed by stage kind; unknown names show "—".
+ * `{next}` stands for the stage that actually follows this one in the template, so a renamed
+ * or re-ordered stage never advertises a step that is not there.
+ */
 export const STAGE_INFO: Record<string, { drawer: string; actions: string; gate?: string }> = {
-  applied: { drawer: 'Import CVs (single or bulk)', actions: 'Shortlist to Screening · Reject' },
-  screening: { drawer: 'Log screening: outcome, notice period, written fit note', actions: 'Move to Interview · Reject', gate: 'Gate: screen note saved before Interview' },
-  interview: { drawer: 'Schedule interview: user-picker interviewer, room link', actions: 'Scorecard by the interviewer · Move to Offer', gate: 'Gate: scorecard submitted before Offer' },
+  applied: { drawer: 'Import CVs (single or bulk)', actions: 'Shortlist to {next} · Reject' },
+  screening: { drawer: 'Log screening: outcome, notice period, written fit note', actions: 'Move to {next} · Reject' },
+  interview: { drawer: 'Schedule interview: user-picker interviewer, room link', actions: 'Scorecard by the interviewer · Move to {next}' },
   assessment: { drawer: 'Assessment', actions: 'Schedule assessment · Review scorecard · Record decision' },
   custom: { drawer: 'Stage review', actions: 'Review requirements · Record decision · Move to next stage' },
   offer: { drawer: 'Offer draft (no pay) → Manager decision → Send offer → Record answer', actions: 'Approve / Request changes (Manager) · Withdraw', gate: 'Gate: Manager approval before Send offer' },
@@ -127,11 +131,70 @@ export const STAGE_INFO: Record<string, { drawer: string; actions: string; gate?
   rejected: { drawer: 'Reject drawer · reason required · the person stays in the Candidates bank', actions: '' },
   withdrawn: { drawer: 'Candidate pulled out or declined the offer · reason required · stays in the bank', actions: '' },
 };
-export const stageInfo = (s: PipelineStage) => {
-  const nameKey = normStageKey(s.name);
-  const typeKey = normStageKey(s.stageType);
-  return STAGE_INFO[nameKey] ?? STAGE_INFO[typeKey] ?? (s.isHiredStage ? STAGE_INFO.joined : null);
+/** A stage keeps its own name as the kind when the name is a canonical stage. */
+const CANONICAL_NAME_KIND: Record<string, string> = {
+  applied: 'applied',
+  screening: 'screening',
+  interview: 'interview',
+  assessment: 'assessment',
+  offer: 'offer',
+  'pre-hire': 'pre-hire',
+  joined: 'joined',
+  hired: 'joined',
+  rejected: 'rejected',
+  withdrawn: 'withdrawn',
 };
+
+/** An interview round by name: "Interview", "HR Interview", "Technical Interview", "Final Interview"… */
+const INTERVIEW_ROUND = /^(?:(?:hr|technical|tech|panel|final|first|second|third)[ _-]+)?interview$/i;
+
+/**
+ * What a stage is, from its own name first: a template whose stage types drifted away from the
+ * stage names (an "HR Interview" still typed Screening) would otherwise describe the wrong step.
+ * Falls back to the stage type, then to the hired flag.
+ */
+export function stageKind(s: Pick<PipelineStage, 'name' | 'stageType' | 'isHiredStage'>): string | null {
+  const nameKey = normStageKey(s.name);
+  const byName = CANONICAL_NAME_KIND[nameKey];
+  if (byName) return byName;
+  if (INTERVIEW_ROUND.test(nameKey)) return 'interview';
+  if (s.isHiredStage) return 'joined';
+  const typeKey = normStageKey(s.stageType);
+  return STAGE_INFO[typeKey] ? typeKey : null;
+}
+
+/** Fills the following stage into a behavior line, or drops the clause that names it. */
+export const withNextStage = (text: string, nextName?: string) => (nextName
+  ? text.replace('{next}', nextName)
+  : text.split(' · ').filter((part) => !part.includes('{next}')).join(' · '));
+
+/**
+ * The gate that a move out of this stage hits. A stage's own gate (offer approval, the joining
+ * checks) stays on it; the boundary gates belong to the step after: the screen note guards entry
+ * into the interview rounds, the scorecards guard the move to Offer.
+ */
+function stageGate(kind: string, next: PipelineStage | undefined, nextKind: string | null, own?: string): string | undefined {
+  if (own) return own;
+  if (!next) return undefined;
+  if (nextKind === 'interview' && kind !== 'interview') return `Gate: screen note saved before ${next.name}`;
+  if (nextKind === 'offer') return `Gate: scorecard submitted before ${next.name}`;
+  return undefined;
+}
+
+/** What one configured stage does, and the step that actually follows it in this template. */
+export function stageInfo(stages: PipelineStage[], s: PipelineStage): { drawer: string; actions: string; gate?: string } | null {
+  const kind = stageKind(s);
+  const behavior = kind ? STAGE_INFO[kind] : undefined;
+  if (!behavior) return null;
+  const index = stages.findIndex((row) => row.id === s.id);
+  const next = index >= 0 ? stages[index + 1] : undefined;
+  const gate = stageGate(kind as string, next, next ? stageKind(next) : null, behavior.gate);
+  return {
+    drawer: behavior.drawer,
+    actions: withNextStage(behavior.actions, next?.name),
+    ...(gate ? { gate } : {}),
+  };
+}
 
 // ── Templates ──
 export type Channel = 'email' | 'whatsapp';

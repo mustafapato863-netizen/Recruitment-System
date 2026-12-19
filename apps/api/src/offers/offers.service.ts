@@ -4,7 +4,7 @@ import { Injectable, NotFoundException, BadRequestException, ConflictException, 
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { EmailOutboxService } from '../email/email-outbox.service';
 import { UserPermissionsService } from '../common/user-permissions.service';
-import { assertOfferInsideBand } from '../manager-decision/offer-decision.service';
+import { approvalVacancySelect, auditBudgetApproval, validateOfferBasePay } from '../manager-decision/offer-decision.service';
 import { PrismaService } from '../database/prisma.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import type {
@@ -807,18 +807,19 @@ export class OffersService {
     const note = (dto.note ?? dto.comment)?.trim();
     if (note) updateData.comment = note;
 
-    // B7 (Mustafa): the approver inbox runs the same band check as the manager decision
-    // (same codes; pay figures in the error only for OFFER_PAY_VIEW holders).
+    // The inbox uses the same pay check and visibility rules as the manager decision.
+    let usedRequisitionBudget = false;
     if (dto.decision === 'Approve') {
       const v = await this.prisma.offerVersion.findUniqueOrThrow({
         where: { id: approval.offerVersionId },
-        include: { components: { where: { supersededAt: null } }, offer: { include: { application: { include: { vacancy: { select: { branchId: true, branch: { select: { name: true } }, vacancyRequest: { select: { gradeId: true, grade: { select: { name: true } } } } } } } } } } },
+        include: { components: { where: { supersededAt: null } }, offer: { include: { application: { include: { vacancy: { select: approvalVacancySelect } } } } } },
       });
-      await assertOfferInsideBand(
+      const payValidation = await validateOfferBasePay(
         this.prisma, user.organizationId,
         async () => Boolean(await this.userPermissions?.hasPermission(user.userId, user.organizationId, PAY_VIEW_PERMISSION)),
         v.components, v.offer.application.vacancy,
       );
+      usedRequisitionBudget = payValidation.source === 'requisitionBudget';
     }
 
     const outcome = await this.prisma.$transaction(async (tx) => {
@@ -844,6 +845,8 @@ export class OffersService {
           data: updateData,
         });
       }
+
+      if (usedRequisitionBudget) await auditBudgetApproval(tx, user, approval.offerVersionId);
 
       const pendingRemaining = await tx.offerApproval.count({
         where: { offerVersionId: approval.offerVersionId, status: 'Pending' },

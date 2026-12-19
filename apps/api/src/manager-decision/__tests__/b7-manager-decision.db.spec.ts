@@ -34,7 +34,7 @@ describe.skipIf(!url)('B7 grade bands, offer pay, manager decision, reassign (sc
   const u: Record<string, string> = {};
   const roles: Record<string, string[]> = {};
   const user = (k: string) => ({ userId: u[k]!, organizationId: ORG, tokenVersion: 0, roleCodes: roles[k] ?? [] });
-  let gradeId = ''; let branchId = ''; let jobId = ''; let ungradedJobId = '';
+  let gradeId = ''; let branchId = ''; let jobId = ''; let ungradedJobId = ''; let noBudgetJobId = '';
 
   async function mkUser(key: string, roleCode: string | null, extra: Record<string, unknown> = {}) {
     u[key] = randomUUID();
@@ -78,12 +78,13 @@ describe.skipIf(!url)('B7 grade bands, offer pay, manager decision, reassign (sc
     gradeId = (await prisma.masterDataValue.create({ data: { organizationId: ORG, category: 'grades', name: `B7 Grade ${tag}`, status: 'Active' } })).id;
     // Isolated (#15 flaky band test): private job + requisition copies, so no parallel suite re-grades or re-owns them.
     const { privateVacancy } = await import('../../common/testing/private-vacancy');
-    const privIds = [await privateVacancy(prisma, ORG, 'B7A'), await privateVacancy(prisma, ORG, 'B7B')];
+    const privIds = [await privateVacancy(prisma, ORG, 'B7A'), await privateVacancy(prisma, ORG, 'B7B'), await privateVacancy(prisma, ORG, 'B7C')];
     const jobs = await prisma.vacancy.findMany({ where: { id: { in: privIds } }, include: { vacancyRequest: true } });
     jobs.sort((a, b) => privIds.indexOf(a.id) - privIds.indexOf(b.id));
-    jobId = jobs[0]!.id; ungradedJobId = jobs[1]!.id; branchId = jobs[0]!.branchId;
-    await prisma.vacancyRequest.update({ where: { id: jobs[0]!.vacancyRequestId }, data: { gradeId } });
-    await prisma.vacancyRequest.update({ where: { id: jobs[1]!.vacancyRequestId }, data: { gradeId: null } });
+    jobId = jobs[0]!.id; ungradedJobId = jobs[1]!.id; noBudgetJobId = jobs[2]!.id; branchId = jobs[0]!.branchId;
+    await prisma.vacancyRequest.update({ where: { id: jobs[0]!.vacancyRequestId }, data: { gradeId, budgetMin: 8000, budgetMax: 18000, budgetCurrency: 'AED', budgetPeriod: 'Monthly' } });
+    await prisma.vacancyRequest.update({ where: { id: jobs[1]!.vacancyRequestId }, data: { gradeId: null, budgetMin: 4200, budgetMax: 7600, budgetCurrency: 'AED', budgetPeriod: 'Monthly' } });
+    await prisma.vacancyRequest.update({ where: { id: jobs[2]!.vacancyRequestId }, data: { gradeId: null, budgetMin: null, budgetMax: null, budgetCurrency: null, budgetPeriod: null } });
   });
   afterAll(async () => { await prisma?.$disconnect(); });
 
@@ -133,7 +134,8 @@ describe.skipIf(!url)('B7 grade bands, offer pay, manager decision, reassign (sc
   it('only the owner\'s manager can decide (owner, other, admin get 403)', async () => {
     const app = await file('owner', jobId);
     const { offerId, versionId } = await pendingOffer(app.id, 12000);
-    for (const k of ['owner', 'other', 'admin', 'mgrNoPay']) {
+    expect(await err(decisions.decide(user('owner'), offerId, versionId, { decision: 'Approve' }))).toMatchObject({ status: 403, body: { code: 'SELF_APPROVAL_FORBIDDEN' } });
+    for (const k of ['other', 'admin', 'mgrNoPay']) {
       expect((await err(decisions.decide(user(k), offerId, versionId, { decision: 'Approve' }))).body.code).toBe('OFFER_DECISION_NOT_MANAGER');
     }
   });
@@ -171,14 +173,24 @@ describe.skipIf(!url)('B7 grade bands, offer pay, manager decision, reassign (sc
     expect(JSON.stringify(noPay.body)).not.toMatch(/9000|10000|15000|MonthlyBase/);
   });
 
-  it('missing band: 409 GRADE_BAND_MISSING (ungraded job, or no band for the currency)', async () => {
-    const app = await file('owner', ungradedJobId);
-    const o = await pendingOffer(app.id, 12000);
-    expect((await err(decisions.decide(user('mgr'), o.offerId, o.versionId, { decision: 'Approve' }))).body.code).toBe('GRADE_BAND_MISSING');
-    const app2 = await file('owner', jobId);
-    const o2 = await pendingOffer(app2.id, 12000);
-    await prisma.offerComponent.updateMany({ where: { offerVersionId: o2.versionId }, data: { currency: 'EGP' } }); // EGP band was deactivated
-    expect((await err(decisions.decide(user('mgr'), o2.offerId, o2.versionId, { decision: 'Approve' }))).body.code).toBe('GRADE_BAND_MISSING');
+  it('when no band applies, manager approval checks the requisition budget and records it', async () => {
+    const inside = await pendingOffer((await file('owner', ungradedJobId)).id, 6000, 5000);
+    expect((await decisions.decide(user('mgr'), inside.offerId, inside.versionId, { decision: 'Approve' })).toStatus).toBe('Approved');
+    expect(await prisma.offerVersionDecision.findFirstOrThrow({ where: { offerVersionId: inside.versionId } })).toMatchObject({ gradeBandId: null });
+    expect(await prisma.auditLog.findFirstOrThrow({ where: { entityId: inside.versionId, action: 'OFFER_APPROVAL_REQUISITION_BUDGET' } })).toMatchObject({ actorUserId: u.mgr, organizationId: ORG, result: 'APPROVE' });
+
+    const outside = await pendingOffer((await file('owner', ungradedJobId)).id, 7601);
+    const refused = await err(decisions.decide(user('mgr'), outside.offerId, outside.versionId, { decision: 'Approve' }));
+    expect(refused).toMatchObject({ status: 409, body: { code: 'OFFER_PAY_OUTSIDE_BUDGET', message: 'Base pay is outside the requisition salary budget (AED 4,200 to 7,600 monthly).' } });
+    expect((await prisma.offerVersion.findUniqueOrThrow({ where: { id: outside.versionId } })).status).toBe('Pending Approval');
+    expect(await prisma.auditLog.count({ where: { entityId: outside.versionId, action: 'OFFER_APPROVAL_REQUISITION_BUDGET' } })).toBe(0);
+
+    const missing = await pendingOffer((await file('owner', noBudgetJobId)).id, 6000);
+    expect((await err(decisions.decide(user('mgr'), missing.offerId, missing.versionId, { decision: 'Approve' }))).body.code).toBe('REQUISITION_SALARY_BUDGET_MISSING');
+
+    const mismatched = await pendingOffer((await file('owner', jobId)).id, 12000);
+    await prisma.offerComponent.updateMany({ where: { offerVersionId: mismatched.versionId }, data: { currency: 'EGP' } }); // EGP band was deactivated
+    expect((await err(decisions.decide(user('mgr'), mismatched.offerId, mismatched.versionId, { decision: 'Approve' }))).body.code).toBe('OFFER_BUDGET_CURRENCY_MISMATCH');
   });
 
   it('reject and request changes need a reason and use B5 states', async () => {
@@ -258,8 +270,15 @@ describe.skipIf(!url)('B7 grade bands, offer pay, manager decision, reassign (sc
     expect(noPay.body.code).toBe('OFFER_PAY_OUTSIDE_BAND');
     expect(JSON.stringify(noPay.body)).not.toMatch(/16000|10000|15000|MonthlyBase/);
     expect((await prisma.offerApproval.findFirstOrThrow({ where: { offerVersionId: out.versionId } })).status).toBe('Pending');
-    const missing = await pendingOffer((await file('owner', ungradedJobId)).id, 12000);
-    expect((await err(inbox.submitDecision(approver('mgr') as never, await approvalOf(missing.versionId), { decision: 'Approve' } as never))).body.code).toBe('GRADE_BAND_MISSING');
+    const missing = await pendingOffer((await file('owner', noBudgetJobId)).id, 6000);
+    expect((await err(inbox.submitDecision(approver('mgr') as never, await approvalOf(missing.versionId), { decision: 'Approve' }))).body.code).toBe('REQUISITION_SALARY_BUDGET_MISSING');
+    const outsideBudget = await pendingOffer((await file('owner', ungradedJobId)).id, 8000);
+    const refused = await err(inbox.submitDecision(approver('other') as never, await approvalOf(outsideBudget.versionId), { decision: 'Approve' }));
+    expect(refused.body).toMatchObject({ code: 'OFFER_PAY_OUTSIDE_BUDGET', message: 'Base pay is outside the requisition salary budget.' });
+    const withinBudget = await pendingOffer((await file('owner', ungradedJobId)).id, 7600);
+    await inbox.submitDecision(approver('mgr') as never, await approvalOf(withinBudget.versionId), { decision: 'Approve' });
+    expect((await prisma.offerVersion.findUniqueOrThrow({ where: { id: withinBudget.versionId } })).status).toBe('Approved');
+    expect(await prisma.auditLog.findFirstOrThrow({ where: { entityId: withinBudget.versionId, action: 'OFFER_APPROVAL_REQUISITION_BUDGET' } })).toMatchObject({ actorUserId: u.mgr, organizationId: ORG, result: 'APPROVE' });
     const inside = await pendingOffer((await file('owner', jobId)).id, 14000, 6000);
     await inbox.submitDecision(approver('mgr') as never, await approvalOf(inside.versionId), { decision: 'Approve' } as never);
     expect((await prisma.offerVersion.findUniqueOrThrow({ where: { id: inside.versionId } })).status).toBe('Approved');
@@ -275,7 +294,7 @@ describe.skipIf(!url)('B7 grade bands, offer pay, manager decision, reassign (sc
     const app = await file('rep', jobId);
     await prisma.application.update({ where: { id: app.id }, data: { taskOwnerId: u.midMgr! } }); // the manager co-owns the file
     const o = await pendingOffer(app.id, 12000);
-    expect((await err(decisions.decide(user('midMgr'), o.offerId, o.versionId, { decision: 'Approve' }))).body.code).toBe('OFFER_DECISION_NOT_MANAGER');
+    expect(await err(decisions.decide(user('midMgr'), o.offerId, o.versionId, { decision: 'Approve' }))).toMatchObject({ status: 403, body: { code: 'SELF_APPROVAL_FORBIDDEN' } });
     expect((await decisions.decide(user('top'), o.offerId, o.versionId, { decision: 'Approve' })).toStatus).toBe('Approved');
     await mkUser('rep2', 'RECRUITER', { managerId: u.midMgr }); // B2R-5: target two levels below top
     const body = { applicationIds: [app.id], toUserId: u.rep2!, reason: 'Workload balancing' };

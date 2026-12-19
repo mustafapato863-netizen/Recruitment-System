@@ -470,7 +470,7 @@ function BandsCard() {
             </div>
           ) : null}
         </>
-      ) : bands ? <p className="rf2-jtable__sub rf2-admin__pad">No bands yet. Approve is refused with GRADE_BAND_MISSING until a band exists.</p> : null}
+      ) : bands ? <p className="rf2-jtable__sub rf2-admin__pad">No bands yet. Offer approval checks the requisition salary budget when no active band applies.</p> : null}
       {edit ? <BandDrawer band={edit === 'new' ? null : edit} amountsHidden={hidden} onClose={() => setEdit(null)} onDone={(m) => { setEdit(null); setMsg(m); setAttempt((x) => x + 1); }} /> : null}
     </section>
   );
