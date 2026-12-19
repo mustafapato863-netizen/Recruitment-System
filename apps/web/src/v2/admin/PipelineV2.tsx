@@ -20,6 +20,7 @@ import {
   STAGE_PRESETS,
   STAGE_TYPE_OPTIONS,
   stageInfo,
+  withNextStage,
   updateStage,
   WORKFLOW_RULE_REASON_MAX,
   type PipelineStage,
@@ -57,7 +58,7 @@ export function PipelineV2() {
   };
   const stages = data?.stages.filter((s) => !isExit(s)) ?? [];
   const exits = data?.stages.filter(isExit) ?? [];
-  const gateCount = stages.filter((s) => Boolean(stageInfo(s)?.gate)).length;
+  const gateCount = stages.filter((s) => Boolean(stageInfo(stages, s)?.gate)).length;
   const hasPreHire = stages.some((s) => normStageKey(s.name) === 'pre-hire');
   const hasHired = stages.some(
     (s) => s.isHiredStage === true || ['joined', 'hired'].includes(normStageKey(s.name)),
@@ -164,7 +165,7 @@ export function PipelineV2() {
               </div>
             ) : null}
             <ol className="rf2-admin__stages">
-              {stages.map((s, i) => { const info = stageInfo(s); return (
+              {stages.map((s, i) => { const info = stageInfo(stages, s); return (
                 <li key={s.id} className="rf2-admin__stage">
                   <span className="rf2-admin__num" aria-hidden="true">{i + 1}</span>
                   <p className="rf2-jtable__name">{s.name}</p>
@@ -184,7 +185,7 @@ export function PipelineV2() {
                   <li key={s.id} className="rf2-admin__stage rf2-admin__stage--exit">
                     <LogOut aria-hidden="true" className="rf2-admin__exit" />
                     <p className="rf2-jtable__name">{s.name}</p>
-                    <p className="rf2-jtable__sub">{stageInfo(s)?.drawer ?? '—'}</p>
+                    <p className="rf2-jtable__sub">{stageInfo(stages, s)?.drawer ?? '—'}</p>
                     <ButtonV2 kind="tertiary" size="sm" icon={<PencilLine />} onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</ButtonV2>
                   </li>
                 ))}
@@ -597,6 +598,8 @@ function AddStageDrawer({
   const [busy, setBusy] = useState(false);
 
   const selectedBehavior = STAGE_INFO[normStageKey(stageType)] ?? null;
+  // The stage this one will sit in front of, so the preview names the real next step.
+  const nextStageName = placement !== 'end' ? stages.find((s) => s.id === placement)?.name : undefined;
 
   const save = async () => {
     const trimmed = name.trim();
@@ -690,7 +693,7 @@ function AddStageDrawer({
         ) : null}
         {selectedBehavior ? (
           <p className="rf2-jtable__sub">
-            Drawer: {selectedBehavior.drawer}{selectedBehavior.actions ? ` · Actions: ${selectedBehavior.actions}` : ''}
+            Drawer: {selectedBehavior.drawer}{selectedBehavior.actions ? ` · Actions: ${withNextStage(selectedBehavior.actions, nextStageName)}` : ''}
           </p>
         ) : null}
       </div>
