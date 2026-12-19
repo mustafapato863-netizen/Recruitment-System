@@ -141,6 +141,8 @@ const CANONICAL_NAME_KIND: Record<string, string> = {
   'pre-hire': 'pre-hire',
   joined: 'joined',
   hired: 'joined',
+  rejected: 'rejected',
+  withdrawn: 'withdrawn',
 };
 
 /** An interview round by name: "Interview", "HR Interview", "Technical Interview", "Final Interview"… */
