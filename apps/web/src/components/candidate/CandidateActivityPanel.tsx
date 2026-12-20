@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CandidateActivityKind, CandidateActivitySummary } from '@recruitflow/contracts';
 import { getApi, patchApi, postApi } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
+import { activityDate, activityKind, CandidateTimeline } from './CandidateTimeline';
 import { Button } from '../ui/Button';
 
 const kinds: CandidateActivityKind[] = ['Call', 'Note', 'Email', 'Meeting', 'Document Verification', 'Offer Follow-up'];
-const dateLabel = (value: string | null) => value ? new Date(value).toLocaleString() : 'None recorded';
 
 /** datetime-local is the browser's wall time. Persist UTC so Africa/Cairo display stays stable. */
 function localInputToUtcIso(value: string): string {
@@ -41,6 +41,7 @@ export function CandidateActivityPanel({ candidateId, refreshKey = 0, initialKin
   const canView = Boolean(user?.permissions.includes('CANDIDATE_VIEW'));
   const canEdit = Boolean(user?.permissions.includes('CANDIDATE_EDIT'));
   const [data, setData] = useState<CandidateActivitySummary | null>(null);
+  const [asOf, setAsOf] = useState(() => new Date());
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +69,9 @@ export function CandidateActivityPanel({ candidateId, refreshKey = 0, initialKin
   // A new candidate (and a new page of activities) starts collapsed.
   useEffect(() => {
     setActivityExpanded(false);
-  }, [candidateId]);
+    setRescheduleId(null);
+    setRescheduleDueAt('');
+  }, [candidateId, page]);
   const load = useCallback(async () => {
     if (!canView) return;
     const version = ++requestVersion.current;
@@ -76,7 +79,10 @@ export function CandidateActivityPanel({ candidateId, refreshKey = 0, initialKin
     setError(null);
     try {
       const result = await getApi<CandidateActivitySummary>(`/candidates/${candidateId}/activities?page=${page}`);
-      if (version === requestVersion.current) setData(result);
+      if (version === requestVersion.current) {
+        setAsOf(new Date());
+        setData(result);
+      }
     } catch (err) {
       if (version === requestVersion.current) { setData(null); setError(err instanceof Error ? err.message : 'Unable to load activities'); }
     } finally {
@@ -157,36 +163,58 @@ export function CandidateActivityPanel({ candidateId, refreshKey = 0, initialKin
       {data && !loading && <>
         <div className="grid grid-cols-2 gap-2 text-xs">
           {([['Completed', data.completed], ['By me', data.completedByMe], ['Follow-ups', data.pending], ['Overdue', data.overdue]] as const).map(([label, value]) => (
-            <span key={label} className="flex min-w-0 items-center justify-between gap-1.5 rounded-lg border border-rf-border bg-rf-surface-subtle px-2.5 py-1.5">
+            <span key={label} data-overdue={label === 'Overdue' && value > 0 || undefined} className="flex min-w-0 items-center justify-between gap-1.5 rounded-lg border border-rf-border bg-rf-surface-subtle px-2.5 py-1.5">
               <span className="whitespace-nowrap break-normal text-rf-ink-muted font-medium">{label}</span>
               <span className="shrink-0 font-bold tabular-nums">{value}</span>
             </span>
           ))}
         </div>
-        {(data.lastActivityAt || data.nextFollowUpAt) ? <div className="text-xs space-y-1 text-rf-ink-muted"><p>Last completed activity: {dateLabel(data.lastActivityAt)}</p><p>Next follow-up: {dateLabel(data.nextFollowUpAt)}</p></div> : null}
-        <div className="flex flex-wrap gap-2 text-xs" role="group" aria-label="Completed activity breakdown">{Object.entries(data.byKind).map(([label, value]) => <span className="rounded-lg border border-rf-border px-2 py-1" key={label}>{label}: {value}</span>)}</div>
-        {data.byRecruiter.length > 0 && <details className="text-xs"><summary className="cursor-pointer font-semibold">Completed by recruiter</summary><ul className="mt-2 space-y-1">{data.byRecruiter.map((row) => <li key={row.userId}>{row.name}: {row.completed}</li>)}</ul></details>}
-      </>}
-      {data && !loading && <>
-        <h3 className="text-xs font-bold uppercase tracking-wider text-rf-ink-muted">Latest activity ({data.totalEntries})</h3>
-        {data.entries.length === 0 ? <p className="text-sm text-rf-ink-muted">No activities recorded yet.</p> : <ol className="rf-cand-timeline space-y-2">{(activityExpanded ? data.entries : data.entries.slice(0, ACTIVITY_VISIBLE)).map((entry) => <li key={entry.id} className="rf-cand-timeline__item rounded-lg border border-rf-border-subtle bg-rf-surface-subtle/50 p-2.5 text-xs space-y-1">
-          <div className="flex flex-wrap justify-between gap-2"><strong>{entry.kind} · {entry.status}</strong><time className="text-rf-ink-muted" dateTime={entry.at}>{dateLabel(entry.at)}</time></div>
-          <p className="break-words whitespace-pre-wrap font-medium">{entry.title}</p>
-          {entry.detail ? <p className="break-words whitespace-pre-wrap text-rf-ink-muted">{entry.detail}</p> : null}
-          <p className="text-rf-ink-muted text-[11px]">{entry.status === 'Completed' ? `Completed by ${entry.actorName}` : entry.actorName}{entry.dueAt ? ` · Due ${dateLabel(entry.dueAt)}` : ''}</p>
-          {canEdit && entry.canComplete && <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => void complete(entry.id)} disabled={busy}>Mark done</Button>
-            {rescheduleId === entry.id ? <>
-              <input aria-label="New follow-up date and time" type="datetime-local" value={rescheduleDueAt} onChange={(event) => setRescheduleDueAt(event.target.value)} disabled={busy} className="rounded-lg border border-rf-border bg-rf-surface px-2 py-1 text-xs" />
-              <Button size="sm" onClick={() => void reschedule(entry.id)} disabled={busy || !rescheduleDueAt}>Save date</Button>
-              <Button size="sm" variant="ghost" onClick={() => { setRescheduleId(null); setRescheduleDueAt(''); }} disabled={busy}>Cancel</Button>
-            </> : <Button size="sm" variant="ghost" onClick={() => setRescheduleId(entry.id)} disabled={busy}>Reschedule</Button>}
-          </div>}
-        </li>)}</ol>}
-        {data.entries.length > ACTIVITY_VISIBLE && <Button variant="ghost" size="sm" aria-expanded={activityExpanded} onClick={() => setActivityExpanded((current) => !current)}>
+        {data.nextFollowUpAt && (
+          <div className="rf-cand-next">
+            <span>Next follow-up</span>
+            <time dateTime={data.nextFollowUpAt}>{activityDate(data.nextFollowUpAt)}</time>
+          </div>
+        )}
+        {data.completed > 0 && (
+          <details className="rf-cand-breakdown">
+            <summary>Completed activity breakdown</summary>
+            {data.lastActivityAt && <p>Last completed activity: {activityDate(data.lastActivityAt)}</p>}
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Completed activity breakdown">
+              {Object.entries(data.byKind).map(([label, value]) => <span key={label}>{activityKind(label)}: {value}</span>)}
+            </div>
+            {data.byRecruiter.length > 0 && <>
+              <strong>Completed by recruiter</strong>
+              <ul>{data.byRecruiter.map((row) => <li key={row.userId}>{row.name}: {row.completed}</li>)}</ul>
+            </>}
+          </details>
+        )}
+        <h3 className="rf-cand-timeline-heading">Activity timeline <span>{data.totalEntries}</span></h3>
+        {data.entries.length === 0 ? <p className="text-sm text-rf-ink-muted">No activities recorded yet.</p> : (
+          <CandidateTimeline
+            entries={activityExpanded ? data.entries : data.entries.slice(0, ACTIVITY_VISIBLE)}
+            asOf={asOf}
+            actions={(entry) => canEdit && entry.canComplete && (
+              <div className="rf-cand-timeline__actions">
+                {rescheduleId === entry.id ? <>
+                  <input aria-label="New follow-up date and time" type="datetime-local" value={rescheduleDueAt} onChange={(event) => setRescheduleDueAt(event.target.value)} disabled={busy} className="rounded-lg border border-rf-border bg-rf-surface px-2 py-1 text-xs" />
+                  <Button size="sm" variant="primary" onClick={() => void reschedule(entry.id)} disabled={busy || !rescheduleDueAt}>Save date</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setRescheduleId(null); setRescheduleDueAt(''); }} disabled={busy}>Cancel</Button>
+                </> : <>
+                  <Button size="sm" variant="secondary" onClick={() => void complete(entry.id)} disabled={busy}>Mark done</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setRescheduleId(entry.id); setRescheduleDueAt(''); }} disabled={busy}>Reschedule</Button>
+                </>}
+              </div>
+            )}
+          />
+        )}
+        {data.entries.length > ACTIVITY_VISIBLE && <Button variant="ghost" size="sm" className="w-full" aria-expanded={activityExpanded} onClick={() => setActivityExpanded((current) => !current)}>
           {activityExpanded ? 'Show less' : `Show ${data.entries.length - ACTIVITY_VISIBLE} more`}
         </Button>}
-        {data.totalEntries > data.pageSize && <div className="flex gap-3 items-center text-xs"><Button variant="secondary" size="sm" disabled={page === 1 || busy} onClick={() => { setActivityExpanded(false); setPage(page - 1); }}>Previous activities</Button><span>Page {page} of {Math.ceil(data.totalEntries / data.pageSize)}</span><Button variant="secondary" size="sm" disabled={page * data.pageSize >= data.totalEntries || busy} onClick={() => { setActivityExpanded(false); setPage(page + 1); }}>Next activities</Button></div>}
+        {data.totalEntries > data.pageSize && <div className="flex flex-wrap justify-between gap-2 items-center text-xs">
+          <Button variant="secondary" size="sm" aria-label="Previous activities" disabled={page === 1 || busy} onClick={() => setPage(page - 1)}>Previous</Button>
+          <span>Page {page} of {Math.ceil(data.totalEntries / data.pageSize)}</span>
+          <Button variant="secondary" size="sm" aria-label="Next activities" disabled={page * data.pageSize >= data.totalEntries || busy} onClick={() => setPage(page + 1)}>Next</Button>
+        </div>}
       </>}
       {canEdit && <form onSubmit={save} className="space-y-2.5 border-t border-rf-border-subtle pt-3">
         <div className="grid grid-cols-2 gap-2">
@@ -195,7 +223,7 @@ export function CandidateActivityPanel({ candidateId, refreshKey = 0, initialKin
         </div>
         <label className="block text-xs font-medium">{kind === 'Call' ? 'Call outcome / summary' : 'Activity summary'}<textarea required maxLength={255} rows={2} className="mt-1 block w-full rounded-lg border border-rf-border bg-rf-surface p-2 text-xs" placeholder="What happened, and what is the next step?" value={summary} onChange={(event) => setSummary(event.target.value)} disabled={busy} /></label>
         {scheduled && <label className="block text-xs font-medium">Follow-up date and time (your local time)<input required type="datetime-local" className="mt-1 block w-full rounded-lg border border-rf-border bg-rf-surface px-2.5 py-1.5 text-xs" value={dueAt} onChange={(event) => setDueAt(event.target.value)} disabled={busy} /></label>}
-        {!scheduled && <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {!scheduled && <div className="grid grid-cols-1 gap-2">
           <label className="block text-xs font-medium">Next follow-up date & time (after completed call)<input type="datetime-local" className="mt-1 block w-full rounded-lg border border-rf-border bg-rf-surface px-2 py-1.5 text-xs" value={followUpDueAt} onChange={(event) => setFollowUpDueAt(event.target.value)} disabled={busy} /></label>
           <label className="block text-xs font-medium">Next follow-up note<input type="text" maxLength={2000} className="mt-1 block w-full rounded-lg border border-rf-border bg-rf-surface px-2 py-1.5 text-xs" placeholder="Optional note" value={followUpSummary} onChange={(event) => setFollowUpSummary(event.target.value)} disabled={busy} /></label>
         </div>}
