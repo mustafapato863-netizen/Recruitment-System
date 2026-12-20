@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CandidateActivityPanel } from './CandidateActivityPanel';
-import { getApi, postApi } from '../../api/client';
+import { getApi, patchApi, postApi } from '../../api/client';
 
 const auth = vi.hoisted(() => ({ user: { permissions: ['CANDIDATE_VIEW', 'CANDIDATE_EDIT'] } }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => auth }));
-vi.mock('../../api/client', () => ({ getApi: vi.fn(), postApi: vi.fn() }));
+vi.mock('../../api/client', () => ({ getApi: vi.fn(), postApi: vi.fn(), patchApi: vi.fn() }));
 const empty = { completed: 0, completedByMe: 0, pending: 0, overdue: 0, lastActivityAt: null, nextFollowUpAt: null, byKind: {}, byRecruiter: [], entries: [], totalEntries: 0, page: 1, pageSize: 20 };
 
 beforeEach(() => {
@@ -15,6 +15,55 @@ beforeEach(() => {
   vi.mocked(postApi).mockResolvedValue({ id: 'saved' });
 });
 describe('Candidate activity interaction', () => {
+  const task = {
+    id: 'task:1', kind: 'FollowUp', title: 'FollowUp activity', detail: 'Confirm start date',
+    actorId: 'me', actorName: 'Mariam Farag', at: '2024-01-03T10:00:00Z',
+    dueAt: '2024-01-04T10:00:00Z', status: 'Open', applicationId: null, canComplete: true,
+  };
+
+  it('groups entries by local activity day, distinguishing overdue tasks from completed work and stage changes', async () => {
+    const entries = [
+      task,
+      { ...task, id: 'stage:2', kind: 'Stage change', title: 'Moved to Offer', status: 'Event', canComplete: false, dueAt: null, detail: null },
+      { ...task, id: 'task:3', at: '2024-01-01T10:00:00Z', status: 'Completed', canComplete: false, detail: 'Called candidate' },
+    ];
+    vi.mocked(getApi).mockResolvedValue({ ...empty, entries, totalEntries: 3, pending: 1, overdue: 1 });
+    render(<CandidateActivityPanel candidateId="candidate" />);
+    const timeline = within(await screen.findByRole('list', { name: 'Activity timeline' }));
+    expect(timeline.getAllByRole('heading', { level: 4 })).toHaveLength(2);
+    const [open, stage, done] = timeline.getAllByRole('listitem');
+    expect(open).toHaveTextContent('Confirm start date');
+    expect(open).toHaveTextContent('Overdue');
+    expect(within(open).getByText(/^Due /)).toHaveAttribute('datetime', task.dueAt);
+    expect(stage).toHaveTextContent('Moved to Offer');
+    expect(stage).not.toHaveTextContent('Completed');
+    expect(done).toHaveTextContent('Completed by Mariam Farag');
+    expect(done).not.toHaveTextContent('Overdue');
+    expect(timeline.getAllByRole('button', { name: 'Mark done' })).toHaveLength(1);
+  });
+
+  it('keeps scheduled work distinct and reschedules the selected follow-up in local time', async () => {
+    const entries = [{ ...task, dueAt: '2099-01-01T10:00:00Z' }];
+    vi.mocked(getApi).mockResolvedValue({ ...empty, entries, totalEntries: 1 });
+    render(<CandidateActivityPanel candidateId="candidate" />);
+    expect(await screen.findByText('Open')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Reschedule' }));
+    const date = '2099-01-02T11:00';
+    fireEvent.change(screen.getByLabelText('New follow-up date and time'), { target: { value: date } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save date' }));
+    expect(await screen.findByText('Follow-up rescheduled.')).toBeVisible();
+    expect(patchApi).toHaveBeenCalledWith('/candidates/candidate/activities/1/reschedule', { dueAt: new Date(date).toISOString() });
+  });
+
+  it('keeps open tasks read-only without edit permission', async () => {
+    auth.user.permissions = ['CANDIDATE_VIEW'];
+    vi.mocked(getApi).mockResolvedValue({ ...empty, entries: [task], totalEntries: 1 });
+    render(<CandidateActivityPanel candidateId="candidate" />);
+    expect(await screen.findByText('Confirm start date')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mark done' })).toBeNull();
+  });
+
   it('retains the entered outcome when saving fails and never shows success', async () => {
     vi.mocked(postApi).mockRejectedValue(new Error('Unable to save'));
     render(<CandidateActivityPanel candidateId="candidate" />);
@@ -93,6 +142,8 @@ describe('Candidate activity interaction', () => {
     expect(screen.getByText(/saved as UTC ISO-8601/)).toBeInTheDocument();
     expect(screen.getByText(/Africa\/Cairo/)).toBeInTheDocument();
     expect(screen.getByText(/Completed by Mariam Farag/)).toBeInTheDocument();
+    expect(screen.getByText('Call again')).toBeVisible();
+    fireEvent.click(screen.getByText('Reschedule history (1)'));
     expect(screen.getByText(/\[Rescheduled 2026-10-02T08:00:00.000Z -> 2026-10-03T08:00:00.000Z\]/)).toBeInTheDocument();
   });
 
