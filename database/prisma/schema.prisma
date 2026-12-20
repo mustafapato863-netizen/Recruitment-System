@@ -700,19 +700,25 @@ model CandidateDocument {
   deletedBy              User?                   @relation("DocumentDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
   deletionReason         String?                 @db.Text
   /// B2: file bytes removed and metadata scrubbed by candidate anonymize.
-  anonymizedAt           DateTime?               @db.Timestamptz(6)
-  uploadedById           String?                 @db.Uuid
-  uploadedBy             User?                   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
-  complianceRequirements ComplianceRequirement[]
-  createdAt              DateTime                @default(now()) @db.Timestamptz(6)
-  updatedAt              DateTime                @updatedAt @db.Timestamptz(6)
-  joiningChecks          JoiningCheck[]
+  anonymizedAt             DateTime?               @db.Timestamptz(6)
+  cleanupStatus            String                  @default("None") @db.VarChar(20)
+  cleanupAttempts          Int                     @default(0)
+  cleanupLastError         String?                 @db.Text
+  cleanedUpAt              DateTime?               @db.Timestamptz(6)
+  pendingCleanupStorageKey String?                 @db.VarChar(500)
+  uploadedById             String?                 @db.Uuid
+  uploadedBy               User?                   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  complianceRequirements   ComplianceRequirement[]
+  createdAt                DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime                @updatedAt @db.Timestamptz(6)
+  joiningChecks            JoiningCheck[]
 
   @@index([organizationId, candidateId])
   @@index([candidateId, documentType])
   @@index([organizationId, scanStatus])
   @@index([organizationId, retentionExpiresAt])
   @@index([organizationId, sha256])
+  @@index([cleanupStatus, cleanupAttempts])
   @@map("candidate_documents")
 }
 

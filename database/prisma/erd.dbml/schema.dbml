@@ -614,6 +614,11 @@ Table candidate_documents {
   deletedBy users
   deletionReason String
   anonymizedAt DateTime [note: 'B2: file bytes removed and metadata scrubbed by candidate anonymize.']
+  cleanupStatus String [not null, default: 'None']
+  cleanupAttempts Int [not null, default: 0]
+  cleanupLastError String
+  cleanedUpAt DateTime
+  pendingCleanupStorageKey String
   uploadedById String
   uploadedBy users
   complianceRequirements compliance_requirements [not null]
