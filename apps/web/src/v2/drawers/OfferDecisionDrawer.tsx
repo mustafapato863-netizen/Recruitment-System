@@ -218,8 +218,10 @@ export function OfferDecisionDrawer({ offerId, ownerName, showPay, onClose, onDo
     setErr(null);
     try {
       const expectedUpdatedAt = v.versionStamp ?? v.updatedAt;
+      const expectedLockVersion = v.lockVersion ?? offer.lockVersion;
       await decide(offer.id, v.id, d, reason.trim() || undefined, body, {
         ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+        ...(expectedLockVersion !== undefined ? { expectedLockVersion } : {}),
         ...(d === 'Approve' && requiresConfirmation ? { confirmCompensationChange: true } : {}),
       });
       const who = offer.candidateName ?? 'the candidate';
@@ -260,8 +262,15 @@ export function OfferDecisionDrawer({ offerId, ownerName, showPay, onClose, onDo
           </ol>
           <div className="rf2-decide__by">
             <span className="rf2-avatar" aria-hidden="true">{initials(owner)}</span>
-            <div><p className="rf2-jtable__name">Submitted by {owner}</p><p className="rf2-jtable__sub">{fmtWhen(v.createdAt)}</p></div>
-            {pending && waitingFor(v.createdAt) ? <StatusChip tone="warning" label={waitingFor(v.createdAt)!} /> : <StatusChip tone="info" label={v.status ?? offer.status} />}
+            <div>
+              <p className="rf2-jtable__name">Submitted by {owner}</p>
+              <p className="rf2-jtable__sub">
+                {fmtWhen(v.createdAt)}
+                {offer.responsibleApprover?.name ? ` · Approver: ${offer.responsibleApprover.name}` : ''}
+                {offer.nextActor ? ` · Next: ${offer.nextActor}` : ''}
+              </p>
+            </div>
+            {pending && waitingFor(offer.pendingSince ?? v.createdAt) ? <StatusChip tone="warning" label={waitingFor(offer.pendingSince ?? v.createdAt)!} /> : <StatusChip tone="info" label={v.status ?? offer.status} />}
           </div>
           <dl className="rf2-decide__facts">
             <div><dt><Briefcase aria-hidden="true" /> Job</dt><dd>{[offer.positionTitle, offer.location].filter(Boolean).join(' · ') || '—'}</dd></div>

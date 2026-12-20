@@ -13,12 +13,13 @@
  * Error codes: the registry is the normalizer allowlist now, so B3/B5/B6 codes arrive as `code`. No message matching.
  * Nothing here carries pay; every response goes through stripPay() anyway.
  */
-import type { HiringPriority, PipelineStep } from '@recruitflow/contracts';
+import type { HiringPriority, PipelineStep, VacancyDetailView, WorkflowReadinessSummary, LightweightReadinessSummary } from '@recruitflow/contracts';
 import { getApi, patchApi, postApi } from '../../api/client';
 import { stripPay } from './paySafety';
 import { fetchAllPages } from './paged';
 import { domainError, type DomainError, type GateCode } from './gates';
 import { isClosedStage, type FileStage } from './applicationFile';
+import { drawerParamFromReadinessAction, readinessBehaviorCode, readinessFirstBlocker, readinessFirstRequirementCode } from './readiness';
 
 const enc = encodeURIComponent;
 
@@ -66,12 +67,14 @@ export interface JobWorkQueueItem {
   holdUntil?: string | null;
   /** Latest timestamp when the vacancy entered On Hold (ISO-8601), null unless On Hold. */
   heldAt?: string | null;
+  readinessSummary?: VacancyDetailView['readinessSummary'];
 }
 
 /** The subset of Vacancy (contracts + B3/B4 additions) the v2 screens read. */
 export interface JobDetail {
   pipelineStages?: PipelineStep[];
   legacyStages?: string[];
+  readinessSummary?: VacancyDetailView['readinessSummary'];
   id: string;
   vacancyCode: string;
   status: JobStatus;
@@ -136,15 +139,32 @@ export interface BoardApplication {
   offerStatus?: string | null;
   /** Latest offer version was sent back for changes. */
   offerSentBack?: boolean;
+  /** Phase 2 authoritative workflow readiness summary. */
+  readiness?: WorkflowReadinessSummary | LightweightReadinessSummary;
 }
 
 /**
- * The gate blocking this file's next forward move (B5 gates[]), shown as the card badge and counted under "Missing next steps".
- * Not counted: Applied (not worked yet) and Interview before the interview took place (nothing to submit yet).
- * Gate 5 (reject reason) never blocks a forward move.
+ * The gate blocking this file's next forward move (preferring backend readiness when present,
+ * falling back to legacy gates[] for older payloads).
  */
 const NEXT_GATE: Partial<Record<FileStage, GateKey>> = { Screening: 'screen-note', Interview: 'scorecard', Offer: 'offer-accepted', 'Pre-Hire': 'joining-checks' };
-export function blockingGate(app: Pick<BoardApplication, 'stage' | 'gates' | 'interview'>): FileGate | null {
+export function blockingGate(app: Pick<BoardApplication, 'stage' | 'gates' | 'interview' | 'readiness'>): FileGate | null {
+  if (app.readiness) {
+    const firstBlocker = readinessFirstBlocker(app.readiness);
+    if (!app.readiness.blockingReasons.length && !firstBlocker) return null;
+    const reqCode = readinessFirstRequirementCode(app.readiness);
+    const code = (reqCode as GateCode | undefined) ?? 'GATE_SCREEN_NOTE_MISSING';
+    const message = app.readiness.blockingReasons[0] ?? firstBlocker;
+    if (!message) return null;
+    const gate: GateKey = code === 'GATE_SCORECARD_NOT_SUBMITTED'
+      ? 'scorecard'
+      : code === 'GATE_OFFER_NOT_ACCEPTED' || code.startsWith('OFFER_')
+        ? 'offer-accepted'
+        : code === 'GATE_JOINING_CHECKS_INCOMPLETE' || code.startsWith('JOINING_')
+          ? 'joining-checks'
+          : 'screen-note';
+    return { gate, code, met: false, missing: app.readiness.blockingReasons.length ? app.readiness.blockingReasons : [message] };
+  }
   const key = NEXT_GATE[app.stage as FileStage];
   if (!key) return null;
   if (key === 'scorecard' && app.interview?.when !== 'last') return null;
@@ -160,6 +180,7 @@ type NextActionApp = {
   interview?: CardInterview | null;
   offerStatus?: string | null;
   offerSentBack?: boolean;
+  readiness?: WorkflowReadinessSummary | LightweightReadinessSummary;
 };
 
 /** Statuses that already have an offer in flight. Draft stays on the stage's own next step until the file is in Offer. */
@@ -180,20 +201,31 @@ export function offerWorkflow(app: NextActionApp): { key: CardDrawer; label: str
   return null;
 }
 
-/** The file drawer this card should open, from the stage, gates, interview, and offer the board already loaded. */
+/** The file drawer this card should open, preferring backend readiness when present. */
 export function cardNextAction(app: NextActionApp, job?: JobDetail): { key: CardDrawer; label: string } | null {
+  if (app.readiness) {
+    if (isClosedStage(readinessBehaviorCode(app.readiness) ?? app.stage)) return null;
+    const action = app.readiness.nextAction;
+    if (action?.label) {
+      const key = drawerParamFromReadinessAction(action.resolutionAction ?? { drawer: action.drawer, route: action.route }) ?? 'stage';
+      return { key, label: action.label };
+    }
+  }
   if (isClosedStage(app.stage)) return null;
-  const index = job?.pipelineStages?.findIndex(step => step.stageKey === app.stage) ?? -1;
+  const step = job?.pipelineStages?.find((s) => s.stageKey === app.stage || s.name === app.stage);
+  const effectiveStage = step?.behaviorCode ?? app.stage;
+  const index = job?.pipelineStages?.findIndex((s) => s.stageKey === app.stage || s.name === app.stage) ?? -1;
   const next = index >= 0 ? job?.pipelineStages?.[index + 1] : undefined;
-  if (!BOARD_STAGES.some(key => key === app.stage) ||
-      (next && !BOARD_STAGES.some(key => key === next.stageKey) &&
-        (app.stage !== 'Screening' || app.gates?.some(row => row.gate === 'screen-note' && row.met)))) {
+  const nextEffective = next?.behaviorCode ?? next?.stageKey;
+  if (!BOARD_STAGES.some(key => key === effectiveStage) ||
+      (nextEffective && !BOARD_STAGES.some(key => key === nextEffective) &&
+        (effectiveStage !== 'Screening' || app.gates?.some(row => row.gate === 'screen-note' && row.met)))) {
     return { key: 'stage', label: 'Review stage' };
   }
   const offerLeads = Boolean(app.offerSentBack || (app.offerStatus && OFFER_LEADS.has(app.offerStatus)));
-  if (offerLeads && app.stage !== 'Pre-Hire') return offerWorkflow(app);
+  if (offerLeads && effectiveStage !== 'Pre-Hire') return offerWorkflow(app);
   const unmet = (gate: GateKey) => !app.gates?.some((row) => row.gate === gate && row.met);
-  switch (app.stage) {
+  switch (effectiveStage) {
     case 'Applied':
     case 'Screening':
       return unmet('screen-note') ? { key: 'screen', label: 'Log screen' } : { key: 'schedule', label: 'Schedule interview' };
@@ -209,7 +241,7 @@ export function cardNextAction(app: NextActionApp, job?: JobDetail): { key: Card
   }
 }
 
-export function cardFileHref(app: Pick<BoardApplication, 'id' | 'stage' | 'gates' | 'interview'>, job?: JobDetail): string {
+export function cardFileHref(app: Pick<BoardApplication, 'id' | 'stage' | 'gates' | 'interview' | 'readiness'>, job?: JobDetail): string {
   const file = `/applications/${encodeURIComponent(app.id)}`;
   const next = cardNextAction(app, job);
   return next ? `${file}?drawer=${next.key}` : file;
@@ -226,6 +258,7 @@ export interface MyJobRow {
   needsAction?: number;
   /** Work-queue health reason, when the row is not simply on track. */
   attention?: string | null;
+  readinessSummary?: VacancyDetailView['readinessSummary'];
 }
 /** `full`: the server sent the whole job (#23 603d44d: a manager sees their reports' jobs), so it links to the board. */
 export interface OtherJobRow { id: string; title: string; site: string | null; seats: { filled: number; target: number }; full?: boolean; ownerName?: string | null; status?: JobStatus; department?: string | null; departments?: string[]; priority?: HiringPriority; active?: number; dueDate?: string | null; heldAt?: string | null }
@@ -259,6 +292,7 @@ export async function fetchOpenJobs(): Promise<OpenJobs> {
       pipelineCounts: counts, active: ACTIVE_STAGES.reduce((n, s) => n + (counts[s] ?? 0), 0),
       needsAction: raw.needsActionCount ?? 0,
       attention: raw.health?.reason ?? null,
+      readinessSummary: raw.readinessSummary,
     });
   }
   const mineIds = new Set(mine.map((m) => m.id));
@@ -410,6 +444,10 @@ export function moveCheck(app: BoardApplication, target: BoardStage, job: JobDet
 /** A forward column the gate still blocks. The stage stays; the card's next action opens instead. */
 export function gateRefusesMove(app: BoardApplication, target: BoardStage, job: JobDetail | RedactedJob): boolean {
   if (!moveCheck(app, target, job).ok) return false;
+  if (app.readiness && 'availableNextStages' in app.readiness && Array.isArray(app.readiness.availableNextStages)) {
+    const opt = app.readiness.availableNextStages.find((s) => s.name === target || s.stageId === target);
+    if (opt) return !opt.allowed;
+  }
   return !isRedactedJob(job) && boardStages(job).indexOf(target) > boardStages(job).indexOf(app.stage) && Boolean(blockingGate(app));
 }
 

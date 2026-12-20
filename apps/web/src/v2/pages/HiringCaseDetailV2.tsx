@@ -41,6 +41,13 @@ import { useSetBreadcrumbTitle } from '../../context/BreadcrumbContext';
 import { isLicenseCheckOnly, LICENSE_SCOPE_TEXT } from '../../utils/licenseCheck';
 import { isForbiddenError } from '../../utils/vacancyAccess';
 import { useCachedResource } from '../api/useCachedResource';
+import {
+  extractReadinessSummary,
+  readinessFirstBlocker,
+  readinessNextActionLabel,
+  readinessOverdue,
+  type AnyReadiness,
+} from '../api/readiness';
 import { routeActor } from '../destinations';
 import { allowedReturn, withReturnTo } from '../returnTarget';
 import { resolveSeat } from '../seat';
@@ -85,6 +92,8 @@ interface ConfirmState {
 type HiringCaseDetail = HiringCase & {
   approvedHeadcount?: number | null;
   joinedHeadcount?: number | null;
+  readinessSummary?: AnyReadiness | null;
+  readiness?: AnyReadiness | null;
   postponements?: Array<{
     id: string;
     previousDate: string | null;
@@ -123,6 +132,7 @@ export function HiringCasePage() {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmState>(initialConfirmState);
   const [actualJoiningDate, setActualJoiningDate] = useState<string>(() => cairoCalendarDate(new Date()));
   const [postponedDate, setPostponedDate] = useState<string>(() => cairoCalendarDate(new Date(Date.now() + 7 * 86_400_000)));
+  const [plannedDateDraft, setPlannedDateDraft] = useState<{ caseId: string; value: string } | null>(null);
 
   const caseRes = useCachedResource<HiringCaseDetail>({
     key: `hiring-case:${id}`,
@@ -133,6 +143,9 @@ export function HiringCasePage() {
   });
 
   const hiringCase = caseRes.kind === 'ready' ? caseRes.data : null;
+  const plannedJoiningDate = hiringCase && plannedDateDraft?.caseId === hiringCase.id
+    ? plannedDateDraft.value
+    : (hiringCase?.plannedJoiningDate?.slice(0, 10) ?? '');
   const loadError = caseRes.kind === 'error' ? getErrorMessage(caseRes.error) : null;
   const forbidden403 = caseRes.kind === 'error' && isForbiddenError(caseRes.error);
   const error = mutationError ?? loadError;
@@ -246,8 +259,12 @@ export function HiringCasePage() {
       tone: 'warning',
       icon: 'clock',
       withComment: true,
-      commentPlaceholder: 'Reason for postponing actual joining...',
+      commentPlaceholder: 'Reason for postponing actual joining (required)...',
       action: async (comment?: string) => {
+        if (!comment?.trim()) {
+          setMutationError('A postponement reason is required.');
+          return;
+        }
         setBusyAction('postpone');
         setMutationError(null);
         setActionMessage(null);
@@ -255,9 +272,60 @@ export function HiringCasePage() {
           await postApi(`/hiring/${encodeURIComponent(id)}/joining`, {
             status: 'Postponed',
             plannedJoiningDate: `${postponedDate}T00:00:00.000Z`,
-            ...(comment?.trim() ? { notes: comment.trim() } : {}),
+            reason: comment.trim(),
           });
           setActionMessage(`Expected joining postponed to ${postponedDate}.`);
+          reloadCase();
+        } catch (reason: unknown) {
+          setMutationError(getErrorMessage(reason));
+        } finally {
+          setBusyAction(null);
+          setConfirmDialog(initialConfirmState);
+        }
+      },
+    });
+  };
+
+  const savePlannedJoiningDate = async () => {
+    if (!id || !hiringCase) return;
+    setBusyAction('plannedDate');
+    setMutationError(null);
+    setActionMessage(null);
+    try {
+      await patchApi(`/hiring/${encodeURIComponent(id)}/planned-joining-date`, {
+        plannedJoiningDate: plannedJoiningDate || null,
+      });
+      setPlannedDateDraft(null);
+      setActionMessage('Expected joining date updated.');
+      reloadCase();
+    } catch (reason: unknown) {
+      setMutationError(getErrorMessage(reason));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const triggerMarkNoShow = () => {
+    if (!id || !hiringCase) return;
+    setConfirmDialog({
+      isOpen: true,
+      title: `Record No-show — ${hiringCase.candidateName ?? '—'}`,
+      description: `Record that ${hiringCase.candidateName ?? '—'} did not join as scheduled. This closes the hiring case without counting a hire.`,
+      confirmLabel: 'Record No-show',
+      tone: 'danger',
+      icon: 'alert-triangle',
+      withComment: true,
+      commentPlaceholder: 'Reason or details for no-show (optional)...',
+      action: async (comment?: string) => {
+        setBusyAction('noshow');
+        setMutationError(null);
+        setActionMessage(null);
+        try {
+          await postApi(`/hiring/${encodeURIComponent(id)}/joining`, {
+            status: 'No-show',
+            ...(comment?.trim() ? { reason: comment.trim() } : {}),
+          });
+          setActionMessage('No-show recorded on this hiring case.');
           reloadCase();
         } catch (reason: unknown) {
           setMutationError(getErrorMessage(reason));
@@ -323,6 +391,15 @@ export function HiringCasePage() {
       </div>
     );
   }
+
+  const readiness = extractReadinessSummary(hiringCase);
+  const readinessBlocker = readinessFirstBlocker(readiness);
+  const readinessNext = readinessNextActionLabel(readiness);
+  const readinessIsOverdue = readinessOverdue(readiness);
+  const canEditPlannedDate = !licenseOnly
+    && !['Joined', 'No-show', 'Rejected', 'Withdrawn'].includes(hiringCase.status)
+    && (canConfirmJoining || Boolean(user?.permissions?.some((p) => ['HIRING_MANAGE', 'APPLICATION_VIEW', 'APPLICATION_MOVE_STAGE'].includes(p))));
+  const plannedDateChanged = plannedJoiningDate !== (hiringCase.plannedJoiningDate?.slice(0, 10) ?? '');
 
   const requirements = (hiringCase.complianceRequirements ?? []).filter((r) => !licenseOnly || r.type === 'License');
   const requiredCount = requirements.filter((item) => item.isRequired).length;
@@ -447,6 +524,7 @@ export function HiringCasePage() {
         actions={
           <div className="rf2-hc__actions">
             <StatusChip tone={caseTone(hiringCase.status)} label={hiringCase.status} />
+            {readinessIsOverdue ? <StatusChip tone="danger" label="Overdue" /> : null}
             <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={backHref}>
               <ArrowLeft size={14} aria-hidden="true" />
               <span>Back</span>
@@ -520,25 +598,29 @@ export function HiringCasePage() {
 
       <section className="rf2-hc__next" aria-label="Next action">
         <div>
-          <p className="rf2-hc__next-kicker">Next</p>
+          <p className="rf2-hc__next-kicker">Next action</p>
           <p className="rf2-hc__next-text">
-            {hiringCase.status === 'Pending Compliance'
-              ? isReady
-                ? 'Checks are complete. Submit for approval.'
-                : `Finish ${Math.max(0, requiredCount - verifiedCount)} required check${requiredCount - verifiedCount === 1 ? '' : 's'}.`
-              : hiringCase.status === 'Pending Final Approval'
-                ? 'This hire is waiting for final approval.'
-                : hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed'
-                  ? joiningBlockers.length > 0
-                    ? joiningBlockers.join(' ')
-                    : isReady
-                      ? canConfirmJoining
-                        ? 'Record actual joining (or postpone with a new expected date). This counts the hire once.'
-                        : 'Waiting for the responsible recruiter to record joining.'
-                      : 'Finish required checks, then record joining.'
-                  : hiringCase.status === 'Joined'
-                    ? 'This candidate has joined.'
-                    : `Status: ${hiringCase.status}`}
+            {readinessBlocker
+              ? readinessBlocker
+              : readinessNext && hiringCase.status !== 'Joined'
+                ? readinessNext
+                : hiringCase.status === 'Pending Compliance'
+                  ? isReady
+                    ? 'Checks are complete. Submit for approval.'
+                    : `Finish ${Math.max(0, requiredCount - verifiedCount)} required check${requiredCount - verifiedCount === 1 ? '' : 's'}.`
+                  : hiringCase.status === 'Pending Final Approval'
+                    ? 'This hire is waiting for final approval.'
+                    : hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed'
+                      ? joiningBlockers.length > 0
+                        ? joiningBlockers.join(' ')
+                        : isReady
+                          ? canConfirmJoining
+                            ? 'Record actual joining (or postpone with a new expected date). This counts the hire once.'
+                            : 'Waiting for the responsible recruiter to record joining.'
+                          : 'Finish required checks, then record joining.'
+                      : hiringCase.status === 'Joined'
+                        ? 'This candidate has joined.'
+                        : `Status: ${hiringCase.status}`}
           </p>
         </div>
 
@@ -552,6 +634,29 @@ export function HiringCasePage() {
           ) : null
         ) : (
           <div className="rf2-hc__controls">
+            {canEditPlannedDate ? (
+              <>
+                <label className="rf2-hc__date-field">
+                  <span>Expected joining date</span>
+                  <input
+                    type="date"
+                    aria-label="Expected joining date"
+                    value={plannedJoiningDate}
+                    onChange={(e) => setPlannedDateDraft({ caseId: hiringCase.id, value: e.target.value })}
+                    className="rf2-hc__date-input"
+                  />
+                </label>
+                <ButtonV2
+                  kind="secondary"
+                  size="sm"
+                  loading={busyAction === 'plannedDate'}
+                  disabled={!plannedDateChanged || busyAction !== null}
+                  onClick={() => void savePlannedJoiningDate()}
+                >
+                  Save expected date
+                </ButtonV2>
+              </>
+            ) : null}
             {hiringCase.status === 'Pending Compliance' ? (
               <ButtonV2 size="sm" loading={busyAction === 'submit'} disabled={!isReady} onClick={() => void submitForApproval()}>
                 Submit approval
@@ -591,6 +696,11 @@ export function HiringCasePage() {
                   Postpone joining
                 </ButtonV2>
               </>
+            ) : null}
+            {canConfirmJoining && (hiringCase.status === 'Awaiting Joining' || hiringCase.status === 'Postponed') ? (
+              <ButtonV2 kind="danger-outline" size="sm" loading={busyAction === 'noshow'} onClick={triggerMarkNoShow}>
+                Record No-show
+              </ButtonV2>
             ) : null}
             {hiringCase.applicationId ? (
               <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/applications/${hiringCase.applicationId}`, back)}>

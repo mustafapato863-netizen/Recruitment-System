@@ -573,6 +573,18 @@ export function CandidateDetailPage() {
       <section className="rf2-panel">
         <div className="rf2-cp__card-head" style={{ padding: 'var(--rf2-space-2)' }}>
           <h3 className="rf2-cp__card-title">Applications ({applications.length})</h3>
+          {canAssign && !isAnonymized ? (
+            <div className="rf2-cp__actions" style={{ gap: '0.5rem' }}>
+              <ButtonV2 kind="secondary" size="sm" icon={<Plus />} onClick={() => setIsApplyDrawerOpen(true)}>
+                Consider for another job
+              </ButtonV2>
+              {canEditCandidate ? (
+                <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/candidates/upload-cv?candidateId=${encodeURIComponent(candidate.id)}`, back)}>
+                  Update CV
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <div className="rf2-jscroll" role="region" aria-label="Candidate applications table">
           <table className="rf2-jtable" aria-label="Candidate applications table">
@@ -581,34 +593,44 @@ export function CandidateDetailPage() {
                 <th scope="col">Position Title</th>
                 <th scope="col">Stage</th>
                 <th scope="col">Owner</th>
-                <th scope="col">Latest activity</th>
+                <th scope="col">Next action / history</th>
                 <th scope="col">Status</th>
                 <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
-              {appsPager.pageRows.map((app) => (
-                <tr key={app.id}>
-                  <th scope="row">
-                    <span className="rf2-jtable__name">{app.positionTitle || 'Position not specified'}</span>
-                    {app.vacancyCode ? <span className="rf2-jtable__sub">{app.vacancyCode}</span> : null}
-                  </th>
-                  <td><StatusChip tone={statusTone(app.stage)} label={app.stage} /></td>
-                  <td>{app.primaryRecruiterName || 'Unassigned'}</td>
-                  <td>{app.lastActivityLabel || 'Application submitted'}</td>
-                  <td>
-                    <StatusChip
-                      tone={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'neutral' : 'success'}
-                      label={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'Closed' : 'Active'}
-                    />
-                  </td>
-                  <td>
-                    <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/applications/${app.id}`, back)}>
-                      View application
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+              {appsPager.pageRows.map((app) => {
+                const readinessNote = app.readiness?.blockingReasons?.[0]
+                  ?? app.readiness?.nextAction?.label
+                  ?? (app.stage === 'Rejected' && app.rejectionReason ? `Rejected: ${app.rejectionReason}` : null)
+                  ?? app.lastActivityLabel
+                  ?? 'Application submitted';
+                return (
+                  <tr key={app.id}>
+                    <th scope="row">
+                      <span className="rf2-jtable__name">{app.positionTitle || 'Position not specified'}</span>
+                      {app.vacancyCode ? <span className="rf2-jtable__sub">{app.vacancyCode}</span> : null}
+                    </th>
+                    <td>
+                      <StatusChip tone={statusTone(app.stage)} label={app.stage} />
+                      {app.reopenedAt ? <span className="rf2-jtable__sub">Reopened</span> : null}
+                    </td>
+                    <td>{app.primaryRecruiterName || 'Unassigned'}</td>
+                    <td>{readinessNote}</td>
+                    <td>
+                      <StatusChip
+                        tone={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'neutral' : 'success'}
+                        label={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'Closed' : 'Active'}
+                      />
+                    </td>
+                    <td>
+                      <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/applications/${app.id}`, back)}>
+                        View application
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

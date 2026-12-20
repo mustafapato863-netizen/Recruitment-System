@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CalendarCheck, CheckCircle2, ClipboardCheck, Clock, ShieldCheck } from 'lucide-react';
 import { ButtonV2, DrawerV2, StatusChip } from '../../components/v2';
-import { InputV2, SelectV2 } from '../../components/v2/Field';
+import { InputV2, SelectV2, TextareaV2 } from '../../components/v2/Field';
 import { StageFormSection } from './StageFormSection';
 import { patchApi, postApi, ApiError } from '../../api/client';
 import {
@@ -42,12 +42,15 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
   // Meeting notes 2026-11-25 (item 4): the expected joining date is editable here;
   // it is pre-filled from the accepted offer's start date.
   const [plannedJoiningDate, setPlannedJoiningDate] = useState(hiringCase.plannedJoiningDate?.slice(0, 10) ?? '');
+  const [postponeReason, setPostponeReason] = useState('');
   const [savingDate, setSavingDate] = useState(false);
   const [dateSaved, setDateSaved] = useState(false);
+  const isJoined = hiringCase.status === 'Joined';
   const plannedDateChanged = plannedJoiningDate !== (hiringCase.plannedJoiningDate?.slice(0, 10) ?? '');
 
   /** Meeting notes 2026-11-25 (item 4): save only the expected date, without recording a joining status. */
   const handleSavePlannedDate = async () => {
+    if (isJoined) return;
     setSavingDate(true);
     setError(null);
     setDateSaved(false);
@@ -66,6 +69,9 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [requirements, setRequirements] = useState<LicenceFact[]>(hiringCase.complianceRequirements ?? []);
+  useEffect(() => {
+    setRequirements(hiringCase.complianceRequirements ?? []);
+  }, [hiringCase.id, hiringCase.complianceRequirements]);
   const [toggling, setToggling] = useState<string | null>(null);
 
   const blockers = joiningBlockerSentences({
@@ -96,8 +102,13 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isJoined) return;
     if (status === 'Joined' && blockers.length > 0) {
       setError('Cannot confirm joining while requirements are blocked.');
+      return;
+    }
+    if (status === 'Postponed' && !postponeReason.trim()) {
+      setError('A reason is required when postponing the joining date.');
       return;
     }
     setSubmitting(true);
@@ -106,6 +117,7 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
       await postApi(`/hiring/${encodeURIComponent(hiringCase.id)}/joining`, {
         status,
         ...(status === 'Joined' && actualJoiningDate ? { actualJoiningDate } : {}),
+        ...(postponeReason.trim() ? { reason: postponeReason.trim() } : {}),
         // Meeting notes 2026-11-25 (item 4): send the expected date when it changed
         // (it is also saved standalone via "Save expected date" above).
         ...(plannedDateChanged ? { plannedJoiningDate: plannedJoiningDate || null } : {}),
@@ -129,7 +141,7 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
       subtitle={`${hiringCase.positionTitle} · ${hiringCase.branchName}`}
       onClose={onClose}
       >
-      <form onSubmit={handleSubmit} className="rf2-stage-form">
+      <form onSubmit={handleSubmit} className="rf2-stage-form" noValidate>
         <ol className="rf2-decide__steps" aria-label="Onboarding steps">
           <li data-state={clearedCount === totalCount && totalCount > 0 ? 'done' : 'current'}>
             <ClipboardCheck aria-hidden="true" /> 1. Checklist ({clearedCount}/{totalCount})
@@ -195,7 +207,7 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
                       <ButtonV2
                         kind="tertiary"
                         size="sm"
-                        disabled={toggling !== null}
+                        disabled={isJoined || toggling !== null}
                         onClick={() => handleToggleRequirement(req, idx)}
                       >
                         {cleared ? 'Mark Pending' : 'Verify'}
@@ -216,56 +228,76 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
               {' · '}Initial targets: {hiringCase.newJoinerTargetsStatus === 'Done' ? 'Set' : hiringCase.newJoinerTargetsStatus === 'Pending' ? 'Pending — the hiring manager has a task to set them' : 'Not started'}
             </p>
           ) : null}
-          <div className="rf2-stage-form__row">
-            <InputV2
-              label="Expected Joining Date"
-              type="date"
-              value={plannedJoiningDate}
-              onChange={(e) => { setPlannedJoiningDate(e.target.value); setDateSaved(false); }}
-            />
-            <ButtonV2
-              kind="secondary"
-              size="sm"
-              disabled={!plannedDateChanged || savingDate}
-              onClick={handleSavePlannedDate}
-            >
-              {savingDate ? 'Saving…' : dateSaved ? 'Saved' : 'Save expected date'}
-            </ButtonV2>
-          </div>
-          <div className="rf2-stage-form__row">
-            <SelectV2
-              label="Joining Outcome"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as 'Joined' | 'Postponed' | 'No-show')}
-            >
-              <option value="Joined">Joined (Showed on Day One)</option>
-              <option value="Postponed">Postponed (Start date delayed)</option>
-              <option value="No-show">No-show (Failed to report)</option>
-            </SelectV2>
+          {isJoined ? (
+            <p className="rf2-stage-form__hint">
+              This candidate is recorded as Joined (terminal). Joining and compliance records are locked.
+            </p>
+          ) : (
+            <>
+              <div className="rf2-stage-form__row">
+                <InputV2
+                  label="Expected Joining Date"
+                  type="date"
+                  value={plannedJoiningDate}
+                  onChange={(e) => { setPlannedJoiningDate(e.target.value); setDateSaved(false); }}
+                />
+                <ButtonV2
+                  kind="secondary"
+                  size="sm"
+                  disabled={!plannedDateChanged || savingDate}
+                  onClick={handleSavePlannedDate}
+                >
+                  {savingDate ? 'Saving…' : dateSaved ? 'Saved' : 'Save expected date'}
+                </ButtonV2>
+              </div>
+              <div className="rf2-stage-form__row">
+                <SelectV2
+                  label="Joining Outcome"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as 'Joined' | 'Postponed' | 'No-show')}
+                >
+                  <option value="Joined">Joined (Showed on Day One)</option>
+                  <option value="Postponed">Postponed (Start date delayed)</option>
+                  <option value="No-show">No-show (Failed to report)</option>
+                </SelectV2>
 
-            {status === 'Joined' ? (
-              <InputV2
-                label="Actual Joining Date (Africa/Cairo)"
-                type="date"
-                value={actualJoiningDate}
-                onChange={(e) => setActualJoiningDate(e.target.value)}
-                required
-              />
-            ) : null}
-          </div>
+                {status === 'Joined' ? (
+                  <InputV2
+                    label="Actual Joining Date (Africa/Cairo)"
+                    type="date"
+                    value={actualJoiningDate}
+                    onChange={(e) => setActualJoiningDate(e.target.value)}
+                    required
+                  />
+                ) : null}
+              </div>
+              {status === 'Postponed' ? (
+                <TextareaV2
+                  label="Reason for postponement"
+                  required
+                  rows={2}
+                  value={postponeReason}
+                  onChange={(e) => setPostponeReason(e.target.value)}
+                  placeholder="Write why the expected start date moved."
+                />
+              ) : null}
+            </>
+          )}
         </StageFormSection>
 
         <div className="rf2-stage-form__footer">
           <ButtonV2 kind="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {isJoined ? 'Close' : 'Cancel'}
           </ButtonV2>
-          <ButtonV2
-            type="submit"
-            kind="primary"
-            disabled={submitting || (status === 'Joined' && blockers.length > 0)}
-          >
-            {submitting ? 'Recording…' : 'Record Joining Status'}
-          </ButtonV2>
+          {!isJoined ? (
+            <ButtonV2
+              type="submit"
+              kind="primary"
+              disabled={submitting || (status === 'Joined' && blockers.length > 0)}
+            >
+              {submitting ? 'Recording…' : 'Record Joining Status'}
+            </ButtonV2>
+          ) : null}
         </div>
       </form>
     </DrawerV2>

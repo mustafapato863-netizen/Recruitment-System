@@ -81,11 +81,13 @@ function parseOptionalDuration(raw: string): { value: number | null; error?: str
 function CatalogCard({ def }: { def: CatalogDef }) {
   const isBranches = def.category === 'branches';
   const isInterviewTypes = def.category === 'interview-types';
+  const isScreeningOutcomes = def.category === 'screening-outcomes';
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [timezone, setTimezone] = useState('');
   const [defaultDuration, setDefaultDuration] = useState('');
+  const [outcomeBehavior, setOutcomeBehavior] = useState('PASSED');
   const [editingItem, setEditingItem] = useState<CatalogValue | null>(null);
   const [nameErr, setNameErr] = useState<string | undefined>();
   const [durationErr, setDurationErr] = useState<string | undefined>();
@@ -120,9 +122,11 @@ function CatalogCard({ def }: { def: CatalogDef }) {
           ? { timezone }
           : isInterviewTypes && parsedDuration.value !== null
             ? { defaultDuration: parsedDuration.value }
-            : undefined,
+            : isScreeningOutcomes
+              ? { code: outcomeBehavior, metadata: { behaviorCode: outcomeBehavior } }
+              : undefined,
       );
-      setName(''); setTimezone(''); setDefaultDuration(''); setDurationErr(undefined); setAdding(false);
+      setName(''); setTimezone(''); setDefaultDuration(''); setOutcomeBehavior('PASSED'); setDurationErr(undefined); setAdding(false);
       setMsg({ tone: 'success', text: `“${n}” added.` });
       setAttempt((x) => x + 1);
     }
@@ -187,6 +191,14 @@ function CatalogCard({ def }: { def: CatalogDef }) {
           {isInterviewTypes ? (
             <InputV2 label="Default duration (min)" type="number" min={15} max={240} placeholder="e.g. 45" value={defaultDuration} onChange={(e) => { setDefaultDuration(e.target.value); setDurationErr(undefined); setMsg(null); }} onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} error={durationErr} />
           ) : null}
+          {isScreeningOutcomes ? (
+            <SelectV2 label="Semantic behavior" value={outcomeBehavior} onChange={(e) => setOutcomeBehavior(e.target.value)}>
+              <option value="PASSED">PASSED (eligible for Interview)</option>
+              <option value="HOLD">HOLD</option>
+              <option value="INFO_REQUESTED">INFO_REQUESTED</option>
+              <option value="FAILED">FAILED</option>
+            </SelectV2>
+          ) : null}
           <ButtonV2 size="sm" loading={busy === 'add'} onClick={() => void add()}>Save</ButtonV2>
           <ButtonV2 kind="tertiary" size="sm" onClick={() => { setAdding(false); setName(''); setTimezone(''); setDefaultDuration(''); setDurationErr(undefined); }}>Cancel</ButtonV2>
         </div>
@@ -196,12 +208,14 @@ function CatalogCard({ def }: { def: CatalogDef }) {
           {pageRows.map((v) => {
             const branchTz = branchTimezoneOf(v);
             const duration = isInterviewTypes ? interviewDurationOf(v) : null;
+            const behavior = isScreeningOutcomes ? ((v.metadata?.behaviorCode as string | undefined) ?? v.code ?? null) : null;
             return (
               <li key={v.id} data-inactive={v.status !== 'Active' || undefined}>
                 <span className="rf2-admin__value-name">
                   {v.name}
                   {isBranches && branchTz ? ` · ${branchTz}` : ''}
                   {isInterviewTypes && duration ? ` · ${duration} min` : ''}
+                  {isScreeningOutcomes && behavior ? ` · ${behavior}` : ''}
                 </span>
                 <span className="rf2-admin__value-actions">
                   <StatusChip tone={v.status === 'Active' ? 'success' : 'neutral'} label={v.status === 'Active' ? 'Active' : v.status === 'Archived' ? 'Archived' : 'Inactive'} />
@@ -287,18 +301,22 @@ function CatalogItemDrawer({
 }) {
   const isBranches = def.category === 'branches';
   const isInterviewTypes = def.category === 'interview-types';
+  const isScreeningOutcomes = def.category === 'screening-outcomes';
   const initialTz = branchTimezoneOf(item) ?? '';
   const initialDuration = interviewDurationOf(item)?.toString() ?? '';
+  const initialBehavior = ((item.metadata?.behaviorCode as string | undefined) ?? item.code ?? '') || '';
   const [name, setName] = useState(item.name);
   const [timezone, setTimezone] = useState(initialTz);
   const [defaultDuration, setDefaultDuration] = useState(initialDuration);
+  const [outcomeBehavior, setOutcomeBehavior] = useState(initialBehavior || 'PASSED');
   const [errs, setErrs] = useState<{ name?: string; duration?: string; form?: string }>({});
   const [busy, setBusy] = useState<'save' | 'remove' | null>(null);
 
   const dirty =
     normalizeCatalogText(name) !== item.name ||
     (isBranches && timezone.trim() !== initialTz) ||
-    (isInterviewTypes && defaultDuration.trim() !== initialDuration);
+    (isInterviewTypes && defaultDuration.trim() !== initialDuration) ||
+    (isScreeningOutcomes && outcomeBehavior !== initialBehavior);
 
   const save = async () => {
     const trimmed = normalizeCatalogText(name);
@@ -315,6 +333,7 @@ function CatalogItemDrawer({
         name: trimmed,
         ...(isBranches ? { timezone } : {}),
         ...(isInterviewTypes ? { defaultDuration: parsedDuration.value } : {}),
+        ...(isScreeningOutcomes ? { code: outcomeBehavior, metadata: { ...(item.metadata ?? {}), behaviorCode: outcomeBehavior } } : {}),
       });
       onUpdated(`“${trimmed}” updated.`);
     } catch (e) {
@@ -397,6 +416,20 @@ function CatalogItemDrawer({
             error={errs.duration}
             hint="Suggested interview length when scheduling this round."
           />
+        ) : null}
+        {isScreeningOutcomes ? (
+          <SelectV2
+            label="Semantic behavior"
+            value={outcomeBehavior}
+            disabled={busy !== null}
+            onChange={(e) => { setOutcomeBehavior(e.target.value); setErrs({}); }}
+            hint="Controls whether this outcome permits advancing to Interview."
+          >
+            <option value="PASSED">PASSED (eligible for Interview)</option>
+            <option value="HOLD">HOLD</option>
+            <option value="INFO_REQUESTED">INFO_REQUESTED</option>
+            <option value="FAILED">FAILED</option>
+          </SelectV2>
         ) : null}
         {errs.form ? <p className="rf2-form-error" role="alert">{errs.form}</p> : null}
       </div>

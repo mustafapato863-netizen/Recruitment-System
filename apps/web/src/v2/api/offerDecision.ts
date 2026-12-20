@@ -49,6 +49,7 @@ export interface DecisionVersion {
   versionNumber: number;
   status?: string;
   approvalStatus?: string;
+  lockVersion?: number;
   createdAt: string;
   updatedAt?: string;
   versionStamp?: string;
@@ -71,6 +72,12 @@ export interface DecisionOffer {
   candidateName?: string;
   positionTitle?: string;
   status: string;
+  lockVersion?: number;
+  responsibleApprover?: { id: string; name: string; roleCode?: string } | null;
+  pendingSince?: string | null;
+  pendingDurationHours?: number | null;
+  nextActor?: string | null;
+  nextActorRole?: string | null;
   grade?: { id: string; name: string } | null;
   location?: string | null;
   branchId?: string | null;
@@ -172,6 +179,7 @@ export interface DecisionPay {
 export interface DecisionBodyOptions {
   expectedUpdatedAt?: string;
   expectedVersionNumber?: number;
+  expectedLockVersion?: number;
   confirmCompensationChange?: boolean;
 }
 
@@ -185,6 +193,7 @@ export interface DecisionBody {
   components?: DecisionComponentInput[];
   expectedUpdatedAt?: string;
   expectedVersionNumber?: number;
+  expectedLockVersion?: number;
   confirmCompensationChange?: boolean;
 }
 
@@ -212,6 +221,7 @@ export function decisionBody(
       : {}),
     ...(options?.expectedUpdatedAt ? { expectedUpdatedAt: options.expectedUpdatedAt } : {}),
     ...(options?.expectedVersionNumber !== undefined ? { expectedVersionNumber: options.expectedVersionNumber } : {}),
+    ...(options?.expectedLockVersion !== undefined ? { expectedLockVersion: options.expectedLockVersion } : {}),
     ...(decision === 'Approve' && options?.confirmCompensationChange !== undefined
       ? { confirmCompensationChange: options.confirmCompensationChange }
       : {}),
@@ -249,6 +259,9 @@ const TEXT: Record<string, { field?: 'reason' | 'pay' | 'confirm'; text: string 
   OFFER_DECISION_NOT_MANAGER: { text: 'Only the manager of this file’s owner can decide. If you co-own the file, your own manager decides it.' },
   OFFER_NOT_PENDING_APPROVAL: { text: 'This version is no longer waiting for a decision (someone already decided, or it was revised). Reload to see it.' },
   OFFER_VERSION_CONFLICT: { text: 'This offer version changed while you were reviewing it. Reload to see the latest compensation before deciding.' },
+  OFFER_LOCK_CONFLICT: { text: 'This offer was updated by someone else. Reload to see the latest version before deciding.' },
+  OFFER_VERSION_WITHDRAWN: { text: 'This offer version was withdrawn and cannot be decided. Create a new offer version to continue.' },
+  SELF_APPROVAL_FORBIDDEN: { text: 'Self-approval is not allowed. Another designated approver must decide on this offer.' },
   COMPENSATION_CHANGE_CONFIRMATION_REQUIRED: { field: 'confirm', text: 'Confirm the compensation changes before approving this offer.' },
   GRADE_BAND_MISSING: { text: 'No active pay band for this grade, site and currency, so it cannot be approved. Ask an admin to add the band, or request changes.' },
   OFFER_PAY_OUTSIDE_BAND: { text: 'Base pay is outside the band. Request changes, or ask for the band to be reviewed.' },

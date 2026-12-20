@@ -23,6 +23,14 @@ import {
   type MyScorecard,
   type SubmitScorecardBody,
 } from '../../api/myInterviews';
+import {
+  extractReadinessSummary,
+  listMyInterviewsWithReadiness,
+  readinessFirstBlocker,
+  readinessNextActionLabel,
+  readinessOverdue,
+  type MyInterviewWithReadiness,
+} from '../api/readiness';
 
 type Load =
   | { kind: 'loading' }
@@ -116,9 +124,10 @@ export function MyInterviewsPage({
     setState({ kind: 'loading' });
     // B2V-1: ended interviews whose scorecard is still missing or a draft come from scope=past.
     // Surface a clear partial-load warning + retry if scope=past fails while upcoming succeeds.
+    const loader = load === listMyInterviews ? listMyInterviewsWithReadiness : load;
     Promise.all([
-      load('upcoming'),
-      load('past').then(
+      loader('upcoming'),
+      loader('past').then(
         (past) => ({ past, pastError: null as string | null }),
         (err: unknown) => ({
           past: { available: false } as ListResult,
@@ -311,11 +320,15 @@ function InterviewCard({
   onPatch,
   onScorecard,
 }: {
-  item: MyInterview;
+  item: MyInterviewWithReadiness;
   focused?: boolean;
   onPatch: (id: string, c: Partial<MyInterview>) => void;
   onScorecard: () => void;
 }) {
+  const readiness = extractReadinessSummary(item);
+  const blocker = readinessFirstBlocker(readiness);
+  const overdue = readinessOverdue(readiness);
+  const nextLabel = readinessNextActionLabel(readiness);
   const [busy, setBusy] = useState<
     null | 'cv' | 'ics' | 'Confirmed' | 'Declined' | 'Reschedule Requested'
   >(null);
@@ -462,10 +475,16 @@ function InterviewCard({
           {cancelled ? <Badge variant="danger">Cancelled</Badge> : null}
           {item.status === 'Completed' ? <Badge variant="neutral">Completed</Badge> : null}
           {item.status === 'No-show' ? <Badge variant="warning">No-show</Badge> : null}
+          {overdue ? <Badge variant="danger">Overdue</Badge> : null}
           <Badge variant={rsvp.variant}>{rsvp.label}</Badge>
           <Badge variant={scorecardBadgeVariant}>{scorecardBadgeLabel}</Badge>
         </div>
       </div>
+      {blocker || nextLabel ? (
+        <p className="mt-1.5 text-xs text-rf-ink-muted">
+          {[blocker, nextLabel ? `Next action: ${nextLabel}` : null].filter(Boolean).join(' · ')}
+        </p>
+      ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         <Button
           size="sm"

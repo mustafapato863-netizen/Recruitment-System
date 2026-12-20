@@ -12,6 +12,7 @@ import { loadCachedView, readViewCache } from '../api/viewCache';
 import { buildCandidatesHref, buildCompareHref, parseCompareIds, withReturnTo } from '../returnTarget';
 import { formatDay } from './OpenJobsV2';
 import { getInitials } from '../userIdentity';
+import { readinessNextActionLabel, readinessOverdue } from '../api/readiness';
 import './jobs.css';
 import './candidates.css';
 
@@ -455,7 +456,13 @@ export function CandidatesV2() {
                         </div>
                         <div className="rf2-cand__card-foot">
                           <span className="rf2-cand__next">
-                            {row.nextAt ? <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} /> : row.next ?? '—'}
+                            {row.readiness?.blockingReasons?.[0] ? (
+                              <StatusChip tone={readinessOverdue(row.readiness) ? 'danger' : 'warning'} label={row.readiness.blockingReasons[0]} />
+                            ) : readinessNextActionLabel(row.readiness) ? (
+                              <span>{readinessNextActionLabel(row.readiness)}</span>
+                            ) : row.nextAt ? (
+                              <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} />
+                            ) : row.next ?? '—'}
                           </span>
                           <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link>
                         </div>
@@ -505,7 +512,15 @@ export function CandidatesV2() {
                           <td><StatusChip tone={STAGE_TONE[row.stage] ?? 'info'} label={STAGE_LABEL[row.stage] ?? row.stage} /></td>
                           <td className="rf2-cand__quiet"><span className="rf2-cand__label">Source</span>{row.source ?? '—'}</td>
                           <td className="rf2-cand__quiet"><span className="rf2-cand__label">Owner</span>{row.owner ?? '—'}</td>
-                          <td className="rf2-cand__next">{row.nextAt ? <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} /> : row.next ?? '—'}</td>
+                          <td className="rf2-cand__next">
+                            {row.readiness?.blockingReasons?.[0] ? (
+                              <StatusChip tone={readinessOverdue(row.readiness) ? 'danger' : 'warning'} label={row.readiness.blockingReasons[0]} />
+                            ) : readinessNextActionLabel(row.readiness) ? (
+                              <span>{readinessNextActionLabel(row.readiness)}</span>
+                            ) : row.nextAt ? (
+                              <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} />
+                            ) : row.next ?? '—'}
+                          </td>
                           <td className="rf2-jtable__act"><Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link></td>
                         </tr>
                       );
