@@ -50,6 +50,7 @@ export class ManagerDecisionDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => DecisionComponentDto) components?: DecisionComponentDto[];
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional() @IsInt() @Min(1) expectedVersionNumber?: number;
+  @IsOptional() @IsInt() @Min(1) expectedLockVersion?: number;
   @IsOptional() @IsBoolean() confirmCompensationChange?: boolean;
 }
 export class ReassignFilesDto {
@@ -101,7 +102,7 @@ export class ManagerDecisionController {
   @Post('offers/:id/versions/:versionId/decision')
   @RequirePermissions('APPLICATION_VIEW')
   decide(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('versionId', ParseUUIDPipe) versionId: string, @Body() dto: ManagerDecisionDto) {
-    return this.decisions.decide(user, id, versionId, dto, { requireExplicitConfirmation: true });
+    return this.decisions.decide(user, id, versionId, dto, { requireExplicitConfirmation: true, requireReason: true });
   }
 
   /** B9 admin override file.reassign (lives here because it routes through B7's reassign logic). Admin-only, audited. */

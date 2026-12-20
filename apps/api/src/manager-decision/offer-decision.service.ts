@@ -49,11 +49,13 @@ export interface ManagerDecisionInput {
   components?: ManagerDecisionComponentInput[] | undefined;
   expectedUpdatedAt?: string | undefined;
   expectedVersionNumber?: number | undefined;
+  expectedLockVersion?: number | undefined;
   confirmCompensationChange?: boolean | undefined;
 }
 
 export interface DecideOptions {
   requireExplicitConfirmation?: boolean;
+  requireReason?: boolean;
 }
 
 /** Decision -> B5 version state (and offer status). Only "Pending Approval" versions can be decided. */
@@ -429,6 +431,9 @@ export class OfferDecisionService {
     if (input.decision !== 'Approve' && !reason) {
       throw new BadRequestException({ code: 'DECISION_REASON_REQUIRED', field: 'reason', message: 'A reason is required to reject or request changes.' });
     }
+    if ((input.decision === 'RequestChanges' || opts?.requireReason) && input.decision !== 'Approve' && (!reason || reason.length < 3)) {
+      throw new BadRequestException({ code: 'DECISION_REASON_REQUIRED', field: 'reason', message: 'Please provide a reason of at least 3 characters.' });
+    }
 
     let expectedUpdatedAtDate: Date | undefined;
     if (input.expectedUpdatedAt !== undefined) {
@@ -464,6 +469,14 @@ export class OfferDecisionService {
       throw new ConflictException({ code: 'OFFER_NOT_PENDING_APPROVAL', message: `Only the current version in Pending Approval can be decided (this one is ${version.status}).` });
     }
 
+    const currentLockVersion = (version as { lockVersion?: number }).lockVersion;
+    if (input.expectedLockVersion !== undefined && typeof currentLockVersion === 'number' && currentLockVersion !== input.expectedLockVersion) {
+      throw new ConflictException({
+        code: 'OFFER_LOCK_CONFLICT',
+        message: 'This offer version changed while you were reviewing it. Reload and try again.',
+        details: { currentLockVersion, expectedVersion: input.expectedLockVersion },
+      });
+    }
     if (input.expectedVersionNumber !== undefined && version.versionNumber !== input.expectedVersionNumber) {
       throw new ConflictException({
         code: 'OFFER_VERSION_CONFLICT',
@@ -525,16 +538,24 @@ export class OfferDecisionService {
         where: {
           id: version.id,
           status: 'Pending Approval',
+          ...(typeof currentLockVersion === 'number' ? { lockVersion: input.expectedLockVersion ?? currentLockVersion } : {}),
           ...(input.expectedVersionNumber !== undefined ? { versionNumber: input.expectedVersionNumber } : {}),
           ...(expectedUpdatedAtDate !== undefined ? { updatedAt: expectedUpdatedAtDate } : {}),
         },
-        data: { status: outcome.version, approvalStatus: outcome.approvalStatus },
+        data: { status: outcome.version, approvalStatus: outcome.approvalStatus, lockVersion: { increment: 1 } },
       });
       if (locked.count !== 1) {
         const latest = typeof tx.offerVersion.findUnique === 'function'
-          ? await tx.offerVersion.findUnique({ where: { id: version.id }, select: { status: true, versionNumber: true } })
+          ? await tx.offerVersion.findUnique({ where: { id: version.id }, select: { status: true, versionNumber: true, lockVersion: true } })
           : null;
         if (latest && latest.status === 'Pending Approval') {
+          if (input.expectedLockVersion !== undefined) {
+            throw new ConflictException({
+              code: 'OFFER_LOCK_CONFLICT',
+              message: 'This offer version changed while you were reviewing it. Reload and try again.',
+              details: { currentLockVersion: latest.lockVersion, expectedVersion: input.expectedLockVersion },
+            });
+          }
           throw new ConflictException({
             code: 'OFFER_VERSION_CONFLICT',
             message: 'This offer version changed while you were reviewing it. Reload and try again.',
