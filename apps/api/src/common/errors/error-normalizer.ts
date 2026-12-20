@@ -688,6 +688,12 @@ function isSafePublicDetails(value: unknown): value is Record<string, unknown> {
   if (keys.every((key) => key === 'currentApplication' || key === 'currentStage' || key === 'currentVersion')) {
     return true;
   }
+  if (keys.length >= 1 && keys.every((key) => key === 'requiresConfirmation' || key === 'diff')) {
+    const r = value as { requiresConfirmation?: unknown; diff?: unknown };
+    if (r.requiresConfirmation !== true) return false;
+    if (r.diff === undefined) return true;
+    return isSafeCompensationDiff(r.diff);
+  }
   // B2R-4: CANDIDATE_EXISTS names the existing person by id + code only (no contact details).
   if (keys.length === 2 && keys.includes('candidateId') && keys.includes('candidateCode')) {
     const r = value as { candidateId?: unknown; candidateCode?: unknown };
@@ -723,6 +729,60 @@ function isSafePublicDetails(value: unknown): value is Record<string, unknown> {
       (item.actionLabel === undefined || item.actionLabel === null || typeof item.actionLabel === 'string') &&
       (item.actionTab === undefined || item.actionTab === null || typeof item.actionTab === 'string');
   });
+}
+
+function isSafeCompensationLine(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  const allowed = new Set(['id', 'type', 'name', 'amount', 'currency', 'frequency', 'isTaxable']);
+  if (!Object.keys(item).every((k) => allowed.has(k))) return false;
+  return (
+    (item.id === undefined || (typeof item.id === 'string' && item.id.length <= 64)) &&
+    typeof item.type === 'string' && item.type.length <= 32 &&
+    typeof item.name === 'string' && item.name.length <= 160 && !containsUnsafeDiagnostic(item.name) &&
+    typeof item.amount === 'number' && Number.isFinite(item.amount) &&
+    typeof item.currency === 'string' && /^[A-Z]{3}$/.test(item.currency) &&
+    typeof item.frequency === 'string' && item.frequency.length <= 20 &&
+    (item.isTaxable === undefined || typeof item.isTaxable === 'boolean')
+  );
+}
+
+function isSafeCompensationTotals(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  const allowed = new Set(['monthlyRecurringTotal', 'annualRecurringTotal', 'oneTimeTotal', 'primaryCurrency']);
+  if (!Object.keys(item).every((k) => allowed.has(k))) return false;
+  return (
+    typeof item.monthlyRecurringTotal === 'number' && Number.isFinite(item.monthlyRecurringTotal) &&
+    typeof item.annualRecurringTotal === 'number' && Number.isFinite(item.annualRecurringTotal) &&
+    typeof item.oneTimeTotal === 'number' && Number.isFinite(item.oneTimeTotal) &&
+    (item.primaryCurrency === undefined || (typeof item.primaryCurrency === 'string' && /^[A-Z]{3}$/.test(item.primaryCurrency)))
+  );
+}
+
+function isSafeCompensationDiff(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const d = value as Record<string, unknown>;
+  const allowed = new Set(['hasPayChange', 'added', 'updated', 'removed', 'beforeSummary', 'afterSummary']);
+  if (!Object.keys(d).every((k) => allowed.has(k))) return false;
+  if (typeof d.hasPayChange !== 'boolean') return false;
+  if (d.added !== undefined && (!Array.isArray(d.added) || d.added.length > 50 || !d.added.every(isSafeCompensationLine))) return false;
+  if (d.removed !== undefined && (!Array.isArray(d.removed) || d.removed.length > 50 || !d.removed.every(isSafeCompensationLine))) return false;
+  if (d.updated !== undefined) {
+    if (!Array.isArray(d.updated) || d.updated.length > 50) return false;
+    const validUpdated = d.updated.every((u) => {
+      if (typeof u !== 'object' || u === null || Array.isArray(u)) return false;
+      const entry = u as Record<string, unknown>;
+      return Object.keys(entry).every((k) => k === 'before' || k === 'after' || k === 'amountDelta') &&
+        isSafeCompensationLine(entry.before) &&
+        isSafeCompensationLine(entry.after) &&
+        (entry.amountDelta === undefined || (typeof entry.amountDelta === 'number' && Number.isFinite(entry.amountDelta)));
+    });
+    if (!validUpdated) return false;
+  }
+  if (d.beforeSummary !== undefined && !isSafeCompensationTotals(d.beforeSummary)) return false;
+  if (d.afterSummary !== undefined && !isSafeCompensationTotals(d.afterSummary)) return false;
+  return true;
 }
 
 /**

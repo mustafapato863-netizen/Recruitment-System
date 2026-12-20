@@ -14,6 +14,12 @@ import type {
   UpdateOfferStatusDto,
 } from './offers.dto';
 import type { AuthUser, OfferApprovalInboxItem } from '@recruitflow/contracts';
+import {
+  calculateOfferCompensationSummary,
+  normalizeCompensationCurrency,
+  normalizeCompensationFrequency,
+  normalizeCompensationType,
+} from '@recruitflow/validation';
 import type { Prisma } from '@recruitflow/database';
 // Runtime service imports must remain value imports for Nest DI metadata reflection.
 /* eslint-disable @typescript-eslint/consistent-type-imports */
@@ -75,6 +81,7 @@ type OfferVersionRecord = {
     sentAt: Date;
   }>;
   createdAt: Date;
+  updatedAt?: Date;
   components?: Array<{
     id: string;
     type: string;
@@ -213,23 +220,23 @@ export class OffersService {
     return `OFF-${year}-${String(seq.lastIssued).padStart(4, '0')}`;
   }
 
-  private calculatePackage(components: { amount?: number | null; frequency?: string | null }[]) {
-    let monthly = 0;
-    let annual = 0;
-
-    for (const comp of components) {
-      if (comp.amount) {
-        if (comp.frequency === 'Monthly') {
-          monthly += comp.amount;
-          annual += comp.amount * 12;
-        } else if (comp.frequency === 'Annual') {
-          annual += comp.amount;
-          monthly += comp.amount / 12;
-        }
-      }
-    }
-
-    return { monthlyPackage: monthly, annualFixed: annual };
+  private calculatePackage(
+    components: { type?: string; name?: string; amount?: number | null; currency?: string | null; frequency?: string | null }[],
+  ) {
+    const summary = calculateOfferCompensationSummary(
+      components.map((c) => ({
+        type: c.type ?? 'Allowance',
+        name: c.name ?? '',
+        amount: c.amount ?? null,
+        currency: c.currency ?? null,
+        frequency: c.frequency ?? null,
+      })),
+    );
+    return {
+      monthlyPackage: summary.monthlyRecurringEquiv,
+      annualFixed: summary.annualizedRecurringEquiv,
+      summary,
+    };
   }
 
   async getOffers(
@@ -367,11 +374,11 @@ export class OffersService {
           status: 'Draft',
           components: {
             create: dto.components.map((c) => ({
-              type: c.type,
-              name: c.name,
+              type: normalizeCompensationType(c.type),
+              name: c.name.trim(),
               amount: c.amount ?? null,
-              currency: c.currency ?? 'AED',
-              frequency: c.frequency ?? null,
+              currency: normalizeCompensationCurrency(c.currency, 'AED'),
+              frequency: normalizeCompensationFrequency(c.frequency),
               isTaxable: c.isTaxable,
             })),
           },
@@ -437,11 +444,11 @@ export class OffersService {
           status: 'Draft',
           components: {
             create: dto.components.map((c) => ({
-              type: c.type,
-              name: c.name,
+              type: normalizeCompensationType(c.type),
+              name: c.name.trim(),
               amount: c.amount ?? null,
-              currency: c.currency ?? 'AED',
-              frequency: c.frequency ?? null,
+              currency: normalizeCompensationCurrency(c.currency, 'AED'),
+              frequency: normalizeCompensationFrequency(c.frequency),
               isTaxable: c.isTaxable,
             })),
           },
@@ -692,7 +699,7 @@ export class OffersService {
       include: {
         offerVersion: {
           include: {
-            components: { where: { type: 'Salary', supersededAt: null }, take: 1 },
+            components: { where: { supersededAt: null } },
             offer: {
               include: {
                 application: {
@@ -719,26 +726,37 @@ export class OffersService {
       return recruiterId !== null && teamIds.includes(recruiterId);
     });
 
-    return visible.map((app) => ({
-      id: app.id,
-      offerId: app.offerVersion.offer.id,
-      offerVersionId: app.offerVersionId,
-      offerCode: app.offerVersion.offer.offerCode,
-      candidateName: app.offerVersion.offer.application.candidate
-        ? `${app.offerVersion.offer.application.candidate.firstName} ${app.offerVersion.offer.application.candidate.lastName}`
-        : '',
-      positionTitle: app.offerVersion.offer.application.vacancy.position.title,
-      branchName: app.offerVersion.offer.application.vacancy.branch?.name,
-      versionNumber: app.offerVersion.versionNumber,
-      grade: app.offerVersion.offer.application.vacancy.vacancyRequest?.grade ?? null,
-      ...(disclosure.viewOfferPay ? {
-        monthlyPackage: app.offerVersion.monthlyPackage !== null ? Number(app.offerVersion.monthlyPackage) : null,
-        packageCurrency: app.offerVersion.components[0]?.currency?.toUpperCase() === 'EGP' ? 'EGP' as const : 'AED' as const,
-      } : {}),
-      roleCode: app.roleCode,
-      status: app.status,
-      step: 1,
-    }));
+    return visible.map((app) => {
+      const summary = disclosure.viewOfferPay
+        ? calculateOfferCompensationSummary(app.offerVersion.components ?? [])
+        : null;
+      return {
+        id: app.id,
+        offerId: app.offerVersion.offer.id,
+        offerVersionId: app.offerVersionId,
+        offerCode: app.offerVersion.offer.offerCode,
+        candidateName: app.offerVersion.offer.application.candidate
+          ? `${app.offerVersion.offer.application.candidate.firstName} ${app.offerVersion.offer.application.candidate.lastName}`
+          : '',
+        positionTitle: app.offerVersion.offer.application.vacancy.position.title,
+        branchName: app.offerVersion.offer.application.vacancy.branch?.name,
+        versionNumber: app.offerVersion.versionNumber,
+        grade: app.offerVersion.offer.application.vacancy.vacancyRequest?.grade ?? null,
+        ...(disclosure.viewOfferPay && summary ? {
+          monthlyPackage: app.offerVersion.monthlyPackage !== null && app.offerVersion.monthlyPackage !== undefined
+            ? Number(app.offerVersion.monthlyPackage)
+            : summary.monthlyRecurringEquiv,
+          packageCurrency: summary.primaryCurrency,
+          monthlyRecurringTotal: summary.monthlyRecurringTotal,
+          annualRecurringTotal: summary.annualRecurringTotal,
+          oneTimeTotal: summary.oneTimeTotal,
+          compensationByCurrency: summary.byCurrency,
+        } : {}),
+        roleCode: app.roleCode,
+        status: app.status,
+        step: 1,
+      };
+    });
   }
 
   async submitDecision(user: AuthUser, approvalId: string, dto: OfferDecisionDto) {
@@ -853,20 +871,46 @@ export class OffersService {
       });
 
       if (dto.decision === 'Reject') {
-        await tx.offerVersion.update({
-          where: { id: approval.offerVersionId },
-          data: { approvalStatus: 'Rejected', status: 'Changes Requested' },
-        });
+        if (typeof tx.offerVersion?.updateMany === 'function') {
+          const moved = await tx.offerVersion.updateMany({
+            where: { id: approval.offerVersionId, status: 'Pending Approval' },
+            data: { approvalStatus: 'Rejected', status: 'Changes Requested' },
+          });
+          if (moved.count !== 1) {
+            throw new ConflictException({
+              code: 'OFFER_NOT_PENDING_APPROVAL',
+              message: 'This offer version has already been decided.',
+            });
+          }
+        } else {
+          await tx.offerVersion.update({
+            where: { id: approval.offerVersionId },
+            data: { approvalStatus: 'Rejected', status: 'Changes Requested' },
+          });
+        }
         await tx.offer.update({
           where: { id: approval.offerVersion.offerId },
           data: { status: 'Draft' }, // Revert offer status back to allow edits
         });
         return { decided: 'Rejected' as const };
       } else if (pendingRemaining === 0) {
-        await tx.offerVersion.update({
-          where: { id: approval.offerVersionId },
-          data: { approvalStatus: 'Approved', status: 'Approved' },
-        });
+        if (typeof tx.offerVersion?.updateMany === 'function') {
+          const moved = await tx.offerVersion.updateMany({
+            where: { id: approval.offerVersionId, status: 'Pending Approval' },
+            data: { approvalStatus: 'Approved', status: 'Approved' },
+          });
+          if (moved.count !== 1) {
+            throw new ConflictException({
+              code: 'OFFER_NOT_PENDING_APPROVAL',
+              message: 'This offer version has already been decided.',
+            });
+          }
+        } else {
+          await tx.offerVersion.update({
+            where: { id: approval.offerVersionId },
+            data: { approvalStatus: 'Approved', status: 'Approved' },
+          });
+        }
         await tx.offer.update({
           where: { id: approval.offerVersion.offerId },
           data: { status: 'Approved' },
@@ -1121,13 +1165,20 @@ export class OffersService {
 
   private mapVersion(v: OfferVersionRecord, disclosure: CompensationDisclosure) {
     const showCompensation = disclosure.viewOfferPay;
+    const summary = showCompensation ? calculateOfferCompensationSummary(v.components ?? []) : null;
+    const versionStampIso = (v.updatedAt ?? v.createdAt).toISOString();
     return {
       id: v.id,
       offerId: v.offerId,
       versionNumber: v.versionNumber,
-      ...(showCompensation ? {
-        monthlyPackage: v.monthlyPackage ? Number(v.monthlyPackage) : null,
-        annualFixed: v.annualFixed ? Number(v.annualFixed) : null,
+      ...(showCompensation && summary ? {
+        versionStamp: versionStampIso,
+        monthlyPackage: v.monthlyPackage !== null && v.monthlyPackage !== undefined ? Number(v.monthlyPackage) : null,
+        annualFixed: v.annualFixed !== null && v.annualFixed !== undefined ? Number(v.annualFixed) : null,
+        monthlyRecurringTotal: summary.monthlyRecurringTotal,
+        annualRecurringTotal: summary.annualRecurringTotal,
+        oneTimeTotal: summary.oneTimeTotal,
+        compensationByCurrency: summary.byCurrency,
       } : {}),
       contractType: v.contractType,
       probationPeriod: v.probationPeriod,
@@ -1176,9 +1227,9 @@ export class OffersService {
           id: c.id,
           type: c.type,
           name: c.name,
-          ...(showCompensation ? { amount: c.amount ? Number(c.amount) : null } : {}),
-          currency: c.currency?.toUpperCase() === 'EGP' ? 'EGP' : 'AED',
-          frequency: c.frequency,
+          ...(showCompensation ? { amount: c.amount !== null && c.amount !== undefined ? Number(c.amount) : null } : {}),
+          currency: normalizeCompensationCurrency(c.currency, 'AED'),
+          frequency: c.frequency ?? 'Monthly',
           isTaxable: c.isTaxable,
         })) || [],
       approvals:
@@ -1194,6 +1245,7 @@ export class OffersService {
           decidedAt: a.decidedAt ? a.decidedAt.toISOString() : null,
         })) || [],
       createdAt: v.createdAt.toISOString(),
+      updatedAt: versionStampIso,
     };
   }
 }

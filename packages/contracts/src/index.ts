@@ -96,6 +96,7 @@ function domainErrorCodes() {
     'GRADE_BAND_IDENTITY_IMMUTABLE', 'GRADE_BAND_MIN_GT_MAX', 'GRADE_BAND_OVERLAP', 'GRADE_INVALID', 'SITE_INVALID', 'CURRENCY_INVALID',
     'OFFER_BASE_CURRENCY_MIXED', 'OFFER_BASE_PAY_MISSING', 'OFFER_DECISION_NOT_MANAGER', 'OFFER_NOT_PENDING_APPROVAL',
     'DECISION_INVALID', 'DECISION_REASON_REQUIRED',
+    'COMPENSATION_CHANGE_CONFIRMATION_REQUIRED', 'OFFER_VERSION_CONFLICT', 'OFFER_COMPONENT_INVALID',
     'REASSIGN_ADMIN_FORBIDDEN', 'REASSIGN_CONFLICT', 'REASSIGN_FILE_CLOSED', 'REASSIGN_FILE_NOT_FOUND', 'REASSIGN_NOT_MANAGER',
     'REASSIGN_REASON_REQUIRED', 'REASSIGN_SCOPE', 'REASSIGN_TARGET_INELIGIBLE', 'REASSIGN_TARGET_NOT_IN_TEAM',
   ] as const;
@@ -1571,7 +1572,26 @@ export interface BookSelfScheduleResult {
 export type OfferStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Sent' | 'Accepted' | 'Declined' | 'Withdrawn' | 'Expired' | 'Revised';
 export type OfferVersionApprovalStatus = 'Draft' | 'Pending' | 'Approved' | 'Rejected' | 'Changes Requested' | 'Revised';
 export type OfferComponentType = 'Salary' | 'Allowance' | 'Benefit';
-export type OfferCurrency = 'AED' | 'EGP';
+export type OfferComponentFrequency = 'Monthly' | 'Annual' | 'Once';
+export type OfferCurrency = 'AED' | 'EGP' | 'SAR' | 'USD' | (string & {});
+
+export interface OfferCompensationTypeBreakdown {
+  monthlyRecurringTotal: number;
+  annualRecurringTotal: number;
+  oneTimeTotal: number;
+  monthlyRecurringEquiv: number;
+  annualizedRecurringEquiv: number;
+}
+
+export interface OfferCurrencyCompensationSummary {
+  currency: string;
+  monthlyRecurringTotal: number;
+  annualRecurringTotal: number;
+  oneTimeTotal: number;
+  monthlyRecurringEquiv: number;
+  annualizedRecurringEquiv: number;
+  byType: Record<OfferComponentType, OfferCompensationTypeBreakdown>;
+}
 
 export interface OfferComponentItem {
   id?: string;
@@ -1612,6 +1632,10 @@ export interface OfferApprovalInboxItem {
   /** B7: omitted (absent) without OFFER_PAY_VIEW. */
   monthlyPackage?: number | null;
   packageCurrency?: OfferCurrency | null;
+  monthlyRecurringTotal?: number;
+  annualRecurringTotal?: number;
+  oneTimeTotal?: number;
+  compensationByCurrency?: Record<string, OfferCurrencyCompensationSummary>;
   roleCode: string;
   status: string;
   step: number;
@@ -1631,8 +1655,13 @@ export interface OfferVersionItem {
   id: string;
   offerId: string;
   versionNumber: number;
+  versionStamp?: string;
   monthlyPackage?: number | null;
   annualFixed?: number | null;
+  monthlyRecurringTotal?: number;
+  annualRecurringTotal?: number;
+  oneTimeTotal?: number;
+  compensationByCurrency?: Record<string, OfferCurrencyCompensationSummary>;
   contractType?: string | null;
   probationPeriod?: string | null;
   offerExpiry?: string | null;
@@ -1655,6 +1684,7 @@ export interface OfferVersionItem {
   components: OfferComponentItem[];
   approvals: OfferApprovalItem[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Offer {

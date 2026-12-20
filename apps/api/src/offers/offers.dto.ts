@@ -7,11 +7,16 @@ import {
   ValidateNested,
   IsArray,
   IsDateString,
+  Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import type { OfferComponentType } from '@recruitflow/contracts';
 
 export class OfferComponentDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
   @IsEnum(['Salary', 'Allowance', 'Benefit'])
   type!: OfferComponentType;
 
@@ -19,7 +24,8 @@ export class OfferComponentDto {
   name!: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0)
   amount?: number | null;
 
   @IsOptional()
@@ -27,7 +33,7 @@ export class OfferComponentDto {
   currency?: string | null;
 
   @IsOptional()
-  @IsString()
+  @IsEnum(['Monthly', 'Annual', 'Once'], { message: 'Offer component frequency must be Monthly, Annual, or Once' })
   frequency?: string | null;
 
   @IsBoolean()

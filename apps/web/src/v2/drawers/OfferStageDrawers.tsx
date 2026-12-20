@@ -44,7 +44,14 @@ const PayNote = () => (
 );
 
 /** Current version of an offer (B5 offers carry status per version). */
-const currentVersion = (o: ApplicationFile['offer']) => o?.currentVersion ?? o?.versions?.[0] ?? null;
+const currentVersion = (o: ApplicationFile['offer']) => {
+  if (!o) return null;
+  const withId = o as ApplicationFile['offer'] & { currentVersionId?: string | null };
+  return o.currentVersion
+    ?? (withId.currentVersionId ? o.versions?.find((v) => v.id === withId.currentVersionId) : undefined)
+    ?? o.versions?.[0]
+    ?? null;
+};
 
 /** The Manager sent the version back (B7: Reject → version Changes Requested, offer Draft, file stays in Offer). */
 export const sentBack = (o: ApplicationFile['offer']) => o?.status === 'Draft' && currentVersion(o)?.status === 'Changes Requested';
@@ -370,7 +377,7 @@ export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
 export function AnswerDrawer({ file, onClose, onDone }: DrawerProps) {
   const app = file.workspace.application;
   const offer = file.offer;
-  const v = offer?.currentVersion ?? offer?.versions?.[0];
+  const v = currentVersion(offer);
   const partialWithdrawn = offer?.status === 'Withdrawn' && app.stage !== 'Rejected';
   const [answer, setAnswer] = useState<'Accepted' | 'Declined' | 'Expired' | 'Withdrawn' | ''>(partialWithdrawn ? 'Withdrawn' : '');
   const [why, setWhy] = useState('');

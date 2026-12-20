@@ -54,7 +54,16 @@ describe('M3 offer decision (B7)', () => {
     expect(d).toHaveTextContent(/Grade 8.*Sun 1 Nov 2026.*Full-time · 2 years.*3 months/);
     expect(await axeViolations(baseElement)).toEqual([]);
     await u.click(within(d).getByRole('button', { name: 'Approve offer' }));
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/offers/o1/versions/ov1/decision', { decision: 'Approve', basePay: 62000, currency: 'EGP', allowances: [{ name: 'Housing and transport', amount: 9500, frequency: 'Monthly' }] }));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/offers/o1/versions/ov1/decision', {
+      decision: 'Approve',
+      basePay: 62000,
+      currency: 'EGP',
+      allowances: [{ id: 'c2', name: 'Housing and transport', amount: 9500, frequency: 'Monthly' }],
+      components: [
+        { id: 'c1', type: 'Salary', name: 'Basic', amount: 62000, currency: 'EGP', frequency: 'Monthly', isTaxable: true },
+        { id: 'c2', type: 'Allowance', name: 'Housing and transport', amount: 9500, currency: 'EGP', frequency: 'Monthly', isTaxable: false },
+      ],
+    }));
     expect(await screen.findByRole('status')).toHaveTextContent('Offer for Lina Hassan approved. Mariam can send it now.');
     expect(screen.getByTestId('loc')).toHaveTextContent('/my-work');
   });
@@ -174,8 +183,25 @@ describe('M3 CoS follow-ups: pay on Approve, band by branchId', () => {
     await u.type(within(d).getByLabelText(/^Allowance 2 name/), 'Phone');
     await u.type(within(d).getByLabelText(/^Allowance 2 \(EGP\)/), '500');
     await u.click(within(d).getByRole('button', { name: 'Remove allowance 1' }));
+    // Compensation changed -> diff is displayed and explicit confirmation is required before approving
+    const diffSection = within(d).getByTestId('compensation-diff');
+    expect(diffSection).toHaveTextContent('Before & after compensation comparison');
     await u.click(within(d).getByRole('button', { name: 'Approve offer' }));
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/offers/o1/versions/ov1/decision', { decision: 'Approve', basePay: 58000, currency: 'EGP', allowances: [{ name: 'Phone', amount: 500, frequency: 'Monthly' }] }));
+    expect(within(d).getByTestId('decision-confirm-error')).toHaveTextContent('Confirm the compensation changes before approving.');
+    expect(api.postApi).not.toHaveBeenCalled();
+    await u.click(within(d).getByTestId('confirm-compensation-change'));
+    await u.click(within(d).getByRole('button', { name: 'Approve offer' }));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/offers/o1/versions/ov1/decision', {
+      decision: 'Approve',
+      basePay: 58000,
+      currency: 'EGP',
+      allowances: [{ name: 'Phone', amount: 500, frequency: 'Monthly' }],
+      components: [
+        { id: 'c1', type: 'Salary', name: 'Basic', amount: 58000, currency: 'EGP', frequency: 'Monthly', isTaxable: true },
+        { type: 'Allowance', name: 'Phone', amount: 500, currency: 'EGP', frequency: 'Monthly', isTaxable: true },
+      ],
+      confirmCompensationChange: true,
+    }));
   });
   it('empty base pay blocks Approve; Request changes never sends pay', async () => {
     const u = userEvent.setup();
@@ -206,5 +232,74 @@ describe('M3 CoS follow-ups: pay on Approve, band by branchId', () => {
     expect(within(d).queryByLabelText(/^Monthly basic pay/)).toBeNull();
     await u.click(within(d).getByRole('button', { name: 'Approve offer' }));
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/offers/o1/versions/ov1/decision', { decision: 'Approve' }));
+  });
+
+  it('separates Monthly recurring, Annual recurring, and One-time payments, preserves Benefit/Annual/Once/ids, and sends expectedUpdatedAt', async () => {
+    const u = userEvent.setup();
+    const versionStamp = '2026-10-30T10:00:00.000Z';
+    const richOffer = {
+      ...fx.pendingOffers[0],
+      currentVersion: {
+        ...(fx.pendingOffers[0].versions as Array<Record<string, unknown>>)[0],
+        versionStamp,
+        components: [
+          { id: 'c-sal', type: 'Salary', name: 'Basic', amount: 50000, currency: 'EGP', frequency: 'Monthly', isTaxable: true },
+          { id: 'c-allow', type: 'Allowance', name: 'Housing', amount: 12000, currency: 'EGP', frequency: 'Annual', isTaxable: true },
+          { id: 'c-ben', type: 'Benefit', name: 'Relocation', amount: 5000, currency: 'EGP', frequency: 'Once', isTaxable: false },
+        ],
+      },
+    };
+    serve({ '/offers/o1': richOffer });
+    api.postApi.mockResolvedValue({ id: 'd1', decision: 'Approve', toStatus: 'Approved' });
+
+    renderAt();
+    const d = await screen.findByRole('dialog', { name: 'Offer for Lina Hassan' });
+    expect(await within(d).findByTestId('monthly-recurring-total')).toHaveTextContent('50,000 EGP');
+    expect(within(d).getByTestId('annual-recurring-total')).toHaveTextContent('12,000 EGP');
+    expect(within(d).getByTestId('one-time-total')).toHaveTextContent('5,000 EGP');
+
+    // Edit base pay, verify diff & confirmation, and ensure c-allow and c-ben keep their IDs, types, and frequencies
+    const base = within(d).getByLabelText(/^Monthly basic pay/);
+    await u.clear(base);
+    await u.type(base, '55000');
+
+    const diff = within(d).getByTestId('compensation-diff');
+    expect(diff).toHaveTextContent('Monthly recurring: 50,000 EGP → 55,000 EGP');
+    expect(diff).toHaveTextContent('Annual recurring: 12,000 EGP → 12,000 EGP');
+    expect(diff).toHaveTextContent('One-time payments: 5,000 EGP → 5,000 EGP');
+
+    await u.click(within(d).getByTestId('confirm-compensation-change'));
+    await u.click(within(d).getByRole('button', { name: 'Approve offer' }));
+
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/offers/o1/versions/ov1/decision', {
+      decision: 'Approve',
+      basePay: 55000,
+      currency: 'EGP',
+      allowances: [{ id: 'c-allow', name: 'Housing', amount: 12000, frequency: 'Annual' }],
+      components: [
+        { id: 'c-sal', type: 'Salary', name: 'Basic', amount: 55000, currency: 'EGP', frequency: 'Monthly', isTaxable: true },
+        { id: 'c-allow', type: 'Allowance', name: 'Housing', amount: 12000, currency: 'EGP', frequency: 'Annual', isTaxable: true },
+        { id: 'c-ben', type: 'Benefit', name: 'Relocation', amount: 5000, currency: 'EGP', frequency: 'Once', isTaxable: false },
+      ],
+      expectedUpdatedAt: versionStamp,
+      confirmCompensationChange: true,
+    }));
+  });
+
+  it('maps OFFER_VERSION_CONFLICT and COMPENSATION_CHANGE_CONFIRMATION_REQUIRED clearly and stripPay removes R1 totals', async () => {
+    const { stripPay } = await import('../../api/paySafety');
+    const stripped = stripPay({
+      id: 'ov1',
+      monthlyRecurringTotal: 12000,
+      annualRecurringTotal: 24000,
+      oneTimeTotal: 5000,
+      compensationByCurrency: { AED: { monthlyRecurringTotal: 12000 } },
+    });
+    expect(stripped).toEqual({ id: 'ov1' });
+    expect(decisionError(err(409, 'OFFER_VERSION_CONFLICT')).text).toMatch(/changed while you were reviewing/i);
+    expect(decisionError(err(409, 'COMPENSATION_CHANGE_CONFIRMATION_REQUIRED'))).toMatchObject({
+      code: 'COMPENSATION_CHANGE_CONFIRMATION_REQUIRED',
+      field: 'confirm',
+    });
   });
 });

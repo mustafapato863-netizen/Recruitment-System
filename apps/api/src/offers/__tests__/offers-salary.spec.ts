@@ -8,7 +8,17 @@ import { OffersService } from '../offers.service';
 
 const ORG = '10000000-0000-4000-8000-000000000001';
 const user: AuthUser = { userId: 'u1', organizationId: ORG, tokenVersion: 1, roleCodes: ['RECRUITER'] };
-const PAY_KEYS = ['monthlyPackage', 'annualFixed', 'amount', 'packageCurrency'];
+const PAY_KEYS = [
+  'monthlyPackage',
+  'annualFixed',
+  'amount',
+  'packageCurrency',
+  'monthlyRecurringTotal',
+  'annualRecurringTotal',
+  'oneTimeTotal',
+  'compensationByCurrency',
+  'versionStamp',
+];
 const now = new Date('2026-10-01T10:00:00Z');
 
 const version = {
@@ -89,5 +99,40 @@ describe('Offer pay disclosure', () => {
       offerVersion: { ...version, offer: { ...offer, currentVersionId: 'v2' } },
     });
     await expect(service.submitDecision(user, 'ap-old', { decision: 'Approve' })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('keeps Monthly, Annual, and Once totals separated and preserves AED/EGP/Benefit without blending Once into recurring', async () => {
+    const mixedVersion = {
+      ...version,
+      monthlyPackage: 11000,
+      annualFixed: 132000,
+      updatedAt: now,
+      components: [
+        { id: 'c-sal', type: 'Salary', name: 'Basic', amount: 10000, currency: 'AED', frequency: 'Monthly', isTaxable: true },
+        { id: 'c-allow', type: 'Allowance', name: 'Annual Housing', amount: 12000, currency: 'AED', frequency: 'Annual', isTaxable: true },
+        { id: 'c-ben', type: 'Benefit', name: 'Sign-on Bonus', amount: 5000, currency: 'AED', frequency: 'Once', isTaxable: false },
+      ],
+    };
+    const mixedOffer = { ...offer, versions: [mixedVersion] };
+    const { service, prisma } = makeService();
+    prisma.offer.findFirst.mockResolvedValueOnce(mixedOffer);
+
+    const shown = await service.getOfferById(user, 'o1', { viewOfferPay: true });
+    expect(shown.currentVersion).toMatchObject({
+      versionStamp: now.toISOString(),
+      monthlyPackage: 11000,
+      annualFixed: 132000,
+      monthlyRecurringTotal: 10000,
+      annualRecurringTotal: 12000,
+      oneTimeTotal: 5000,
+    });
+    expect(shown.currentVersion?.compensationByCurrency?.AED?.byType.Benefit.oneTimeTotal).toBe(5000);
+    expect(shown.currentVersion?.compensationByCurrency?.AED?.byType.Allowance.annualRecurringTotal).toBe(12000);
+
+    prisma.offer.findFirst.mockResolvedValueOnce(mixedOffer);
+    const hidden = await service.getOfferById(user, 'o1', { viewOfferPay: false });
+    const hiddenKeys = collectKeys(hidden);
+    for (const key of PAY_KEYS) expect(hiddenKeys.has(key)).toBe(false);
+    expect(JSON.stringify(hidden)).not.toMatch(/\b(10000|12000|5000|11000|132000)\b/);
   });
 });
