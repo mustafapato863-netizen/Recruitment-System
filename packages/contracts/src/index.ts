@@ -1,4 +1,5 @@
 import type { InterviewScorecardCriterionRating, JdCriteriaDefinition } from './ats-engine.ts';
+import type { LightweightReadinessSummary, WorkflowBehaviorCode, WorkflowReadinessSummary } from './workflow-readiness.ts';
 
 export interface HealthResponse {
   status: 'ok';
@@ -59,10 +60,18 @@ export const errorCodes = [
   'SINGLE_PIPELINE_TEMPLATE', 'OVERRIDE_REASON_REQUIRED', 'OVERRIDE_NOT_ALLOWED', 'USER_DELETE_NOT_ALLOWED',
   // User management + strong passwords
   'WEAK_PASSWORD', 'PASSWORD_CHANGE_REQUIRED', 'EMAIL_ALREADY_EXISTS',
-  // Recruitment workflow upgrade (v1.3)
+    // Recruitment workflow upgrade (v1.3)
   'SELF_APPROVAL_FORBIDDEN', 'APPROVAL_MANAGER_MISSING', 'APPROVAL_ALREADY_DECIDED',
   'EXPECTED_SALARY_REQUIRED', 'EXPECTED_JOINING_DATE_REQUIRED', 'PREHIRE_ASSESSMENT_REQUIRED',
   'IDENTITY_CONFLICT', 'PHONE_MISSING', 'WHATSAPP_NOT_AUTHORIZED',
+  // Phase 2 workflow integrity (R4–R9)
+  'DUPLICATE_STAGE_NAME', 'INVALID_STAGE_CONFIG', 'STAGE_IN_USE', 'MANDATORY_STAGE_REQUIRED', 'ELIGIBLE_CV_REQUIRED',
+  'SCREENING_SALARY_PERIOD_REQUIRED', 'SCREENING_SALARY_OUT_OF_RANGE', 'SCREENING_OUTCOME_INVALID', 'DUPLICATE_SCREENING_SUBMISSION',
+  'INTERVIEW_NOSHOW_UNRESOLVED', 'GATE_ASSESSMENT_INCOMPLETE', 'SALARY_CURRENCY_REQUIRED', 'SALARY_PERIOD_REQUIRED',
+  'OFFER_VERSION_WITHDRAWN', 'OFFER_REAPPROVAL_REQUIRED', 'OFFER_LOCK_CONFLICT', 'OFFER_ACCEPT_STAGE_BLOCKED',
+  'OFFER_ALREADY_DECIDED', 'OFFER_REVISION_REQUIRED',
+  'CANDIDATE_NOT_ELIGIBLE', 'CANDIDATE_BLACKLISTED', 'CANDIDATE_ARCHIVED', 'CANDIDATE_ANONYMIZED',
+  'REOPEN_EVIDENCE_REQUIRED', 'POSTPONE_REASON_REQUIRED', 'JOINING_ALREADY_RECORDED',
 ] as const;
 
 /**
@@ -392,6 +401,7 @@ export interface JobWorkQueueItem {
   health: WorkHealth | null;
   lastActivity: { at: string; label: string } | null;
   nextAction: NextActionDescriptor | null;
+  readinessSummary?: LightweightReadinessSummary | null;
   /** B3/E3: requisition due date (YYYY-MM-DD, plain fact) and department. */
   dueDate?: string | null;
   department?: string | null;
@@ -533,12 +543,14 @@ export interface PipelineStep {
   id: string;
   name: string;
   stageType: string;
+  behaviorCode?: WorkflowBehaviorCode | null;
   /** Stored application stage, independent of the admin-facing label. */
   stageKey: string;
 }
 
 export interface VacancyDetailView extends Vacancy {
   pipelineStages?: PipelineStep[];
+  readinessSummary?: LightweightReadinessSummary | null;
   vacancyRequest?: VacancyRequest | undefined;
   organizationName?: string | undefined;
   organizationCode?: string | undefined;
@@ -1074,6 +1086,11 @@ export interface Application {
   offerStatus?: string | null | undefined;
   /** List only: the latest offer version was sent back for changes. */
   offerSentBack?: boolean | undefined;
+  /** R4: authoritative server workflow readiness summary. */
+  readiness?: WorkflowReadinessSummary | LightweightReadinessSummary | undefined;
+  reopenedAt?: string | null | undefined;
+  reopenedById?: string | null | undefined;
+  reopenEvidenceVerified?: boolean | undefined;
   appliedAt: string;
   createdAt: string;
   updatedAt: string;
@@ -1214,6 +1231,7 @@ export interface CreateScreeningLogInput {
   currentSalary?: number | undefined;
   salaryCurrency?: string | undefined;
   salaryPeriod?: 'Monthly' | 'Annual' | undefined;
+  idempotencyKey?: string | undefined;
   method?: string | null | undefined;
   evidenceSource?: string | null | undefined;
   nextStep?: string | null | undefined;
@@ -1314,6 +1332,7 @@ export interface ApplicationWorkspaceStage {
   id: string;
   name: string;
   stageType: string;
+  behaviorCode?: WorkflowBehaviorCode | null;
   sortOrder: number;
   slaDays?: number | null;
   defaultOwner?: string | null;
@@ -1335,6 +1354,7 @@ export interface ApplicationWorkspaceResponse {
   nextStage?: string | null;
   nextStageRequirements: ApplicationStageRequirement[];
   canAdvance: boolean;
+  readiness?: WorkflowReadinessSummary;
   summary?: {
     screeningOutcome?: string | null;
     interviewCount: number;
@@ -1655,6 +1675,7 @@ export interface OfferVersionItem {
   id: string;
   offerId: string;
   versionNumber: number;
+  lockVersion?: number;
   versionStamp?: string;
   monthlyPackage?: number | null;
   annualFixed?: number | null;
@@ -1723,8 +1744,9 @@ export interface CreateOfferInput {
 export interface CreateOfferRevisionInput extends Omit<CreateOfferInput, 'applicationId'> {}
 
 export interface OfferDecisionInput {
-  decision: 'Approve' | 'Reject';
+  decision: 'Approve' | 'Reject' | 'RequestChanges';
   comment?: string;
+  reason?: string;
 }
 
 // --- Phase 6: Hiring & Joining ---
@@ -2313,6 +2335,7 @@ export interface PipelineStageItem {
   id: string;
   name: string;
   stageType: string;
+  behaviorCode?: WorkflowBehaviorCode | null;
   sortOrder: number;
   slaDays?: number | null;
   defaultOwner?: string | null;
@@ -2499,6 +2522,7 @@ export interface MyWorkItem {
   applicationId?: string;
   candidate?: { id: string; name: string };
   stage?: string;
+  readiness?: LightweightReadinessSummary;
 }
 
 export interface MyWorkTarget extends TargetChip {
@@ -2738,3 +2762,4 @@ export * from './ats-engine.ts';
 export * from './assistant.ts';
 
 export * from './talent-acquisition.ts';
+export * from './workflow-readiness.ts';

@@ -95,7 +95,12 @@ const NATIONALITIES = WORLD_COUNTRY_CODES.map((iso) => {
 const INTERVIEW_TYPES = [['SCREENING', 'Screening'], ['TECHNICAL', 'Technical'], ['BEHAVIORAL', 'Behavioral'], ['MANAGERIAL', 'Managerial'], ['ASSESSMENT', 'Assessment']];
 const CANDIDATE_SOURCES = [['LINKEDIN', 'LinkedIn'], ['REFERRAL', 'Referral'], ['JOB_BOARD', 'Job Board'], ['DIRECT', 'Direct Application'], ['AGENCY', 'Agency'], ['INTERNAL', 'Internal']];
 const SCREENING_METHODS = [['PHONE', 'Phone'], ['VIDEO', 'Video'], ['IN_PERSON', 'In person'], ['WHATSAPP', 'WhatsApp'], ['EMAIL', 'Email']];
-const SCREENING_OUTCOMES = [['PASSED', 'Passed'], ['ON_HOLD', 'On Hold'], ['FAILED', 'Failed']];
+const SCREENING_OUTCOMES = [
+  ['PASSED', 'Passed', 'PASSED'],
+  ['ON_HOLD', 'On Hold', 'HOLD'],
+  ['FAILED', 'Failed', 'FAILED'],
+  ['INFO_REQUESTED', 'Information Requested', 'INFO_REQUESTED'],
+];
 const SCREENING_NEXT_ACTIONS = [['MOVE_TO_INTERVIEW', 'Move to interview'], ['KEEP_IN_SCREENING', 'Keep in screening'], ['REQUEST_INFO', 'Request information'], ['DO_NOT_PROCEED', 'Do not proceed']];
 /** B5 seeding path (inside the org transaction); same single list as seedReasonLists. */
 async function seedRejectionReasons(tx, organizationId) {
@@ -144,7 +149,6 @@ async function seedReasonLists(organizationId) {
   for (const [category, list] of [
     ['candidate-sources', CANDIDATE_SOURCES],
     ['screening-methods', SCREENING_METHODS],
-    ['screening-outcomes', SCREENING_OUTCOMES],
     ['screening-next-actions', SCREENING_NEXT_ACTIONS],
   ]) {
     for (const [code, name] of list) {
@@ -155,29 +159,83 @@ async function seedReasonLists(organizationId) {
       });
     }
   }
+  for (const [code, name, behaviorCode] of SCREENING_OUTCOMES) {
+    const existingByCode = await prisma.masterDataValue.findFirst({
+      where: { organizationId, category: 'screening-outcomes', code },
+      select: { id: true, metadata: true },
+    });
+    if (existingByCode) {
+      const meta = existingByCode.metadata && typeof existingByCode.metadata === 'object' && !Array.isArray(existingByCode.metadata)
+        ? existingByCode.metadata
+        : {};
+      if (!meta.behaviorCode) {
+        await prisma.masterDataValue.update({
+          where: { id: existingByCode.id },
+          data: { metadata: { ...meta, behaviorCode } },
+        });
+      }
+      continue;
+    }
+    const existingByName = await prisma.masterDataValue.findUnique({
+      where: { organizationId_category_name: { organizationId, category: 'screening-outcomes', name } },
+      select: { id: true, code: true, metadata: true },
+    });
+    if (existingByName) {
+      const meta = existingByName.metadata && typeof existingByName.metadata === 'object' && !Array.isArray(existingByName.metadata)
+        ? existingByName.metadata
+        : {};
+      await prisma.masterDataValue.update({
+        where: { id: existingByName.id },
+        data: {
+          ...(!existingByName.code ? { code } : {}),
+          ...(!meta.behaviorCode ? { metadata: { ...meta, behaviorCode } } : {}),
+        },
+      });
+    } else {
+      await prisma.masterDataValue.create({
+        data: { organizationId, category: 'screening-outcomes', name, code, metadata: { behaviorCode } },
+      });
+    }
+  }
 }
 
 // B9: exactly one pipeline template (the default). Idempotent: heals empty templates too.
 async function seedDefaultPipeline(tx, organizationId) {
   const canonicalStages = [
-    { name: 'Applied', stageType: 'Applied', sortOrder: 0, required: true, isHiredStage: false },
-    { name: 'Screening', stageType: 'Screening', sortOrder: 1, required: true, isHiredStage: false },
-    { name: 'Interview', stageType: 'Interview', sortOrder: 2, required: true, isHiredStage: false },
-    { name: 'Offer', stageType: 'Offer', sortOrder: 3, required: true, isHiredStage: false },
-    { name: 'Pre-Hire', stageType: 'Pre-Hire', sortOrder: 4, required: true, isHiredStage: false },
-    { name: 'Joined', stageType: 'Joined', sortOrder: 5, required: true, isHiredStage: true },
-    { name: 'Rejected', stageType: 'exit', sortOrder: 6, required: false, isHiredStage: false },
-    { name: 'Withdrawn', stageType: 'exit', sortOrder: 7, required: false, isHiredStage: false },
+    { name: 'Applied', stageType: 'Applied', behaviorCode: 'Applied', sortOrder: 0, required: true, isHiredStage: false },
+    { name: 'Screening', stageType: 'Screening', behaviorCode: 'Screening', sortOrder: 1, required: true, isHiredStage: false },
+    { name: 'Interview', stageType: 'Interview', behaviorCode: 'Interview', sortOrder: 2, required: true, isHiredStage: false },
+    { name: 'Offer', stageType: 'Offer', behaviorCode: 'Offer', sortOrder: 3, required: true, isHiredStage: false },
+    { name: 'Pre-Hire', stageType: 'Pre-Hire', behaviorCode: 'Pre-Hire', sortOrder: 4, required: true, isHiredStage: false },
+    { name: 'Joined', stageType: 'Joined', behaviorCode: 'Joined', sortOrder: 5, required: true, isHiredStage: true },
+    { name: 'Rejected', stageType: 'exit', behaviorCode: 'Rejected', sortOrder: 6, required: false, isHiredStage: false },
+    { name: 'Withdrawn', stageType: 'exit', behaviorCode: 'Withdrawn', sortOrder: 7, required: false, isHiredStage: false },
   ];
   const existing = await tx.pipelineTemplate.findFirst({
     where: { organizationId, status: { not: 'Archived' } },
-    include: { _count: { select: { stages: { where: { status: { not: 'Archived' } } } } } },
+    include: {
+      stages: {
+        where: { status: { not: 'Archived' } },
+        select: { id: true, name: true, stageType: true, behaviorCode: true, isHiredStage: true },
+      },
+    },
   });
   if (existing) {
-    if (existing._count.stages === 0) {
+    if (existing.stages.length === 0) {
       await tx.pipelineStage.createMany({
         data: canonicalStages.map((s) => ({ templateId: existing.id, ...s, status: 'Active' })),
       });
+    } else {
+      for (const stage of existing.stages) {
+        if (stage.behaviorCode) continue;
+        const match = canonicalStages.find(
+          (c) => c.name.toLowerCase() === stage.name.toLowerCase() || c.stageType.toLowerCase() === stage.stageType.toLowerCase(),
+        );
+        const inferred = stage.isHiredStage
+          ? 'Joined'
+          : match?.behaviorCode ?? (/interview|panel/i.test(stage.name) ? 'Interview' : /screen/i.test(stage.name) ? 'Screening' : 'Custom');
+        await tx.pipelineStage.update({ where: { id: stage.id }, data: { behaviorCode: inferred } });
+      }
     }
     return;
   }

@@ -9,6 +9,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { JOINING_CHECK_LABELS } from './application-gates';
 import { complianceNameForCheck, invalidateStaleApproval, isJoiningCheckType, resolveSnapshot } from '../hiring/joining-policy';
 import { readPortalGrants, type PortalTokenPayload } from '../public-jobs/candidate-portal.service';
+import { WorkflowReadinessService } from './workflow-readiness.service';
 
 export const APPLICATION_FOLLOW_UP_TASK_TYPE = 'ApplicationFollowUp';
 const PORTAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -41,7 +42,13 @@ export class ApplicationFileService {
     @Inject(AccessControlService) private readonly accessControl: AccessControlService,
     @Optional() @Inject(AuditService) private readonly audit?: AuditService,
     @Optional() @Inject(NotificationsService) private readonly notifications?: NotificationsService,
+    @Optional() @Inject(WorkflowReadinessService) private readonly workflowReadiness?: WorkflowReadinessService,
   ) {}
+
+  async getReadiness(user: AuthUser, id: string) {
+    await this.visibleApplication(user, id);
+    return this.workflowReadiness?.evaluateForApplication(user.organizationId, id) ?? null;
+  }
 
   private async visibleApplication(user: AuthUser, id: string) {
     const visibility = await this.accessControl.getApplicationVisibilityWhere(user);

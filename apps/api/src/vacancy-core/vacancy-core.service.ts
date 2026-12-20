@@ -40,6 +40,7 @@ import { PrismaService } from '../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AccessControlService } from '../access-control/access-control.service';
 import { MasterDataService } from '../master-data/master-data.service';
+import { WorkflowReadinessService } from '../applications/workflow-readiness.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { ownedVacancyWhere } from './job-ownership';
 import { buildCancellationImpact, capacityReductionImpact, type CancellationImpact } from './commitment-impact';
@@ -92,6 +93,7 @@ export class VacancyCoreService {
     private readonly notifications: NotificationsService,
     @Optional() @Inject(AccessControlService) private readonly accessControl?: AccessControlService,
     @Optional() @Inject(MasterDataService) private readonly masterData?: MasterDataService,
+    @Optional() @Inject(WorkflowReadinessService) private readonly workflowReadiness?: WorkflowReadinessService,
   ) {}
 
   async exportExcel(organizationId: string, user?: AuthUser): Promise<Buffer> {
@@ -1044,7 +1046,27 @@ export class VacancyCoreService {
     if (!detail) {
       throw new NotFoundException(`Vacancy ${id} was not found.`);
     }
-    return level === 'full' ? detail : redactVacancy(detail);
+    if (level !== 'full') {
+      return redactVacancy(detail);
+    }
+    if (
+      this.workflowReadiness &&
+      typeof (this.prisma as { application?: { findMany?: unknown } }).application?.findMany === 'function'
+    ) {
+      const openApps = await this.prisma.application.findMany({
+        where: { organizationId, vacancyId: id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
+        orderBy: { updatedAt: 'desc' },
+        take: 1,
+        select: { id: true },
+      });
+      if (openApps[0]?.id) {
+        const readiness = await this.workflowReadiness.evaluateForApplication(organizationId, openApps[0].id);
+        if (readiness) {
+          detail.readinessSummary = this.workflowReadiness.toLightweight(readiness);
+        }
+      }
+    }
+    return detail;
   }
 
   /** Full detail for an internal caller (no redaction); used by delete. */
