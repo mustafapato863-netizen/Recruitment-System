@@ -416,3 +416,5 @@ export * from './hard-gates.ts';
 export * from './sgh-enrichment.ts';
 export * from './resume-parser.ts';
 export * from './nationalities.ts';
+export * from './compensation.ts';
+export * from './workflow-config.ts';

@@ -3,7 +3,16 @@ import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Download, Info, RotateCw, Users } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, PaginationBarV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { getApi } from '../../api/client';
-import { downloadErrorMessage, downloadIcs, listMyInterviews, type MyInterview } from '../../api/myInterviews';
+import { downloadErrorMessage, downloadIcs, type MyInterview } from '../../api/myInterviews';
+import {
+  extractReadinessSummary,
+  listMyInterviewsWithReadiness,
+  readinessFirstBlocker,
+  readinessNextActionLabel,
+  readinessOverdue,
+  type AnyReadiness,
+  type MyInterviewWithReadiness,
+} from '../api/readiness';
 import { useCachedResource } from '../api/useCachedResource';
 import { usePaginatedView } from '../api/usePaginatedView';
 import { withInterviewReturnTo } from '../returnTarget';
@@ -26,6 +35,7 @@ interface Row {
   scorecard: MyInterview['scorecardStatus'] | null;
   applicationId: string | null;
   mine: boolean;
+  readiness?: AnyReadiness | null;
 }
 
 const CAIRO = 'Africa/Cairo';
@@ -132,10 +142,11 @@ const eventTone = (row: Row, now: number): 'blue' | 'green' | 'amber' | 'red' =>
   return 'blue';
 };
 
-function fromMine(item: MyInterview): Row {
+function fromMine(item: MyInterviewWithReadiness): Row {
   return {
     id: item.id, candidate: item.candidateName, job: item.positionTitle ?? item.title, start: item.scheduledStart, end: item.scheduledEnd,
     timezone: item.timezone, status: item.status, scorecard: item.scorecardStatus, applicationId: null, mine: true,
+    readiness: extractReadinessSummary(item),
   };
 }
 
@@ -155,6 +166,7 @@ function fromTeam(raw: Record<string, unknown>, mineIds: Set<string>): Row | nul
     scorecard: null,
     applicationId: typeof raw.applicationId === 'string' ? raw.applicationId : null,
     mine: mineIds.has(id),
+    readiness: extractReadinessSummary(raw),
   };
 }
 
@@ -222,8 +234,8 @@ export function TeamInterviewsV2() {
         (error: unknown) => ({ ok: false as const, error }),
       );
       const [upcoming, past, teamResult] = await Promise.all([
-        listMyInterviews('upcoming'),
-        listMyInterviews('past'),
+        listMyInterviewsWithReadiness('upcoming'),
+        listMyInterviewsWithReadiness('past'),
         teamPromise,
       ]);
       if (!upcoming.available && !past.available) {
@@ -656,7 +668,11 @@ export function TeamInterviewsV2() {
                     </div>
                   ) : (
                     <ul className="rf2-cal-ms__agenda-list">
-                      {selectedDayEvents.map((row) => (
+                      {selectedDayEvents.map((row) => {
+                        const blocker = readinessFirstBlocker(row.readiness);
+                        const overdue = readinessOverdue(row.readiness);
+                        const nextLabel = readinessNextActionLabel(row.readiness);
+                        return (
                         <li key={row.id} className="rf2-cal-ms__agenda-card">
                           <div className="rf2-cal-ms__card-top">
                             <span className="rf2-intv-mgr__time"><CalendarDays aria-hidden="true" /> {clock(row.start)}</span>
@@ -667,6 +683,11 @@ export function TeamInterviewsV2() {
                             <div>
                               <h4 className="rf2-cal-ms__candidate-name">{row.candidate}</h4>
                               <p className="rf2-cal-ms__candidate-job">{row.job}</p>
+                              {blocker || overdue ? (
+                                <StatusChip tone={overdue ? 'danger' : 'warning'} label={blocker ?? 'Overdue'} />
+                              ) : nextLabel ? (
+                                <p className="rf2-jtable__sub">{nextLabel}</p>
+                              ) : null}
                             </div>
                           </div>
                           <div className="rf2-cal-ms__card-tz">
@@ -676,7 +697,8 @@ export function TeamInterviewsV2() {
                             <InterviewLinks row={row} />
                           </div>
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   )}
                 </aside>
@@ -694,16 +716,27 @@ export function TeamInterviewsV2() {
                 <table className="rf2-jtable" aria-label="Interviews">
                   <thead><tr><th scope="col">When (Africa/Cairo)</th><th scope="col">Candidate</th><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Time zone</th><th scope="col">Action</th></tr></thead>
                   <tbody>
-                    {pager.pageRows.map((row) => (
+                    {pager.pageRows.map((row) => {
+                      const blocker = readinessFirstBlocker(row.readiness);
+                      const overdue = readinessOverdue(row.readiness);
+                      const nextLabel = readinessNextActionLabel(row.readiness);
+                      return (
                       <tr key={row.id}>
                         <td><span className="rf2-intv-mgr__when"><CalendarDays aria-hidden="true" /> {clock(row.start)}</span></td>
                         <td><div className="rf2-intv-mgr__cand"><span className="rf2-avatar rf2-team__avatar" aria-hidden="true">{getInitials(row.candidate)}</span><span className="rf2-jtable__name">{row.candidate}</span></div></td>
                         <td><span className="rf2-intv-mgr__job">{row.job}</span></td>
-                        <td><StatusChip tone={statusTone(row.status)} label={row.status} /></td>
+                        <td>
+                          <StatusChip tone={statusTone(row.status)} label={row.status} />
+                          {blocker || overdue ? (
+                            <StatusChip tone={overdue ? 'danger' : 'warning'} label={blocker ?? 'Overdue'} />
+                          ) : null}
+                          {nextLabel ? <p className="rf2-jtable__sub">{nextLabel}</p> : null}
+                        </td>
                         <td><span className="rf2-intv-mgr__tz">{row.timezone ?? 'Not recorded'}</span></td>
                         <td><div className="rf2-reqs__acts"><InterviewLinks row={row} /></div></td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

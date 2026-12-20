@@ -22,15 +22,34 @@ import { exportFailed } from '../common/errors/api-error';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { DocumentStorageService } from '../documents/document-storage.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
-import type {
-  CandidateQueryDto,
-  CreateCandidateDto,
-  UpdateCandidateDto,
+import {
+  ANONYMIZE_REASON_DESCRIPTION,
+  type CandidateQueryDto,
+  type CreateCandidateDto,
+  type UpdateCandidateDto,
 } from './candidates.dto';
 
 export const ANONYMIZED_FIRST_NAME = 'Anonymized';
 export const ANONYMIZED_LAST_NAME = 'candidate';
 export const ANONYMIZED_TEXT = '[Anonymized]';
+
+export interface AnonymizeCandidateOptions {
+  confirmed?: boolean | undefined;
+  confirmationPhrase?: string | undefined;
+}
+
+export interface DocumentCleanupSummary {
+  total: number;
+  pending: number;
+  completed: number;
+  failed: number;
+  lastError: string | null;
+}
+
+export type CandidateWithAnonymization = Candidate & {
+  anonymizedAt?: string | null;
+  documentCleanup?: DocumentCleanupSummary;
+};
 
 @Injectable()
 export class CandidatesService {
@@ -136,8 +155,8 @@ export class CandidatesService {
         c.candidateCode,
         c.firstName,
         c.lastName,
-        disclosure.viewPii ? c.email : maskEmail(c.email),
-        disclosure.viewPii ? (c.phone ?? '') : maskPhone(c.phone),
+        c.anonymizedAt ? '' : disclosure.viewPii ? c.email : maskEmail(c.email),
+        c.anonymizedAt ? '' : disclosure.viewPii ? (c.phone ?? '') : maskPhone(c.phone),
         c.currentTitle ?? '',
         c.currentCompany ?? '',
         c.location ?? '',
@@ -216,7 +235,7 @@ export class CandidatesService {
               deletedAt: null,
               documentType: { in: ['CV', 'Resume'] },
               scanStatus: 'Clean',
-              storageProvider: { not: 'metadata-only' },
+              storageProvider: { notIn: ['metadata-only', 'anonymized'] },
               NOT: { storageKey: { startsWith: 'metadata-only/' } },
             },
             orderBy: { createdAt: 'desc' },
@@ -295,7 +314,7 @@ export class CandidatesService {
     id: string,
     disclosure: { viewPii: boolean },
     user?: AuthUser,
-  ): Promise<Candidate> {
+  ): Promise<CandidateWithAnonymization> {
     const visibility = await this.visibilityWhere(organizationId, user);
     const candidate = await this.prisma.candidate.findFirst({
       where: { AND: [visibility, { id }] },
@@ -305,7 +324,16 @@ export class CandidatesService {
       throw new NotFoundException(`Candidate ${id} was not found.`);
     }
 
-    return this.toCandidate(candidate, disclosure);
+    let documentCleanup: DocumentCleanupSummary | undefined;
+    if (candidate.anonymizedAt && typeof this.prisma.candidateDocument?.findMany === 'function') {
+      const docs = await this.prisma.candidateDocument.findMany({
+        where: { organizationId, candidateId: id },
+        select: { cleanupStatus: true, cleanupLastError: true },
+      });
+      documentCleanup = summarizeDocumentCleanup(docs);
+    }
+
+    return this.toCandidate(candidate, disclosure, documentCleanup);
   }
 
   /** Return visible duplicate suggestions without merging or mutating identities. */
@@ -432,6 +460,9 @@ export class CandidatesService {
     if (!candidate || candidate.organizationId !== organizationId) {
       throw new NotFoundException(`Candidate ${id} was not found.`);
     }
+    if (candidate.anonymizedAt) {
+      throw new ConflictException({ code: 'CONFLICT', message: 'This candidate has been anonymized and cannot be modified.' });
+    }
 
     const nextEmail = dto.email === undefined ? candidate.email : dto.email?.trim().toLowerCase() || null;
     const nextPhone = dto.phone === undefined ? normalizePhone(candidate.phone) : normalizePhone(dto.phone);
@@ -511,8 +542,11 @@ export class CandidatesService {
    * candidate drops out of default lists and pickers.
    */
   async archiveCandidate(organizationId: string, id: string): Promise<{ id: string; deactivated: true; status: 'Archived' }> {
-    const candidate = await this.prisma.candidate.findFirst({ where: { id, organizationId }, select: { id: true, status: true } });
+    const candidate = await this.prisma.candidate.findFirst({ where: { id, organizationId }, select: { id: true, status: true, anonymizedAt: true } });
     if (!candidate) throw new NotFoundException(`Candidate ${id} was not found.`);
+    if (candidate.anonymizedAt) {
+      throw new ConflictException({ code: 'CONFLICT', message: 'This candidate has been anonymized and cannot be modified.' });
+    }
     if (candidate.status !== 'Archived') {
       await this.prisma.candidate.update({ where: { id }, data: { status: 'Archived' } });
     }
@@ -527,9 +561,12 @@ export class CandidatesService {
   ) {
     const candidate = await this.prisma.candidate.findFirst({
       where: { id: candidateId, organizationId },
-      select: { id: true },
+      select: { id: true, anonymizedAt: true },
     });
     if (!candidate) throw new NotFoundException(`Candidate ${candidateId} was not found.`);
+    if (candidate.anonymizedAt) {
+      throw new ConflictException({ code: 'CONFLICT', message: 'This candidate has been anonymized and cannot be contacted.' });
+    }
     if (dto.vacancyId) {
       const vacancy = await this.prisma.vacancy.findFirst({
         where: { id: dto.vacancyId, organizationId },
@@ -569,40 +606,121 @@ export class CandidatesService {
 
   /**
    * B2 legal erasure. Irreversibly replaces the candidate's personal data with
-   * placeholders across the candidate and linked records, removes stored file
-   * bytes, and writes a PII-free audit entry. Rows, ids, statuses, dates and
-   * non-PII history are kept so reports still count. Idempotent.
+   * placeholders across the candidate and all linked records, tracks and removes
+   * stored file bytes, and writes a PII-free audit entry. Rows, ids, statuses,
+   * dates and non-PII history are kept so reports still count. Idempotent.
    */
   async anonymizeCandidate(
     organizationId: string,
     id: string,
     reason: string,
     actor: AuthUser,
+    options?: AnonymizeCandidateOptions,
   ): Promise<{ id: string; status: 'anonymized' | 'already_anonymized'; anonymizedAt: string }> {
+    const trimmedReason = reason.trim();
+    if (trimmedReason.length < 10 || trimmedReason.length > 1000) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'reason',
+        message: ANONYMIZE_REASON_DESCRIPTION,
+      });
+    }
+    if (options?.confirmed === false) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'confirmed',
+        message: 'Explicit confirmation is required to anonymize a candidate.',
+      });
+    }
+    if (options?.confirmationPhrase !== undefined && options.confirmationPhrase.trim() !== 'ANONYMIZE') {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'confirmationPhrase',
+        message: 'Type ANONYMIZE to confirm candidate anonymization.',
+      });
+    }
+
     const candidate = await this.prisma.candidate.findFirst({
       where: { id, organizationId },
       select: {
         id: true,
+        candidateCode: true,
         email: true,
+        emailNormalized: true,
         phone: true,
+        phoneNormalized: true,
         firstName: true,
         lastName: true,
         anonymizedAt: true,
-        applications: { select: { id: true } },
-        documents: { select: { id: true, storageKey: true, storageProvider: true } },
+        applications: {
+          select: {
+            id: true,
+            stage: true,
+            rejectionReason: true,
+            hiringCase: { select: { id: true, status: true } },
+            interviews: { select: { id: true } },
+            offers: { select: { id: true, versions: { select: { id: true } } } },
+          },
+        },
+        documents: {
+          select: {
+            id: true,
+            storageKey: true,
+            storageProvider: true,
+            deletedAt: true,
+            deletedById: true,
+            retentionExpiresAt: true,
+            consentStatus: true,
+          },
+        },
       },
     });
     if (!candidate) throw new NotFoundException(`Candidate ${id} was not found.`);
     if (candidate.anonymizedAt) {
+      await this.cleanupAnonymizedDocuments(organizationId, id);
       return { id, status: 'already_anonymized', anonymizedAt: candidate.anonymizedAt.toISOString() };
     }
 
+    if (containsCandidatePii(trimmedReason, candidate)) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'reason',
+        message: 'Do not include personal data (name, email, or phone) in the anonymization reason.',
+      });
+    }
+
     const now = new Date();
-    const applicationIds = candidate.applications.map((application) => application.id);
-    const linkedEntities = [
-      { entityType: 'Candidate', entityId: { in: [id] } },
-      ...(applicationIds.length ? [{ entityType: 'Application', entityId: { in: applicationIds } }] : []),
-    ];
+    const applications = candidate.applications ?? [];
+    const docs = candidate.documents ?? [];
+    const isJoinedHire = applications.some(
+      (app) => app.stage === 'Joined' || app.hiringCase?.status === 'Joined',
+    );
+    const hasActiveStatutoryRetention = docs.some(
+      (doc) => !doc.deletedAt && doc.retentionExpiresAt != null && doc.retentionExpiresAt > now && doc.consentStatus !== 'Withdrawn',
+    );
+    const hasExplicitErasureConfirmation =
+      options?.confirmed === true && options?.confirmationPhrase?.trim() === 'ANONYMIZE';
+    if (isJoinedHire && hasActiveStatutoryRetention && !hasExplicitErasureConfirmation) {
+      throw new ConflictException({
+        code: 'CONFLICT',
+        message: 'This joined candidate has documents under an active retention period. Confirm explicit legal erasure to proceed.',
+      });
+    }
+
+    const applicationIds = applications.map((application) => application.id);
+    const preloadedInterviewIds = applications.flatMap((a) => (a.interviews ?? []).map((i) => i.id));
+    const preloadedOfferIds = applications.flatMap((a) => (a.offers ?? []).map((o) => o.id));
+    const preloadedHiringCaseIds = applications.flatMap((a) => (a.hiringCase ? [a.hiringCase.id] : []));
+
+    const fullName = `${candidate.firstName} ${candidate.lastName}`.trim();
+    const textNeedles = Array.from(new Set([
+      ...(fullName.length > 3 ? [fullName] : []),
+      ...(candidate.email ? [candidate.email] : []),
+      ...(candidate.emailNormalized && candidate.emailNormalized !== candidate.email ? [candidate.emailNormalized] : []),
+      ...(candidate.phone && candidate.phone.trim().length >= 6 ? [candidate.phone.trim()] : []),
+      ...(candidate.phoneNormalized && candidate.phoneNormalized !== candidate.phone ? [candidate.phoneNormalized] : []),
+    ]));
+
     const counts: Record<string, number> = {};
 
     await this.prisma.$transaction(async (tx) => {
@@ -612,79 +730,243 @@ export class CandidatesService {
           firstName: ANONYMIZED_FIRST_NAME,
           lastName: ANONYMIZED_LAST_NAME,
           email: null,
+          emailNormalized: null,
           phone: null,
+          phoneNormalized: null,
           currentTitle: null,
           currentCompany: null,
           summary: null,
           location: null,
+          source: null,
+          referrerName: null,
+          nationality: null,
           availability: null,
+          consentStatus: 'Withdrawn',
+          consentCapturedAt: null,
           consentSource: null,
           metadata: Prisma.DbNull,
+          status: 'Archived',
           anonymizedAt: now,
         },
       });
-      counts.documents = (await tx.candidateDocument.updateMany({
-        where: { candidateId: id, organizationId },
-        data: {
-          fileName: 'anonymized-document',
-          fileSize: 0,
-          sha256: null,
-          extractionText: null,
-          scanMessage: null,
-          storageProvider: 'anonymized',
-          storageKey: 'anonymized',
-          anonymizedAt: now,
-        },
-      })).count;
+
+      const storedDocs = docs.filter(
+        (doc) => doc.storageKey && !doc.storageKey.startsWith('metadata-only/') && doc.storageKey !== 'anonymized',
+      );
+      const nonStoredDocIds = docs
+        .filter((doc) => !storedDocs.some((stored) => stored.id === doc.id))
+        .map((doc) => doc.id);
+
+      let docCount = 0;
+      for (const doc of storedDocs) {
+        await tx.candidateDocument.update({
+          where: { id: doc.id },
+          data: {
+            fileName: 'anonymized-document',
+            fileSize: 0,
+            sha256: null,
+            extractionText: null,
+            parsedProfile: Prisma.DbNull,
+            scanMessage: null,
+            storageProvider: 'anonymized',
+            storageKey: 'anonymized',
+            deletedAt: doc.deletedAt ?? now,
+            deletedById: doc.deletedById ?? actor.userId,
+            anonymizedAt: now,
+            consentStatus: 'Withdrawn',
+            retentionExpiresAt: null,
+            cleanupStatus: 'Pending',
+            pendingCleanupStorageKey: doc.storageKey,
+            cleanupAttempts: 0,
+            cleanupLastError: null,
+            cleanedUpAt: null,
+          },
+        });
+        docCount++;
+      }
+      if (nonStoredDocIds.length) {
+        docCount += (await tx.candidateDocument.updateMany({
+          where: { id: { in: nonStoredDocIds }, organizationId },
+          data: {
+            fileName: 'anonymized-document',
+            fileSize: 0,
+            sha256: null,
+            extractionText: null,
+            parsedProfile: Prisma.DbNull,
+            scanMessage: null,
+            storageProvider: 'anonymized',
+            storageKey: 'anonymized',
+            anonymizedAt: now,
+            consentStatus: 'Withdrawn',
+            retentionExpiresAt: null,
+            cleanupStatus: 'Completed',
+            pendingCleanupStorageKey: null,
+            cleanupLastError: null,
+            cleanedUpAt: now,
+          },
+        })).count;
+        await tx.candidateDocument.updateMany({
+          where: { id: { in: nonStoredDocIds }, organizationId, deletedAt: null },
+          data: { deletedAt: now, deletedById: actor.userId },
+        });
+      }
+      counts.documents = docCount;
+
+      let txInterviewIds = preloadedInterviewIds;
+      let txOfferIds = preloadedOfferIds;
+      let txHiringCaseIds = preloadedHiringCaseIds;
+
       if (applicationIds.length) {
+        counts.applications = (await tx.application.updateMany({
+          where: { id: { in: applicationIds }, organizationId },
+          data: { infoRequestNote: null, referrerName: null, atsBreakdown: Prisma.DbNull },
+        })).count;
+
+        const freeTextRejectionAppIds = applications
+          .filter((app) => {
+            const r = app.rejectionReason?.trim();
+            if (!r) return false;
+            if (/^other\s*:/i.test(r)) return true;
+            return textNeedles.some((needle) => r.toLowerCase().includes(needle.toLowerCase()));
+          })
+          .map((app) => app.id);
+        if (freeTextRejectionAppIds.length) {
+          await tx.application.updateMany({
+            where: { id: { in: freeTextRejectionAppIds }, organizationId },
+            data: { rejectionReason: `Other: ${ANONYMIZED_TEXT}` },
+          });
+        }
+
+        const statusHistoryOr: Prisma.ApplicationStatusHistoryWhereInput[] = [
+          { reason: { startsWith: 'Other:', mode: 'insensitive' } },
+          ...textNeedles.map((needle) => ({ reason: { contains: needle, mode: 'insensitive' as const } })),
+        ];
+        counts.applicationStatusHistory = (await tx.applicationStatusHistory.updateMany({
+          where: { applicationId: { in: applicationIds }, OR: statusHistoryOr },
+          data: { reason: ANONYMIZED_TEXT },
+        })).count;
+
         counts.applicationNotes = (await tx.applicationNote.updateMany({
           where: { applicationId: { in: applicationIds } },
           data: { content: ANONYMIZED_TEXT },
         })).count;
         counts.screeningLogs = (await tx.screeningLog.updateMany({
           where: { applicationId: { in: applicationIds } },
-          data: { notes: null },
+          data: { notes: null, evidenceSource: null, nextStep: null },
         })).count;
+        counts.screeningDrafts = (await tx.screeningDraft.deleteMany({
+          where: { applicationId: { in: applicationIds } },
+        })).count;
+
         const interviews = await tx.interview.findMany({ where: { applicationId: { in: applicationIds } }, select: { id: true } });
-        const interviewIds = interviews.map((interview) => interview.id);
-        counts.interviews = (await tx.interview.updateMany({
-          where: { id: { in: interviewIds } },
-          data: { title: 'Interview (anonymized candidate)' },
-        })).count;
-        counts.scorecards = (await tx.interviewScorecard.updateMany({
-          where: { interviewId: { in: interviewIds } },
-          data: { strengths: null, concerns: null, notes: ANONYMIZED_TEXT },
-        })).count;
+        txInterviewIds = Array.from(new Set([...txInterviewIds, ...interviews.map((interview) => interview.id)]));
+        if (txInterviewIds.length) {
+          counts.interviews = (await tx.interview.updateMany({
+            where: { id: { in: txInterviewIds } },
+            data: { title: 'Interview (anonymized candidate)', legacyInterviewerName: null },
+          })).count;
+          counts.scorecards = (await tx.interviewScorecard.updateMany({
+            where: { interviewId: { in: txInterviewIds } },
+            data: {
+              strengths: null,
+              concerns: null,
+              notes: ANONYMIZED_TEXT,
+              hrEvidence: null,
+              hrComments: null,
+              technicalNotes: null,
+              developmentAreas: null,
+              furtherValidationOther: null,
+              revisionReason: null,
+              decisionSummary: null,
+            },
+          })).count;
+          counts.scorecardRatings = (await tx.interviewScorecardRating.updateMany({
+            where: { scorecard: { interviewId: { in: txInterviewIds } } },
+            data: { comment: null },
+          })).count;
+        }
+
+        const offers = await tx.offer.findMany({ where: { applicationId: { in: applicationIds } }, select: { id: true } });
+        txOfferIds = Array.from(new Set([...txOfferIds, ...offers.map((offer) => offer.id)]));
+        if (txOfferIds.length) {
+          counts.offerVersions = (await tx.offerVersion.updateMany({
+            where: { offerId: { in: txOfferIds }, declineReason: { not: null } },
+            data: { declineReason: ANONYMIZED_TEXT },
+          })).count;
+          counts.offerDecisions = (await tx.offerVersionDecision.updateMany({
+            where: { offerVersion: { offerId: { in: txOfferIds } }, reason: { not: null } },
+            data: { reason: ANONYMIZED_TEXT },
+          })).count;
+        }
+
+        const hiringCases = await tx.hiringCase.findMany({ where: { applicationId: { in: applicationIds } }, select: { id: true } });
+        txHiringCaseIds = Array.from(new Set([...txHiringCaseIds, ...hiringCases.map((hc) => hc.id)]));
+        if (txHiringCaseIds.length) {
+          counts.complianceRequirements = (await tx.complianceRequirement.updateMany({
+            where: { hiringCaseId: { in: txHiringCaseIds }, verificationNote: { not: null } },
+            data: { verificationNote: null },
+          })).count;
+          counts.joiningPostponements = (await tx.joiningPostponement.updateMany({
+            where: { hiringCaseId: { in: txHiringCaseIds }, reason: { not: null } },
+            data: { reason: ANONYMIZED_TEXT },
+          })).count;
+        }
       }
+
+      counts.skillEvidence = (await tx.candidateSkillEvidence.updateMany({
+        where: { candidateSkill: { candidateId: id, organizationId } },
+        data: { snippet: null, sourceRef: null },
+      })).count;
+      counts.outreach = (await tx.candidateOutreach.updateMany({
+        where: { candidateId: id, organizationId, note: { not: null } },
+        data: { note: null },
+      })).count;
+      const unlinkedPools = (await tx.talentPoolCandidate.updateMany({
+        where: { candidateId: id, talentPool: { organizationId }, removedAt: null },
+        data: { removedAt: now, consentStatus: 'Withdrawn', consentExpiry: null, source: null },
+      })).count;
+      const withdrawnPools = (await tx.talentPoolCandidate.updateMany({
+        where: { candidateId: id, talentPool: { organizationId }, removedAt: { not: null } },
+        data: { consentStatus: 'Withdrawn', consentExpiry: null, source: null },
+      })).count;
+      counts.talentPoolMemberships = unlinkedPools + withdrawnPools;
+
+      const linkedEntities: Array<{ entityType: string; entityId: { in: string[] } }> = [
+        { entityType: 'Candidate', entityId: { in: [id] } },
+        ...(applicationIds.length ? [{ entityType: 'Application', entityId: { in: applicationIds } }] : []),
+        ...(txInterviewIds.length ? [{ entityType: 'Interview', entityId: { in: txInterviewIds } }] : []),
+        ...(txOfferIds.length ? [{ entityType: 'Offer', entityId: { in: txOfferIds } }] : []),
+        ...(txHiringCaseIds.length ? [{ entityType: 'HiringCase', entityId: { in: txHiringCaseIds } }] : []),
+      ];
+
       counts.tasks = (await tx.task.updateMany({
-        where: { organizationId, OR: linkedEntities },
+        where: {
+          organizationId,
+          OR: [
+            ...linkedEntities,
+            ...textNeedles.flatMap((needle) => [
+              { title: { contains: needle, mode: 'insensitive' as const } },
+              { description: { contains: needle, mode: 'insensitive' as const } },
+            ]),
+          ],
+        },
         data: { title: 'Task for anonymized candidate', description: null },
       })).count;
+
       counts.notifications = (await tx.notification.updateMany({
-        where: { organizationId, OR: linkedEntities },
-        data: { title: 'Notification about an anonymized candidate', message: ANONYMIZED_TEXT },
-      })).count;
-      // QA BUG-5: notifications with no entity link (seed/legacy rows, staff
-      // alerts) can still carry the candidate's full name, email or phone in
-      // their text. Match on those and scrub them too.
-      const fullName = `${candidate.firstName} ${candidate.lastName}`.trim();
-      const textNeedles = [
-        ...(fullName.length > 3 ? [fullName] : []),
-        ...(candidate.email ? [candidate.email] : []),
-        ...(candidate.phone && candidate.phone.trim().length >= 6 ? [candidate.phone.trim()] : []),
-      ];
-      if (textNeedles.length) {
-        counts.notificationsByText = (await tx.notification.updateMany({
-          where: {
-            organizationId,
-            OR: textNeedles.flatMap((needle) => [
+        where: {
+          organizationId,
+          OR: [
+            ...linkedEntities,
+            ...textNeedles.flatMap((needle) => [
               { title: { contains: needle, mode: 'insensitive' as const } },
               { message: { contains: needle, mode: 'insensitive' as const } },
             ]),
-          },
-          data: { title: 'Notification about an anonymized candidate', message: ANONYMIZED_TEXT },
-        })).count;
-      }
+          ],
+        },
+        data: { title: 'Notification about an anonymized candidate', message: ANONYMIZED_TEXT },
+      })).count;
+
       if (candidate.email) {
         counts.emailOutbox = (await tx.emailOutbox.updateMany({
           where: { organizationId, toEmail: { equals: candidate.email, mode: 'insensitive' } },
@@ -694,20 +976,28 @@ export class CandidatesService {
       // Cached / indexed CV and candidate text (B2 fix c). Search is a live
       // query over these tables (no separate index), so scrubbing the source
       // rows also scrubs search. Extracted text and parsed CV JSON were
-      // cleared above (candidate_documents.extractionText, candidates.metadata);
+      // cleared above (candidate_documents.extractionText, parsedProfile, candidates.metadata);
       // the email outbox (worker queue) rows are cleared above and here.
-      const importMatches = [
+      const importMatches: Prisma.CandidateImportRowWhereInput[] = [
         ...(candidate.email ? [{ email: { equals: candidate.email, mode: 'insensitive' as const } }] : []),
+        ...(candidate.emailNormalized && candidate.emailNormalized !== candidate.email
+          ? [{ email: { equals: candidate.emailNormalized, mode: 'insensitive' as const } }]
+          : []),
         ...(candidate.phone ? [{ phone: candidate.phone }] : []),
+        ...(candidate.phoneNormalized && candidate.phoneNormalized !== candidate.phone
+          ? [{ phone: candidate.phoneNormalized }]
+          : []),
       ];
       // Worker queue: any outbox payload that carries this candidate's id,
-      // application ids, email or full name (e.g. staff notifications).
-      const needles = [
+      // linked entity ids, email or full name (e.g. staff notifications).
+      const needles = Array.from(new Set([
         id,
         ...applicationIds,
-        ...(candidate.email ? [candidate.email] : []),
-        ...(`${candidate.firstName} ${candidate.lastName}`.trim().length > 3 ? [`${candidate.firstName} ${candidate.lastName}`.trim()] : []),
-      ];
+        ...txInterviewIds,
+        ...txOfferIds,
+        ...txHiringCaseIds,
+        ...textNeedles,
+      ]));
       let outboxPayloads = 0;
       for (const needle of needles) {
         outboxPayloads += await tx.$executeRaw`
@@ -735,25 +1025,63 @@ export class CandidatesService {
           entityType: 'Candidate',
           entityId: id,
           result: 'SUCCESS',
-          reason,
+          reason: trimmedReason,
           afterData: { anonymizedAt: now.toISOString(), applications: applicationIds.length, ...counts },
         },
       });
     });
 
-    // Database state is authoritative; then remove the stored bytes. The rows
-    // already point at the 'anonymized' placeholder, so a storage failure
-    // leaves an orphan file but never a readable link.
-    const storage = this.documentStorage;
-    if (storage) {
-      await Promise.allSettled(
-        candidate.documents
-          .filter((document) => document.storageKey && !document.storageKey.startsWith('metadata-only/') && document.storageKey !== 'anonymized')
-          .map((document) => storage.remove(document.storageKey)),
-      );
-    }
+    // Database state is authoritative; then remove the stored bytes and update
+    // cleanupStatus ('Completed' or 'Failed' for worker retry).
+    await this.cleanupAnonymizedDocuments(organizationId, id);
 
     return { id, status: 'anonymized', anonymizedAt: now.toISOString() };
+  }
+
+  private async cleanupAnonymizedDocuments(organizationId: string, candidateId: string): Promise<void> {
+    const storage = this.documentStorage;
+    if (!storage || typeof this.prisma.candidateDocument?.findMany !== 'function') return;
+    const pendingDocs = await this.prisma.candidateDocument.findMany({
+      where: {
+        organizationId,
+        candidateId,
+        cleanupStatus: { in: ['Pending', 'Failed'] },
+        pendingCleanupStorageKey: { not: null },
+      },
+      select: { id: true, pendingCleanupStorageKey: true },
+    });
+    for (const doc of pendingDocs) {
+      if (!doc.pendingCleanupStorageKey) continue;
+      try {
+        await storage.remove(doc.pendingCleanupStorageKey);
+        await this.prisma.candidateDocument.updateMany({
+          where: {
+            id: doc.id,
+            cleanupStatus: { in: ['Pending', 'Failed'] },
+          },
+          data: {
+            cleanupStatus: 'Completed',
+            pendingCleanupStorageKey: null,
+            cleanupLastError: null,
+            cleanedUpAt: new Date(),
+            cleanupAttempts: { increment: 1 },
+          },
+        });
+      } catch (error) {
+        const message = (error instanceof Error ? error.message : String(error)).slice(0, 1000) || 'Document cleanup failed';
+        await this.prisma.candidateDocument.updateMany({
+          where: {
+            id: doc.id,
+            cleanupStatus: { in: ['Pending', 'Failed'] },
+          },
+          data: {
+            cleanupStatus: 'Failed',
+            cleanupLastError: message,
+            cleanupAttempts: { increment: 1 },
+          },
+        });
+      }
+    }
   }
 
   private async nextCandidateCode(): Promise<string> {
@@ -823,17 +1151,19 @@ export class CandidatesService {
   private toCandidate(
     record: Prisma.CandidateGetPayload<{}> & { documents?: Array<{ id: string; fileName: string }> },
     disclosure: { viewPii: boolean },
-  ): Candidate {
+    documentCleanup?: DocumentCleanupSummary,
+  ): CandidateWithAnonymization {
     const hasLoadedDocs = Array.isArray(record.documents);
     const latestCv = hasLoadedDocs ? record.documents?.[0] : undefined;
+    const isAnonymized = Boolean(record.anonymizedAt);
     return {
       id: record.id,
       organizationId: record.organizationId,
       candidateCode: record.candidateCode,
       firstName: record.firstName,
       lastName: record.lastName,
-      email: disclosure.viewPii ? record.email : maskEmail(record.email),
-      phone: disclosure.viewPii ? record.phone : maskPhone(record.phone),
+      email: isAnonymized ? null : disclosure.viewPii ? record.email : maskEmail(record.email),
+      phone: isAnonymized ? null : disclosure.viewPii ? record.phone : maskPhone(record.phone),
       currentTitle: record.currentTitle,
       currentCompany: record.currentCompany,
       summary: record.summary,
@@ -852,10 +1182,73 @@ export class CandidatesService {
       availability: record.availability,
       metadata: (record as { metadata?: Record<string, unknown> | null }).metadata ?? null,
       ...(hasLoadedDocs ? { latestCvDocumentId: latestCv?.id ?? null, latestCvFileName: latestCv?.fileName ?? null } : {}),
+      ...(record.anonymizedAt ? { anonymizedAt: record.anonymizedAt.toISOString() } : {}),
+      ...(documentCleanup ? { documentCleanup } : {}),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };
   }
+}
+
+function summarizeDocumentCleanup(
+  docs: Array<{ cleanupStatus: string; cleanupLastError: string | null }>,
+): DocumentCleanupSummary {
+  let pending = 0;
+  let completed = 0;
+  let failed = 0;
+  let lastError: string | null = null;
+  for (const doc of docs) {
+    if (doc.cleanupStatus === 'Pending') pending++;
+    else if (doc.cleanupStatus === 'Completed') completed++;
+    else if (doc.cleanupStatus === 'Failed') {
+      failed++;
+      if (!lastError && doc.cleanupLastError) lastError = doc.cleanupLastError;
+    }
+  }
+  return { total: docs.length, pending, completed, failed, lastError };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function containsCandidatePii(
+  reason: string,
+  candidate: {
+    firstName: string;
+    lastName: string;
+    email: string | null;
+    emailNormalized: string | null;
+    phone: string | null;
+    phoneNormalized: string | null;
+  },
+): boolean {
+  const lower = reason.toLowerCase();
+  const emails = [candidate.email, candidate.emailNormalized].filter((v): v is string => Boolean(v && v.trim()));
+  for (const email of emails) {
+    if (lower.includes(email.trim().toLowerCase())) return true;
+  }
+  const phones = [candidate.phone, candidate.phoneNormalized].filter((v): v is string => Boolean(v && v.trim().length >= 6));
+  const reasonDigits = reason.replace(/\D/g, '');
+  for (const phone of phones) {
+    const trimmed = phone.trim();
+    if (lower.includes(trimmed.toLowerCase())) return true;
+    const phoneDigits = trimmed.replace(/\D/g, '');
+    if (phoneDigits.length >= 7 && reasonDigits.includes(phoneDigits)) return true;
+  }
+  const first = candidate.firstName?.trim() ?? '';
+  const last = candidate.lastName?.trim() ?? '';
+  const fullName = `${first} ${last}`.trim();
+  if (fullName.length > 3 && fullName.toLowerCase() !== 'anonymized candidate' && lower.includes(fullName.toLowerCase())) {
+    return true;
+  }
+  for (const part of [first, last]) {
+    if (part.length >= 3 && !['anonymized', 'candidate'].includes(part.toLowerCase())) {
+      const wordMatch = new RegExp(`\\b${escapeRegExp(part)}\\b`, 'i');
+      if (wordMatch.test(reason)) return true;
+    }
+  }
+  return false;
 }
 
 function maskEmail(email: string | null): string {

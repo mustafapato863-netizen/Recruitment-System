@@ -20,6 +20,7 @@ export interface PipelineStage {
   id: string;
   name: string;
   stageType: string;
+  behaviorCode?: string | null;
   sortOrder: number;
   status: string;
   entryGate?: string | null;
@@ -36,12 +37,12 @@ export async function fetchPipeline(): Promise<{ template: PipelineTemplate; sta
 export const renameStage = (tid: string, sid: string, name: string) => patchApi(`/pipeline-templates/${enc(tid)}/stages/${enc(sid)}`, { name });
 export const createStage = (
   tid: string,
-  body: { name: string; stageType: string; sortOrder?: number; isHiredStage?: boolean; required?: boolean },
+  body: { name: string; stageType: string; behaviorCode?: string | null; sortOrder?: number; isHiredStage?: boolean; required?: boolean },
 ) => postApi<PipelineStage>(`/pipeline-templates/${enc(tid)}/stages`, body);
 export const updateStage = (
   tid: string,
   sid: string,
-  body: { name?: string; stageType?: string; sortOrder?: number; isHiredStage?: boolean; required?: boolean },
+  body: { name?: string; stageType?: string; behaviorCode?: string | null; sortOrder?: number; isHiredStage?: boolean; required?: boolean },
 ) => patchApi<PipelineStage>(`/pipeline-templates/${enc(tid)}/stages/${enc(sid)}`, body);
 export const reorderStages = (tid: string, stageIds: string[]) =>
   patchApi(`/pipeline-templates/${enc(tid)}/stages/reorder`, { stageIds });
@@ -153,7 +154,11 @@ const INTERVIEW_ROUND = /^(?:(?:hr|technical|tech|panel|final|first|second|third
  * stage names (an "HR Interview" still typed Screening) would otherwise describe the wrong step.
  * Falls back to the stage type, then to the hired flag.
  */
-export function stageKind(s: Pick<PipelineStage, 'name' | 'stageType' | 'isHiredStage'>): string | null {
+export function stageKind(s: Pick<PipelineStage, 'name' | 'stageType' | 'behaviorCode' | 'isHiredStage'>): string | null {
+  if (s.behaviorCode) {
+    const behKey = normStageKey(s.behaviorCode);
+    if (STAGE_INFO[behKey]) return behKey;
+  }
   const nameKey = normStageKey(s.name);
   const byName = CANONICAL_NAME_KIND[nameKey];
   if (byName) return byName;
@@ -254,17 +259,19 @@ export const catalogKey = (value: string) => normalizeCatalogText(value).toLower
 export const addValue = (
   category: string,
   name: string,
-  extra?: { timezone?: string; defaultDuration?: number | null },
+  extra?: { timezone?: string; defaultDuration?: number | null; code?: string | null; metadata?: Record<string, unknown> | null },
 ) => {
   const cleanName = normalizeCatalogText(name);
-  const metadata =
-    category === 'interview-types' && typeof extra?.defaultDuration === 'number' && Number.isFinite(extra.defaultDuration)
+  const metadata = extra?.metadata
+    ? extra.metadata
+    : category === 'interview-types' && typeof extra?.defaultDuration === 'number' && Number.isFinite(extra.defaultDuration)
       ? { defaultDuration: Math.round(extra.defaultDuration) }
       : undefined;
   return postApi(`/master-data/catalog/${enc(category)}/batch`, {
     rows: [
       {
         name: cleanName,
+        ...(extra?.code ? { code: extra.code } : {}),
         ...(extra?.timezone?.trim() ? { timezone: extra.timezone.trim() } : {}),
         ...(metadata ? { metadata } : {}),
       },
@@ -274,9 +281,9 @@ export const addValue = (
 export const updateCatalogValue = (
   category: string,
   v: CatalogValue,
-  updates: { name: string; timezone?: string | null; defaultDuration?: number | null },
+  updates: { name: string; timezone?: string | null; defaultDuration?: number | null; code?: string | null; metadata?: Record<string, unknown> | null },
 ) => {
-  let nextMetadata = v.metadata;
+  let nextMetadata = updates.metadata !== undefined ? updates.metadata : v.metadata;
   if (category === 'interview-types' && updates.defaultDuration !== undefined) {
     const merged: Record<string, unknown> = { ...(v.metadata ?? {}) };
     if (updates.defaultDuration === null) {
@@ -286,6 +293,7 @@ export const updateCatalogValue = (
     }
     nextMetadata = Object.keys(merged).length > 0 ? merged : null;
   }
+  const nextCode = updates.code !== undefined ? updates.code : v.code;
   return postApi(`/master-data/catalog/${enc(category)}/batch`, {
     rows: [
       {
@@ -295,9 +303,9 @@ export const updateCatalogValue = (
         ...(category === 'branches'
           ? { timezone: updates.timezone?.trim() ?? '' }
           : category === 'job-titles'
-            ? { ...(v.code ? { code: v.code } : {}) }
+            ? { ...(nextCode ? { code: nextCode } : {}) }
             : {
-                ...(v.code !== undefined ? { code: v.code } : {}),
+                ...(nextCode !== undefined ? { code: nextCode } : {}),
                 ...(nextMetadata !== undefined ? { metadata: nextMetadata } : {}),
               }),
         ...(typeof v.version === 'number' ? { expectedVersion: v.version } : {}),

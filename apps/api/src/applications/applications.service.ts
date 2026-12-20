@@ -1,6 +1,15 @@
 import { pipelineSteps, stageFilterValues } from '../pipeline-settings/pipeline-steps';
-import { gateStates, REOPEN_TARGETS, WITHDRAWN_BY_CANDIDATE_REASON, assertReopenAllowed, assertStageGate, resolveRejectionReason } from './application-gates';
-import { assertJobAcceptsApplications, recordJoin } from '../vacancy-core/vacancy-lifecycle';
+import {
+  gateStates,
+  REOPEN_EVIDENCE_TARGETS,
+  REOPEN_TARGETS,
+  WITHDRAWN_BY_CANDIDATE_REASON,
+  assertReopenAllowed,
+  assertReopenEvidence,
+  assertStageGate,
+  resolveRejectionReason,
+} from './application-gates';
+import { assertJobAcceptsApplications } from '../vacancy-core/vacancy-lifecycle';
 import {
   BadRequestException,
   ConflictException,
@@ -9,7 +18,9 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { inferStageBehaviorCode } from '@recruitflow/validation';
 import type { Prisma } from '@recruitflow/database';
 import type {
   Application,
@@ -28,10 +39,18 @@ import { PrismaService } from '../database/prisma.service';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { EmailOutboxService } from '../email/email-outbox.service';
 import { AccessControlService } from '../access-control/access-control.service';
+import { AuditService } from '../audit/audit.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { EmailTemplatesService } from '../email-templates/email-templates.service';
 import { assertEligibleOwner, loadAccessProfile } from '../common/access/file-access';
-import { assertCanMarkJoined } from '../hiring/joining-policy';
+import {
+  assertCanMarkJoined,
+  dismissClosedApplicationTasks,
+  executeJoiningTransition,
+  type JoiningExecutionTx,
+} from '../hiring/joining-policy';
+import { eligibleCvDocumentWhere } from '../documents/cv-eligibility';
+import { WorkflowReadinessService } from './workflow-readiness.service';
 import type {
   ApplicationQueryDto,
   CreateApplicationDto,
@@ -47,7 +66,7 @@ const ALLOWED_STAGE_TRANSITIONS: Record<ApplicationStage, ApplicationStage[]> = 
   Offer: ['Pre-Hire', 'Rejected'],
   'Pre-Hire': ['Joined', 'Rejected'],
   Joined: [],
-  Rejected: ['Applied', 'Screening', 'Interview'],
+  Rejected: ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire'],
   Withdrawn: [],
 };
 
@@ -146,6 +165,21 @@ function gateActionTab(code: string): string {
 /** B2-4: terminal file stages nothing moves. Rejected is not here: B5's audited reopen moves it back. */
 export const CLOSED_STAGES = ['Joined'];
 
+function assertCandidateEligibleForApplication(
+  candidate: { status?: string | null; anonymizedAt?: Date | string | null } | null | undefined,
+): void {
+  if (!candidate) return;
+  if (candidate.anonymizedAt != null || candidate.status === 'Archived' || candidate.status === 'Blacklisted') {
+    throw new ConflictException({
+      code: 'CANDIDATE_NOT_ELIGIBLE',
+      message:
+        candidate.anonymizedAt != null
+          ? 'Anonymized candidates cannot be added to or reopened on an application.'
+          : `Candidate is ${candidate.status} and cannot be added to or reopened on an application.`,
+    });
+  }
+}
+
 @Injectable()
 export class ApplicationsService {
   private readonly logger = new Logger(ApplicationsService.name);
@@ -155,6 +189,8 @@ export class ApplicationsService {
     private readonly emailOutbox: EmailOutboxService,
     private readonly emailTemplates: EmailTemplatesService,
     private readonly accessControl: AccessControlService,
+    @Optional() @Inject(WorkflowReadinessService) private readonly workflowReadiness?: WorkflowReadinessService,
+    @Optional() @Inject(AuditService) private readonly auditService?: AuditService,
   ) {}
 
   /**
@@ -358,6 +394,13 @@ export class ApplicationsService {
           || version?.approvals.some((approval) => approval.status === 'Changes Requested'),
         );
       }
+      if (this.workflowReadiness) {
+        const readinessMap = await this.workflowReadiness.computeBatchForApplications(organizationId, applicationIds);
+        for (const item of data) {
+          const r = readinessMap.get(item.id);
+          if (r) item.readiness = r;
+        }
+      }
     }
 
     return {
@@ -454,7 +497,7 @@ export class ApplicationsService {
         where: {
           organizationId,
           candidateId: application.candidateId,
-          deletedAt: null,
+          ...eligibleCvDocumentWhere(),
         },
       }),
     ]);
@@ -462,9 +505,16 @@ export class ApplicationsService {
     const configured = template?.stages ?? [];
     const steps = pipelineSteps(configured);
     const byId = new Map(configured.map(stage => [stage.id, stage]));
-    const stages = steps.map(step => ({ ...byId.get(step.id)!, stageKey: step.stageKey }));
-    const currentIndex = stages.findIndex(stage =>
+    const stages = steps.map(step => ({
+      ...byId.get(step.id)!,
+      stageKey: step.stageKey,
+      behaviorCode: step.behaviorCode ?? null,
+    }));
+    let currentIndex = stages.findIndex(stage =>
       stage.name === application.stage || stage.stageKey === application.stage);
+    if (currentIndex < 0) {
+      currentIndex = stages.findIndex(stage => stage.behaviorCode === application.stage);
+    }
     const hasCurrentStage = currentIndex >= 0;
     const allowedTransitions = new Set(application.allowedTransitions);
     const context: GateContext = {
@@ -494,6 +544,7 @@ export class ApplicationsService {
         id: stage.id,
         name: stage.name,
         stageType: stage.stageType,
+        behaviorCode: stage.behaviorCode ?? null,
         stageKey: stage.stageKey,
         sortOrder: stage.sortOrder,
         slaDays: stage.slaDays,
@@ -537,6 +588,10 @@ export class ApplicationsService {
       ),
     ];
 
+    const readiness = this.workflowReadiness
+      ? await this.workflowReadiness.evaluateForApplication(organizationId, id)
+      : null;
+
     return {
       application,
       templateId: template?.id ?? null,
@@ -544,7 +599,8 @@ export class ApplicationsService {
       stages: workspaceStages,
       nextStage,
       nextStageRequirements,
-      canAdvance: Boolean(nextStage) && !nextStageRequirements.some((requirement) => requirement.blocking),
+      canAdvance: readiness ? readiness.canAdvance : Boolean(nextStage) && !nextStageRequirements.some((requirement) => requirement.blocking),
+      ...(readiness ? { readiness } : {}),
       summary: {
         screeningOutcome: screening?.outcome ?? null,
         interviewCount: interviews.length,
@@ -599,6 +655,8 @@ export class ApplicationsService {
     if (!candidate || candidate.organizationId !== organizationId) {
       throw new NotFoundException(`Candidate ${dto.candidateId} was not found.`);
     }
+
+    assertCandidateEligibleForApplication(candidate);
 
     // B1: an administrator or inactive user can never own a file.
     for (const ownerId of new Set([dto.primaryRecruiterId, dto.taskOwnerId].filter((id): id is string => Boolean(id)))) {
@@ -747,15 +805,43 @@ export class ApplicationsService {
     const allowed = ALLOWED_STAGE_TRANSITIONS[application.stage] ?? [];
     const workspace = await this.getWorkspace(organizationId, id, user);
     const configuredNext = workspace.stages.find((stage) => stage.isNext);
-    if (configuredNext?.name === dto.stage && configuredNext.stageKey) {
-      dto = { ...dto, stage: configuredNext.stageKey };
+    const currentWorkspaceStage = workspace.stages.find((stage) => stage.isCurrent);
+    const fromBehavior = inferStageBehaviorCode({
+      name: application.stage,
+      behaviorCode: currentWorkspaceStage?.behaviorCode,
+      stageType: currentWorkspaceStage?.stageType,
+    });
+    if (fromBehavior === 'Joined') {
+      throw new ConflictException({ code: 'FILE_CLOSED', message: `This file is ${application.stage} (closed); it cannot move to ${dto.stage}.` });
     }
+    if (configuredNext?.name === dto.stage && (configuredNext.stageKey || configuredNext.behaviorCode === 'Joined')) {
+      dto = { ...dto, stage: configuredNext.stageKey ?? 'Joined' };
+    } else if (fromBehavior === 'Rejected') {
+      const matchedReopenStage = workspace.stages.find((s) => s.name === dto.stage || s.stageKey === dto.stage);
+      if (matchedReopenStage?.stageKey) {
+        dto = { ...dto, stage: matchedReopenStage.stageKey };
+      }
+    }
+    const targetWorkspaceStage = workspace.stages.find(
+      (stage) => (stage.stageKey ?? stage.name) === dto.stage || stage.name === dto.stage,
+    );
+    const toBehavior = inferStageBehaviorCode({
+      name: dto.stage,
+      behaviorCode: targetWorkspaceStage?.behaviorCode,
+      stageType: targetWorkspaceStage?.stageType,
+    });
+    const REOPEN_TARGET_BEHAVIORS = new Set(['Applied', 'Screening', 'Interview', 'Assessment', 'Offer', 'Pre-Hire']);
+    const isReopenTransition =
+      fromBehavior === 'Rejected' &&
+      (REOPEN_TARGETS.includes(dto.stage) || REOPEN_TARGET_BEHAVIORS.has(toBehavior));
     const configuredNextAllowed = configuredNext && workspace.nextStage === dto.stage;
     const hasPersistedCurrentStage = workspace.stages.some((stage) => stage.isCurrent);
-    const isTerminalEscape = dto.stage === 'Rejected';
-    const transitionAllowed = hasPersistedCurrentStage
-      ? configuredNextAllowed || isTerminalEscape
-      : allowed.includes(dto.stage);
+    const isTerminalEscape = dto.stage === 'Rejected' || toBehavior === 'Rejected';
+    const transitionAllowed = isReopenTransition
+      ? true
+      : hasPersistedCurrentStage
+        ? configuredNextAllowed || isTerminalEscape
+        : allowed.includes(dto.stage);
     if (!transitionAllowed) {
       const choices = hasPersistedCurrentStage
         ? [workspace.nextStage, 'Rejected'].filter((stage) => stage && stage !== 'Withdrawn')
@@ -765,15 +851,47 @@ export class ApplicationsService {
       );
     }
 
-    // B5: the five v2 gates are API checks, independent of the pipeline config.
-    const reopenReason = application.stage === 'Rejected' && REOPEN_TARGETS.includes(dto.stage)
-      ? await assertReopenAllowed(this.prisma, application, actorUserId, dto.reason)
-      : null;
-    const rejectionReason = dto.stage === 'Rejected'
+    // B5 / R9: Reopening a Rejected application checks candidate eligibility, owner/manager + reason,
+    // and requires fresh or revalidated evidence when reopening past Screening BEFORE assertStageGate.
+    let reopenReason: string | null = null;
+    let reopenEvidenceVerified = false;
+    if (isReopenTransition) {
+      const candidateRow =
+        typeof this.prisma.candidate?.findUnique === 'function'
+          ? await this.prisma.candidate.findUnique({
+              where: { id: application.candidateId },
+              select: { status: true, anonymizedAt: true },
+            })
+          : null;
+      assertCandidateEligibleForApplication(candidateRow ?? application.candidate);
+      reopenReason = await assertReopenAllowed(this.prisma, application, actorUserId, dto.reason);
+      if (REOPEN_EVIDENCE_TARGETS.has(toBehavior) || REOPEN_EVIDENCE_TARGETS.has(dto.stage)) {
+        reopenEvidenceVerified = await assertReopenEvidence(this.prisma, organizationId, application, {
+          reopenEvidenceVerified: dto.reopenEvidenceVerified,
+        });
+      } else {
+        reopenEvidenceVerified = Boolean(dto.reopenEvidenceVerified);
+      }
+    }
+    const rejectionReason = toBehavior === 'Rejected'
       ? await resolveRejectionReason(this.prisma, organizationId, dto.reason, dto.note)
       : null;
     const gateStage = configuredNextAllowed && workspace.nextStage === 'Interview' ? 'Interview' : dto.stage;
-    await assertStageGate(this.prisma, application, gateStage);
+    const pipelineStageRounds = workspace.stages.map((stage) => ({
+      id: stage.id,
+      name: stage.name,
+      stageType: stage.stageType,
+      behaviorCode: stage.behaviorCode ?? null,
+      sortOrder: stage.sortOrder,
+      status: 'Active',
+      isHiredStage: stage.behaviorCode === 'Joined',
+    }));
+    await assertStageGate(this.prisma, application, gateStage, {
+      fromBehavior,
+      toBehavior,
+      fromStageId: currentWorkspaceStage?.id ?? null,
+      ...(pipelineStageRounds.length > 0 ? { stages: pipelineStageRounds } : {}),
+    });
 
     const gateRequirements = workspace.nextStage === gateStage
       ? workspace.nextStageRequirements
@@ -787,18 +905,55 @@ export class ApplicationsService {
       });
     }
 
-    if (dto.stage === 'Joined') {
-      const vacancy = await this.prisma.vacancy.findUnique({
-        where: { id: application.vacancyId },
+    const joiningProfile =
+      toBehavior === 'Joined' && user && typeof this.prisma.user?.findFirst === 'function'
+        ? await loadAccessProfile(this.prisma, user)
+        : null;
+    const joiningDate = dto.actualJoiningDate ? new Date(dto.actualJoiningDate) : null;
+    const plannedJoiningDate =
+      dto.plannedJoiningDate !== undefined
+        ? (dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null)
+        : undefined;
+    if (toBehavior === 'Joined') {
+      await assertCanMarkJoined(this.prisma, {
+        applicationId: id,
+        actor: joiningProfile,
+        actualJoiningDate: joiningDate,
+        enforceActor: Boolean(joiningProfile),
+        enforceRecord: true,
       });
-      if (vacancy && vacancy.joinedHeadcount >= vacancy.approvedHeadcount) {
-        throw new BadRequestException(
-          `Requisition approved headcount is already fulfilled (${vacancy.joinedHeadcount}/${vacancy.approvedHeadcount}).`,
-        );
-      }
     }
 
+    let joinedHiringCaseId: string | null = null;
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (toBehavior === 'Joined') {
+        const joinResult = await executeJoiningTransition(tx as unknown as JoiningExecutionTx, {
+          organizationId,
+          applicationId: id,
+          fromStage: dto.expectedStage,
+          actor: joiningProfile,
+          actorUserId: actorUserId ?? null,
+          actualJoiningDate: joiningDate,
+          ...(plannedJoiningDate !== undefined ? { plannedJoiningDate } : {}),
+          expectedStage: dto.expectedStage,
+          expectedVersion: dto.expectedVersion,
+          reason: dto.reason,
+        });
+        joinedHiringCaseId = joinResult.hiringCaseId;
+        if (joinResult.status !== 'joined') {
+          return null;
+        }
+        return tx.application.findUnique({
+          where: { id },
+          include: {
+            candidate: true,
+            vacancy: { include: { position: true, branch: true } },
+            primaryRecruiter: true,
+            taskOwner: true,
+          },
+        });
+      }
+
       const changed = await tx.application.updateMany({
         where: {
           id,
@@ -809,52 +964,27 @@ export class ApplicationsService {
         data: {
           stage: dto.stage,
           version: { increment: 1 },
-          ...(rejectionReason ? { rejectionReason } : {}),
+          ...(rejectionReason ? { rejectionReason, reopenEvidenceVerified: false } : {}),
           // Reopen clears the current rejection reason; history keeps the rejection row.
-          ...(reopenReason ? { rejectionReason: null } : {}),
+          ...(reopenReason
+            ? {
+                rejectionReason: null,
+                reopenedAt: new Date(),
+                reopenedById: actorUserId,
+                reopenEvidenceVerified,
+              }
+            : {}),
         },
       });
 
       if (changed.count !== 1) return null;
 
-      if (CLOSED_STAGES.includes(dto.stage)) {
-        const taskDelegate = (tx as { task?: PrismaService['task'] }).task;
-        if (typeof taskDelegate?.updateMany === 'function') {
-          await taskDelegate.updateMany({
-            where: {
-              organizationId,
-              entityType: 'Application',
-              entityId: id,
-              type: 'ApplicationFollowUp',
-              status: { in: ['Open', 'In Progress'] },
-            },
-            data: { status: 'Dismissed', updatedAt: new Date() },
-          });
-        }
-      }
-      if (dto.stage === 'Joined') {
-        const profile = user ? await loadAccessProfile(tx, user) : null;
-        const joiningDate = dto.actualJoiningDate ? new Date(dto.actualJoiningDate) : null;
-        await assertCanMarkJoined(tx, {
-          applicationId: id,
-          actor: profile,
-          actualJoiningDate: joiningDate,
-          enforceActor: true,
-          enforceRecord: true,
-        });
-        const vacancy = await tx.vacancy.findUnique({
-          where: { id: application.vacancyId },
-        });
-        if (vacancy) {
-          await recordJoin(tx, vacancy, actorUserId ?? null);
-        }
-        await tx.hiringCase.updateMany({
-          where: { applicationId: id, organizationId },
-          data: {
-            status: 'Joined',
-            ...(joiningDate ? { actualJoiningDate: joiningDate } : {}),
-          },
-        });
+      if (CLOSED_STAGES.includes(dto.stage) || toBehavior === 'Rejected') {
+        const hiringCaseId =
+          typeof (tx as { hiringCase?: { findFirst?: (a: unknown) => Promise<{ id: string } | null> } }).hiringCase?.findFirst === 'function'
+            ? (await tx.hiringCase.findFirst({ where: { applicationId: id, organizationId }, select: { id: true } }))?.id ?? null
+            : null;
+        await dismissClosedApplicationTasks(tx, organizationId, id, hiringCaseId);
       }
 
       await tx.applicationStatusHistory.create({
@@ -870,8 +1000,8 @@ export class ApplicationsService {
       // Rejecting a candidate in Applied/Screening for suitability counts as a completed CV screening
       // unless a finalized screening log was already recorded or the closure is administrative.
       if (
-        dto.stage === 'Rejected' &&
-        CV_SCREENING_STAGES.has(dto.expectedStage) &&
+        toBehavior === 'Rejected' &&
+        (CV_SCREENING_STAGES.has(dto.expectedStage) || fromBehavior === 'Applied' || fromBehavior === 'Screening') &&
         actorUserId &&
         rejectionReason &&
         !NON_SCREENING_REJECTION_REASONS.has(rejectionReason.trim().toLowerCase())
@@ -917,6 +1047,40 @@ export class ApplicationsService {
     if (!updated) {
       const current = await this.getApplication(organizationId, id, user);
       this.throwTransitionConflict(current);
+    }
+
+    if (dto.stage === 'Joined') {
+      await this.auditService?.log({
+        organizationId,
+        actorUserId,
+        action: 'Confirm Joining',
+        entityType: 'HiringCase',
+        entityId: joinedHiringCaseId ?? id,
+        result: 'Success',
+        afterData: {
+          applicationId: id,
+          status: 'Joined',
+          actualJoiningDate: joiningDate?.toISOString() ?? null,
+        },
+      });
+    } else if (reopenReason) {
+      await this.auditService?.log({
+        organizationId,
+        actorUserId,
+        action: 'APPLICATION_REOPEN',
+        entityType: 'Application',
+        entityId: id,
+        result: 'Success',
+        reason: reopenReason,
+        beforeData: {
+          stage: dto.expectedStage,
+          rejectionReason: application.rejectionReason ?? null,
+        },
+        afterData: {
+          stage: dto.stage,
+          reopenEvidenceVerified,
+        },
+      });
     }
 
     // C2 — Enter-stage runner (post-commit, best-effort; errors are logged but never surface to caller)
@@ -1282,6 +1446,9 @@ export class ApplicationsService {
       positionTitle: record.vacancy?.position?.title,
       vacancyLocation: record.vacancy?.location ?? record.vacancy?.branch?.name ?? null,
       vacancyBranchName: record.vacancy?.branch?.name ?? null,
+      reopenedAt: record.reopenedAt?.toISOString() ?? null,
+      reopenedById: record.reopenedById ?? null,
+      reopenEvidenceVerified: record.reopenEvidenceVerified ?? false,
       appliedAt: record.appliedAt.toISOString(),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),

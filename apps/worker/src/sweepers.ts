@@ -1,3 +1,5 @@
+import { unlink } from 'node:fs/promises';
+import * as path from 'node:path';
 import type { PrismaClient } from '@recruitflow/database';
 
 // Terminal stages that should NOT trigger stale-applicant nudges
@@ -5,6 +7,8 @@ const TERMINAL_STAGES = new Set(['Joined', 'Rejected', 'Withdrawn']);
 
 // How many days in the same stage before a nudge fires
 const STALE_THRESHOLD_DAYS = 7;
+
+export const MAX_DOCUMENT_CLEANUP_ATTEMPTS = 10;
 
 export interface SweeperResult {
   staleNudges: number;
@@ -88,6 +92,90 @@ export async function sweepConsentExpiry(prisma: PrismaClient): Promise<number> 
     data: { consentStatus: 'Expired' },
   });
   return result.count;
+}
+
+export async function removeStoredDocumentFile(storageKey: string): Promise<void> {
+  if (!storageKey || storageKey.startsWith('metadata-only/') || storageKey === 'anonymized') return;
+  const provider = process.env.RECRUITFLOW_DOCUMENT_STORAGE_PROVIDER ?? 'local-private';
+  if (provider !== 'local-private') {
+    throw new Error(`Document storage provider ${provider} is not configured in this deployment.`);
+  }
+  if (storageKey.includes('..') || storageKey.includes('\\')) {
+    throw new Error('The document storage reference is invalid.');
+  }
+  const root = path.resolve(process.env.RECRUITFLOW_DOCUMENT_STORAGE_PATH ?? path.join(process.cwd(), 'storage', 'documents'));
+  const absolutePath = path.resolve(root, storageKey);
+  if (!absolutePath.startsWith(`${root}${path.sep}`)) {
+    throw new Error('The document storage reference is outside the private root.');
+  }
+  try {
+    await unlink(absolutePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      return;
+    }
+    throw error;
+  }
+}
+
+/**
+ * R2 — Retries pending or failed document file removals left behind after
+ * transactional candidate anonymization. Bounded by MAX_DOCUMENT_CLEANUP_ATTEMPTS.
+ */
+export async function retryPendingDocumentCleanups(
+  prisma: PrismaClient,
+  removeFile: (storageKey: string) => Promise<void> = removeStoredDocumentFile,
+): Promise<number> {
+  const pending = await prisma.candidateDocument.findMany({
+    where: {
+      cleanupStatus: { in: ['Pending', 'Failed'] },
+      cleanupAttempts: { lt: MAX_DOCUMENT_CLEANUP_ATTEMPTS },
+      pendingCleanupStorageKey: { not: null },
+    },
+    select: {
+      id: true,
+      pendingCleanupStorageKey: true,
+    },
+    orderBy: { updatedAt: 'asc' },
+    take: 50,
+  });
+
+  let cleanedCount = 0;
+  for (const doc of pending) {
+    if (!doc.pendingCleanupStorageKey) continue;
+    try {
+      await removeFile(doc.pendingCleanupStorageKey);
+      const updated = await prisma.candidateDocument.updateMany({
+        where: {
+          id: doc.id,
+          cleanupStatus: { in: ['Pending', 'Failed'] },
+        },
+        data: {
+          cleanupStatus: 'Completed',
+          pendingCleanupStorageKey: null,
+          cleanupLastError: null,
+          cleanedUpAt: new Date(),
+          cleanupAttempts: { increment: 1 },
+        },
+      });
+      if (updated.count > 0) cleanedCount++;
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 1000) || 'Document cleanup failed';
+      await prisma.candidateDocument.updateMany({
+        where: {
+          id: doc.id,
+          cleanupStatus: { in: ['Pending', 'Failed'] },
+        },
+        data: {
+          cleanupStatus: 'Failed',
+          cleanupLastError: message,
+          cleanupAttempts: { increment: 1 },
+        },
+      });
+    }
+  }
+
+  return cleanedCount;
 }
 
 

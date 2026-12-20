@@ -1,12 +1,14 @@
 import { JOINING_CHECK_LABELS } from '../applications/application-gates';
-import { claimApplicationJoin, recordJoin } from '../vacancy-core/vacancy-lifecycle';
 import {
   RECORD_ACTUAL_JOINING,
   assertCanMarkJoined,
   checkPreHireAssessmentBlock,
   compliancePlan,
   currentCaseFingerprint,
+  dismissClosedApplicationTasks,
+  executeJoiningTransition,
   invalidateStaleApproval,
+  isPreHireAssessmentRequired,
   isResponsibleRecruiter,
   joiningTypeForRequirement,
   panelAssessmentFacts,
@@ -15,6 +17,7 @@ import {
   resolveSnapshot,
   snapshotForNewCase,
   throwJoiningDecision,
+  type JoiningExecutionTx,
 } from './joining-policy';
 import {
   BadRequestException,
@@ -29,6 +32,7 @@ import type { Prisma } from '@recruitflow/database';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { PrismaService } from '../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { WorkflowReadinessService } from '../applications/workflow-readiness.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import type { AuthUser, OutstandingHiringAction } from '@recruitflow/contracts';
 import type {
@@ -54,6 +58,7 @@ export class HiringService {
     private readonly auditService: AuditService,
     @Optional() @Inject(AccessControlService) private readonly accessControl?: AccessControlService,
     @Optional() @Inject(UserPermissionsService) private readonly userPermissions?: UserPermissionsService,
+    @Optional() @Inject(WorkflowReadinessService) private readonly readiness?: WorkflowReadinessService,
   ) {}
 
   private async applicationVisibility(user?: AuthUser) {
@@ -302,11 +307,19 @@ export class HiringService {
       if (!task.entityId) continue;
       targetsStatus.set(task.entityId, task.status === 'Completed' ? 'Done' : 'Pending');
     }
+    const readinessMap =
+      this.readiness && cases.length > 0
+        ? await this.readiness.computeBatchForApplications(
+            organizationId,
+            cases.map((c) => c.applicationId),
+          )
+        : null;
     return cases.map(c => {
       const totalItems = c.complianceRequirements.length;
       const completedItems = c.complianceRequirements.filter(
         req => req.status === 'Verified' || req.status === 'Not Required'
       ).length;
+      const appReadiness = readinessMap?.get(c.applicationId);
 
       return {
         id: c.id,
@@ -329,6 +342,7 @@ export class HiringService {
         updatedAt: c.updatedAt.toISOString(),
         completedItems,
         totalItems,
+        readinessSummary: appReadiness && this.readiness ? this.readiness.toLightweight(appReadiness) : null,
         complianceRequirements: c.complianceRequirements.map(req => ({
           ...req,
           verifiedBy: req.verifier ? req.verifier.displayName : null,
@@ -368,8 +382,15 @@ export class HiringService {
         select: preHireAssessmentQuery.select,
       })
       : undefined;
+    const assessmentRequired = assessmentInterviews !== undefined
+      ? await isPreHireAssessmentRequired(this.prisma, organizationId, {
+        positionMetadata: hiringCase.application.vacancy.position?.metadata,
+        complianceRequirements: hiringCase.complianceRequirements,
+        assessmentInterviews,
+      })
+      : true;
     if (await this.isLicenseOnly(user)) return licenseView(hiringCase);
-    if (await this.isFinalApproverOnly(user)) return finalApproverView(hiringCase, assessmentInterviews);
+    if (await this.isFinalApproverOnly(user)) return finalApproverView(hiringCase, assessmentInterviews, assessmentRequired);
     const seeSalary = user ? await this.userHas(user, 'VIEW_CURRENT_SALARY') : false;
 
     // Meeting notes 2026-11-25 (item 6): targets status for this case.
@@ -379,7 +400,10 @@ export class HiringService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const outstandingActions = buildOutstandingActions(hiringCase, assessmentInterviews);
+    const outstandingActions = buildOutstandingActions(hiringCase, assessmentInterviews, assessmentRequired);
+    const readiness = this.readiness
+      ? await this.readiness.evaluateForApplication(organizationId, hiringCase.applicationId)
+      : null;
 
     return {
       ...hiringCase,
@@ -396,6 +420,8 @@ export class HiringService {
       reportingCycle: hiringCase.reportingCycle ?? null,
       newJoinerTargetsStatus: targetsTask ? (targetsTask.status === 'Completed' ? 'Done' : 'Pending') : null,
       outstandingActions,
+      readiness,
+      readinessSummary: readiness && this.readiness ? this.readiness.toLightweight(readiness) : null,
       postponements: ((hiringCase as { postponements?: Array<{ id: string; previousDate: Date | null; newDate: Date; reason: string | null; postponedBy?: { displayName: string } | null; createdAt: Date }> }).postponements ?? []).map((p) => ({
         id: p.id,
         previousDate: p.previousDate?.toISOString() ?? null,
@@ -544,7 +570,15 @@ export class HiringService {
         where: { applicationId: hiringCase.applicationId, ...preHireAssessmentQuery.where },
         select: preHireAssessmentQuery.select,
       });
-      const assessmentBlock = checkPreHireAssessmentBlock(panelAssessmentFacts(assessmentInterviews));
+      const assessmentRequired = await isPreHireAssessmentRequired(this.prisma, organizationId, {
+        positionMetadata: application?.vacancy?.position?.metadata,
+        complianceRequirements: hiringCase.complianceRequirements,
+        assessmentInterviews,
+      });
+      const assessmentBlock = checkPreHireAssessmentBlock(
+        panelAssessmentFacts(assessmentInterviews),
+        assessmentRequired,
+      );
       if (assessmentBlock) {
         throwJoiningDecision(assessmentBlock);
       }
@@ -699,17 +733,29 @@ export class HiringService {
       return named || (hiringCase.application.primaryRecruiterId !== null && teamIds.includes(hiringCase.application.primaryRecruiterId));
     });
 
-    return visible.map(c => ({
-      id: c.id,
-      applicationId: c.applicationId,
-      candidateName: `${c.application.candidate.firstName} ${c.application.candidate.lastName}`,
-      positionTitle: c.application.vacancy.position.title,
-      branchName: c.application.vacancy.branch.name,
-      status: c.status,
-      // Meeting notes 2026-11-25 (item 4): approvers see the expected joining date.
-      plannedJoiningDate: c.plannedJoiningDate ? c.plannedJoiningDate.toISOString() : null,
-      outstandingActions: buildOutstandingActions(c),
-    }));
+    const readinessMap =
+      this.readiness && visible.length > 0
+        ? await this.readiness.computeBatchForApplications(
+            organizationId,
+            visible.map((c) => c.applicationId),
+          )
+        : null;
+
+    return visible.map(c => {
+      const appReadiness = readinessMap?.get(c.applicationId);
+      return {
+        id: c.id,
+        applicationId: c.applicationId,
+        candidateName: `${c.application.candidate.firstName} ${c.application.candidate.lastName}`,
+        positionTitle: c.application.vacancy.position.title,
+        branchName: c.application.vacancy.branch.name,
+        status: c.status,
+        // Meeting notes 2026-11-25 (item 4): approvers see the expected joining date.
+        plannedJoiningDate: c.plannedJoiningDate ? c.plannedJoiningDate.toISOString() : null,
+        outstandingActions: buildOutstandingActions(c),
+        readinessSummary: appReadiness && this.readiness ? this.readiness.toLightweight(appReadiness) : null,
+      };
+    });
   }
 
   async decideFinalApproval(organizationId: string, caseId: string, dto: FinalApprovalDto, user: AuthUser) {
@@ -772,7 +818,24 @@ export class HiringService {
         where: { applicationId: hiringCase.applicationId, ...preHireAssessmentQuery.where },
         select: preHireAssessmentQuery.select,
       });
-      const assessmentBlock = checkPreHireAssessmentBlock(panelAssessmentFacts(assessmentInterviews));
+      const appMeta = typeof this.prisma.application?.findFirst === 'function'
+        ? await this.prisma.application.findFirst({
+            where: { id: hiringCase.applicationId, organizationId },
+            select: {
+              vacancy: { select: { position: { select: { metadata: true } } } },
+              hiringCase: { select: { complianceRequirements: { select: { type: true, name: true, isRequired: true } } } },
+            },
+          })
+        : null;
+      const assessmentRequired = await isPreHireAssessmentRequired(this.prisma, organizationId, {
+        positionMetadata: appMeta?.vacancy?.position?.metadata,
+        complianceRequirements: appMeta?.hiringCase?.complianceRequirements,
+        assessmentInterviews,
+      });
+      const assessmentBlock = checkPreHireAssessmentBlock(
+        panelAssessmentFacts(assessmentInterviews),
+        assessmentRequired,
+      );
       if (assessmentBlock) {
         throwJoiningDecision(assessmentBlock);
       }
@@ -814,13 +877,29 @@ export class HiringService {
         });
       }
 
-      await tx.hiringCase.update({
-        where: { id: caseId },
-        data: {
-          status: dto.decision === 'Approve' ? 'Awaiting Joining' : 'Withdrawn',
-          approvalFingerprint: fingerprint,
-        },
-      });
+      if (typeof tx.hiringCase?.updateMany === 'function') {
+        const caseClaimed = await tx.hiringCase.updateMany({
+          where: { id: caseId, status: 'Pending Final Approval' },
+          data: {
+            status: dto.decision === 'Approve' ? 'Awaiting Joining' : 'Withdrawn',
+            approvalFingerprint: fingerprint,
+          },
+        });
+        if (caseClaimed.count !== 1) {
+          throw new ConflictException({
+            code: 'APPROVAL_ALREADY_DECIDED',
+            message: 'This final hiring approval has already been decided.',
+          });
+        }
+      } else {
+        await tx.hiringCase.update({
+          where: { id: caseId },
+          data: {
+            status: dto.decision === 'Approve' ? 'Awaiting Joining' : 'Withdrawn',
+            approvalFingerprint: fingerprint,
+          },
+        });
+      }
       if (typeof tx.task?.updateMany === 'function') {
         await tx.task.updateMany({
           where: { organizationId, entityType: 'HiringCase', entityId: caseId, type: 'FinalApprovalReview', status: 'Open' },
@@ -847,11 +926,12 @@ export class HiringService {
     caseId: string,
     dto: JoiningUpdateDto,
     user: AuthUser,
+    opts?: { requirePostponeReason?: boolean },
   ) {
     const visibility = await this.applicationVisibility(user);
     const hiringCase = await this.prisma.hiringCase.findFirst({
       where: { id: caseId, organizationId, ...(visibility ? { application: visibility } : {}) },
-      include: { application: { include: { vacancy: true } } }
+      include: { application: { include: { vacancy: true } } },
     });
 
     if (!hiringCase) throw new NotFoundException({ code: 'WRONG_ORGANIZATION', message: 'Hiring case not found.' });
@@ -872,96 +952,208 @@ export class HiringService {
       throw new ForbiddenException({ code: 'JOINING_NOT_OWNER', message: 'Only the responsible recruiter can record actual joining.' });
     }
     if (hiringCase.status === 'Joined' || hiringCase.application.stage === 'Joined') {
+      if (dto.status === 'Postponed' || dto.status === 'No-show') {
+        throw new ConflictException({
+          code: 'JOINING_ALREADY_RECORDED',
+          message: 'This candidate has already joined and cannot be postponed or marked as no-show.',
+        });
+      }
       return { success: true, alreadyJoined: true };
     }
+
+    const joiningDate = dto.actualJoiningDate ? new Date(dto.actualJoiningDate) : null;
+    if (dto.status === 'No-show') {
+      if (['No-show', 'Withdrawn'].includes(hiringCase.status)) {
+        throw new ConflictException({
+          code: 'CONFLICT',
+          message: `Hiring case is already ${hiringCase.status} and cannot be marked as No-show.`,
+        });
+      }
+      const noShowReason = (dto.reason ?? dto.notes)?.trim() || 'Candidate did not join (No-show)';
+      await this.prisma.$transaction(async (tx) => {
+        if (typeof tx.hiringCase?.updateMany === 'function') {
+          const claimed = await tx.hiringCase.updateMany({
+            where: { id: caseId, status: { notIn: ['Joined', 'No-show', 'Withdrawn'] } },
+            data: {
+              status: 'No-show',
+              ...(joiningDate ? { actualJoiningDate: joiningDate } : {}),
+            },
+          });
+          if (claimed.count !== 1) {
+            throw new ConflictException({
+              code: 'CONFLICT',
+              message: 'Hiring case status changed concurrently.',
+            });
+          }
+        } else {
+          await tx.hiringCase.update({
+            where: { id: caseId },
+            data: {
+              status: 'No-show',
+              ...(joiningDate ? { actualJoiningDate: joiningDate } : {}),
+            },
+          });
+        }
+
+        if (typeof tx.application?.updateMany === 'function') {
+          await tx.application.updateMany({
+            where: { id: hiringCase.applicationId, organizationId, stage: { not: 'Joined' } },
+            data: {
+              stage: 'Rejected',
+              rejectionReason: noShowReason.slice(0, 200),
+              version: { increment: 1 },
+            },
+          });
+        }
+        if (typeof tx.applicationStatusHistory?.create === 'function') {
+          await tx.applicationStatusHistory.create({
+            data: {
+              applicationId: hiringCase.applicationId,
+              fromStage: hiringCase.application.stage,
+              toStage: 'Rejected',
+              changedById: user.userId,
+              reason: `Joining no-show: ${noShowReason}`,
+            },
+          });
+        }
+        if (typeof tx.applicationNote?.create === 'function') {
+          await tx.applicationNote.create({
+            data: {
+              organizationId,
+              applicationId: hiringCase.applicationId,
+              authorId: user.userId,
+              content: `[Pre-Hire No-show] ${noShowReason}`,
+            },
+          });
+        }
+        if (typeof tx.hiringCaseApproval?.updateMany === 'function') {
+          await tx.hiringCaseApproval.updateMany({
+            where: { hiringCaseId: caseId, status: 'Pending' },
+            data: { status: 'Rejected', invalidatedAt: new Date(), comment: `Closed due to joining no-show: ${noShowReason}` },
+          });
+        }
+        await dismissClosedApplicationTasks(tx, organizationId, hiringCase.applicationId, caseId);
+      });
+
+      await this.auditService.log({
+        organizationId,
+        actorUserId: user.userId,
+        action: 'HIRING_JOINING_NO_SHOW',
+        entityType: 'HiringCase',
+        entityId: caseId,
+        result: 'Success',
+        reason: noShowReason,
+        afterData: { status: 'No-show', reason: noShowReason },
+      });
+
+      return { success: true, alreadyJoined: false, status: 'No-show' };
+    }
+
     if (!['Awaiting Joining', 'Postponed'].includes(hiringCase.status)) {
       throw new ConflictException({ code: 'FINAL_APPROVAL_REQUIRED', message: 'Joined needs a current final hiring approval. Offer approval does not replace it.', missing: ['final hiring approval'], gate: 'final-approval' });
     }
 
-    const joiningDate = dto.actualJoiningDate ? new Date(dto.actualJoiningDate) : null;
-    if (dto.status === 'Joined') {
-      await assertCanMarkJoined(this.prisma, { applicationId: hiringCase.applicationId, actor, actualJoiningDate: joiningDate, enforceActor: true, enforceRecord: true });
-    }
-
-    const outcome = await this.prisma.$transaction(async (tx) => {
-      if (dto.status !== 'Joined') {
-        const nextPlannedDate = dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null;
-        await tx.hiringCase.update({
-          where: { id: caseId },
-          data: {
-            status: dto.status,
-            ...(joiningDate ? { actualJoiningDate: joiningDate } : {}),
-            // Meeting notes 2026-11-25 (item 4): the expected joining date is editable on the case.
-            ...(dto.plannedJoiningDate !== undefined ? { plannedJoiningDate: nextPlannedDate } : {}),
-          },
+    if (dto.status === 'Postponed') {
+      const postponeReason = (dto.reason ?? dto.notes)?.trim() ?? '';
+      if ((opts?.requirePostponeReason || dto.reason !== undefined || dto.notes !== undefined) && !postponeReason) {
+        throw new BadRequestException({
+          code: 'POSTPONE_REASON_REQUIRED',
+          field: 'reason',
+          message: 'A reason is required to postpone joining.',
         });
-        if (dto.status === 'Postponed' && typeof (tx as { joiningPostponement?: { create?: unknown } }).joiningPostponement?.create === 'function') {
+      }
+      const nextPlannedDate = dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null;
+      if (dto.plannedJoiningDate && (!nextPlannedDate || Number.isNaN(nextPlannedDate.getTime()))) {
+        throw new BadRequestException({ code: 'VALIDATION_ERROR', field: 'plannedJoiningDate', message: 'plannedJoiningDate must be a valid date.' });
+      }
+      await this.prisma.$transaction(async (tx) => {
+        if (typeof tx.hiringCase?.updateMany === 'function') {
+          const claimed = await tx.hiringCase.updateMany({
+            where: { id: caseId, status: { not: 'Joined' } },
+            data: {
+              status: 'Postponed',
+              ...(joiningDate ? { actualJoiningDate: joiningDate } : {}),
+              ...(dto.plannedJoiningDate !== undefined ? { plannedJoiningDate: nextPlannedDate } : {}),
+            },
+          });
+          if (claimed.count !== 1) {
+            throw new ConflictException({
+              code: 'JOINING_ALREADY_RECORDED',
+              message: 'This candidate has already joined and cannot be postponed.',
+            });
+          }
+        } else {
+          await tx.hiringCase.update({
+            where: { id: caseId },
+            data: {
+              status: 'Postponed',
+              ...(joiningDate ? { actualJoiningDate: joiningDate } : {}),
+              // Meeting notes 2026-11-25 (item 4): the expected joining date is editable on the case.
+              ...(dto.plannedJoiningDate !== undefined ? { plannedJoiningDate: nextPlannedDate } : {}),
+            },
+          });
+        }
+        if (typeof (tx as { joiningPostponement?: { create?: unknown } }).joiningPostponement?.create === 'function') {
           await (tx as unknown as { joiningPostponement: { create(args: unknown): Promise<unknown> } }).joiningPostponement.create({
             data: {
               organizationId,
               hiringCaseId: caseId,
               previousDate: hiringCase.plannedJoiningDate ?? null,
               newDate: nextPlannedDate ?? hiringCase.plannedJoiningDate ?? new Date(),
-              reason: dto.notes?.trim() || 'Joining postponed',
+              reason: postponeReason || 'Joining postponed',
               postponedById: user.userId,
             },
           });
         }
-        return 'updated' as const;
-      }
-      await assertCanMarkJoined(tx, { applicationId: hiringCase.applicationId, actor, actualJoiningDate: joiningDate, enforceActor: true, enforceRecord: true });
-      const claimed = await claimApplicationJoin(tx, hiringCase.applicationId);
-      if (!claimed) return 'already' as const;
-      const vacancy = await tx.vacancy.findUnique({ where: { id: hiringCase.application.vacancyId } });
-      if (!vacancy) throw new NotFoundException('Hiring case not found');
-      await recordJoin(tx, vacancy, user.userId);
-      await tx.hiringCase.updateMany({
-        where: { id: caseId, status: { not: 'Joined' } },
-        data: {
-          status: 'Joined',
-          // Meeting notes 2026-11-25 (item 6): the new joiner starts on the default monthly reporting cycle.
-          reportingCycle: 'monthly',
-          ...(joiningDate ? { actualJoiningDate: joiningDate } : {}),
-          ...(dto.plannedJoiningDate !== undefined ? { plannedJoiningDate: dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null } : {}),
+      });
+
+      await this.auditService.log({
+        organizationId,
+        actorUserId: user.userId,
+        action: 'HIRING_JOINING_POSTPONED',
+        entityType: 'HiringCase',
+        entityId: caseId,
+        result: 'Success',
+        reason: postponeReason || 'Joining postponed',
+        afterData: {
+          status: 'Postponed',
+          plannedJoiningDate: nextPlannedDate?.toISOString() ?? hiringCase.plannedJoiningDate?.toISOString() ?? null,
         },
       });
-      // Meeting notes 2026-11-25 (item 6): prompt the hiring manager (the
-      // requisition requester, else the case owner) to set the joiner's initial
-      // activity targets. The joiner has no User account yet, so targets cannot
-      // be created here — the manager's task is the prompt, and completing it
-      // is the targets status. Guarded by claimApplicationJoin above: a second
-      // call returns 'already' before this runs, so the task is created once.
-      const requisition = await tx.vacancyRequest.findUnique({
-        where: { id: hiringCase.application.vacancy.vacancyRequestId },
-        select: { requesterId: true },
+
+      return { success: true, alreadyJoined: false, status: 'Postponed' };
+    }
+
+    await assertCanMarkJoined(this.prisma, { applicationId: hiringCase.applicationId, actor, actualJoiningDate: joiningDate, enforceActor: true, enforceRecord: true });
+
+    const plannedDate = dto.plannedJoiningDate !== undefined
+      ? (dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null)
+      : undefined;
+
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      return executeJoiningTransition(tx as unknown as JoiningExecutionTx, {
+        organizationId,
+        applicationId: hiringCase.applicationId,
+        hiringCaseId: caseId,
+        hiringCaseOwnerId: hiringCase.ownerUserId,
+        vacancyId: hiringCase.application.vacancyId,
+        vacancyRequestId: hiringCase.application.vacancy.vacancyRequestId,
+        candidateId: hiringCase.application.candidateId,
+        fromStage: hiringCase.application.stage,
+        actor,
+        actorUserId: user.userId,
+        actualJoiningDate: joiningDate,
+        ...(plannedDate !== undefined ? { plannedJoiningDate: plannedDate } : {}),
+        reason: dto.reason ?? dto.notes,
       });
-      const managerId = requisition?.requesterId ?? hiringCase.ownerUserId;
-      if (managerId) {
-        const candidate = await tx.candidate.findUnique({ where: { id: hiringCase.application.candidateId }, select: { firstName: true, lastName: true } });
-        const candidateName = candidate ? `${candidate.firstName} ${candidate.lastName}`.trim() : 'The new joiner';
-        await tx.task.create({
-          data: {
-            organizationId,
-            assigneeUserId: managerId,
-            createdById: user.userId,
-            type: 'NewJoinerTargets',
-            title: `Set initial activity targets for ${candidateName}`,
-            description: `${candidateName} joined (monthly reporting cycle). Set their initial activity targets so their reporting cycle can start.`,
-            priority: 'Normal',
-            status: 'Open',
-            dueAt: new Date(Date.now() + 7 * 86_400_000),
-            entityType: 'HiringCase',
-            entityId: caseId,
-          },
-        });
-      }
-      await tx.applicationStatusHistory.create({
-        data: { applicationId: hiringCase.applicationId, fromStage: hiringCase.application.stage, toStage: 'Joined', changedById: user.userId, reason: 'Candidate joined' },
-      });
-      return 'joined' as const;
     });
 
-    if (outcome === 'already') return { success: true, alreadyJoined: true };
+    if (outcome.status !== 'joined') {
+      throw new ConflictException({
+        code: 'JOINING_ALREADY_RECORDED',
+        message: 'Joining has already been recorded for this hiring case.',
+      });
+    }
 
     await this.auditService.log({
       organizationId,
@@ -970,6 +1162,10 @@ export class HiringService {
       entityType: 'HiringCase',
       entityId: caseId,
       result: 'Success',
+      afterData: {
+        status: 'Joined',
+        actualJoiningDate: joiningDate?.toISOString() ?? null,
+      },
     });
 
     return { success: true, alreadyJoined: false };
@@ -1001,12 +1197,32 @@ export class HiringService {
     if (!profile.isOversight && !responsible) {
       throw new ForbiddenException({ code: 'JOINING_NOT_OWNER', message: 'Only the responsible recruiter can change the expected joining date.' });
     }
-    if (hiringCase.status === 'Joined') {
-      throw new ConflictException({ code: 'ALREADY_JOINED', message: 'This candidate already joined; the expected date can no longer be changed.' });
+    if (hiringCase.status === 'Joined' || hiringCase.application?.stage === 'Joined') {
+      throw new ConflictException({ code: 'JOINING_ALREADY_RECORDED', message: 'This candidate already joined; the expected date can no longer be changed.' });
+    }
+    const nextDate = dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null;
+    if (typeof this.prisma.hiringCase?.updateMany === 'function') {
+      const updatedCount = await this.prisma.hiringCase.updateMany({
+        where: { id: caseId, status: { not: 'Joined' } },
+        data: { plannedJoiningDate: nextDate },
+      });
+      if (updatedCount.count !== 1) {
+        throw new ConflictException({ code: 'JOINING_ALREADY_RECORDED', message: 'This candidate already joined; the expected date can no longer be changed.' });
+      }
+      await this.auditService.log({
+        organizationId,
+        actorUserId: user.userId,
+        action: 'HIRING_PLANNED_JOINING_UPDATE',
+        entityType: 'HiringCase',
+        entityId: caseId,
+        result: 'Success',
+        afterData: { plannedJoiningDate: nextDate?.toISOString() ?? null },
+      });
+      return { success: true, plannedJoiningDate: nextDate?.toISOString() ?? null };
     }
     const updated = await this.prisma.hiringCase.update({
       where: { id: caseId },
-      data: { plannedJoiningDate: dto.plannedJoiningDate ? new Date(dto.plannedJoiningDate) : null },
+      data: { plannedJoiningDate: nextDate },
     });
     return { success: true, plannedJoiningDate: updated.plannedJoiningDate?.toISOString() ?? null };
   }
@@ -1321,6 +1537,7 @@ export function buildOutstandingActions(
     attendees?: Array<{ userId: string }>;
     scorecards?: Array<{ interviewerId: string }>;
   }>,
+  assessmentRequired = true,
 ): OutstandingHiringAction[] {
   const out: OutstandingHiringAction[] = [];
   const recruiterOwner = c.application?.primaryRecruiter?.displayName
@@ -1330,7 +1547,9 @@ export function buildOutstandingActions(
   if (assessmentInterviews !== undefined) {
     const active = assessmentInterviews.filter((i) => i.status !== 'Cancelled' && i.status !== 'No-show');
     if (active.length === 0) {
-      out.push({ item: 'Pre-Hire assessment interview', status: 'Pending', ownerName: recruiterOwner, ownerRole: 'Recruiter' });
+      if (assessmentRequired) {
+        out.push({ item: 'Pre-Hire assessment interview', status: 'Pending', ownerName: recruiterOwner, ownerRole: 'Recruiter' });
+      }
     } else {
       for (const iv of active) {
         const submitted = new Set((iv.scorecards ?? []).map((s) => s.interviewerId));
@@ -1403,6 +1622,7 @@ export function finalApproverView(
     attendees?: Array<{ userId: string }>;
     scorecards?: Array<{ interviewerId: string }>;
   }>,
+  assessmentRequired = true,
 ) {
   const iso = (d: Date | string | null | undefined) => (d instanceof Date ? d.toISOString() : d ?? null);
   return {
@@ -1413,7 +1633,7 @@ export function finalApproverView(
     positionTitle: c.application.vacancy.position.title,
     branchName: c.application.vacancy.branch.name,
     ...(c.complianceRequirements !== undefined || assessmentInterviews !== undefined
-      ? { outstandingActions: buildOutstandingActions(c, assessmentInterviews) }
+      ? { outstandingActions: buildOutstandingActions(c, assessmentInterviews, assessmentRequired) }
       : {}),
     approvals: (c.approvals ?? []).map((approval) => ({
       id: approval.id,

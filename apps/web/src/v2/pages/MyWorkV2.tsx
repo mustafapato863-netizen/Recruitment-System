@@ -22,6 +22,7 @@ import { canUseMyInterviews } from '../../auth/interviewer';
 import { usePageReturn } from '../returnTarget';
 import { useKeyboardListTriage } from '../useKeyboardListTriage';
 import { useCachedResource } from '../api/useCachedResource';
+import { roleLabel } from '../api/readiness';
 import {
   completeTask, fileActionHref, getMyWork, joiningCaseHref, rescheduleTask, taskRecordHref, upcomingInterviewHref, waitingBlockerPhrase, waitingOfferTitle,
   type HrefContext, type JoiningSoon, type MyWorkAction, type MyWorkDay, type MyWorkResponse, type MyWorkResult,
@@ -215,7 +216,9 @@ function ItemMeta({ item }: { item: WorkItem }) {
   const join = (bits: ReactNode[]) => bits.map((b, i) => <span key={i}>{i > 0 ? ' · ' : ''}{b}</span>);
   const first: ReactNode[] = [];
   if (item.candidate?.name) first.push(<span data-testid="candidate">{item.candidate.name}{item.stage ? ` · ${item.stage}` : ''}</span>);
-  first.push(<span>{itemReason(item)}</span>);
+  const ownerRole = roleLabel(item.readiness?.responsibleRole);
+  if (ownerRole) first.push(<span>Owner: {ownerRole}</span>);
+  first.push(<span>{item.readiness?.blockingReasons?.[0] ?? itemReason(item)}</span>);
   const second: ReactNode[] = [];
   if (item.startAt) {
     const people = item.interviewers?.length ? item.interviewers : item.interviewer ? [item.interviewer] : [];
@@ -349,6 +352,7 @@ function NextActions({ data, day, filter, onFilter, f, ctx, onReload }: {
                       const due = dueText(item, bucket, day, f);
                       const sla = data.reminderWorkerHealthy ? slaChip(item, bucket, day) : null;
                       const waitingLabel = item.waitingOn ? WAITING_LABEL[item.waitingOn] : null;
+                      const blockerText = item.readiness?.blockingReasons?.[0] ?? null;
                       const waitingChip = bucket === 'waitingOnOthers' || waitingLabel
                         ? <StatusChip tone="neutral" label={waitingLabel ?? 'Waiting'} />
                         : null;
@@ -360,7 +364,7 @@ function NextActions({ data, day, filter, onFilter, f, ctx, onReload }: {
                             iconTone={bucket === 'overdue' ? 'danger' : bucket === 'waitingOnOthers' ? 'warning' : 'info'}
                             title={rowTitle(item, bucket)}
                             meta={<ItemMeta item={item} />}
-                            chip={<span className="rf2-mywork__chips">{waitingChip ?? typeChip}{sla ? <span data-testid="sla">{sla}</span> : null}</span>}
+                            chip={<span className="rf2-mywork__chips">{waitingChip ?? typeChip}{blockerText ? <StatusChip tone="warning" label={blockerText} /> : null}{sla ? <span data-testid="sla">{sla}</span> : null}</span>}
                             due={due ? <span data-testid="due">{due}</span> : undefined}
                             dueTone={bucket === 'overdue' ? 'danger' : 'default'}
                             action={item.type === 'task' && item.nextAction.code === 'complete-task' ? (

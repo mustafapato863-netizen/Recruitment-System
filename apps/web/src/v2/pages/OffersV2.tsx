@@ -6,6 +6,7 @@ import { getApi } from '../../api/client';
 import { ButtonV2, EmptyStateV2, InputV2, PaginationBarV2, SelectV2, SkeletonV2, StatusChip, type StatusTone, WorkspaceHeaderV2 } from '../../components/v2';
 import { useCachedResource } from '../api/useCachedResource';
 import { usePaginatedView } from '../api/usePaginatedView';
+import { extractReadinessSummary, readinessFirstBlocker, readinessNextActionLabel, readinessOverdue } from '../api/readiness';
 import '../styles/v2-layout.css';
 import { cairoToday } from '../api/jobs';
 import { withReturnTo } from '../returnTarget';
@@ -22,7 +23,7 @@ const STATUS: Record<OfferStatus, { label: string; tone: StatusTone; next: strin
   Accepted: { label: 'Accepted', tone: 'success', next: 'Review pre-hire status' },
   Declined: { label: 'Declined', tone: 'danger', next: 'View recorded response' },
   Expired: { label: 'Expired', tone: 'danger', next: 'Review whether to revise' },
-  Withdrawn: { label: 'Withdrawn', tone: 'neutral', next: 'Review closeout status' },
+  Withdrawn: { label: 'Withdrawn', tone: 'neutral', next: 'Create new version or close file' },
 };
 
 const QUEUE: Array<{ status: OfferStatus; label: string; tone: StatusTone; icon: LucideIcon }> = [
@@ -175,8 +176,12 @@ export function OffersV2() {
                     const expiry = offer.status === 'Sent' ? version?.offerExpiry : null;
                     const expiryPassed = expiry && expiry.slice(0, 10) < today;
                     const status = STATUS[offer.status];
-                    const next = offer.status === 'Draft' && version?.status === 'Changes Requested'
-                      ? 'Revise and resubmit' : status?.next ?? 'Open the application file';
+                    const readiness = extractReadinessSummary(offer);
+                    const blocker = readinessFirstBlocker(readiness);
+                    const overdue = readinessOverdue(readiness);
+                    const next = readinessNextActionLabel(readiness)
+                      ?? (offer.status === 'Draft' && version?.status === 'Changes Requested'
+                        ? 'Revise and resubmit' : status?.next ?? 'Open the application file');
                     const candidate = offer.candidateName || 'Candidate unavailable';
                     return (
                       <tr key={offer.id}>
@@ -190,6 +195,12 @@ export function OffersV2() {
                         </th>
                         <td>
                           <StatusChip tone={status?.tone ?? 'neutral'} label={status?.label ?? offer.status} />
+                          {blocker || overdue ? (
+                            <StatusChip
+                              tone={overdue ? 'danger' : 'warning'}
+                              label={blocker ? `${overdue ? 'Overdue · ' : ''}${blocker}` : 'Overdue'}
+                            />
+                          ) : null}
                           <span className="rf2-jtable__sub">{next}</span>
                           {expiry ? <span className="rf2-offers__deadline" data-overdue={expiryPassed || undefined}>
                             {expiryPassed ? 'Response deadline passed' : 'Response due'} · {displayDate(expiry)}

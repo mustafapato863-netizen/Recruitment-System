@@ -13,11 +13,12 @@ import { AccessControlModule } from '../access-control/access-control.module';
 import { MasterDataModule } from '../master-data/master-data.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { ResumeModule } from '../resume/resume.module';
+import { ApplicationsModule } from '../applications/applications.module';
 import { JdParserService } from './jd-parser.service';
 import { VacancyDocumentsService } from './vacancy-documents.service';
 
 @Module({
-  imports: [DatabaseModule, NotificationsModule, AccessControlModule, MasterDataModule, DocumentsModule, ResumeModule],
+  imports: [DatabaseModule, NotificationsModule, AccessControlModule, MasterDataModule, DocumentsModule, ResumeModule, ApplicationsModule],
   controllers: [VacancyRequestsController, VacanciesController],
   providers: [
     VacancyCoreService,

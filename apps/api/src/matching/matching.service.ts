@@ -21,7 +21,6 @@ import {
   CV_TEXT_DOCUMENT_LIMIT,
   EVIDENCE_SOURCE_TYPES,
   currentCvEvidence,
-  eligibleCvText,
   evidenceSkillKey,
   expandRequirementMatchTerms,
   findDescriptiveSkillMatch,
@@ -32,6 +31,7 @@ import {
   uniqueEvidenceSkills,
   type EvidenceSourceType,
 } from './skill-evidence';
+import { eligibleCvTextWhere } from '../documents/cv-eligibility';
 import { isSkillLinkActive } from './skill-links';
 
 export interface EvidenceItem {
@@ -725,14 +725,14 @@ export class MatchingService {
         OR: [
           { skillLinks: { some: { skillId: { in: req.requiredLinkIds } } } },
           { skills: { hasSome: expandedNames.flatMap((name) => [name, name.toLowerCase(), name.toUpperCase()]) } },
-          ...(hasDescriptiveOrUnmapped ? [{ documents: { some: { organizationId: user.organizationId, ...eligibleCvText() } } }] : []),
+          ...(hasDescriptiveOrUnmapped ? [{ documents: { some: { organizationId: user.organizationId, ...eligibleCvTextWhere() } } }] : []),
         ],
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
       select: {
         ...this.candidateSelect(req.allLinkIds),
         documents: {
-          where: { organizationId: user.organizationId, ...eligibleCvText() },
+          where: { organizationId: user.organizationId, ...eligibleCvTextWhere() },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           take: CV_TEXT_DOCUMENT_LIMIT,
           select: { id: true, extractionText: true, createdAt: true },
@@ -780,7 +780,7 @@ export class MatchingService {
       select: {
         ...this.candidateSelect(req.allLinkIds),
         documents: {
-          where: { organizationId: user.organizationId, ...eligibleCvText() },
+          where: { organizationId: user.organizationId, ...eligibleCvTextWhere() },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           take: CV_TEXT_DOCUMENT_LIMIT,
           select: { id: true, extractionText: true, createdAt: true },
@@ -1032,7 +1032,7 @@ export class MatchingService {
     const [skills, docs, screens, cards] = await Promise.all([
       this.prisma.masterDataValue.findMany({ where: { organizationId, category: 'skills', status: 'Active' }, select: { id: true, name: true } }),
       this.prisma.candidateDocument.findMany({
-        where: { organizationId, candidateId, ...eligibleCvText() },
+        where: { organizationId, candidateId, ...eligibleCvTextWhere() },
         select: { id: true, extractionText: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         take: CV_TEXT_DOCUMENT_LIMIT,

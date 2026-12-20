@@ -16,6 +16,7 @@ import {
 } from '../api/jobs';
 import { GATE_COPY, type GateCode } from '../api/gates';
 import { getInitials } from '../userIdentity';
+import { readinessFirstBlocker, readinessOverdue } from '../api/readiness';
 import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
 import { SuggestDrawer } from '../drawers/SuggestDrawer';
 import { HoldDurationBadge } from '../components/HoldDurationBadge';
@@ -623,6 +624,7 @@ function CardStamp({ app }: { app: BoardApplication }) {
 
 function CardSignals({ app, preview = false }: { app: BoardApplication; preview?: boolean }) {
   const blocked = blockingGate(app);
+  const blockerLabel = readinessFirstBlocker(app.readiness) ?? (blocked ? GATE_BADGE[blocked.gate] : null);
   const followUp = app.followUpDate ?? app.nextFollowUpAt?.slice(0, 10) ?? null;
   const todayIso = new Date().toISOString().slice(0, 10);
   const activity = cardActivity(app);
@@ -630,7 +632,8 @@ function CardSignals({ app, preview = false }: { app: BoardApplication; preview?
     <>
       {activity ? <p className="rf2-kcard__sub">{activity}</p> : null}
       {app.interview ? <p className="rf2-kcard__iv"><CalendarDays aria-hidden="true" /> {app.interview.when === 'next' ? 'Interview' : 'Last interview'} {formatSlot(app.interview.startAt, app.interview.endAt)}{app.interview.room.name ? ` · ${app.interview.room.name}` : app.interview.room.url ? ' · room link' : ''}</p> : null}
-      {blocked ? <p className="rf2-kcard__chip" data-tone="warning" data-testid={preview ? undefined : 'gate-badge'}><CircleAlert aria-hidden="true" /> {GATE_BADGE[blocked.gate]}</p> : null}
+      {blockerLabel ? <p className="rf2-kcard__chip" data-tone="warning" data-testid={preview ? undefined : 'gate-badge'}><CircleAlert aria-hidden="true" /> {blockerLabel}</p> : null}
+      {readinessOverdue(app.readiness) ? <p className="rf2-kcard__chip" data-tone="warning"><Clock aria-hidden="true" /> Overdue</p> : null}
       {followUp ? <p className="rf2-kcard__chip" data-tone={followUp < todayIso ? 'warning' : 'info'}><Clock aria-hidden="true" /> Follow-up {formatDay(`${followUp}T12:00:00Z`)}</p> : null}
     </>
   );

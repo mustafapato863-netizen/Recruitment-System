@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
@@ -70,6 +71,15 @@ export class UpdateApplicationStageDto {
   @IsOptional()
   @IsDateString()
   actualJoiningDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  plannedJoiningDate?: string | null;
+
+  /** Explicit confirmation that fresh/revalidated evidence supports reopening past Screening. */
+  @IsOptional()
+  @IsBoolean()
+  reopenEvidenceVerified?: boolean;
 }
 
 export class ApplicationQueryDto {

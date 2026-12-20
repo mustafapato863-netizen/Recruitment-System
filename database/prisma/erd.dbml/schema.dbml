@@ -526,6 +526,9 @@ Table applications {
   atsKnockoutPass Boolean [default: true]
   atsScoredAt DateTime
   atsVersion String
+  reopenedAt DateTime [note: 'R9: audited reopen tracking']
+  reopenedById String
+  reopenEvidenceVerified Boolean [not null, default: false]
 
   indexes {
     (vacancyId, candidateId) [unique]
@@ -614,6 +617,11 @@ Table candidate_documents {
   deletedBy users
   deletionReason String
   anonymizedAt DateTime [note: 'B2: file bytes removed and metadata scrubbed by candidate anonymize.']
+  cleanupStatus String [not null, default: 'None']
+  cleanupAttempts Int [not null, default: 0]
+  cleanupLastError String
+  cleanedUpAt DateTime
+  pendingCleanupStorageKey String
   uploadedById String
   uploadedBy users
   complianceRequirements compliance_requirements [not null]
@@ -660,11 +668,16 @@ Table screening_logs {
   currentSalary Decimal
   salaryCurrency String [not null, default: 'SAR']
   salaryPeriod String
+  idempotencyKey String
   method String
   evidenceSource String
   nextStep String
   screenedAt DateTime [default: `now()`, not null]
   createdAt DateTime [default: `now()`, not null]
+
+  indexes {
+    (organizationId, applicationId, idempotencyKey) [unique]
+  }
 }
 
 Table screening_drafts {
@@ -834,6 +847,7 @@ Table offer_versions {
   submittedById String
   declineReason String
   declinedAt DateTime
+  lockVersion Int [not null, default: 1]
 
   indexes {
     (offerId, versionNumber) [unique]
@@ -1049,6 +1063,7 @@ Table pipeline_stages {
   template pipeline_templates [not null]
   name String [not null]
   stageType String [not null]
+  behaviorCode String
   sortOrder Int [not null, default: 0]
   slaDays Int
   defaultOwner String

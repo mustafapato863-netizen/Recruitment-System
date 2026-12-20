@@ -5,6 +5,11 @@ import { ApiError } from '../../../api/client';
 import { axeViolations } from '../../../components/v2/__tests__/axe';
 import { CandidateProfileV2 } from '../CandidateProfileV2';
 
+const authState = vi.hoisted(() => ({
+  roles: [{ code: 'RECRUITER', name: 'Recruiter' }],
+  permissions: ['CANDIDATE_VIEW', 'CANDIDATE_EDIT', 'APPLICATION_VIEW', 'APPLICATION_CREATE', 'VACANCY_VIEW'],
+}));
+
 vi.mock('../../../auth/AuthContext', () => ({
   useAuth: () => ({
     user: {
@@ -12,8 +17,8 @@ vi.mock('../../../auth/AuthContext', () => ({
       displayName: 'Mariam Farag',
       email: 'mariam@x.test',
       seat: 'employee',
-      roles: [{ code: 'RECRUITER', name: 'Recruiter' }],
-      permissions: ['CANDIDATE_VIEW', 'CANDIDATE_EDIT', 'APPLICATION_VIEW', 'APPLICATION_CREATE', 'VACANCY_VIEW'],
+      roles: authState.roles,
+      permissions: authState.permissions,
     },
     isLoading: false,
     login: async () => {},
@@ -78,6 +83,8 @@ function renderProfile(path = '/candidates/c1') {
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
+  authState.roles = [{ code: 'RECRUITER', name: 'Recruiter' }];
+  authState.permissions = ['CANDIDATE_VIEW', 'CANDIDATE_EDIT', 'APPLICATION_VIEW', 'APPLICATION_CREATE', 'VACANCY_VIEW'];
 });
 
 it('offers a different open vacancy for a rejected candidate without duplicating the first job', async () => {
@@ -158,6 +165,92 @@ describe('candidate profile skills list', () => {
     serveCandidate(skillNames.slice(0, 6));
     const { container } = renderProfile();
     await screen.findByRole('heading', { name: 'Test Candidate', level: 1 });
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe('R2 candidate anonymization UI', () => {
+  it('hides the Anonymize candidate action from non-administrators', async () => {
+    serveCandidate([]);
+    renderProfile();
+    await screen.findByRole('heading', { name: 'Test Candidate', level: 1 });
+    expect(screen.queryByRole('button', { name: 'Anonymize candidate' })).not.toBeInTheDocument();
+  });
+
+  it('requires non-PII reason, ANONYMIZE phrase, and explicit checkbox for administrators before submitting', async () => {
+    authState.roles = [{ code: 'ADMINISTRATOR', name: 'Administrator' }];
+    authState.permissions = ['CANDIDATE_VIEW', 'CANDIDATE_EDIT', 'CANDIDATE_ANONYMIZE', 'APPLICATION_VIEW', 'VACANCY_VIEW'];
+    serveCandidate(['ICU']);
+    api.postApi.mockResolvedValue({ id: 'c1', status: 'anonymized', anonymizedAt: '2026-12-20T10:00:00.000Z' });
+
+    renderProfile();
+    await screen.findByRole('heading', { name: 'Test Candidate', level: 1 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Anonymize candidate' }));
+    const confirmBtn = screen.getByRole('button', { name: 'Confirm anonymization' });
+    expect(confirmBtn).toBeDisabled();
+
+    // Rejects candidate PII in reason
+    const reasonBox = screen.getByLabelText(/Erasure reason/);
+    fireEvent.change(reasonBox, { target: { value: 'Erasure for t@x.test' } });
+    expect(screen.getByText(/Do not include the candidate’s name, email, or phone number/)).toBeInTheDocument();
+
+    fireEvent.change(reasonBox, { target: { value: 'Legal erasure request ticket #ER-2026-77' } });
+    fireEvent.change(screen.getByLabelText(/Type ANONYMIZE to confirm/), { target: { value: 'ANONYMIZE' } });
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.click(screen.getByLabelText(/I understand this action permanently removes personal data/));
+    expect(confirmBtn).toBeEnabled();
+
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/candidates/c1/anonymize', {
+      reason: 'Legal erasure request ticket #ER-2026-77',
+      confirmed: true,
+      confirmationPhrase: 'ANONYMIZE',
+    }));
+  });
+
+  it('displays anonymized state, document cleanup status, retry action on Failed, and passes axe check', async () => {
+    authState.roles = [{ code: 'ADMINISTRATOR', name: 'Administrator' }];
+    authState.permissions = ['CANDIDATE_VIEW', 'CANDIDATE_EDIT', 'CANDIDATE_ANONYMIZE', 'APPLICATION_VIEW', 'VACANCY_VIEW'];
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path === '/candidates/c1') {
+        return {
+          ...candidate(['ICU']),
+          firstName: 'Anonymized',
+          lastName: 'candidate',
+          status: 'Archived',
+          email: null,
+          phone: null,
+          anonymizedAt: '2026-12-20T10:00:00.000Z',
+          documentCleanup: { total: 1, pending: 0, completed: 0, failed: 1, lastError: 'Storage permission denied' },
+        };
+      }
+      if (path.startsWith('/applications?candidateId=c1')) return { data: [], total: 0 };
+      if (path === '/interviews?candidateId=c1') return [];
+      if (path === '/offers?candidateId=c1') return [];
+      if (path === '/documents/candidate/c1') return [];
+      if (path === '/vacancies') return [];
+      if (path === '/candidates/c1/activities?page=1') return emptyActivities;
+      throw new ApiError(404, 'not found');
+    });
+    api.postApi.mockResolvedValue({ id: 'c1', status: 'already_anonymized', anonymizedAt: '2026-12-20T10:00:00.000Z' });
+
+    const { container } = renderProfile();
+    await screen.findByRole('heading', { name: 'Anonymized candidate', level: 1 });
+    expect(screen.getByText('Anonymized')).toBeInTheDocument();
+    expect(screen.getByText('Document cleanup: Failed')).toBeInTheDocument();
+    expect(screen.getByText('Storage permission denied')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Anonymize candidate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive candidate' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry cleanup' }));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/candidates/c1/anonymize', {
+      reason: 'Retry pending document file cleanup',
+      confirmed: true,
+      confirmationPhrase: 'ANONYMIZE',
+    }));
+
     expect(await axeViolations(container)).toEqual([]);
   });
 });

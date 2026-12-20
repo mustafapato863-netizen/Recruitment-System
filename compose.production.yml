@@ -36,6 +36,9 @@ services:
     env_file: ${RECRUITFLOW_ENV_FILE:-.env}
     environment:
       NODE_ENV: production
+      RECRUITFLOW_DOCUMENT_STORAGE_PATH: /data/documents
+    volumes:
+      - documents:/data/documents
     depends_on:
       api:
         # The API readiness probe includes the worker heartbeat. Start the

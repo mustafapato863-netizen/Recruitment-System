@@ -1,7 +1,11 @@
 import { findActiveReason } from '../master-data/reason-lists';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import type { WorkflowBehaviorCode } from '@recruitflow/contracts';
 import type { Prisma } from '@recruitflow/database';
+import { inferStageBehaviorCode, isScreeningOutcomeReadyForInterview, resolveScreeningOutcomeBehavior } from '@recruitflow/validation';
+import { eligibleCvDocumentWhere } from '../documents/cv-eligibility';
 import { BASE_JOINING_CHECK_TYPES, JOINING_CHECK_LABELS, JOINING_CHECK_TYPES, assertCanMarkJoined, resolveSnapshot, type JoiningCheckType } from '../hiring/joining-policy';
+import { evaluateInterviewReadiness, parseNoShowDecisionNote, type PipelineStageRoundInput } from '../interviews/interview-rules';
 
 export { JOINING_CHECK_LABELS, JOINING_CHECK_TYPES, type JoiningCheckType };
 
@@ -22,7 +26,39 @@ export const GATE_CODES = {
   offer: 'GATE_OFFER_NOT_ACCEPTED',
   joining: 'GATE_JOINING_CHECKS_INCOMPLETE',
   rejectReason: 'GATE_REJECT_REASON_REQUIRED',
+  eligibleCv: 'ELIGIBLE_CV_REQUIRED',
 } as const;
+
+export async function hasEligibleCv(
+  tx: Pick<Tx, 'candidateDocument'>,
+  organizationId: string,
+  candidateId: string,
+): Promise<boolean> {
+  if (typeof tx.candidateDocument?.count !== 'function') return false;
+  const count = await tx.candidateDocument.count({
+    where: {
+      organizationId,
+      candidateId,
+      ...eligibleCvDocumentWhere(),
+    },
+  });
+  return count > 0;
+}
+
+export async function assertEligibleCv(
+  tx: Pick<Tx, 'candidateDocument'>,
+  organizationId: string,
+  candidateId: string,
+): Promise<void> {
+  if (!(await hasEligibleCv(tx, organizationId, candidateId))) {
+    throw blocked(
+      GATE_CODES.eligibleCv,
+      'cv',
+      'Upload a clean CV or Resume document before proceeding (non-CV attachments do not qualify).',
+      ['eligible CV'],
+    );
+  }
+}
 
 export const DECLINED_OFFER_REASON = 'Declined offer';
 export const REQUISITION_CANCELLED_REASON = 'Requisition cancelled';
@@ -70,25 +106,226 @@ export async function resolveRejectionReason(tx: Tx, organizationId: string, rea
   return value.name;
 }
 
-/** Gates 1-4 for a forward move. Gate 5 (reject) is resolveRejectionReason. */
-export async function assertStageGate(tx: Tx, application: { id: string; stage: string }, to: string): Promise<void> {
-  const from = application.stage;
-  if (to === 'Interview' && (from === 'Applied' || from === 'Screening')) {
-    const note = await tx.screeningLog.findFirst({
-      where: { applicationId: application.id, notes: { not: null } },
-      select: { notes: true, expectedSalary: true },
-      orderBy: { createdAt: 'desc' },
+export interface AssertStageGateOptions {
+  fromBehavior?: WorkflowBehaviorCode;
+  toBehavior?: WorkflowBehaviorCode;
+  stages?: readonly PipelineStageRoundInput[];
+  fromStageId?: string | null;
+}
+
+type InterviewReadinessCheckRow = {
+  id: string;
+  title?: string | null;
+  interviewType?: string | null;
+  stageContext?: string | null;
+  status?: string | null;
+  scheduledStart?: Date | null;
+  scheduledEnd?: Date | null;
+  attendees?: Array<{ userId: string; response?: string | null; user?: { displayName: string } | null }>;
+  scorecards?: Array<{ interviewerId: string; status?: string | null }>;
+};
+
+async function resolveMasterDataOutcome(
+  tx: Tx,
+  organizationId: string | undefined,
+  outcome: string,
+): Promise<string | { code?: string | null; name?: string | null; metadata?: unknown }> {
+  const mdDelegate = (tx as { masterDataValue?: { findFirst?: (args: unknown) => Promise<unknown> } }).masterDataValue;
+  if (organizationId && typeof mdDelegate?.findFirst === 'function') {
+    const catalogRow = (await mdDelegate.findFirst({
+      where: {
+        organizationId,
+        category: 'screening-outcomes',
+        status: 'Active',
+        name: { equals: outcome, mode: 'insensitive' },
+      },
+      select: { code: true, name: true, metadata: true },
+    })) as { code?: string | null; name?: string | null; metadata?: unknown } | null;
+    if (catalogRow) return catalogRow;
+  }
+  return outcome;
+}
+
+async function assertInterviewReadinessForStages(
+  tx: Tx,
+  applicationId: string,
+  stagesToCheck: readonly PipelineStageRoundInput[],
+  targetLabel: string,
+): Promise<void> {
+  if (typeof tx.interview?.findMany === 'function') {
+    const allInterviews = (await tx.interview.findMany({
+      where: { applicationId },
+      select: {
+        id: true,
+        title: true,
+        interviewType: true,
+        stageContext: true,
+        status: true,
+        scheduledStart: true,
+        scheduledEnd: true,
+        attendees: { select: { userId: true, response: true, user: { select: { displayName: true } } } },
+        scorecards: { where: { status: 'Submitted' }, select: { interviewerId: true, status: true } },
+      },
+    })) as InterviewReadinessCheckRow[];
+
+    const noteDelegate = (tx as { applicationNote?: { findMany?: (args: unknown) => Promise<unknown> } }).applicationNote;
+    const decisionNotes =
+      typeof noteDelegate?.findMany === 'function'
+        ? ((await noteDelegate.findMany({
+            where: { applicationId, content: { startsWith: '[No-show Decision:' } },
+            orderBy: { createdAt: 'asc' },
+            select: { content: true },
+          })) as Array<{ content: string }>)
+        : [];
+    const noShowResolutions = decisionNotes
+      .map((n) => parseNoShowDecisionNote(n.content))
+      .filter((r): r is NonNullable<typeof r> => Boolean(r));
+
+    const readiness = evaluateInterviewReadiness({
+      stages: stagesToCheck,
+      interviews: allInterviews.map((iv) => ({
+        id: iv.id,
+        title: iv.title ?? 'Interview',
+        interviewType: iv.interviewType ?? 'Interview',
+        stageContext: iv.stageContext ?? null,
+        status: iv.status ?? 'Completed',
+        scheduledStart: iv.scheduledStart ?? new Date(0),
+        scheduledEnd: iv.scheduledEnd ?? new Date(0),
+        attendees: (iv.attendees ?? []).map((a) => ({
+          userId: a.userId,
+          response: a.response ?? null,
+          user: a.user ?? null,
+        })),
+        scorecards: (iv.scorecards ?? []).map((s) => ({
+          interviewerId: s.interviewerId,
+          status: s.status ?? 'Submitted',
+        })),
+      })),
+      noShowResolutions,
     });
+
+    if (!readiness.readyForOffer) {
+      if (readiness.unresolvedNoShows.length > 0) {
+        throw blocked(
+          'INTERVIEW_NOSHOW_UNRESOLVED',
+          'interview-noshow',
+          `Interview no-show requires rescheduling or a documented decision before advancing to ${targetLabel}: ${readiness.unresolvedNoShows.map((n) => n.title).join(', ')}.`,
+          readiness.unresolvedNoShows.map((n) => n.title),
+        );
+      }
+      if (readiness.missingScorecards.length > 0) {
+        const pending = readiness.missingScorecards.map((m) => `${m.interviewerName} (${m.interviewTitle})`);
+        throw blocked(
+          GATE_CODES.scorecard,
+          'scorecard',
+          `All assigned interviewers must submit their scorecards before advancing to ${targetLabel}. Pending: ${pending.join(', ')}.`,
+          pending,
+        );
+      }
+      if (readiness.missingRounds.length > 0) {
+        const missingRoundNames = readiness.missingRounds.map((r) => r.stageName);
+        throw blocked(
+          GATE_CODES.scorecard,
+          'scorecard',
+          `Complete all required interview rounds before advancing to ${targetLabel}. Missing: ${missingRoundNames.join(', ')}.`,
+          missingRoundNames,
+        );
+      }
+      throw blocked(GATE_CODES.scorecard, 'scorecard', `${targetLabel} needs a submitted interview scorecard.`, ['submitted scorecard']);
+    }
+  } else {
+    const submitted = await tx.interviewScorecard.count({
+      where: { status: 'Submitted', interview: { applicationId, status: { notIn: ['Cancelled', 'No-show'] } } },
+    });
+    if (submitted === 0) throw blocked(GATE_CODES.scorecard, 'scorecard', `${targetLabel} needs a submitted interview scorecard.`, ['submitted scorecard']);
+  }
+}
+
+/** Gates 1-4 for a forward move. Gate 5 (reject) is resolveRejectionReason. */
+export async function assertStageGate(
+  tx: Tx,
+  application: { id: string; organizationId?: string; stage: string },
+  to: string,
+  options?: AssertStageGateOptions,
+): Promise<void> {
+  const from = application.stage;
+
+  let resolvedStages: readonly PipelineStageRoundInput[] = options?.stages ?? [];
+  if (!options?.stages && application.organizationId) {
+    const templateDelegate = (tx as { pipelineTemplate?: { findFirst?: (args: unknown) => Promise<unknown> } }).pipelineTemplate;
+    if (typeof templateDelegate?.findFirst === 'function') {
+      const defaultTemplate = (await templateDelegate.findFirst({
+        where: { organizationId: application.organizationId, isDefault: true, status: { not: 'Archived' } },
+        select: {
+          stages: {
+            where: { status: { not: 'Archived' } },
+            orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+            select: { id: true, name: true, stageType: true, behaviorCode: true, sortOrder: true, status: true, isHiredStage: true },
+          },
+        },
+      })) as { stages?: PipelineStageRoundInput[] } | null;
+      resolvedStages = defaultTemplate?.stages ?? [];
+    }
+  }
+
+  const fromStageCfg = resolvedStages.find(
+    (s) => (options?.fromStageId && s.id === options.fromStageId) || s.name === from,
+  );
+  const toStageCfg = resolvedStages.find((s) => s.name === to);
+  const fromBehavior: WorkflowBehaviorCode =
+    options?.fromBehavior ??
+    inferStageBehaviorCode({
+      name: from,
+      stageType: fromStageCfg?.stageType,
+      behaviorCode: fromStageCfg?.behaviorCode,
+      isHiredStage: fromStageCfg?.isHiredStage,
+    });
+  const toBehavior: WorkflowBehaviorCode =
+    options?.toBehavior ??
+    inferStageBehaviorCode({
+      name: to,
+      stageType: toStageCfg?.stageType,
+      behaviorCode: toStageCfg?.behaviorCode,
+      isHiredStage: toStageCfg?.isHiredStage,
+    });
+
+  const enteringInterviewFromScreening =
+    (toBehavior === 'Interview' || toBehavior === 'Assessment') &&
+    (fromBehavior === 'Applied' || fromBehavior === 'Screening' || fromBehavior === 'Rejected');
+
+  if (enteringInterviewFromScreening) {
+    const note = (await tx.screeningLog.findFirst({
+      where: { applicationId: application.id, outcome: { not: '__discarded__' } },
+      select: { outcome: true, notes: true, expectedSalary: true, salaryCurrency: true, salaryPeriod: true },
+      orderBy: [{ screenedAt: 'desc' }, { createdAt: 'desc' }],
+    })) as {
+      outcome?: string;
+      notes: string | null;
+      expectedSalary: unknown;
+      salaryCurrency?: string | null;
+      salaryPeriod?: string | null;
+    } | null;
     if (!note?.notes?.trim()) throw blocked(GATE_CODES.screenNote, 'screen-note', 'Interview needs a saved screen note.', ['screen note']);
+    if (note.outcome) {
+      const resolvedOutcome = await resolveMasterDataOutcome(tx, application.organizationId, note.outcome);
+      if (!isScreeningOutcomeReadyForInterview(resolveScreeningOutcomeBehavior(resolvedOutcome))) {
+        throw blocked(
+          'SCREENING_OUTCOME_INVALID',
+          'screening-outcome',
+          'Screening outcome must be Passed before moving to Interview.',
+          ['passed screening outcome'],
+        );
+      }
+    }
     // Ticket 11: require Expected Salary recorded during Screening before moving to Interview (including direct Applied -> Interview).
-    if ((from === 'Applied' || from === 'Screening') && 'expectedSalary' in note) {
+    if ('expectedSalary' in note) {
       const hasExpectedSalary =
         (note.expectedSalary !== null && Number(note.expectedSalary) > 0) ||
         Boolean(
           await tx.screeningLog.findFirst({
-            where: { applicationId: application.id, expectedSalary: { not: null } },
+            where: { applicationId: application.id, outcome: { not: '__discarded__' }, expectedSalary: { not: null } },
             select: { expectedSalary: true },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ screenedAt: 'desc' }, { createdAt: 'desc' }],
           }),
         );
       if (!hasExpectedSalary) {
@@ -100,62 +337,162 @@ export async function assertStageGate(tx: Tx, application: { id: string; stage: 
         );
       }
     }
-  }
-  if (to === 'Offer') {
-    // Ticket 13: require submitted scorecards from EVERY assigned interviewer on active interviews (Draft never counts).
-    if (typeof tx.interview?.findMany === 'function') {
-      const activeInterviews = await tx.interview.findMany({
-        where: { applicationId: application.id, status: { notIn: ['Cancelled', 'No-show'] } },
-        select: {
-          id: true,
-          title: true,
-          attendees: { select: { userId: true, user: { select: { displayName: true } } } },
-          scorecards: { where: { status: 'Submitted' }, select: { interviewerId: true } },
-        },
-      });
-      if (activeInterviews.length === 0) {
-        throw blocked(GATE_CODES.scorecard, 'scorecard', 'Offer needs a submitted interview scorecard.', ['submitted scorecard']);
-      }
-      const pending: string[] = [];
-      let totalSubmitted = 0;
-      for (const interview of activeInterviews) {
-        const submittedIds = new Set(interview.scorecards.map((s) => s.interviewerId));
-        totalSubmitted += submittedIds.size;
-        for (const att of interview.attendees) {
-          if (!submittedIds.has(att.userId)) {
-            const label = att.user?.displayName || att.userId;
-            pending.push(`${label} (${interview.title})`);
-          }
-        }
-      }
-      if (pending.length > 0) {
-        throw blocked(
-          GATE_CODES.scorecard,
-          'scorecard',
-          `All assigned interviewers must submit their scorecards before advancing to Offer. Pending: ${pending.join(', ')}.`,
-          pending,
-        );
-      }
-      if (totalSubmitted === 0) {
-        throw blocked(GATE_CODES.scorecard, 'scorecard', 'Offer needs a submitted interview scorecard.', ['submitted scorecard']);
-      }
-    } else {
-      const submitted = await tx.interviewScorecard.count({
-        where: { status: 'Submitted', interview: { applicationId: application.id, status: { not: 'Cancelled' } } },
-      });
-      if (submitted === 0) throw blocked(GATE_CODES.scorecard, 'scorecard', 'Offer needs a submitted interview scorecard.', ['submitted scorecard']);
+    if ('salaryPeriod' in note && !note.salaryPeriod) {
+      throw blocked(
+        'SCREENING_SALARY_PERIOD_REQUIRED',
+        'salary-period',
+        'Specify whether the candidate’s expected salary is Monthly or Annual before moving to Interview.',
+        ['salary period'],
+      );
+    }
+    if ('salaryCurrency' in note && !note.salaryCurrency?.trim()) {
+      throw blocked(
+        'SALARY_CURRENCY_REQUIRED',
+        'salary-currency',
+        'Specify the expected salary currency before moving to Interview.',
+        ['salary currency'],
+      );
     }
   }
-  if (to === 'Pre-Hire') {
+
+  // R5 / R8: Advancing between custom interview/assessment rounds requires the current round
+  // to have its scorecards submitted and no unresolved no-shows.
+  if (
+    (fromBehavior === 'Interview' || fromBehavior === 'Assessment') &&
+    (toBehavior === 'Interview' || toBehavior === 'Assessment')
+  ) {
+    const roundStage = fromStageCfg ?? {
+      id: options?.fromStageId ?? 'current-round',
+      name: from,
+      stageType: fromBehavior,
+      behaviorCode: fromBehavior,
+      sortOrder: 0,
+      status: 'Active',
+    };
+    await assertInterviewReadinessForStages(tx, application.id, [roundStage], to);
+  }
+
+  if (toBehavior === 'Offer') {
+    await assertInterviewReadinessForStages(tx, application.id, resolvedStages, 'Offer');
+  }
+  if (toBehavior === 'Pre-Hire') {
     const accepted = await tx.offerVersion.count({ where: { status: 'Accepted', offer: { applicationId: application.id } } });
     if (accepted === 0) throw blocked(GATE_CODES.offer, 'offer-accepted', 'Pre-Hire needs an accepted offer.', ['accepted offer']);
   }
-  if (to === 'Joined') {
+  if (toBehavior === 'Joined') {
     await assertCanMarkJoined(tx, { applicationId: application.id, enforceActor: false, enforceRecord: false });
   }
 }
 
-export const REOPEN_TARGETS = ['Applied', 'Screening', 'Interview'];
+export const REOPEN_TARGETS = ['Applied', 'Screening', 'Interview', 'Offer', 'Pre-Hire'];
+export const REOPEN_EVIDENCE_TARGETS = new Set(['Interview', 'Offer', 'Pre-Hire']);
+
+export async function assertReopenEvidence(
+  tx: Partial<Pick<Tx, 'applicationStatusHistory' | 'candidateDocument' | 'screeningLog' | 'interview' | 'masterDataValue'>>,
+  organizationId: string,
+  application: { id: string; candidateId: string; stage?: string | undefined; updatedAt?: Date | string | null | undefined; reopenEvidenceVerified?: boolean | null | undefined },
+  opts: { reopenEvidenceVerified?: boolean | undefined } = {},
+): Promise<boolean> {
+  if (opts.reopenEvidenceVerified === true || application.reopenEvidenceVerified === true) {
+    return true;
+  }
+
+  let rejectedAt: Date | null = null;
+  if (typeof tx.applicationStatusHistory?.findFirst === 'function') {
+    const toStageFilter =
+      application.stage && application.stage !== 'Rejected'
+        ? { in: ['Rejected', application.stage] }
+        : 'Rejected';
+    const lastReject = await tx.applicationStatusHistory.findFirst({
+      where: { applicationId: application.id, toStage: toStageFilter },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    if (lastReject?.createdAt) {
+      rejectedAt = lastReject.createdAt;
+    }
+  }
+  if (!rejectedAt && application.updatedAt) {
+    const parsed = application.updatedAt instanceof Date ? application.updatedAt : new Date(application.updatedAt);
+    if (!Number.isNaN(parsed.getTime())) rejectedAt = parsed;
+  }
+  const since = rejectedAt ?? new Date(0);
+
+  if (typeof tx.candidateDocument?.findFirst === 'function') {
+    const freshCv = await tx.candidateDocument.findFirst({
+      where: {
+        organizationId,
+        candidateId: application.candidateId,
+        createdAt: { gt: since },
+        ...eligibleCvDocumentWhere(),
+      },
+      select: { id: true },
+    });
+    if (freshCv) return true;
+  }
+
+  const nonPassingScreeningOutcomes = [
+    '__discarded__',
+    'Failed',
+    'Hold',
+    'On Hold',
+    'InformationRequested',
+    'Information Requested',
+  ];
+  const isPassedScreen = async (row: { outcome?: string | null } | null | undefined): Promise<boolean> => {
+    if (!row?.outcome) return false;
+    const resolvedOutcome = await resolveMasterDataOutcome(tx as Tx, organizationId, row.outcome);
+    return isScreeningOutcomeReadyForInterview(resolveScreeningOutcomeBehavior(resolvedOutcome));
+  };
+
+  if (typeof tx.screeningLog?.findMany === 'function') {
+    const freshScreens = await tx.screeningLog.findMany({
+      where: {
+        organizationId,
+        applicationId: application.id,
+        outcome: { notIn: nonPassingScreeningOutcomes },
+        createdAt: { gt: since },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, outcome: true },
+    });
+    for (const screen of freshScreens) {
+      if (await isPassedScreen(screen)) return true;
+    }
+  } else if (typeof tx.screeningLog?.findFirst === 'function') {
+    const freshScreen = await tx.screeningLog.findFirst({
+      where: {
+        organizationId,
+        applicationId: application.id,
+        outcome: { notIn: nonPassingScreeningOutcomes },
+        createdAt: { gt: since },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, outcome: true },
+    });
+    if (await isPassedScreen(freshScreen)) return true;
+  }
+
+  if (typeof tx.interview?.findFirst === 'function') {
+    const freshInterview = await tx.interview.findFirst({
+      where: {
+        organizationId,
+        applicationId: application.id,
+        status: { not: 'Cancelled' },
+        createdAt: { gt: since },
+      },
+      select: { id: true },
+    });
+    if (freshInterview) return true;
+  }
+
+  throw blocked(
+    'REOPEN_EVIDENCE_REQUIRED',
+    'reopen-evidence',
+    'Reopening a rejected application directly past Screening requires fresh or revalidated evidence.',
+    ['fresh or revalidated evidence'],
+  );
+}
 
 /**
  * B5 (Mustafa): reopening a Rejected file to Applied/Screening/Interview is
@@ -218,10 +555,10 @@ export async function gateStates(
   const required = new Map(profiles.map((row) => [row.id, resolveSnapshot(row.hiringCase?.requirementSnapshot, row.vacancy.position?.metadata).checks]));
   const [notes, cards, activeInterviews, offers, checks] = await Promise.all([
     tx.screeningLog.findMany({ where: { applicationId: { in: ids }, notes: { not: null } }, select: { applicationId: true, notes: true } }),
-    tx.interviewScorecard.findMany({ where: { status: 'Submitted', interview: { applicationId: { in: ids }, status: { notIn: ['Cancelled', 'No-show'] } } }, select: { interview: { select: { applicationId: true } } } }),
+    tx.interviewScorecard.findMany({ where: { status: 'Submitted', interview: { applicationId: { in: ids }, status: { notIn: ['Cancelled', 'No-show'] }, OR: [{ stageContext: null }, { stageContext: { not: 'Pre-Hire' } }] } }, select: { interview: { select: { applicationId: true } } } }),
     typeof tx.interview?.findMany === 'function'
       ? tx.interview.findMany({
-        where: { applicationId: { in: ids }, status: { notIn: ['Cancelled', 'No-show'] } },
+        where: { applicationId: { in: ids }, status: { notIn: ['Cancelled', 'No-show'] }, OR: [{ stageContext: null }, { stageContext: { not: 'Pre-Hire' } }] },
         select: {
           applicationId: true,
           attendees: { select: { userId: true } },

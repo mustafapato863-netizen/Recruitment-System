@@ -19,6 +19,7 @@ import { SelfScheduleService } from './self-schedule.service';
 import {
   CreateInterviewDto,
   UpdateInterviewDto,
+  ResolveNoShowDto,
   SubmitScorecardDto,
   ReviseScorecardDto,
   InterviewQueryDto,
@@ -77,6 +78,17 @@ export class InterviewsController {
     return this.selfScheduleService.createInvitationLink(user.organizationId, body);
   }
 
+  @Get('application/:applicationId/readiness')
+  @RequirePermissions('VACANCY_VIEW')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'application', param: 'applicationId' })
+  getApplicationInterviewReadiness(
+    @CurrentUser() user: AuthUser,
+    @Param('applicationId', ParseUUIDPipe) applicationId: string,
+  ) {
+    return this.interviewsService.getApplicationInterviewReadiness(user.organizationId, applicationId, user);
+  }
+
   @Get(':id')
   @RequirePermissions('VACANCY_VIEW')
   @UseGuards(TenantScopedGuard)
@@ -118,6 +130,19 @@ export class InterviewsController {
     @Body() body: UpdateInterviewDto,
   ) {
     return this.interviewsService.updateInterview(user.organizationId, id, body, user);
+  }
+
+  @Post(':id/no-show-resolution')
+  @RequirePermissions('APPLICATION_MOVE_STAGE')
+  @AuditAction('INTERVIEW_NOSHOW_DECISION')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'interview', param: 'id' })
+  resolveNoShow(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ResolveNoShowDto,
+  ) {
+    return this.interviewsService.resolveNoShow(user.organizationId, id, body, user);
   }
 
   @Post(':id/response')

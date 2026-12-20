@@ -133,6 +133,15 @@ export class UpdateInterviewDto {
   rescheduleReason?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  decisionNotes?: string;
+
+  @IsOptional()
+  @IsEnum(['Reschedule', 'Proceed', 'Reject'])
+  noShowResolution?: 'Reschedule' | 'Proceed' | 'Reject';
+
+  @IsOptional()
   @IsBoolean()
   allowConflict?: boolean;
 
@@ -141,6 +150,17 @@ export class UpdateInterviewDto {
   @IsString()
   @MaxLength(30)
   stageContext?: 'Interview' | 'Pre-Hire' | null;
+}
+
+export class ResolveNoShowDto {
+  @IsOptional()
+  @IsEnum(['Reschedule', 'Proceed', 'Reject'])
+  resolution?: 'Reschedule' | 'Proceed' | 'Reject';
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(2000)
+  decisionNotes!: string;
 }
 
 export class SubmitScorecardDto {

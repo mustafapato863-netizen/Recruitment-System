@@ -488,6 +488,14 @@ function JobCards({ rows, returnTo, onCalibrateJd, onStatusChange }: { rows: MyJ
                 </div>
               </div>
               {j.attention ? <p className="rf2-jtable__sub">{j.attention}</p> : null}
+              {j.readinessSummary && (j.readinessSummary.blockingReasons?.length || j.readinessSummary.overdue) ? (
+                <p className="rf2-jtable__sub">
+                  {[
+                    j.readinessSummary.overdue ? 'Overdue' : null,
+                    j.readinessSummary.blockingReasons?.[0] ?? null,
+                  ].filter(Boolean).join(' · ')}
+                </p>
+              ) : null}
               <StageBits counts={j.pipelineCounts} />
               <div className="rf2-jcard__foot">
                 <p className="rf2-jcard__seats">
@@ -777,6 +785,14 @@ function JobsTable({ rows, returnTo, onCalibrateJd, onStatusChange }: { rows: My
                 {j.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
                 <p className="rf2-jtable__sub">{[jobDepartments(j).join(', '), `Owner: ${j.ownerName || 'No owner'}`].filter(Boolean).join(' · ')}</p>
                 {j.attention ? <p className="rf2-jtable__sub">{j.attention}</p> : null}
+                {j.readinessSummary && (j.readinessSummary.blockingReasons?.length || j.readinessSummary.overdue) ? (
+                  <p className="rf2-jtable__sub">
+                    {[
+                      j.readinessSummary.overdue ? 'Overdue' : null,
+                      j.readinessSummary.blockingReasons?.[0] ?? null,
+                    ].filter(Boolean).join(' · ')}
+                  </p>
+                ) : null}
               </div>
             </td>
             <td data-label="Site">{j.site ?? '—'}</td>

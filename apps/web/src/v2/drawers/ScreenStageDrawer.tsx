@@ -8,10 +8,11 @@ import { ButtonV2 } from '../../components/v2/Button';
 import { InputV2, SelectV2, TextareaV2 } from '../../components/v2/Field';
 import { StatusChip } from '../../components/v2/StatusChip';
 import { StageFormSection } from './StageFormSection';
+import { resolveScreeningOutcomeBehavior } from '@recruitflow/validation';
 import {
-  candidateName, fetchScreeningCatalog, gateState, loadScreeningContext, loadScreeningDraft, logScreening, moveStage,
+  candidateName, fetchScreeningCatalog, fetchScreeningCatalogItems, gateState, loadScreeningContext, loadScreeningDraft, logScreening, moveStage,
   rejectionReasons, requestApplicationInformation, saveScreeningDraft,
-  type FileStage, type ScreeningContext, type ScreeningDraftLoad,
+  type FileStage, type ScreeningCatalogOption, type ScreeningContext, type ScreeningDraftLoad,
   needsReasonNote, OTHER_NOTE_MIN,
 } from '../api/applicationFile';
 import {
@@ -37,6 +38,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   const app = file.workspace.application;
   const [screenMethods, setScreenMethods] = useState<string[]>([...SCREEN_METHODS]);
   const [screenOutcomes, setScreenOutcomes] = useState<string[]>([...SCREEN_OUTCOMES]);
+  const [outcomeCatalog, setOutcomeCatalog] = useState<ScreeningCatalogOption[]>([]);
   const [screenNextSteps, setScreenNextSteps] = useState<string[]>([...SCREEN_NEXT_STEPS]);
   const [screenContext, setScreenContext] = useState<ScreeningContext | null>(null);
   const [outcome, setOutcome] = useState<string>('Passed');
@@ -66,6 +68,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
   currentAppId.current = app.id;
   const cursorRef = useRef<StageCursor>({ id: app.id, stage: app.stage as FileStage, version: app.version });
   const loggedKeyRef = useRef<string | null>(null);
+  const idempotencyRef = useRef<{ screenKey: string; key: string } | null>(null);
   const s = useSubmit(onDone, [
     'notes', 'noticePeriodDays', 'outcome', 'method', 'evidenceSource', 'nextStep',
     'reason', 'note', 'screenedAt', 'currentSalary', 'expectedSalary', 'salaryCurrency', 'salaryPeriod',
@@ -91,11 +94,13 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
     }).catch(() => undefined);
     Promise.all([
       fetchScreeningCatalog('screening-methods'),
-      fetchScreeningCatalog('screening-outcomes'),
+      fetchScreeningCatalogItems('screening-outcomes'),
       fetchScreeningCatalog('screening-next-actions'),
     ])
-      .then(([methods, outcomes, actions]) => {
+      .then(([methods, outcomeItems, actions]) => {
         if (!alive) return;
+        const outcomes = outcomeItems.map((o) => o.name);
+        setOutcomeCatalog(outcomeItems);
         if (methods.length > 0) {
           setScreenMethods(methods);
           catalogDefaultsRef.current.method = methods.includes('Phone') ? 'Phone' : methods[0];
@@ -105,9 +110,10 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
         }
         if (outcomes.length > 0) {
           setScreenOutcomes(outcomes);
-          catalogDefaultsRef.current.outcome = outcomes.includes('Passed') ? 'Passed' : outcomes[0];
+          const passedItem = outcomeItems.find((o) => resolveScreeningOutcomeBehavior(o) === 'PASSED');
+          catalogDefaultsRef.current.outcome = passedItem?.name ?? (outcomes.includes('Passed') ? 'Passed' : outcomes[0]);
           if (!dirty.current.has('outcome') && !draftLoadedRef.current.outcome) {
-            setOutcome((cur) => (outcomes.includes(cur) ? cur : outcomes[0]));
+            setOutcome((cur) => (outcomes.includes(cur) ? cur : catalogDefaultsRef.current.outcome));
           }
         }
         if (actions.length > 0) setScreenNextSteps(actions);
@@ -121,6 +127,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
     draftLoadedRef.current = { outcome: false, method: false };
     cursorRef.current = { id: app.id, stage: app.stage as FileStage, version: app.version };
     loggedKeyRef.current = null;
+    idempotencyRef.current = null;
     setPartialNotice(null);
     setOutcome(catalogDefaultsRef.current.outcome);
     setNotes('');
@@ -194,9 +201,12 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
     return () => { cancelled = true; };
   }, [app.id, draftAttempt, screeningState?.status]);
 
-  const willMoveToInterview = canMove && outcome === 'Passed' && (nextStep === '' || nextStep === 'Move to interview');
-  const willRequestInfo = canMove && nextStep === 'Request information';
-  const willReject = canMove && nextStep === 'Do not proceed';
+  const selectedOutcomeObj = outcomeCatalog.find((o) => o.name === outcome) ?? { name: outcome };
+  const outcomeBehavior = resolveScreeningOutcomeBehavior(selectedOutcomeObj);
+  const isPassedOutcome = outcomeBehavior === 'PASSED';
+  const willMoveToInterview = canMove && isPassedOutcome && (nextStep === '' || nextStep === 'Move to interview');
+  const willRequestInfo = canMove && (nextStep === 'Request information' || outcomeBehavior === 'INFO_REQUESTED');
+  const willReject = canMove && (nextStep === 'Do not proceed' || outcomeBehavior === 'FAILED');
   const otherReject = needsReasonNote(rejectReason);
   const salaryFit = computeSalaryFit(expectedSalary, salaryCurrency, salaryPeriod, screenContext?.vacancySalaryRange);
   const fitBadge = FIT_BADGE[salaryFit];
@@ -216,7 +226,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
           method: method.trim() || null,
           evidenceSource: evidenceSource.trim() || null,
           nextStep: nextStep.trim() || null,
-          moveToInterview: outcome === 'Passed' && (nextStep === '' || nextStep === 'Move to interview'),
+          moveToInterview: isPassedOutcome && (nextStep === '' || nextStep === 'Move to interview'),
         });
         if (currentAppId.current === applicationId) setDraftSaved(true);
       } catch (e) {
@@ -234,21 +244,24 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
     if (!method.trim()) next.method = 'Choose how you screened.';
     if (!evidenceSource.trim()) next.evidenceSource = 'Write the evidence source.';
     if (!nextStep.trim()) next.nextStep = 'Choose the next step.';
-    else if (nextStep === 'Move to interview' && outcome !== 'Passed') next.nextStep = 'Only a Passed screen can move to Interview.';
+    else if (nextStep === 'Move to interview' && !isPassedOutcome) next.nextStep = 'Only a passing screen outcome can move to Interview.';
     if (!notes.trim()) next.notes = 'Write the screen note. Interview needs a saved screen note.';
 
     const parsedSalary = expectedSalary.trim() === '' ? null : Number(expectedSalary);
-    if (parsedSalary !== null && (!Number.isFinite(parsedSalary) || parsedSalary < 0)) {
-      next.expectedSalary = 'Expected salary must be a valid non-negative number.';
+    if (parsedSalary !== null && (!Number.isFinite(parsedSalary) || parsedSalary <= 0)) {
+      next.expectedSalary = 'Expected salary must be a positive number.';
+    }
+    if (willMoveToInterview && (parsedSalary === null || !Number.isFinite(parsedSalary) || parsedSalary <= 0)) {
+      next.expectedSalary = 'Expected salary is required before moving to Interview.';
     }
     const parsedCurrentSalary = currentSalary.trim() === '' ? null : Number(currentSalary);
     if (canViewCurrentSalary && parsedCurrentSalary !== null && (!Number.isFinite(parsedCurrentSalary) || parsedCurrentSalary < 0)) {
       next.currentSalary = 'Current salary must be a valid non-negative number.';
     }
-    if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryCurrency.trim()) {
+    if ((willMoveToInterview || parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryCurrency.trim()) {
       next.salaryCurrency = 'Choose the salary currency explicitly.';
     }
-    if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryPeriod) {
+    if ((willMoveToInterview || parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryPeriod) {
       next.salaryPeriod = 'Choose the pay period explicitly.';
     }
     if (willRequestInfo && infoNote.trim().length < OTHER_NOTE_MIN) {
@@ -283,6 +296,12 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
       && (row.evidenceSource ?? '').trim() === evidenceSource.trim()
       && (row.nextStep ?? '').trim() === nextStep.trim()
     );
+    const idempotencyKey = idempotencyRef.current?.screenKey === screenKey
+      ? idempotencyRef.current.key
+      : (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `scr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+    idempotencyRef.current = { screenKey, key: idempotencyKey };
     void s.run(async () => {
       if (loggedKeyRef.current !== screenKey && !alreadyInFile) {
         await logScreening({
@@ -292,6 +311,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
           method: method.trim(),
           evidenceSource: evidenceSource.trim(),
           nextStep: nextStep.trim(),
+          idempotencyKey,
           ...(includeDate ? { screenedAt: new Date(`${screenedAt}T12:00:00Z`).toISOString() } : {}),
           ...(notice ? { noticePeriodDays: Number(notice) } : {}),
           ...(includeCurrentPay ? { currentSalary: parsedCurrentSalary } : {}),
@@ -302,7 +322,7 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
       } else {
         loggedKeyRef.current = screenKey;
       }
-      if (nextStep === 'Move to interview' && canMove && outcome === 'Passed') {
+      if (nextStep === 'Move to interview' && canMove && isPassedOutcome) {
         try {
           await plan.advance(cursorRef);
         } catch (err) {
@@ -403,15 +423,16 @@ export function ScreenDrawer({ file, onClose, onDone }: DrawerProps) {
                       value={currentSalary} onChange={(e) => { touch('currentSalary'); setCurrentSalary(e.target.value); }}
                       error={errs.currentSalary ?? s.at('currentSalary')} hint="Authorized reviewers only." />
                   ) : null}
-                  <InputV2 label="Expected salary" type="number" min={0} step="any" placeholder="e.g. 12000"
+                  <InputV2 label="Expected salary" required={willMoveToInterview} type="number" min={0} step="any" placeholder="e.g. 12000"
                     value={expectedSalary} onChange={(e) => { touch('expectedSalary'); setExpectedSalary(e.target.value); }}
-                    error={errs.expectedSalary ?? s.at('expectedSalary')} hint="Optional — compared against vacancy salary range." />
-                  <SelectV2 label="Currency" value={salaryCurrency} onChange={(e) => { touch('salaryCurrency'); setSalaryCurrency(e.target.value); }}
+                    error={errs.expectedSalary ?? s.at('expectedSalary')}
+                    hint={willMoveToInterview ? 'Required before moving to Interview.' : 'Optional — compared against vacancy salary range.'} />
+                  <SelectV2 label="Currency" required={willMoveToInterview || Boolean(expectedSalary.trim() || currentSalary.trim())} value={salaryCurrency} onChange={(e) => { touch('salaryCurrency'); setSalaryCurrency(e.target.value); }}
                     error={errs.salaryCurrency ?? s.at('salaryCurrency')}>
                     <option value="">Select currency…</option>
                     {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                   </SelectV2>
-                  <SelectV2 label="Salary period" value={salaryPeriod} onChange={(e) => { touch('salaryPeriod'); setSalaryPeriod(e.target.value as 'Monthly' | 'Annual' | ''); }}
+                  <SelectV2 label="Salary period" required={willMoveToInterview || Boolean(expectedSalary.trim() || currentSalary.trim())} value={salaryPeriod} onChange={(e) => { touch('salaryPeriod'); setSalaryPeriod(e.target.value as 'Monthly' | 'Annual' | ''); }}
                     error={errs.salaryPeriod ?? s.at('salaryPeriod')}>
                     <option value="">Select period…</option>
                     {PERIODS.map((p) => <option key={p} value={p}>{p}</option>)}

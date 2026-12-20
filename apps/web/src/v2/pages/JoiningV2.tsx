@@ -7,6 +7,13 @@ import { getApi, ApiError } from '../../api/client';
 import { useCachedResource } from '../api/useCachedResource';
 import { usePaginatedView } from '../api/usePaginatedView';
 import {
+  extractReadinessSummary,
+  readinessFirstBlocker,
+  readinessNextActionLabel,
+  readinessOverdue,
+  type AnyReadiness,
+} from '../api/readiness';
+import {
   requirementCleared,
 } from '../../components/candidate/JoiningChecklist';
 import { OnboardingChecklistDrawer, type OnboardingCase } from '../drawers/OnboardingChecklistDrawer';
@@ -20,6 +27,8 @@ export interface JoiningCase extends OnboardingCase {
   checklistProgress?: number;
   completedItems?: number;
   totalItems?: number;
+  readinessSummary?: AnyReadiness | null;
+  readiness?: AnyReadiness | null;
 }
 
 const statusTone = (status: string): 'info' | 'success' | 'warning' | 'danger' => {
@@ -459,7 +468,12 @@ export function JoiningV2() {
                   </tr>
                 </thead>
                 <tbody>
-                  {pager.pageRows.map((item) => (
+                  {pager.pageRows.map((item) => {
+                    const readiness = extractReadinessSummary(item);
+                    const blocker = readinessFirstBlocker(readiness);
+                    const overdue = readinessOverdue(readiness);
+                    const nextLabel = readinessNextActionLabel(readiness);
+                    return (
                     <tr key={item.id}>
                       <td>
                         <div className="rf2-intv-mgr__cand">
@@ -495,6 +509,13 @@ export function JoiningV2() {
                       </td>
                       <td>
                         <StatusChip tone={statusTone(item.status)} label={item.status} />
+                        {blocker || overdue ? (
+                          <StatusChip
+                            tone={overdue ? 'danger' : 'warning'}
+                            label={blocker ? `${overdue ? 'Overdue · ' : ''}${blocker}` : 'Overdue'}
+                          />
+                        ) : null}
+                        {nextLabel ? <p className="rf2-jtable__sub">{nextLabel}</p> : null}
                       </td>
                       <td>
                         <ButtonV2
@@ -506,7 +527,8 @@ export function JoiningV2() {
                         </ButtonV2>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

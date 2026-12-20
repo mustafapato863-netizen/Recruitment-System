@@ -3,7 +3,7 @@ import { CircleCheck, Clock, Info, Sparkles } from 'lucide-react';
 import { DrawerV2, type DrawerV2Props } from '../../components/v2/Drawer';
 import { moveStage, type ApplicationFile, type FileStage } from '../api/applicationFile';
 import { bannerError, fieldError, serverFormErrors, NO_SERVER_ERRORS, type ServerFormErrors } from '../forms/serverErrors';
-import { GATE_COPY, JOINING_CHECK_TYPES, domainError } from '../api/gates';
+import { DOMAIN_ERROR_COPY, GATE_COPY, JOINING_CHECK_TYPES, domainError } from '../api/gates';
 import { openGuideAssistant } from '../assistant/openAssistant';
 
 export type DrawerKey = 'stage' | 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting' | 'send' | 'answer' | 'prehire' | 'reject';
@@ -31,6 +31,7 @@ export function errorText(error: unknown): string {
   if (d?.code === 'JOB_NOT_OWNED') return 'Only the job owner or their manager can do this.';
   if (d?.gate) return `${GATE_COPY[d.gate].message}${d.missing?.length ? ` Missing: ${d.missing.map((m) => CHECK_LABEL[m] ?? m).join(', ')}.` : ''} ${GATE_COPY[d.gate].fix}`;
   if (d?.message) return d.message;
+  if (d?.code && DOMAIN_ERROR_COPY[d.code]) return DOMAIN_ERROR_COPY[d.code];
   const e = error as { statusCode?: number; status?: number; message?: string } | null;
   if (e?.statusCode === 403 || e?.status === 403) {
     if (e?.message && !/^(access denied|forbidden)\.?$/i.test(e.message.trim()) && !/belongs to another owner/i.test(e.message)) {
@@ -160,9 +161,11 @@ export async function advanceTo(cursorRef: { current: StageCursor }, target: Fil
   }
 }
 
-export function drawerSearch(params: URLSearchParams | undefined, drawer: DrawerKey): string {
+export function drawerSearch(params: URLSearchParams | undefined, drawer: DrawerKey, extra?: Record<string, string>): string {
   const next = new URLSearchParams(params);
   next.set('drawer', drawer);
   next.delete('interview');
+  next.delete('revise');
+  for (const [k, v] of Object.entries(extra ?? {})) next.set(k, v);
   return `?${next.toString()}`;
 }

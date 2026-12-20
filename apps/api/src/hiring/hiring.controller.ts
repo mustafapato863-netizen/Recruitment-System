@@ -153,7 +153,9 @@ export class HiringController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: JoiningUpdateDto,
   ) {
-    return this.hiringService.confirmJoining(user.organizationId, id, dto, user);
+    return this.hiringService.confirmJoining(user.organizationId, id, dto, user, {
+      requirePostponeReason: true,
+    });
   }
 
   /** Meeting notes 2026-11-25 (item 4): edit only the expected joining date. */

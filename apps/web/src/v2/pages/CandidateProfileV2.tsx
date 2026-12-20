@@ -17,6 +17,7 @@ import {
   Phone,
   Plus,
   RotateCw,
+  ShieldAlert,
   Target,
 } from 'lucide-react';
 import type {
@@ -49,6 +50,7 @@ import {
   StatusChip,
   TabPanelV2,
   TabsV2,
+  TextareaV2,
   type StatusTone,
   type TabV2Item,
 } from '../../components/v2';
@@ -73,14 +75,58 @@ interface SubResource<T> {
   error: string | null;
 }
 
+interface DocumentCleanupSummary {
+  total: number;
+  pending: number;
+  completed: number;
+  failed: number;
+  lastError: string | null;
+}
+
+type CandidateProfileRecord = Candidate & {
+  anonymizedAt?: string | null;
+  documentCleanup?: DocumentCleanupSummary;
+};
+
 interface CandidateProfileBundle {
-  candidate: Candidate;
+  candidate: CandidateProfileRecord;
   applications: SubResource<Application[]>;
   interviews: SubResource<Interview[]>;
   offers: SubResource<Offer[]>;
   documents: SubResource<CandidateDocument[]>;
   vacancies: Vacancy[];
   redactedVacancies: RedactedVacancy[];
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function reasonEmbedsCandidatePii(reason: string, candidate: CandidateProfileRecord | null): boolean {
+  if (!candidate || !reason.trim()) return false;
+  const lower = reason.toLowerCase();
+  if (candidate.email && candidate.email.includes('@') && lower.includes(candidate.email.toLowerCase())) {
+    return true;
+  }
+  if (candidate.phone && candidate.phone.trim().length >= 6) {
+    const trimmedPhone = candidate.phone.trim();
+    if (lower.includes(trimmedPhone.toLowerCase())) return true;
+    const phoneDigits = trimmedPhone.replace(/\D/g, '');
+    const reasonDigits = reason.replace(/\D/g, '');
+    if (phoneDigits.length >= 7 && reasonDigits.includes(phoneDigits)) return true;
+  }
+  const first = candidate.firstName?.trim() ?? '';
+  const last = candidate.lastName?.trim() ?? '';
+  const fullName = `${first} ${last}`.trim();
+  if (fullName.length > 3 && fullName.toLowerCase() !== 'anonymized candidate' && lower.includes(fullName.toLowerCase())) {
+    return true;
+  }
+  for (const part of [first, last]) {
+    if (part.length >= 3 && !['anonymized', 'candidate'].includes(part.toLowerCase())) {
+      if (new RegExp(`\\b${escapeRegExp(part)}\\b`, 'i').test(reason)) return true;
+    }
+  }
+  return false;
 }
 
 function statusTone(status: string | null | undefined): StatusTone {
@@ -126,6 +172,7 @@ export function CandidateDetailPage() {
   const canViewInterviews = isAdministrator || Boolean(user?.permissions.includes('VACANCY_VIEW'));
   const canAssign = isAdministrator || (canViewInterviews && Boolean(user?.permissions.includes('APPLICATION_CREATE')));
   const canDeleteCandidate = canEditCandidate;
+  const canAnonymizeCandidate = isAdministrator;
 
   const [attempt, setAttempt] = useState(0);
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
@@ -147,6 +194,15 @@ export function CandidateDetailPage() {
   const [isArchiveDrawerOpen, setIsArchiveDrawerOpen] = useState(false);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const [isAnonymizeDrawerOpen, setIsAnonymizeDrawerOpen] = useState(false);
+  const [anonymizeReason, setAnonymizeReason] = useState('');
+  const [anonymizePhrase, setAnonymizePhrase] = useState('');
+  const [anonymizeConfirmed, setAnonymizeConfirmed] = useState(false);
+  const [anonymizeSubmitting, setAnonymizeSubmitting] = useState(false);
+  const [anonymizeError, setAnonymizeError] = useState<string | null>(null);
+  const [anonymizeSuccess, setAnonymizeSuccess] = useState<string | null>(null);
+  const [cleanupRetrying, setCleanupRetrying] = useState(false);
 
   const [isSuggestJobsOpen, setIsSuggestJobsOpen] = useState(false);
   const [retryingSection, setRetryingSection] = useState<string | null>(null);
@@ -352,6 +408,65 @@ export function CandidateDetailPage() {
     }
   };
 
+  const trimmedAnonymizeReason = anonymizeReason.trim();
+  const anonymizeReasonHasPii = reasonEmbedsCandidatePii(trimmedAnonymizeReason, candidate);
+  const anonymizeReasonError = trimmedAnonymizeReason.length > 0 && trimmedAnonymizeReason.length < 10
+    ? 'Enter at least 10 characters.'
+    : trimmedAnonymizeReason.length > 1000
+      ? 'Reason must be at most 1000 characters.'
+      : anonymizeReasonHasPii
+        ? 'Do not include the candidate’s name, email, or phone number in the reason.'
+        : undefined;
+  const canSubmitAnonymize = Boolean(
+    canAnonymizeCandidate
+    && validCandidateId
+    && trimmedAnonymizeReason.length >= 10
+    && trimmedAnonymizeReason.length <= 1000
+    && !anonymizeReasonHasPii
+    && anonymizePhrase.trim() === 'ANONYMIZE'
+    && anonymizeConfirmed
+    && !anonymizeSubmitting,
+  );
+
+  const handleAnonymizeCandidate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canSubmitAnonymize || !validCandidateId) return;
+    setAnonymizeSubmitting(true);
+    setAnonymizeError(null);
+    try {
+      await postApi(`/candidates/${encodeURIComponent(validCandidateId)}/anonymize`, {
+        reason: trimmedAnonymizeReason,
+        confirmed: true,
+        confirmationPhrase: anonymizePhrase.trim(),
+      });
+      setIsAnonymizeDrawerOpen(false);
+      setAnonymizeSuccess('Candidate personal data has been permanently anonymized.');
+      setAttempt((n) => n + 1);
+    } catch (err: unknown) {
+      setAnonymizeError((err as Error).message || 'Failed to anonymize candidate.');
+    } finally {
+      setAnonymizeSubmitting(false);
+    }
+  };
+
+  const handleRetryCleanup = async () => {
+    if (!canAnonymizeCandidate || !validCandidateId || cleanupRetrying) return;
+    setCleanupRetrying(true);
+    setAnonymizeError(null);
+    try {
+      await postApi(`/candidates/${encodeURIComponent(validCandidateId)}/anonymize`, {
+        reason: 'Retry pending document file cleanup',
+        confirmed: true,
+        confirmationPhrase: 'ANONYMIZE',
+      });
+      setAttempt((n) => n + 1);
+    } catch (err: unknown) {
+      setAnonymizeError((err as Error).message || 'Failed to retry document cleanup.');
+    } finally {
+      setCleanupRetrying(false);
+    }
+  };
+
   if (profileRes.kind === 'loading') {
     return (
       <div className="rf2-jobs rf2-cp">
@@ -390,6 +505,15 @@ export function CandidateDetailPage() {
   }
 
   const fullName = candidateDisplayName;
+  const isAnonymized = Boolean(candidate.anonymizedAt);
+  const cleanupSummary = candidate.documentCleanup;
+  const cleanupState: 'Pending' | 'Completed' | 'Failed' = cleanupSummary
+    ? cleanupSummary.failed > 0
+      ? 'Failed'
+      : cleanupSummary.pending > 0
+        ? 'Pending'
+        : 'Completed'
+    : 'Completed';
   const avatarInitials = [candidate.firstName?.[0], candidate.lastName?.[0]].filter(Boolean).join('').toUpperCase() || 'C';
   const skills = candidate.skills ?? [];
   const visibleSkills = skillsExpanded ? skills : skills.slice(0, SKILLS_VISIBLE);
@@ -449,6 +573,18 @@ export function CandidateDetailPage() {
       <section className="rf2-panel">
         <div className="rf2-cp__card-head" style={{ padding: 'var(--rf2-space-2)' }}>
           <h3 className="rf2-cp__card-title">Applications ({applications.length})</h3>
+          {canAssign && !isAnonymized ? (
+            <div className="rf2-cp__actions" style={{ gap: '0.5rem' }}>
+              <ButtonV2 kind="secondary" size="sm" icon={<Plus />} onClick={() => setIsApplyDrawerOpen(true)}>
+                Consider for another job
+              </ButtonV2>
+              {canEditCandidate ? (
+                <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/candidates/upload-cv?candidateId=${encodeURIComponent(candidate.id)}`, back)}>
+                  Update CV
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <div className="rf2-jscroll" role="region" aria-label="Candidate applications table">
           <table className="rf2-jtable" aria-label="Candidate applications table">
@@ -457,34 +593,44 @@ export function CandidateDetailPage() {
                 <th scope="col">Position Title</th>
                 <th scope="col">Stage</th>
                 <th scope="col">Owner</th>
-                <th scope="col">Latest activity</th>
+                <th scope="col">Next action / history</th>
                 <th scope="col">Status</th>
                 <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
-              {appsPager.pageRows.map((app) => (
-                <tr key={app.id}>
-                  <th scope="row">
-                    <span className="rf2-jtable__name">{app.positionTitle || 'Position not specified'}</span>
-                    {app.vacancyCode ? <span className="rf2-jtable__sub">{app.vacancyCode}</span> : null}
-                  </th>
-                  <td><StatusChip tone={statusTone(app.stage)} label={app.stage} /></td>
-                  <td>{app.primaryRecruiterName || 'Unassigned'}</td>
-                  <td>{app.lastActivityLabel || 'Application submitted'}</td>
-                  <td>
-                    <StatusChip
-                      tone={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'neutral' : 'success'}
-                      label={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'Closed' : 'Active'}
-                    />
-                  </td>
-                  <td>
-                    <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/applications/${app.id}`, back)}>
-                      View application
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+              {appsPager.pageRows.map((app) => {
+                const readinessNote = app.readiness?.blockingReasons?.[0]
+                  ?? app.readiness?.nextAction?.label
+                  ?? (app.stage === 'Rejected' && app.rejectionReason ? `Rejected: ${app.rejectionReason}` : null)
+                  ?? app.lastActivityLabel
+                  ?? 'Application submitted';
+                return (
+                  <tr key={app.id}>
+                    <th scope="row">
+                      <span className="rf2-jtable__name">{app.positionTitle || 'Position not specified'}</span>
+                      {app.vacancyCode ? <span className="rf2-jtable__sub">{app.vacancyCode}</span> : null}
+                    </th>
+                    <td>
+                      <StatusChip tone={statusTone(app.stage)} label={app.stage} />
+                      {app.reopenedAt ? <span className="rf2-jtable__sub">Reopened</span> : null}
+                    </td>
+                    <td>{app.primaryRecruiterName || 'Unassigned'}</td>
+                    <td>{readinessNote}</td>
+                    <td>
+                      <StatusChip
+                        tone={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'neutral' : 'success'}
+                        label={app.stage === 'Rejected' || app.stage === 'Withdrawn' ? 'Closed' : 'Active'}
+                      />
+                    </td>
+                    <td>
+                      <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={withReturnTo(`/applications/${app.id}`, back)}>
+                        View application
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -521,29 +667,84 @@ export function CandidateDetailPage() {
           </div>
         </div>
         <div className="rf2-cp__actions">
-          <ButtonV2 kind="secondary" size="sm" icon={<Target />} onClick={() => setIsSuggestJobsOpen(true)}>
-            Find matching roles
-          </ButtonV2>
-          {canAssign ? (
-            <ButtonV2 size="sm" icon={<Plus />} onClick={() => setIsApplyDrawerOpen(true)}>
-              Assign to job
-            </ButtonV2>
-          ) : null}
-          {canDeleteCandidate ? (
-            <ButtonV2
-              kind="secondary"
-              size="sm"
-              icon={<Archive />}
-              onClick={() => {
-                setDeleteError(null);
-                setIsArchiveDrawerOpen(true);
-              }}
-            >
-              Archive candidate
-            </ButtonV2>
+          {!isAnonymized ? (
+            <>
+              <ButtonV2 kind="secondary" size="sm" icon={<Target />} onClick={() => setIsSuggestJobsOpen(true)}>
+                Find matching roles
+              </ButtonV2>
+              {canAssign ? (
+                <ButtonV2 size="sm" icon={<Plus />} onClick={() => setIsApplyDrawerOpen(true)}>
+                  Assign to job
+                </ButtonV2>
+              ) : null}
+              {canDeleteCandidate ? (
+                <ButtonV2
+                  kind="secondary"
+                  size="sm"
+                  icon={<Archive />}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setIsArchiveDrawerOpen(true);
+                  }}
+                >
+                  Archive candidate
+                </ButtonV2>
+              ) : null}
+              {canAnonymizeCandidate ? (
+                <ButtonV2
+                  kind="danger-outline"
+                  size="sm"
+                  icon={<ShieldAlert />}
+                  onClick={() => {
+                    setAnonymizeReason('');
+                    setAnonymizePhrase('');
+                    setAnonymizeConfirmed(false);
+                    setAnonymizeError(null);
+                    setIsAnonymizeDrawerOpen(true);
+                  }}
+                >
+                  Anonymize candidate
+                </ButtonV2>
+              ) : null}
+            </>
           ) : null}
         </div>
       </header>
+
+      {anonymizeSuccess ? (
+        <p className="rf2-cp__notice--success" role="status">{anonymizeSuccess}</p>
+      ) : null}
+
+      {isAnonymized ? (
+        <section className="rf2-cp__anonymized-banner" aria-label="Candidate anonymization status">
+          <div className="rf2-cp__anonymized-meta">
+            <StatusChip tone="danger" label="Anonymized" />
+            <span className="rf2-cp__card-hint">
+              Personal data erased on {new Date(candidate.anonymizedAt!).toLocaleDateString()}.
+            </span>
+          </div>
+          <div className="rf2-cp__cleanup-row">
+            <StatusChip
+              tone={cleanupState === 'Completed' ? 'success' : cleanupState === 'Pending' ? 'warning' : 'danger'}
+              label={`Document cleanup: ${cleanupState}`}
+            />
+            {cleanupState === 'Failed' && cleanupSummary?.lastError ? (
+              <span className="rf2-cp__card-hint">{cleanupSummary.lastError}</span>
+            ) : null}
+            {canAnonymizeCandidate && cleanupState !== 'Completed' ? (
+              <ButtonV2
+                kind="secondary"
+                size="sm"
+                icon={<RotateCw />}
+                loading={cleanupRetrying}
+                onClick={() => void handleRetryCleanup()}
+              >
+                Retry cleanup
+              </ButtonV2>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       {deleteError ? (
         <p className="rf2-form-error" role="alert">Candidate archive failed: {deleteError}</p>
@@ -592,7 +793,7 @@ export function CandidateDetailPage() {
                   <section className="rf2-cp__card" aria-label="Skills">
                     <div className="rf2-cp__card-head">
                       <h2 className="rf2-cp__card-title">Skills</h2>
-                      {canEditCandidate ? (
+                      {canEditCandidate && !isAnonymized ? (
                         <ButtonV2
                           kind="secondary"
                           size="sm"
@@ -926,6 +1127,66 @@ export function CandidateDetailPage() {
         <p className="rf2-cp__sub">
           The candidate leaves default lists and pickers. Applications, documents and history are kept, and nothing is deleted.
         </p>
+      </DrawerV2>
+
+      <DrawerV2
+        open={isAnonymizeDrawerOpen}
+        onClose={() => { if (!anonymizeSubmitting) setIsAnonymizeDrawerOpen(false); }}
+        kicker="Legal erasure"
+        title="Anonymize candidate?"
+        subtitle={fullName}
+        primaryAction={
+          <ButtonV2
+            type="submit"
+            form="cp-anonymize-form"
+            kind="danger"
+            loading={anonymizeSubmitting}
+            disabled={!canSubmitAnonymize}
+          >
+            Confirm anonymization
+          </ButtonV2>
+        }
+        secondaryAction={
+          <ButtonV2 kind="secondary" disabled={anonymizeSubmitting} onClick={() => setIsAnonymizeDrawerOpen(false)}>
+            Cancel
+          </ButtonV2>
+        }
+      >
+        <form id="cp-anonymize-form" className="rf2-cp__drawer-form" onSubmit={(e) => void handleAnonymizeCandidate(e)}>
+          <div className="rf2-cp__notice--danger" role="note">
+            <strong>Irreversible action:</strong> This permanently erases personal information, uploaded files, notes, screening records, interview scorecards, tasks, notifications, and queued messages. Historical counts and non-personal audit logs are preserved.
+          </div>
+          {anonymizeError ? <p className="rf2-form-error" role="alert">{anonymizeError}</p> : null}
+          <TextareaV2
+            id="anonymize-reason"
+            label="Erasure reason"
+            required
+            rows={3}
+            value={anonymizeReason}
+            onChange={(e) => setAnonymizeReason(e.target.value)}
+            placeholder="e.g. Legal erasure request ticket #ER-2026-104"
+            hint="10–1000 characters. Stored verbatim in the audit log; do not include personal data."
+            error={anonymizeReasonError}
+          />
+          <InputV2
+            id="anonymize-phrase"
+            label="Type ANONYMIZE to confirm"
+            required
+            value={anonymizePhrase}
+            onChange={(e) => setAnonymizePhrase(e.target.value)}
+            placeholder="ANONYMIZE"
+            hint="Case-sensitive confirmation phrase."
+          />
+          <label className="rf2-cp__confirm-check" htmlFor="anonymize-confirm-checkbox">
+            <input
+              id="anonymize-confirm-checkbox"
+              type="checkbox"
+              checked={anonymizeConfirmed}
+              onChange={(e) => setAnonymizeConfirmed(e.target.checked)}
+            />
+            <span>I understand this action permanently removes personal data and cannot be undone.</span>
+          </label>
+        </form>
       </DrawerV2>
 
       <SuggestJobsDrawer

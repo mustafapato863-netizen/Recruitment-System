@@ -17,23 +17,37 @@ import type {
   InterviewScorecardItem,
   InterviewerConflict,
   AvailabilityResult,
+  LightweightReadinessSummary,
+  MissingScorecardItem,
 } from '@recruitflow/contracts';
 import { MatchingService } from '../matching/matching.service';
 import { PrismaService } from '../database/prisma.service';
 // Runtime service import must remain a value import for Nest DI metadata reflection.
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { NotificationsService } from '../notifications/notifications.service';
+import { WorkflowReadinessService } from '../applications/workflow-readiness.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import type {
   CreateInterviewDto,
   InterviewQueryDto,
+  ResolveNoShowDto,
   SubmitScorecardDto,
   ReviseScorecardDto,
   UpdateInterviewDto,
   UpdateInterviewResponseDto,
 } from './interviews.dto';
 import { generateIcsCalendar } from './ics-generator';
-import { resolveActiveInterviewType, scorecardState, validateInterviewRoom } from './interview-rules';
+import {
+  evaluateInterviewReadiness,
+  formatNoShowDecisionNote,
+  parseNoShowDecisionNote,
+  resolveActiveInterviewType,
+  scorecardState,
+  validateInterviewRoom,
+  type InterviewReadinessEvaluation,
+  type NoShowResolutionRecord,
+  type PipelineStageRoundInput,
+} from './interview-rules';
 // Runtime service import must remain a value import for Nest DI metadata reflection.
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { AccessControlService } from '../access-control/access-control.service';
@@ -47,6 +61,18 @@ export interface InterviewRsvpReceipt {
   id: string;
   response: string;
   redacted: true;
+}
+
+export interface InterviewWithReadiness extends Interview {
+  roundName?: string;
+  scorecardRoute?: string;
+  missingScorecards?: MissingScorecardItem[];
+  missingScorecardCount?: number;
+  readinessSummary?: LightweightReadinessSummary | null;
+}
+
+export interface ApplicationInterviewReadiness extends InterviewReadinessEvaluation {
+  applicationId: string;
 }
 
 function metadataRecord(value: unknown): Record<string, unknown> | null {
@@ -120,6 +146,7 @@ export class InterviewsService {
     private readonly accessControl: AccessControlService,
     @Optional() @Inject(DocumentsService) private readonly documents?: DocumentsService,
     @Optional() @Inject(MatchingService) private readonly matching?: MatchingService,
+    @Optional() @Inject(WorkflowReadinessService) private readonly readiness?: WorkflowReadinessService,
   ) {}
 
   private async isNarrowInterview(user: AuthUser): Promise<boolean> {
@@ -131,7 +158,7 @@ export class InterviewsService {
     organizationId: string,
     query: InterviewQueryDto,
     user?: AuthUser,
-  ): Promise<Interview[]> {
+  ): Promise<InterviewWithReadiness[]> {
     const where: Prisma.InterviewWhereInput = { organizationId };
     const narrow = user ? await this.isNarrowInterview(user) : false;
     const applicationWhere: Prisma.ApplicationWhereInput = user
@@ -178,7 +205,22 @@ export class InterviewsService {
       orderBy: { scheduledStart: 'asc' },
     });
 
-    return items.map((item) => narrow && user ? assignedInterviewView(this.toInterview(item), user.userId) : this.toInterview(item));
+    const readinessMap = !narrow && this.readiness && items.length > 0
+      ? await this.readiness.computeBatchForApplications(organizationId, items.map((i) => i.applicationId))
+      : null;
+
+    return items.map((item) => {
+      const view = this.toInterview(item);
+      if (narrow && user) return assignedInterviewView(view, user.userId);
+      if (readinessMap && this.readiness) {
+        const summary = readinessMap.get(item.applicationId);
+        return {
+          ...view,
+          readinessSummary: summary ? this.readiness.toLightweight(summary) : null,
+        };
+      }
+      return view;
+    });
   }
 
   /**
@@ -227,7 +269,7 @@ export class InterviewsService {
     };
   }
 
-  async getInterview(organizationId: string, id: string, user?: AuthUser): Promise<Interview> {
+  async getInterview(organizationId: string, id: string, user?: AuthUser): Promise<InterviewWithReadiness> {
     const narrow = user ? await this.isNarrowInterview(user) : false;
     const visibility = user
       ? await this.accessControl.getApplicationVisibilityWhere(user)
@@ -256,7 +298,96 @@ export class InterviewsService {
     }
 
     const view = this.toInterview(interview);
-    return narrow && user ? assignedInterviewView(view, user.userId) : view;
+    if (narrow && user) return assignedInterviewView(view, user.userId);
+    if (this.readiness) {
+      const summary = await this.readiness.evaluateForApplication(organizationId, interview.applicationId);
+      return {
+        ...view,
+        readinessSummary: summary ? this.readiness.toLightweight(summary) : null,
+      };
+    }
+    return view;
+  }
+
+  async getApplicationInterviewReadiness(
+    organizationId: string,
+    applicationId: string,
+    user?: AuthUser,
+  ): Promise<ApplicationInterviewReadiness> {
+    const visibility = user
+      ? await this.accessControl.getApplicationVisibilityWhere(user)
+      : { organizationId };
+    const app = await this.prisma.application.findFirst({
+      where: { AND: [visibility, { id: applicationId, organizationId }] },
+      select: { id: true, organizationId: true },
+    });
+    if (!app || app.organizationId !== organizationId) {
+      throw new NotFoundException(`Application ${applicationId} was not found.`);
+    }
+
+    const templatePromise = this.prisma.pipelineTemplate?.findFirst
+      ? this.prisma.pipelineTemplate.findFirst({
+          where: { organizationId, isDefault: true, status: { not: 'Archived' } },
+          include: {
+            stages: {
+              where: { status: { not: 'Archived' } },
+              orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+            },
+          },
+        })
+      : Promise.resolve(null);
+
+    const interviewsPromise = this.prisma.interview.findMany({
+      where: { organizationId, applicationId },
+      orderBy: { scheduledStart: 'asc' },
+      select: {
+        id: true,
+        title: true,
+        interviewType: true,
+        stageContext: true,
+        status: true,
+        scheduledStart: true,
+        scheduledEnd: true,
+        attendees: { select: { userId: true, response: true, user: { select: { displayName: true } } } },
+        scorecards: { where: { nextRevision: { is: null } }, select: { interviewerId: true, status: true } },
+      },
+    });
+
+    const notesPromise = this.prisma.applicationNote?.findMany
+      ? this.prisma.applicationNote.findMany({
+          where: {
+            organizationId,
+            applicationId,
+            content: { startsWith: '[No-show Decision:' },
+          },
+          orderBy: { createdAt: 'asc' },
+          select: { content: true },
+        })
+      : Promise.resolve([] as Array<{ content: string }>);
+
+    const [template, interviews, notes] = await Promise.all([
+      templatePromise,
+      interviewsPromise,
+      notesPromise,
+    ]);
+
+    const stages: PipelineStageRoundInput[] = template?.stages ?? [];
+    const noShowResolutions: NoShowResolutionRecord[] = [];
+    for (const note of notes) {
+      const parsed = parseNoShowDecisionNote(note.content);
+      if (parsed) noShowResolutions.push(parsed);
+    }
+
+    const evaluation = evaluateInterviewReadiness({
+      stages,
+      interviews,
+      noShowResolutions,
+    });
+
+    return {
+      applicationId,
+      ...evaluation,
+    };
   }
 
   async checkConflicts(
@@ -525,6 +656,30 @@ export class InterviewsService {
     if (closedInterview && dto.status && dto.status !== existing.status) {
       throw new BadRequestException(`A ${existing.status.toLowerCase()} interview cannot change status.`);
     }
+    const decisionNoteTrimmed = dto.decisionNotes?.trim();
+    if (dto.noShowResolution && (!decisionNoteTrimmed || decisionNoteTrimmed.length < 3)) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'decisionNotes',
+        fields: { decisionNotes: ['Document a decision note (at least 3 characters) when resolving a no-show interview.'] },
+        message: 'Document a decision note before recording a no-show resolution.',
+      });
+    }
+    if (dto.decisionNotes !== undefined && decisionNoteTrimmed !== undefined && decisionNoteTrimmed.length > 0 && decisionNoteTrimmed.length < 3) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'decisionNotes',
+        fields: { decisionNotes: ['Decision notes must be at least 3 characters.'] },
+        message: 'Decision notes must be at least 3 characters.',
+      });
+    }
+    if ((dto.decisionNotes || dto.noShowResolution) && dto.status !== 'No-show' && existing.status !== 'No-show') {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'noShowResolution',
+        message: 'No-show resolution notes apply only to No-show interviews.',
+      });
+    }
     if (!closedInterview && panelProvided && requestedPanelIds.length === 0) {
       throw new BadRequestException({ code: 'INTERVIEWER_REQUIRED', message: 'Add at least one interviewer (an internal user).' });
     }
@@ -758,20 +913,112 @@ export class InterviewsService {
           entityId: updated.id,
         });
       }
-    } else if (dto.status === 'No-show') {
-      await this.prisma.applicationNote.create({
-        data: {
-          organizationId,
-          applicationId: updated.applicationId,
-          authorId: null,
-          content: `No-show for interview "${updated.title}".`,
-        },
-      });
+    } else if (dto.status === 'No-show' || (existing.status === 'No-show' && decisionNoteTrimmed)) {
+      if (dto.status === 'No-show' && existing.status !== 'No-show') {
+        await this.prisma.applicationNote.create({
+          data: {
+            organizationId,
+            applicationId: updated.applicationId,
+            authorId: null,
+            content: `No-show for interview "${updated.title}".`,
+          },
+        });
+      }
+      if (decisionNoteTrimmed) {
+        const resolution = dto.noShowResolution ?? 'Proceed';
+        await this.prisma.applicationNote.create({
+          data: {
+            organizationId,
+            applicationId: updated.applicationId,
+            authorId: user?.userId ?? null,
+            content: formatNoShowDecisionNote(updated.id, resolution, decisionNoteTrimmed),
+          },
+        });
+        if (this.prisma.auditLog?.create) {
+          await this.prisma.auditLog.create({
+            data: {
+              organizationId,
+              actorUserId: user?.userId ?? null,
+              action: 'INTERVIEW_NOSHOW_DECISION',
+              entityType: 'Interview',
+              entityId: updated.id,
+              result: 'Success',
+              reason: decisionNoteTrimmed,
+              afterData: { resolution, applicationId: updated.applicationId },
+            },
+          });
+        }
+      }
     }
 
     await this.notifyCalendarIntegration(organizationId);
 
     return this.toInterview(updated);
+  }
+
+  async resolveNoShow(
+    organizationId: string,
+    id: string,
+    dto: ResolveNoShowDto,
+    user?: AuthUser,
+  ): Promise<{ id: string; status: string; resolution: 'Reschedule' | 'Proceed' | 'Reject'; decisionNotes: string; recordedAt: string }> {
+    const visibility = user
+      ? await this.accessControl.getApplicationVisibilityWhere(user)
+      : { organizationId };
+    const existing = await this.prisma.interview.findFirst({
+      where: { id, organizationId, application: visibility },
+      select: { id: true, organizationId: true, applicationId: true, status: true, title: true },
+    });
+    if (!existing || existing.organizationId !== organizationId) {
+      throw new NotFoundException(`Interview ${id} was not found.`);
+    }
+    if (existing.status !== 'No-show') {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'status',
+        message: 'Only No-show interviews can record a no-show decision.',
+      });
+    }
+    const decisionNotes = dto.decisionNotes?.trim() ?? '';
+    if (decisionNotes.length < 3) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        field: 'decisionNotes',
+        fields: { decisionNotes: ['Decision notes must be at least 3 characters.'] },
+        message: 'Decision notes must be at least 3 characters.',
+      });
+    }
+    const resolution = dto.resolution ?? 'Proceed';
+    const recordedAt = new Date();
+    await this.prisma.applicationNote.create({
+      data: {
+        organizationId,
+        applicationId: existing.applicationId,
+        authorId: user?.userId ?? null,
+        content: formatNoShowDecisionNote(existing.id, resolution, decisionNotes),
+      },
+    });
+    if (this.prisma.auditLog?.create) {
+      await this.prisma.auditLog.create({
+        data: {
+          organizationId,
+          actorUserId: user?.userId ?? null,
+          action: 'INTERVIEW_NOSHOW_DECISION',
+          entityType: 'Interview',
+          entityId: existing.id,
+          result: 'Success',
+          reason: decisionNotes,
+          afterData: { resolution, applicationId: existing.applicationId },
+        },
+      });
+    }
+    return {
+      id: existing.id,
+      status: existing.status,
+      resolution,
+      decisionNotes,
+      recordedAt: recordedAt.toISOString(),
+    };
   }
 
   async getInterviewIcs(organizationId: string, id: string, user?: AuthUser): Promise<string> {
@@ -1172,10 +1419,11 @@ export class InterviewsService {
     const owners = new Set([interview.application.primaryRecruiterId, ...interview.application.vacancy.assignments.map((a) => a.userId)].filter(Boolean));
     if (!owners.has(user.userId)) throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only the owner of this file can send a scorecard reminder.' });
     if (interview.status === 'Cancelled') throw new ConflictException({ code: 'CONFLICT', message: 'This interview was cancelled.' });
+    if (interview.status === 'No-show') throw new ConflictException({ code: 'CONFLICT', message: 'This interview was marked no-show.' });
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
     const reminderDate = new Date(`${day}T00:00:00Z`);
     const submitted = await this.prisma.interviewScorecard.findMany({ where: { interviewId, status: 'Submitted' }, select: { interviewerId: true } });
-    const done = new Set(submitted.map((s) => s.interviewerId));
+    const done = new Set(submitted.filter((s) => (s as { status?: string }).status !== 'Draft').map((s) => s.interviewerId));
     const recipients = interview.attendees.map((a) => a.userId).filter((id) => !done.has(id));
     if (!recipients.length) return { sent: 0, recipients: [], reminderDate: day };
     const claim = await this.prisma.dueDateReminder.createMany({
@@ -1200,7 +1448,7 @@ export class InterviewsService {
       where: { interviewId, status: 'Submitted', nextRevision: { is: null } },
       select: { interviewerId: true },
     });
-    return new Set(rows.map((r) => r.interviewerId)).size;
+    return new Set(rows.filter((r) => (r as { status?: string }).status !== 'Draft').map((r) => r.interviewerId)).size;
   }
 
   private async notifyCalendarIntegration(organizationId: string): Promise<void> {
@@ -1412,11 +1660,25 @@ export class InterviewsService {
         scorecards: { include: { interviewer: true; ratings?: true } };
       };
     }>,
-  ): Interview {
+  ): InterviewWithReadiness {
     const posMeta = (record.application?.vacancy?.position?.metadata as { department?: string } | null) ?? null;
     const activeAttendees = record.attendees.filter((att) => att.response !== 'Removed');
     const submittedIds = new Set(record.scorecards.filter((sc) => sc.status === 'Submitted').map((sc) => sc.interviewerId));
-    const hasPendingScorecards = activeAttendees.length > 0 && activeAttendees.some((att) => !submittedIds.has(att.userId));
+    const missingScorecards: MissingScorecardItem[] =
+      record.status === 'Cancelled' || record.status === 'No-show'
+        ? []
+        : activeAttendees
+            .filter((att) => !submittedIds.has(att.userId))
+            .map((att) => ({
+              interviewId: record.id,
+              interviewTitle: record.title,
+              roundName: record.interviewType,
+              scheduledEnd: record.scheduledEnd.toISOString(),
+              interviewerId: att.userId,
+              interviewerName: att.user?.displayName ?? 'Interviewer',
+              scorecardRoute: `/v2/interviews/${record.id}/scorecard`,
+            }));
+    const hasPendingScorecards = missingScorecards.length > 0;
     const ended = record.scheduledEnd.getTime() < Date.now();
     const displayStatus: InterviewDisplayStatus = record.status === 'Cancelled'
       ? 'Cancelled'
@@ -1463,6 +1725,8 @@ export class InterviewsService {
         : undefined,
       title: record.title,
       interviewType: record.interviewType as InterviewType,
+      roundName: record.interviewType,
+      scorecardRoute: `/v2/interviews/${record.id}/scorecard`,
       stageContext: record.stageContext ?? null,
       scheduledStart: record.scheduledStart.toISOString(),
       scheduledEnd: record.scheduledEnd.toISOString(),
@@ -1484,6 +1748,8 @@ export class InterviewsService {
         response: att.response,
       })),
       scorecards: record.scorecards.map((sc) => this.scorecardToView(sc)),
+      missingScorecards,
+      missingScorecardCount: missingScorecards.length,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };
@@ -1491,13 +1757,19 @@ export class InterviewsService {
 }
 
 /** Interviewer-only callers see their own evaluation and schedule, not the rest of the file. */
-export function assignedInterviewView(interview: Interview, userId: string): Interview {
+export function assignedInterviewView(interview: InterviewWithReadiness, userId: string): InterviewWithReadiness {
   const mine = (interview.attendees ?? []).filter((attendee) => attendee.userId === userId);
+  const myMissing = (interview.missingScorecards ?? []).filter((m) => m.interviewerId === userId);
+  const { readinessSummary: _omitReadiness, ...rest } = interview;
+  void _omitReadiness;
   return {
-    ...interview,
+    ...rest,
     applicationCode: undefined,
     interviewerName: mine[0]?.userName ?? null,
     attendees: mine,
     scorecards: (interview.scorecards ?? []).filter((card) => card.interviewerId === userId),
+    ...(interview.missingScorecards !== undefined
+      ? { missingScorecards: myMissing, missingScorecardCount: myMissing.length }
+      : {}),
   };
 }
