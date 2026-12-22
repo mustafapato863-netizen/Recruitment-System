@@ -19,7 +19,7 @@ import { stripPay } from './paySafety';
 import { fetchAllPages } from './paged';
 import { domainError, type DomainError, type GateCode } from './gates';
 import { isClosedStage, type FileStage } from './applicationFile';
-import { drawerParamFromReadinessAction, readinessBehaviorCode, readinessFirstBlocker, readinessFirstRequirementCode } from './readiness';
+import { drawerParamFromReadinessAction, pendingScorecardCount, readinessBehaviorCode, readinessFirstBlocker, readinessFirstRequirementCode, readinessIssue, resolveFileActionTarget } from './readiness';
 
 const enc = encodeURIComponent;
 
@@ -174,6 +174,18 @@ export function blockingGate(app: Pick<BoardApplication, 'stage' | 'gates' | 'in
 
 export type CardDrawer = 'stage' | 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting' | 'send' | 'answer' | 'prehire';
 
+/** One source for the board, list, keyboard moves and the file navigation set. */
+export function pipelineStep(app: BoardApplication) {
+  const r = app.readiness;
+  const approval = r?.pendingApproval;
+  const waiting = Boolean(approval || (!r && app.offerStatus === 'Pending Approval'));
+  const legacy = r ? null : blockingGate(app);
+  const scores = pendingScorecardCount(r);
+  const scorecards = scores > 0 || legacy?.gate === 'scorecard';
+  const reason = r ? readinessIssue(r) : waiting ? 'Awaiting offer approval' : null;
+  return { waiting, scorecards, blocked: Boolean(reason || legacy), reason, legacy };
+}
+
 type NextActionApp = {
   stage: string;
   gates?: FileGate[] | null;
@@ -206,8 +218,11 @@ export function cardNextAction(app: NextActionApp, job?: JobDetail): { key: Card
   if (app.readiness) {
     if (isClosedStage(readinessBehaviorCode(app.readiness) ?? app.stage)) return null;
     const action = app.readiness.nextAction;
+    if (app.readiness.pendingApproval || (action.disabled && !action.resolutionAction)) {
+      return { key: 'stage', label: 'View application' };
+    }
     if (action?.label) {
-      const key = drawerParamFromReadinessAction(action.resolutionAction ?? { drawer: action.drawer, route: action.route }) ?? 'stage';
+      const key = drawerParamFromReadinessAction(action.resolutionAction ?? action) ?? 'stage';
       return { key, label: action.label };
     }
   }
@@ -243,6 +258,17 @@ export function cardNextAction(app: NextActionApp, job?: JobDetail): { key: Card
 
 export function cardFileHref(app: Pick<BoardApplication, 'id' | 'stage' | 'gates' | 'interview' | 'readiness'>, job?: JobDetail): string {
   const file = `/applications/${encodeURIComponent(app.id)}`;
+  if (app.readiness) {
+    const action = app.readiness.nextAction;
+    if (app.readiness.pendingApproval || (action.disabled && !action.resolutionAction)) return file;
+    const target = resolveFileActionTarget(action.resolutionAction ?? action);
+    if (target?.kind === 'tab') return `${file}?tab=${target.tab}`;
+    if (target?.kind === 'route') {
+      // Only a dedicated scorecard can leave the file directly from the board.
+      return /^\/interviews\/[\w-]+\/scorecard$/.test(target.to) ? target.to : file;
+    }
+    if (!target) return file;
+  }
   const next = cardNextAction(app, job);
   return next ? `${file}?drawer=${next.key}` : file;
 }
@@ -443,12 +469,17 @@ export function moveCheck(app: BoardApplication, target: BoardStage, job: JobDet
 
 /** A forward column the gate still blocks. The stage stays; the card's next action opens instead. */
 export function gateRefusesMove(app: BoardApplication, target: BoardStage, job: JobDetail | RedactedJob): boolean {
-  if (!moveCheck(app, target, job).ok) return false;
-  if (app.readiness && 'availableNextStages' in app.readiness && Array.isArray(app.readiness.availableNextStages)) {
-    const opt = app.readiness.availableNextStages.find((s) => s.name === target || s.stageId === target);
-    if (opt) return !opt.allowed;
+  if (isRedactedJob(job) || !moveCheck(app, target, job).ok) return false;
+  const order = boardStages(job);
+  if (order.indexOf(target) <= order.indexOf(app.stage)) return false;
+  if (pipelineStep(app).blocked) return true;
+  if (app.readiness && 'availableNextStages' in app.readiness) {
+    const step = job.pipelineStages?.find(s => s.stageKey === target);
+    return !app.readiness.availableNextStages.some(s => s.allowed && (
+      step?.id && s.stageId ? s.stageId === step.id : s.name === target || s.name === step?.name || s.stageId === target
+    ));
   }
-  return !isRedactedJob(job) && boardStages(job).indexOf(target) > boardStages(job).indexOf(app.stage) && Boolean(blockingGate(app));
+  return false;
 }
 
 /** The gate each forward move needs (#11), for the hint under "Move to…". */

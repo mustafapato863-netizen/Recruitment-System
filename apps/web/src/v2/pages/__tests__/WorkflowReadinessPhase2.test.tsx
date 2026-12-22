@@ -551,7 +551,10 @@ describe('Phase 2 Workflow Readiness, R4–R10 UI & Accessibility', () => {
     ws.readiness = {
       currentStage: { stageId: 'st1', name: 'Initial Screen', behaviorCode: 'Screening', enteredAt: '2026-12-10T08:00:00.000Z', dueAt: null, overdue: false },
       completedStages: [],
-      availableNextStages: [{ stageId: 'st2', name: 'Panel Interview', behaviorCode: 'Interview', allowed: true, blockingReasons: [], missingRequirements: [] }],
+      availableNextStages: [
+        { stageId: 'r', name: 'Rejected', behaviorCode: 'Rejected', allowed: true, blockingReasons: [], missingRequirements: [] },
+        { stageId: 'st2', name: 'Panel Interview', behaviorCode: 'Interview', allowed: true, blockingReasons: [], missingRequirements: [] },
+      ],
       completedRequirements: [],
       missingRequirements: [],
       missingScorecards: [],
@@ -602,7 +605,8 @@ describe('Phase 2 Workflow Readiness, R4–R10 UI & Accessibility', () => {
     );
 
     expect(await screen.findByRole('link', { name: 'Open final approvals' })).toHaveAttribute('href', '/hires/hc-77');
-    expect(screen.getByText(/Ready to move to Panel Interview/i)).toBeInTheDocument();
+    expect(screen.getByText('Ready to move to Panel Interview.')).toBeInTheDocument();
+    expect(screen.queryByText(/Ready (for|to move to).*Rejected/)).not.toBeInTheDocument();
     unmount();
 
     // ScreenDrawer enforces expectedSalary > 0 when Move to interview is chosen and keeps entered values.
