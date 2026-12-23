@@ -579,8 +579,29 @@ export interface AuthUser {
   organizationId: string;
   tokenVersion: number;
   roleCodes: string[];
+  /** ADM-08: opaque session ID for tracked sessions; absent on legacy pre-ADM-08 cookies. */
+  sessionId?: string;
+  /** ADM-08: per-session refresh counter; present on refresh tokens for tracked sessions. */
+  refreshVersion?: number;
   /** True when the user must change their password before using the API (forced first-login / admin-set password). */
   mustChangePassword?: boolean;
+}
+
+export interface UserSessionRecord {
+  id: string;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+  deviceLabel: string | null;
+}
+
+export interface RevokeUserSessionResponse {
+  revoked: boolean;
+  sessionId: string;
+}
+
+export interface RevokeAllUserSessionsResponse {
+  revokedCount: number;
 }
 
 export interface LoginRequest {

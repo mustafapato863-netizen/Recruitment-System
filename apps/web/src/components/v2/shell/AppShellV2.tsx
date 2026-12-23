@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowUp, BarChart3, Bot, BriefcaseBusiness, CalendarCheck, CalendarClock, CheckCircle2, ClipboardList, Columns3, Database, FileText, History,
@@ -8,7 +8,7 @@ import type { UserProfile } from '@recruitflow/contracts';
 import { getApi } from '../../../api/client';
 import { BreadcrumbProvider, useBreadcrumb } from '../../../context/BreadcrumbContext';
 import { SEAT_LABEL, type Seat, availableWorkspaceSeats } from '../../../v2/seat';
-import { canUseRequisitions, isInterviewerOnly, specialHome, isRecruiterOnly, SEAT_HOME, v2Redirect } from '../../../v2/destinations';
+import { canOpenRoute, canUseRequisitions, isInterviewerOnly, routeActor, specialHome, isRecruiterOnly, SEAT_HOME, v2Redirect } from '../../../v2/destinations';
 import { NavItem } from '../NavItem';
 import { canUseMyInterviews } from '../../../auth/interviewer';
 import { ADMIN_GROUP_ROUTES, SEAT_NAV, activeNavKey, permittedNavItems, type NavIconName } from './navConfig';
@@ -445,6 +445,28 @@ export function AppShellV2(props: AppShellV2Props) {
     errorCode?: string;
     autoSubmit?: boolean;
   } | null>(null);
+  const assistantScopeKey = useMemo(() => {
+    const permissions = [...(props.user.permissions ?? [])].sort().join(',');
+    const roles = (props.user.roles ?? []).map((r) => r.code).sort().join(',');
+    return `${props.user.id}:${props.user.organizationId ?? ''}:${roles}:${permissions}`;
+  }, [props.user.id, props.user.organizationId, props.user.roles, props.user.permissions]);
+
+  const canOpenAssistantRoute = useCallback((route: string): boolean => {
+    const policy = routeActor(seat, props.user);
+    const normalizedPath = route.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase() || '/';
+    if (normalizedPath === '/users' && !policy.isAdministrator) return false;
+    if (v2Redirect(seat, route, policy) !== null) return false;
+    return canOpenRoute(route, policy.permissions, policy.isAdministrator);
+  }, [seat, props.user]);
+
+  const canManageUsers = useMemo(
+    () => (props.user.roles ?? []).some((r) => r.code === 'ADMINISTRATOR'),
+    [props.user.roles],
+  );
+
+  useEffect(() => {
+    setAssistantSeed(null);
+  }, [assistantScopeKey]);
 
   useEffect(() => {
     setPreferredSeat(
@@ -489,6 +511,7 @@ export function AppShellV2(props: AppShellV2Props) {
   const switchWorkspace = (next: Seat) => {
     if (!workspaceSwitcherEnabled || !availableSeats.includes(next)) return;
     try { window.localStorage.setItem(`${ACTIVE_WORKSPACE_STORAGE_KEY}.${props.user.id}`, next); } catch { /* preference is optional */ }
+    setAssistantSeed(null);
     setPreferredSeat(next);
   };
 
@@ -511,6 +534,9 @@ export function AppShellV2(props: AppShellV2Props) {
           <AssistantDrawer
             open={assistantOpen}
             seat={seat}
+            scopeKey={assistantScopeKey}
+            canOpenRoute={canOpenAssistantRoute}
+            canManageUsers={canManageUsers}
             initialQuestion={assistantSeed?.question ?? null}
             initialErrorCode={assistantSeed?.errorCode ?? null}
             autoSubmit={assistantSeed?.autoSubmit ?? false}

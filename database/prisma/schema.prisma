@@ -42,6 +42,7 @@ model Organization {
   notifications       Notification[]
   tasks               Task[]
   authTokens          AuthToken[]
+  userSessions        UserSession[]
   customRoles         Role[]
   emailOutbox         EmailOutbox[]
   emailTemplates      EmailTemplate[]
@@ -163,6 +164,7 @@ model User {
   importJobs               CandidateImportJob[]       @relation("ImportUploader")
   notifications            Notification[]
   authTokens               AuthToken[]
+  userSessions             UserSession[]
   assignedTasks            Task[]                     @relation("TaskAssignee")
   createdTasks             Task[]                     @relation("TaskCreator")
   completedTasks           Task[]                     @relation("TaskCompleter")
@@ -205,6 +207,24 @@ model AuthToken {
   @@index([userId, type, expiresAt])
   @@index([organizationId, type, expiresAt])
   @@map("auth_tokens")
+}
+
+model UserSession {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  userId         String       @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  lastActiveAt   DateTime     @default(now()) @db.Timestamptz(6)
+  expiresAt      DateTime     @db.Timestamptz(6)
+  revokedAt      DateTime?    @db.Timestamptz(6)
+  deviceLabel    String?      @db.VarChar(120)
+  refreshVersion Int          @default(0)
+
+  @@index([organizationId, userId, revokedAt, expiresAt])
+  @@index([userId, createdAt])
+  @@map("user_sessions")
 }
 
 // Transactional email outbox: rows are enqueued in the same transaction as the

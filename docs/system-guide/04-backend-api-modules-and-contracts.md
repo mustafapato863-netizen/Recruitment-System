@@ -27,7 +27,7 @@ Every module directory in `apps/api/src/`: `access-control`, `admin-override`, `
 - `HealthController` (`health.controller.ts`): `GET /api/v1/health` (`@Public`), `GET /api/v1/readiness` (`@Public`, verifies DB + worker heartbeat in prod)
 - `AuthController` (`auth/auth.controller.ts`): `POST /auth/login` (`@Public`), `POST /auth/logout`, `POST /auth/refresh` (`@Public`), `GET /auth/me`, `POST /auth/password-reset/request|complete` (`@Public`), `POST /auth/email-verification/request|complete` (`@Public`), `POST /auth/invitations/accept` (`@Public`)
 - `MeController` (`auth/me.controller.ts`): `GET|PATCH /me/profile`, `GET|PATCH /me/preferences`, `POST /me/password`
-- `UsersController` (`users/users.controller.ts`): `GET /users/interviewers`, `GET /users`, `GET /users/assignable`, `GET /users/:id`, `POST /users`, `POST /users/invitations`, `PATCH /users/:id`, `POST /users/:id/password`, `POST|DELETE /users/:id/roles/:roleId`, `DELETE /users/:id`
+- `UsersController` (`users/users.controller.ts`): `GET /users/interviewers`, `GET /users`, `GET /users/assignable`, `GET /users/:id`, `POST /users`, `POST /users/invitations`, `PATCH /users/:id`, `POST /users/:id/password`, `POST|DELETE /users/:id/roles/:roleId`, `DELETE /users/:id`, `GET /users/:id/delete-eligibility`, `GET|DELETE /users/:id/sessions`, `DELETE /users/:id/sessions/:sessionId`
 - `RolesController` (`roles/roles.controller.ts`): CRUD on `/roles`, `/roles/permissions`, and `/roles/:id/permissions/:permissionId`
 
 ### Requisitions, Vacancies & Daily Work

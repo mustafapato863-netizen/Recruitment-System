@@ -26,7 +26,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     });
   }
 
-  async validate(payload: { sub: string; tokenVersion: number }): Promise<AuthUser> {
+  async validate(payload: { sub: string; tokenVersion: number; sid?: string }): Promise<AuthUser> {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       include: { userRoles: { where: { role: { status: 'Active' } }, include: { role: true } } },
@@ -36,11 +36,31 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Token is invalid or expired');
     }
 
+    if (payload.sid !== undefined) {
+      if (typeof payload.sid !== 'string' || !payload.sid.trim()) {
+        throw new UnauthorizedException('Token is invalid or expired');
+      }
+      const session = await this.prisma.userSession.findFirst({
+        where: {
+          id: payload.sid,
+          userId: user.id,
+          organizationId: user.organizationId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      });
+      if (!session) {
+        throw new UnauthorizedException('Session is invalid or revoked');
+      }
+    }
+
     return {
       userId: user.id,
       organizationId: user.organizationId,
       tokenVersion: user.tokenVersion,
       roleCodes: user.userRoles.map((userRole) => userRole.role.code),
+      ...(payload.sid ? { sessionId: payload.sid } : {}),
       mustChangePassword: user.mustChangePassword ?? false,
     };
   }

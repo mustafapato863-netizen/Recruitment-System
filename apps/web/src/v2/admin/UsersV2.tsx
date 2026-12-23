@@ -1,7 +1,7 @@
 import { bannerError, fieldError, serverFormErrors } from '../forms/serverErrors';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowRight, ChevronRight, CircleCheck, Copy, Info, KeyRound, Network, RotateCw, Search, ShieldCheck, UserMinus, UserPlus, UserCheck, Users, TriangleAlert } from 'lucide-react';
+import { ArrowRight, ChevronRight, CircleCheck, Copy, Info, KeyRound, MonitorSmartphone, Network, RotateCw, Search, ShieldCheck, Trash2, UserMinus, UserPlus, UserCheck, Users, TriangleAlert } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, EmptyStateV2, InputV2, PaginationBarV2, SelectV2, SkeletonV2, StatusChip, TextareaV2, useDiscardGuard } from '../../components/v2';
 import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter';
 import { evaluateStrongPassword, generateStrongPassword } from '../../auth/passwordPolicy';
@@ -12,9 +12,10 @@ import { fetchReassignReasons, reassignError } from '../api/teamWork';
 import { fetchOptions, type CatalogValue } from './configApi';
 import { fetchRoles, roleSeat, type AdminRole } from './rolesApi';
 import { getInitials } from '../userIdentity';
+import { useOptionalAuth } from '../../auth/AuthContext';
 import {
-  adminChangePassword, createUser, fetchUsers, inviteUser, isActive, isDescendant, ownedWork, seatOf, setStatus, statusTone, updateUser,
-  type AdminUser, type OwnedWork,
+  adminChangePassword, createUser, deleteUser, fetchDeleteEligibility, fetchUserSessions, fetchUsers, inviteUser, isActive, isDescendant, ownedWork, revokeAllUserSessions, revokeUserSession, seatOf, setStatus, statusTone, updateUser,
+  type AdminUser, type AdminUserSession, type DeleteEligibility, type OwnedWork,
   overrideReassign,
 } from './usersApi';
 import { AdminWorkspaceHeader } from './AdminWorkspaceHeader';
@@ -34,9 +35,17 @@ function siteOf(u: Pick<AdminUser, 'branchId' | 'branchName' | 'branch' | 'site'
   return '—';
 }
 const USER_PAGE_SIZE = DEFAULT_PAGE_SIZE;
+const isAdministratorRole = (auth: ReturnType<typeof useOptionalAuth>) => Boolean(
+  auth?.user?.roles?.some((r) => (typeof r === 'string' ? r : r.code)?.toUpperCase() === 'ADMINISTRATOR'),
+);
+const formatCairoDateTime = (value: string | null | undefined) => (
+  value ? new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' }) : '—'
+);
 
 /** A02 Users (Admin seat). Three seats; deactivate, never delete. */
 export function UsersV2() {
+  const auth = useOptionalAuth();
+  const isAdmin = isAdministratorRole(auth);
   const [params, setParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
   const [q, setQ] = useState('');
@@ -294,7 +303,8 @@ export function UsersV2() {
       <p className="rf2-inline-note"><ShieldCheck aria-hidden="true" /> Interviewer is not a role. Any user picked as an interviewer can read that candidate’s CV and submit the scorecard, nothing else.</p>
       {open && users && drawer === 'edit' ? <UserEditDrawer user={open} users={users} branches={branches} branchError={branchError} onRetryBranches={() => setBranchAttempt((n) => n + 1)} onClose={() => go({ user: null, drawer: null })} onDone={done} onChangePassword={() => go({ user: open.id, drawer: 'password' })} /> : null}
       {open && users && drawer === 'password' ? <ChangePasswordDrawer user={open} onClose={() => go({ user: null, drawer: null })} onDone={done} /> : null}
-      {open && users && drawer !== 'edit' && drawer !== 'password' ? <UserDrawer user={open} users={users} onClose={() => go({ user: null })} onDone={done} onChangePassword={() => go({ user: open.id, drawer: 'password' })} /> : null}
+      {open && users && drawer === 'sessions' && isAdmin ? <UserSessionsDrawer key={open.id} user={open} onClose={() => go({ user: null, drawer: null })} onBack={() => go({ user: open.id, drawer: null })} /> : null}
+      {open && users && drawer !== 'edit' && drawer !== 'password' && !(drawer === 'sessions' && isAdmin) ? <UserDrawer key={open.id} user={open} users={users} onClose={() => go({ user: null, drawer: null })} onDone={done} onChangePassword={() => go({ user: open.id, drawer: 'password' })} onOpenSessions={() => go({ user: open.id, drawer: 'sessions' })} /> : null}
       {drawer === 'invite' ? <InviteDrawer onClose={() => go({ drawer: null })} onDone={done} /> : null}
       {drawer === 'create' ? <CreateUserDrawer users={users ?? []} branches={branches} branchError={branchError} onRetryBranches={() => setBranchAttempt((n) => n + 1)} onClose={() => go({ drawer: null })} onDone={done} /> : null}
     </div>
@@ -559,29 +569,103 @@ function UserEditDrawer({
 }
 
 /** User detail: deactivate (PATCH status) / reactivate; 409 USER_OWNS_OPEN_WORK → counts + reassign offer. */
-function UserDrawer({ user, users, onClose, onDone, onChangePassword }: { user: AdminUser; users: AdminUser[]; onClose: () => void; onDone: (m: string) => void; onChangePassword: () => void }) {
+function UserDrawer({ user, users, onClose, onDone, onChangePassword, onOpenSessions }: { user: AdminUser; users: AdminUser[]; onClose: () => void; onDone: (m: string) => void; onChangePassword: () => void; onOpenSessions: () => void }) {
+  const auth = useOptionalAuth();
+  const isAdmin = isAdministratorRole(auth);
+  const actorId = auth?.user?.id ?? 'anonymous';
+  const orgId = (auth?.user as { organizationId?: string; orgId?: string } | undefined)?.organizationId
+    ?? (auth?.user as { organizationId?: string; orgId?: string } | undefined)?.orgId
+    ?? 'default';
+  const eligScopeKey = `${actorId}:${orgId}:${user.id}`;
+  const isInvited = user.status === 'Invited';
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [owned, setOwned] = useState<OwnedWork | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
+  const [eligAttempt, setEligAttempt] = useState(0);
+  const [elig, setElig] = useState<{ scopeKey: string; status: 'idle' | 'loading' | 'ready' | 'error'; data?: DeleteEligibility; error?: string }>({ scopeKey: eligScopeKey, status: 'idle' });
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
   const manager = users.find((u) => u.id === user.managerId) ?? null;
+  const activeScopeRef = useRef(eligScopeKey);
+  activeScopeRef.current = eligScopeKey;
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    setDeleteConfirmOpen(false);
+    setDeleteBusy(false);
+    setDeleteErr(null);
+  }, [eligScopeKey]);
+
+  useEffect(() => {
+    if (!isAdmin || !isInvited) {
+      setElig({ scopeKey: eligScopeKey, status: 'idle' });
+      return;
+    }
+    let live = true;
+    const reqKey = eligScopeKey;
+    setElig({ scopeKey: reqKey, status: 'loading' });
+    fetchDeleteEligibility(user.id)
+      .then((data) => {
+        if (live && activeScopeRef.current === reqKey) setElig({ scopeKey: reqKey, status: 'ready', data });
+      })
+      .catch((e: { message?: string }) => {
+        if (live && activeScopeRef.current === reqKey) setElig({ scopeKey: reqKey, status: 'error', error: e?.message || 'Could not check delete eligibility.' });
+      });
+    return () => { live = false; };
+  }, [eligScopeKey, user.id, isAdmin, isInvited, eligAttempt]);
+
   const change = async (to: 'Active' | 'Inactive') => {
+    const reqKey = eligScopeKey;
     setBusy(true); setErr(null);
     try {
       await setStatus(user.id, to);
-      onDone(to === 'Inactive' ? `${user.displayName} deactivated. History stays.` : `${user.displayName} is active again.`);
+      if (isMountedRef.current && activeScopeRef.current === reqKey) {
+        onDone(to === 'Inactive' ? `${user.displayName} deactivated. History stays.` : `${user.displayName} is active again.`);
+      }
     } catch (e) {
+      if (!isMountedRef.current || activeScopeRef.current !== reqKey) return;
       const w = ownedWork(e);
       if (w) setOwned(w); else setErr((e as { message?: string })?.message || 'Could not save.');
-    } finally { setBusy(false); }
+    } finally {
+      if (isMountedRef.current && activeScopeRef.current === reqKey) setBusy(false);
+    }
+  };
+  const confirmDelete = async () => {
+    const reqKey = eligScopeKey;
+    setDeleteBusy(true);
+    setDeleteErr(null);
+    try {
+      await deleteUser(user.id);
+      if (isMountedRef.current && activeScopeRef.current === reqKey) {
+        onDone(`${user.displayName} permanently deleted.`);
+      }
+    } catch (e) {
+      if (!isMountedRef.current || activeScopeRef.current !== reqKey) return;
+      setDeleteErr((e as { message?: string })?.message || 'Could not delete user. The account has been retained.');
+      setDeleteConfirmOpen(false);
+      setEligAttempt((n) => n + 1);
+    } finally {
+      if (isMountedRef.current && activeScopeRef.current === reqKey) setDeleteBusy(false);
+    }
   };
   const active = isActive(user);
+  const inactive = user.status === 'Inactive';
+  const currentElig = elig.scopeKey === eligScopeKey ? elig : { scopeKey: eligScopeKey, status: 'loading' as const };
   return (
     <DrawerV2 open onClose={onClose} kicker="User" title={user.displayName} subtitle={user.email}
       primaryAction={active
-        ? <DangerConfirmButton icon={<UserMinus />} confirmLabel="Confirm deactivate" loading={busy} disabled={busy || !!owned} onConfirm={() => void change('Inactive')}>Deactivate</DangerConfirmButton>
-        : <ButtonV2 icon={<UserCheck />} loading={busy} onClick={() => void change('Active')}>Reactivate</ButtonV2>}
-      secondaryAction={<><ButtonV2 kind="secondary" icon={<KeyRound />} onClick={onChangePassword} disabled={busy}>Change password</ButtonV2><ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2></>}>
+        ? <DangerConfirmButton icon={<UserMinus />} confirmLabel="Confirm deactivate" loading={busy} disabled={busy || deleteBusy || !!owned} onConfirm={() => void change('Inactive')}>Deactivate</DangerConfirmButton>
+        : inactive
+          ? <ButtonV2 icon={<UserCheck />} loading={busy} disabled={busy || deleteBusy} onClick={() => void change('Active')}>Reactivate</ButtonV2>
+          : undefined}
+      secondaryAction={<><ButtonV2 kind="secondary" icon={<KeyRound />} onClick={onChangePassword} disabled={busy || deleteBusy}>Change password</ButtonV2><ButtonV2 kind="secondary" onClick={onClose} disabled={deleteBusy}>Close</ButtonV2></>}>
       <dl className="rf2-decide__facts">
         <dt>Role</dt><dd>{SEAT_LABEL[seatOf(user)]}{user.roles.length ? ` · ${user.roles.map((r) => r.name).join(', ')}` : ''}</dd>
         <dt>Roles</dt><dd>{user.roles.length ? `${user.roles.length} ${user.roles.length === 1 ? 'role' : 'roles'} · ${user.roles.map((r) => r.name).join(', ')}` : '—'}</dd>
@@ -593,7 +677,313 @@ function UserDrawer({ user, users, onClose, onDone, onChangePassword }: { user: 
       {err ? <p className="rf2-form-error" role="alert">{err}</p> : null}
       {owned ? <OwnedWorkPanel user={user} users={users} manager={manager} owned={owned} onMoved={(m) => { setOwned(null); setMoved(m); }} /> : null}
       {moved ? <p className="rf2-inline-note" data-tone="success" role="status"><CircleCheck aria-hidden="true" /> {moved}</p> : null}
+      {isAdmin ? (
+        <section className="rf2-admin-sessions__entry" aria-label="Active sessions">
+          <div className="rf2-admin-sessions__entry-copy">
+            <p className="rf2-jtable__name"><MonitorSmartphone aria-hidden="true" /> Active sessions</p>
+            <p className="rf2-jtable__sub">View and revoke tracked sessions for {user.displayName}.</p>
+          </div>
+          <ButtonV2 kind="secondary" size="sm" icon={<MonitorSmartphone />} onClick={onOpenSessions} disabled={busy || deleteBusy}>
+            Sessions
+          </ButtonV2>
+        </section>
+      ) : null}
+      {isAdmin && isInvited ? (
+        <section className="rf2-admin__owned" aria-label="Permanent deletion">
+          <p className="rf2-jtable__name"><Trash2 aria-hidden="true" /> Permanent deletion</p>
+          {deleteErr ? (
+            <p className="rf2-form-error" role="alert">
+              {deleteErr}{' '}
+              <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => setEligAttempt((n) => n + 1)} disabled={deleteBusy || currentElig.status === 'loading'}>
+                Recheck eligibility
+              </ButtonV2>
+            </p>
+          ) : null}
+          {currentElig.status === 'loading' ? (
+            <p className="rf2-jtable__sub" role="status">Checking delete eligibility…</p>
+          ) : null}
+          {currentElig.status === 'error' ? (
+            <p className="rf2-form-error" role="alert">
+              {currentElig.error}{' '}
+              <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => setEligAttempt((n) => n + 1)}>
+                Retry
+              </ButtonV2>
+            </p>
+          ) : null}
+          {currentElig.status === 'ready' && !currentElig.data?.eligible ? (
+            <p className="rf2-jtable__sub">
+              {currentElig.data?.reason || 'This account is not eligible for permanent deletion.'} Deactivate the account instead to preserve history.
+            </p>
+          ) : null}
+          {currentElig.status === 'ready' && currentElig.data?.eligible ? (
+            <>
+              <p className="rf2-jtable__sub">
+                Permanently deleting <strong>{user.displayName}</strong> ({user.email}) cannot be undone. Deactivate instead if you need to keep history.
+              </p>
+              {deleteConfirmOpen ? (
+                <div style={{ display: 'grid', gap: '8px' }} role="group" aria-label={`Confirm permanent deletion of ${user.displayName}`}>
+                  <p className="rf2-form-error" style={{ margin: 0 }}>
+                    Confirm permanent deletion of <strong>{user.displayName}</strong> ({user.email})? This action is permanent.
+                  </p>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <ButtonV2 kind="danger" icon={<Trash2 />} loading={deleteBusy} disabled={deleteBusy} onClick={() => void confirmDelete()}>
+                      Confirm permanent delete
+                    </ButtonV2>
+                    <ButtonV2 kind="secondary" disabled={deleteBusy} onClick={() => { setDeleteConfirmOpen(false); setDeleteErr(null); }}>
+                      Cancel
+                    </ButtonV2>
+                  </div>
+                </div>
+              ) : (
+                <ButtonV2 kind="danger" icon={<Trash2 />} disabled={busy || deleteBusy} onClick={() => setDeleteConfirmOpen(true)}>
+                  Delete invited account
+                </ButtonV2>
+              )}
+            </>
+          ) : null}
+        </section>
+      ) : null}
       <p className="rf2-inline-note"><Info aria-hidden="true" /> Deactivating keeps every file, note and audit entry. Nothing is deleted.</p>
+    </DrawerV2>
+  );
+}
+
+/** ADM-08: separate admin user Sessions detail drawer (deep link ?user=:id&drawer=sessions). */
+function UserSessionsDrawer({ user, onClose, onBack }: { user: AdminUser; onClose: () => void; onBack: () => void }) {
+  const auth = useOptionalAuth();
+  const isAdmin = isAdministratorRole(auth);
+  const actorId = auth?.user?.id ?? 'anonymous';
+  const orgId = (auth?.user as { organizationId?: string; orgId?: string } | undefined)?.organizationId
+    ?? (auth?.user as { organizationId?: string; orgId?: string } | undefined)?.orgId
+    ?? 'default';
+  const scopeKey = `${actorId}:${orgId}:${user.id}`;
+  const isSelf = Boolean(auth?.user?.id && auth.user.id === user.id);
+
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{
+    scopeKey: string;
+    status: 'loading' | 'ready' | 'error';
+    data?: AdminUserSession[];
+    error?: string;
+  }>({ scopeKey, status: 'loading' });
+  const [confirmSessionId, setConfirmSessionId] = useState<string | null>(null);
+  const [confirmAllOpen, setConfirmAllOpen] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [revokingAll, setRevokingAll] = useState(false);
+  const [actionErr, setActionErr] = useState<string | null>(null);
+  const [actionNote, setActionNote] = useState<string | null>(null);
+
+  const activeScopeRef = useRef(scopeKey);
+  activeScopeRef.current = scopeKey;
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    setConfirmSessionId(null);
+    setConfirmAllOpen(false);
+    setRevokingId(null);
+    setRevokingAll(false);
+    setActionErr(null);
+    setActionNote(null);
+  }, [scopeKey]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let live = true;
+    const reqKey = scopeKey;
+    setState({ scopeKey: reqKey, status: 'loading' });
+    fetchUserSessions(user.id)
+      .then((items) => {
+        if (live && activeScopeRef.current === reqKey) {
+          setState({ scopeKey: reqKey, status: 'ready', data: Array.isArray(items) ? items : [] });
+        }
+      })
+      .catch((e: { message?: string }) => {
+        if (live && activeScopeRef.current === reqKey) {
+          setState({ scopeKey: reqKey, status: 'error', error: e?.message || 'Could not load sessions.' });
+        }
+      });
+    return () => { live = false; };
+  }, [isAdmin, scopeKey, user.id, attempt]);
+
+  if (!isAdmin) return null;
+
+  const current = state.scopeKey === scopeKey ? state : { scopeKey, status: 'loading' as const };
+  const sessions = current.status === 'ready' ? (current.data ?? []) : [];
+  const busy = Boolean(revokingId) || revokingAll;
+
+  const confirmRevokeOne = async (session: AdminUserSession) => {
+    const reqKey = scopeKey;
+    const label = session.deviceLabel?.trim() || 'Unknown device';
+    setRevokingId(session.id);
+    setActionErr(null);
+    setActionNote(null);
+    try {
+      await revokeUserSession(user.id, session.id);
+      if (!isMountedRef.current || activeScopeRef.current !== reqKey) return;
+      setConfirmSessionId(null);
+      setActionNote(`Session "${label}" revoked for ${user.displayName}. Refreshing session list…`);
+      setAttempt((n) => n + 1);
+    } catch (e) {
+      if (!isMountedRef.current || activeScopeRef.current !== reqKey) return;
+      setActionErr((e as { message?: string })?.message || `Could not revoke session "${label}" for ${user.displayName}.`);
+    } finally {
+      if (isMountedRef.current && activeScopeRef.current === reqKey) setRevokingId(null);
+    }
+  };
+
+  const confirmRevokeAll = async () => {
+    const reqKey = scopeKey;
+    setRevokingAll(true);
+    setActionErr(null);
+    setActionNote(null);
+    try {
+      await revokeAllUserSessions(user.id);
+      if (!isMountedRef.current || activeScopeRef.current !== reqKey) return;
+      setConfirmAllOpen(false);
+      setActionNote(
+        isSelf
+          ? 'All sessions revoked. You may be signed out and asked to sign in again.'
+          : `All sessions revoked for ${user.displayName}. Refreshing session list…`,
+      );
+      if (isSelf && auth?.refreshUser) {
+        try {
+          await auth.refreshUser();
+        } catch {
+          // Existing AuthContext unauthorized listener handles session loss.
+        }
+      } else {
+        setAttempt((n) => n + 1);
+      }
+    } catch (e) {
+      if (!isMountedRef.current || activeScopeRef.current !== reqKey) return;
+      setActionErr((e as { message?: string })?.message || `Could not revoke all sessions for ${user.displayName}.`);
+    } finally {
+      if (isMountedRef.current && activeScopeRef.current === reqKey) setRevokingAll(false);
+    }
+  };
+
+  return (
+    <DrawerV2
+      open
+      onClose={onClose}
+      kicker="User sessions"
+      title={`Sessions · ${user.displayName}`}
+      subtitle={user.email}
+      status={current.status}
+      errorMessage={current.error}
+      onRetry={() => setAttempt((n) => n + 1)}
+      primaryAction={current.status === 'ready' && sessions.length > 0 && !confirmAllOpen ? (
+        <ButtonV2 kind="danger" disabled={busy} onClick={() => { setConfirmSessionId(null); setConfirmAllOpen(true); }}>
+          Revoke all sessions
+        </ButtonV2>
+      ) : undefined}
+      secondaryAction={(
+        <>
+          <ButtonV2 kind="secondary" onClick={onBack} disabled={busy}>Back to user</ButtonV2>
+          <ButtonV2 kind="secondary" onClick={onClose} disabled={busy}>Close</ButtonV2>
+        </>
+      )}
+    >
+      <div className="rf2-admin-sessions">
+        {isSelf ? (
+          <p className="rf2-inline-note" data-tone="warning" role="note">
+            <TriangleAlert aria-hidden="true" /> This is your own account. Revoking all sessions will sign you out and require you to sign in again.
+          </p>
+        ) : null}
+        <p className="rf2-inline-note">
+          <Info aria-hidden="true" /> Revoke all signs out tracked sessions listed here and signs out any older sessions as well.
+        </p>
+        {actionNote ? (
+          <p className="rf2-inline-note" data-tone="success" role="status">
+            <CircleCheck aria-hidden="true" /> {actionNote}
+          </p>
+        ) : null}
+        {actionErr ? (
+          <p className="rf2-form-error" role="alert">
+            {actionErr}{' '}
+            <ButtonV2 kind="secondary" size="sm" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)} disabled={busy}>
+              Retry
+            </ButtonV2>
+          </p>
+        ) : null}
+        {confirmAllOpen ? (
+          <div className="rf2-admin-sessions__confirm" role="group" aria-label={`Confirm revoking all sessions for ${user.displayName}`}>
+            <p className="rf2-form-error" style={{ margin: 0 }}>
+              Revoke all tracked sessions for <strong>{user.displayName}</strong> ({user.email})?
+              {isSelf ? ' You will be signed out and must sign in again.' : ''}
+            </p>
+            <div className="rf2-admin-sessions__actions">
+              <ButtonV2 kind="danger" loading={revokingAll} disabled={busy} onClick={() => void confirmRevokeAll()}>
+                Confirm revoke all
+              </ButtonV2>
+              <ButtonV2 kind="secondary" disabled={busy} onClick={() => setConfirmAllOpen(false)}>
+                Cancel
+              </ButtonV2>
+            </div>
+          </div>
+        ) : null}
+        {current.status === 'loading' ? <SkeletonV2 lines={4} label="Loading sessions…" /> : null}
+        {current.status === 'ready' && sessions.length === 0 ? (
+          <EmptyStateV2
+            title="No active tracked sessions"
+            body={`There are no active tracked sessions for ${user.displayName}.`}
+            action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Refresh</ButtonV2>}
+          />
+        ) : null}
+        {current.status === 'ready' && sessions.length > 0 ? (
+          <ul className="rf2-admin-sessions__list" aria-label={`Active sessions for ${user.displayName}`}>
+            {sessions.map((session) => {
+              const label = session.deviceLabel?.trim() || 'Unknown device';
+              const isConfirming = confirmSessionId === session.id;
+              const isRevoking = revokingId === session.id;
+              return (
+                <li key={session.id} className="rf2-admin-sessions__item">
+                  <div className="rf2-admin-sessions__meta">
+                    <p className="rf2-jtable__name">{label}</p>
+                    <dl className="rf2-admin-sessions__facts">
+                      <div><dt>Created</dt><dd>{formatCairoDateTime(session.createdAt)}</dd></div>
+                      <div><dt>Last recorded login or refresh</dt><dd>{formatCairoDateTime(session.lastActiveAt)}</dd></div>
+                      <div><dt>Expires</dt><dd>{formatCairoDateTime(session.expiresAt)}</dd></div>
+                    </dl>
+                  </div>
+                  {isConfirming ? (
+                    <div className="rf2-admin-sessions__confirm" role="group" aria-label={`Confirm revoking session for ${user.displayName}`}>
+                      <p className="rf2-form-error" style={{ margin: 0 }}>
+                        Revoke session <strong>{label}</strong> for <strong>{user.displayName}</strong> ({user.email})?
+                      </p>
+                      <div className="rf2-admin-sessions__actions">
+                        <ButtonV2 kind="danger" size="sm" loading={isRevoking} disabled={busy} onClick={() => void confirmRevokeOne(session)}>
+                          Confirm revoke
+                        </ButtonV2>
+                        <ButtonV2 kind="secondary" size="sm" disabled={busy} onClick={() => setConfirmSessionId(null)}>
+                          Cancel
+                        </ButtonV2>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rf2-admin-sessions__actions">
+                      <ButtonV2
+                        kind="danger"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={`Revoke ${label} for ${user.displayName}`}
+                        onClick={() => { setConfirmAllOpen(false); setConfirmSessionId(session.id); setActionErr(null); }}
+                      >
+                        Revoke
+                      </ButtonV2>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </div>
     </DrawerV2>
   );
 }

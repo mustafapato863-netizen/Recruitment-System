@@ -1,14 +1,15 @@
 /**
  * A1 Users + reporting tree (Admin seat). Mirrors contracts UserRecord (#21 B9 base):
  *   GET /users · PATCH /users/:id {status | managerId} · POST /users/invitations.
- * Deactivate only: PATCH {status:'Inactive'} (DELETE /users/:id → 405 USER_DELETE_NOT_ALLOWED, never called).
+ * Deactivate via PATCH {status:'Inactive'}; ADM-07 DELETE /users/:id is now accepted.
  * B2 #6 owner block: 409 USER_OWNS_OPEN_WORK {counts:{openApplicationsPrimary, openApplicationsTaskOwner, openJobsPrimary, openRequisitions}}.
  * Reassign offered from that 409 (B2-9, CoS): Admin file moves go through the B9 override ONLY:
  *   POST /admin/overrides/file-reassign = ReassignFilesDto {fromUserId:<the user leaving>, toUserId, reason (reassign-reasons value), note? ("Other")}.
  *   (B9 file.reassign via B7; the generic POST /admin/overrides answers OVERRIDE_NOT_ALLOWED for file.reassign.) Audited as ADMIN_OVERRIDE.
  *   Codes: REASSIGN_TARGET_INELIGIBLE, REASSIGN_FILE_CLOSED, REASSIGN_CONFLICT, REASSIGN_REASON_REQUIRED, REASON_NOT_IN_LIST, REASON_REQUIRED, 403.
  */
-import { patchApi, postApi } from '../../api/client';
+import type { UserSessionRecord } from '@recruitflow/contracts';
+import { deleteApi, getApi, patchApi, postApi } from '../../api/client';
 import { domainError } from '../api/gates';
 import { fetchAllPages } from '../api/paged';
 import { PROVISIONAL_ROLE_SEATS, SEAT_LABEL, isSeat, type Seat } from '../seat';
@@ -78,6 +79,29 @@ export const createUser = (input: AdminCreateUserInput) => postApi<AdminUser>('/
 /** Admin sets a user's password (POST /users/:id/password). */
 export const adminChangePassword = (userId: string, input: AdminChangeUserPasswordInput) =>
   postApi<{ id: string; message?: string }>(`/users/${encodeURIComponent(userId)}/password`, input);
+
+/** ADM-07: permanent deletion eligibility for invited accounts (first-pass contract). */
+export interface DeleteEligibility {
+  eligible: boolean;
+  reason?: string;
+}
+export const fetchDeleteEligibility = (userId: string) =>
+  getApi<DeleteEligibility>(`/users/${encodeURIComponent(userId)}/delete-eligibility`);
+/** ADM-07: permanently delete an eligible invited account (first-pass contract). */
+export const deleteUser = (userId: string) =>
+  deleteApi<void>(`/users/${encodeURIComponent(userId)}`, { confirmUserId: userId });
+
+/** ADM-08: tracked active session record (GET /users/:id/sessions). Never carries raw tokens. */
+export type AdminUserSession = UserSessionRecord;
+/** ADM-08: list tracked sessions for one user (GET /users/:id/sessions). */
+export const fetchUserSessions = (userId: string) =>
+  getApi<AdminUserSession[]>(`/users/${encodeURIComponent(userId)}/sessions`);
+/** ADM-08: revoke one tracked session for a user (DELETE /users/:id/sessions/:sessionId). */
+export const revokeUserSession = (userId: string, sessionId: string) =>
+  deleteApi<void>(`/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}`);
+/** ADM-08: revoke all tracked sessions for a user (DELETE /users/:id/sessions). */
+export const revokeAllUserSessions = (userId: string) =>
+  deleteApi<void>(`/users/${encodeURIComponent(userId)}/sessions`);
 
 export interface OwnedWork { openApplicationsPrimary: number; openApplicationsTaskOwner: number; openJobsPrimary: number; openRequisitions: number; countsUnknown?: boolean }
 /**

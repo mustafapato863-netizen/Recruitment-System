@@ -109,3 +109,9 @@ export class CreateInvitationDto implements CreateInvitationInput {
   @IsUUID('4', { each: true })
   roleIds?: string[];
 }
+
+export class DeleteUserDto {
+  @IsUUID('4', { message: 'confirmUserId must be a valid UUID' })
+  @IsNotEmpty()
+  confirmUserId!: string;
+}

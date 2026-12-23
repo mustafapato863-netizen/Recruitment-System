@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   HttpException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
@@ -21,8 +22,11 @@ import type {
   AuthActionResponse,
   AuthDeliveryStatus,
   InvitationResponse,
+  RevokeAllUserSessionsResponse,
+  RevokeUserSessionResponse,
   UserPreferences,
   UserProfile,
+  UserSessionRecord,
 } from '@recruitflow/contracts';
 import type {
   AcceptInvitationDto,
@@ -82,7 +86,7 @@ export class AuthService {
     return null;
   }
 
-  async login(email: string, pass: string, ip?: string) {
+  async login(email: string, pass: string, ip?: string, deviceLabel?: string | null) {
     const normalizedEmail = email.trim().toLowerCase();
 
     // Check rate limiter status
@@ -123,13 +127,40 @@ export class AuthService {
     // Success - reset attempts
     await this.rateLimiter.resetLimit(normalizedEmail, ip);
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
+    const session = await this.prisma.$transaction(async (tx) => {
+      // CAS against user.tokenVersion and Active status so a concurrent
+      // revoke-all, password change, or deactivation cannot leave a newly
+      // created row appearing active with a stale tokenVersion.
+      const updated = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          organizationId: user.organizationId,
+          status: 'Active',
+          tokenVersion: user.tokenVersion,
+        },
+        data: { lastLoginAt: new Date() },
+      });
+      if (updated.count !== 1) {
+        throw new UnauthorizedException({
+          code: 'SESSION_INVALIDATED',
+          message: 'Account state changed during login. Please sign in again.',
+        });
+      }
+      return this.createSession(user.id, user.organizationId, deviceLabel, tx);
     });
-
-    const accessToken = await this.generateAccessToken(user.id, user.organizationId, user.tokenVersion);
-    const refreshToken = await this.generateRefreshToken(user.id, user.organizationId, user.tokenVersion);
+    const accessToken = await this.generateAccessToken(
+      user.id,
+      user.organizationId,
+      user.tokenVersion,
+      session.id,
+    );
+    const refreshToken = await this.generateRefreshToken(
+      user.id,
+      user.organizationId,
+      user.tokenVersion,
+      session.id,
+      session.refreshVersion,
+    );
     const userProfile = await this.getUserProfile(user.id);
 
     return {
@@ -139,15 +170,83 @@ export class AuthService {
     };
   }
 
-  async logout(userId: string) {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { tokenVersion: { increment: 1 } },
+  async createSession(
+    userId: string,
+    organizationId: string,
+    deviceLabel?: string | null,
+    tx?: Prisma.TransactionClient,
+  ): Promise<{ id: string; refreshVersion: number; expiresAt: Date }> {
+    const refreshExpiry =
+      this.configService.get<string>('JWT_REFRESH_EXPIRES_IN')
+      || this.configService.get<string>('JWT_REFRESH_EXPIRY')
+      || '7d';
+    const expiresAt = new Date(Date.now() + parseDurationMs(refreshExpiry, 7 * 24 * 60 * 60 * 1000));
+    const normalizedLabel = sanitizeDeviceLabel(deviceLabel);
+
+    const client = tx ?? this.prisma;
+    return client.userSession.create({
+      data: {
+        organizationId,
+        userId,
+        expiresAt,
+        deviceLabel: normalizedLabel,
+        refreshVersion: 0,
+      },
+      select: {
+        id: true,
+        refreshVersion: true,
+        expiresAt: true,
+      },
     });
   }
 
-  async generateAccessToken(userId: string, organizationId: string, tokenVersion: number) {
-    const payload = { sub: userId, organizationId, tokenVersion };
+  async logout(userId: string, organizationId?: string, sessionId?: string) {
+    if (sessionId) {
+      await this.prisma.userSession.updateMany({
+        where: {
+          id: sessionId,
+          userId,
+          ...(organizationId ? { organizationId } : {}),
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+      return;
+    }
+
+    // Legacy cookies without a session ID fall back to whole-account invalidation
+    // and revoke all tracked session rows in the same transaction.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.updateMany({
+        where: {
+          id: userId,
+          ...(organizationId ? { organizationId } : {}),
+        },
+        data: { tokenVersion: { increment: 1 } },
+      });
+      await tx.userSession.updateMany({
+        where: {
+          userId,
+          ...(organizationId ? { organizationId } : {}),
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+    });
+  }
+
+  async generateAccessToken(
+    userId: string,
+    organizationId: string,
+    tokenVersion: number,
+    sessionId?: string,
+  ) {
+    const payload = {
+      sub: userId,
+      organizationId,
+      tokenVersion,
+      ...(sessionId ? { sid: sessionId } : {}),
+    };
     const secret = requireJwtSecret(this.configService, 'JWT_ACCESS_SECRET');
     const expiresIn = (
       this.configService.get<string>('JWT_ACCESS_EXPIRES_IN')
@@ -160,8 +259,19 @@ export class AuthService {
     });
   }
 
-  async generateRefreshToken(userId: string, organizationId: string, tokenVersion: number) {
-    const payload = { sub: userId, organizationId, tokenVersion };
+  async generateRefreshToken(
+    userId: string,
+    organizationId: string,
+    tokenVersion: number,
+    sessionId?: string,
+    refreshVersion?: number,
+  ) {
+    const payload = {
+      sub: userId,
+      organizationId,
+      tokenVersion,
+      ...(sessionId ? { sid: sessionId, rv: refreshVersion ?? 0 } : {}),
+    };
     const secret = requireJwtSecret(this.configService, 'JWT_REFRESH_SECRET');
     const expiresIn = (
       this.configService.get<string>('JWT_REFRESH_EXPIRES_IN')
@@ -174,20 +284,109 @@ export class AuthService {
     });
   }
 
-  async rotateRefreshToken(userId: string, tokenVersion: number): Promise<number> {
-    const result = await this.prisma.user.updateMany({
-      where: { id: userId, tokenVersion, status: 'Active' },
-      data: { tokenVersion: { increment: 1 } },
-    });
+  async rotateRefreshToken(
+    userId: string,
+    tokenVersion: number,
+    sessionId?: string,
+    refreshVersion?: number,
+    deviceLabel?: string | null,
+  ): Promise<{ tokenVersion: number; sessionId?: string; refreshVersion?: number }> {
+    if (sessionId) {
+      if (typeof refreshVersion !== 'number') {
+        throw new UnauthorizedException({
+          code: 'INVALID_REFRESH_TOKEN',
+          message: 'Refresh token is invalid or expired',
+        });
+      }
 
-    if (result.count !== 1) {
-      throw new UnauthorizedException({
-        code: 'INVALID_REFRESH_TOKEN',
-        message: 'Refresh token is invalid or expired',
+      const now = new Date();
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, organizationId: true, status: true, tokenVersion: true },
       });
+      if (!user || user.status !== 'Active' || user.tokenVersion !== tokenVersion) {
+        throw new UnauthorizedException({
+          code: 'INVALID_REFRESH_TOKEN',
+          message: 'Refresh token is invalid or expired',
+        });
+      }
+
+      // Atomic single-session compare-and-swap preserves sibling sessions.
+      const result = await this.prisma.userSession.updateMany({
+        where: {
+          id: sessionId,
+          userId: user.id,
+          organizationId: user.organizationId,
+          revokedAt: null,
+          expiresAt: { gt: now },
+          refreshVersion,
+        },
+        data: {
+          refreshVersion: { increment: 1 },
+          lastActiveAt: now,
+        },
+      });
+
+      if (result.count !== 1) {
+        throw new UnauthorizedException({
+          code: 'INVALID_REFRESH_TOKEN',
+          message: 'Refresh token is invalid or expired',
+        });
+      }
+
+      return { tokenVersion, refreshVersion: refreshVersion + 1 };
     }
 
-    return tokenVersion + 1;
+    // Legacy cookies without sid keep whole-account tokenVersion CAS, then in
+    // the same transaction revoke all previously tracked sessions (which the
+    // tokenVersion bump invalidates) and migrate the caller to a new tracked
+    // session so no row is left falsely listed as active.
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.user.updateMany({
+        where: { id: userId, tokenVersion, status: 'Active' },
+        data: { tokenVersion: { increment: 1 } },
+      });
+
+      if (result.count !== 1) {
+        throw new UnauthorizedException({
+          code: 'INVALID_REFRESH_TOKEN',
+          message: 'Refresh token is invalid or expired',
+        });
+      }
+
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { organizationId: true },
+      });
+      if (!user) {
+        throw new UnauthorizedException({
+          code: 'INVALID_REFRESH_TOKEN',
+          message: 'Refresh token is invalid or expired',
+        });
+      }
+
+      await tx.userSession.updateMany({
+        where: {
+          userId,
+          organizationId: user.organizationId,
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+
+      const migratedSession = await this.createSession(
+        userId,
+        user.organizationId,
+        deviceLabel,
+        tx,
+      );
+
+      return {
+        tokenVersion: tokenVersion + 1,
+        sessionId: migratedSession.id,
+        refreshVersion: migratedSession.refreshVersion,
+      };
+    });
   }
 
   /**
@@ -197,7 +396,11 @@ export class AuthService {
   async resolveAccessTokenSession(token?: string): Promise<UserProfile | null> {
     if (!token) return null;
     try {
-      const payload = await this.jwtService.verifyAsync<{ sub?: string; tokenVersion?: number }>(token, {
+      const payload = await this.jwtService.verifyAsync<{
+        sub?: string;
+        tokenVersion?: number;
+        sid?: string;
+      }>(token, {
         secret: requireJwtSecret(this.configService, 'JWT_ACCESS_SECRET'),
       });
       if (!payload?.sub || typeof payload.tokenVersion !== 'number') {
@@ -205,15 +408,183 @@ export class AuthService {
       }
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, status: true, tokenVersion: true },
+        select: { id: true, organizationId: true, status: true, tokenVersion: true },
       });
       if (!user || user.status !== 'Active' || user.tokenVersion !== payload.tokenVersion) {
         return null;
+      }
+      if (payload.sid !== undefined) {
+        if (typeof payload.sid !== 'string' || !payload.sid.trim()) {
+          return null;
+        }
+        const session = await this.prisma.userSession.findFirst({
+          where: {
+            id: payload.sid,
+            userId: user.id,
+            organizationId: user.organizationId,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          select: { id: true },
+        });
+        if (!session) {
+          return null;
+        }
       }
       return await this.getUserProfile(user.id);
     } catch {
       return null;
     }
+  }
+
+  async listUserSessions(
+    organizationId: string,
+    targetUserId: string,
+  ): Promise<UserSessionRecord[]> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: targetUserId, organizationId },
+      select: { id: true, status: true },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    if (user.status !== 'Active') {
+      return [];
+    }
+
+    const sessions = await this.prisma.userSession.findMany({
+      where: {
+        organizationId,
+        userId: targetUserId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { lastActiveAt: 'desc' },
+      select: {
+        id: true,
+        createdAt: true,
+        lastActiveAt: true,
+        expiresAt: true,
+        deviceLabel: true,
+      },
+    });
+
+    return sessions.map((session) => ({
+      id: session.id,
+      createdAt: session.createdAt.toISOString(),
+      lastActiveAt: session.lastActiveAt.toISOString(),
+      expiresAt: session.expiresAt.toISOString(),
+      deviceLabel: session.deviceLabel ?? null,
+    }));
+  }
+
+  async revokeUserSession(
+    organizationId: string,
+    actorUserId: string,
+    targetUserId: string,
+    sessionId: string,
+  ): Promise<RevokeUserSessionResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findFirst({
+        where: { id: targetUserId, organizationId },
+        select: { id: true },
+      });
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+
+      const now = new Date();
+      const result = await tx.userSession.updateMany({
+        where: {
+          id: sessionId,
+          organizationId,
+          userId: targetUserId,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      });
+
+      if (result.count === 1) {
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            actorUserId,
+            action: 'USER_SESSION_REVOKE',
+            entityType: 'UserSession',
+            entityId: sessionId,
+            result: 'SUCCESS',
+            afterData: { targetUserId, sessionId },
+          },
+        });
+        return { revoked: true, sessionId };
+      }
+
+      const existing = await tx.userSession.findFirst({
+        where: { id: sessionId, organizationId, userId: targetUserId },
+        select: { id: true },
+      });
+      if (!existing) {
+        throw new NotFoundException('Session not found');
+      }
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorUserId,
+          action: 'USER_SESSION_REVOKE',
+          entityType: 'UserSession',
+          entityId: sessionId,
+          result: 'NOOP',
+          afterData: { targetUserId, sessionId },
+        },
+      });
+      return { revoked: false, sessionId };
+    });
+  }
+
+  async revokeAllUserSessions(
+    organizationId: string,
+    actorUserId: string,
+    targetUserId: string,
+  ): Promise<RevokeAllUserSessionsResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findFirst({
+        where: { id: targetUserId, organizationId },
+        select: { id: true },
+      });
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+
+      // Increment tokenVersion so untracked legacy cookies are invalidated too.
+      await tx.user.updateMany({
+        where: { id: targetUserId, organizationId },
+        data: { tokenVersion: { increment: 1 } },
+      });
+
+      const revoked = await tx.userSession.updateMany({
+        where: {
+          organizationId,
+          userId: targetUserId,
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorUserId,
+          action: 'USER_SESSION_REVOKE_ALL',
+          entityType: 'User',
+          entityId: targetUserId,
+          result: 'SUCCESS',
+          afterData: { targetUserId, revokedCount: revoked.count },
+        },
+      });
+
+      return { revokedCount: revoked.count };
+    });
   }
 
   async getUserProfile(userId: string): Promise<UserProfile> {
@@ -383,7 +754,8 @@ export class AuthService {
     userId: string,
     organizationId: string,
     data: ChangePasswordDto,
-  ): Promise<{ user: UserProfile; tokenVersion: number }> {
+    deviceLabel?: string | null,
+  ): Promise<{ user: UserProfile; tokenVersion: number; sessionId: string; refreshVersion: number }> {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, organizationId, status: 'Active' },
       select: { id: true, email: true, passwordHash: true, tokenVersion: true },
@@ -407,18 +779,41 @@ export class AuthService {
       });
     }
     const passwordHash = await bcrypt.hash(data.newPassword, 10);
-    await this.prisma.user.updateMany({
-      where: { id: userId, organizationId },
-      data: {
-        passwordHash,
-        tokenVersion: { increment: 1 },
-        mustChangePassword: false,
-        passwordChangedAt: new Date(),
-      },
+    const now = new Date();
+    const freshSession = await this.prisma.$transaction(async (tx) => {
+      // CAS against user.tokenVersion and Active status so a concurrent
+      // revoke-all, login, or deactivation cannot race the password change.
+      const updated = await tx.user.updateMany({
+        where: {
+          id: userId,
+          organizationId,
+          status: 'Active',
+          tokenVersion: user.tokenVersion,
+        },
+        data: {
+          passwordHash,
+          tokenVersion: { increment: 1 },
+          mustChangePassword: false,
+          passwordChangedAt: now,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new UnauthorizedException({
+          code: 'SESSION_INVALIDATED',
+          message: 'Account state changed while changing password. Please sign in again.',
+        });
+      }
+      await tx.userSession.updateMany({
+        where: { userId, organizationId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return this.createSession(userId, organizationId, deviceLabel, tx);
     });
     return {
       user: await this.getUserProfile(userId),
       tokenVersion: user.tokenVersion + 1,
+      sessionId: freshSession.id,
+      refreshVersion: freshSession.refreshVersion,
     };
   }
 
@@ -554,6 +949,14 @@ export class AuthService {
         WHERE "userId" = CAST(${current.userId} AS uuid)
           AND "type" = ${'PasswordReset'}
           AND "consumedAt" IS NULL
+      `;
+
+      await tx.$executeRaw`
+        UPDATE "user_sessions"
+        SET "revokedAt" = CURRENT_TIMESTAMP
+        WHERE "userId" = CAST(${current.userId} AS uuid)
+          AND "organizationId" = CAST(${current.organizationId} AS uuid)
+          AND "revokedAt" IS NULL
       `;
     });
   }
@@ -936,4 +1339,54 @@ export class AuthService {
       ...(exposeDevToken ? { devToken: rawToken } : {}),
     };
   }
+}
+
+export function parseDurationMs(value: string, fallbackMs: number): number {
+  const match = value.trim().match(/^(\d+)(s|m|h|d)$/i);
+  if (!match?.[1] || !match[2]) return fallbackMs;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return fallbackMs;
+  const unit = match[2].toLowerCase();
+  if (unit === 's') return amount * 1000;
+  if (unit === 'm') return amount * 60 * 1000;
+  if (unit === 'h') return amount * 60 * 60 * 1000;
+  return amount * 24 * 60 * 60 * 1000;
+}
+
+export function sanitizeDeviceLabel(raw?: string | string[] | null): string | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (!value || typeof value !== 'string') return null;
+  const cleaned = value.trim();
+  if (!cleaned) return null;
+
+  let browser: string | null = null;
+  if (/Edg\//i.test(cleaned) || /Edge\//i.test(cleaned)) {
+    browser = 'Edge';
+  } else if (/OPR\//i.test(cleaned) || /Opera\//i.test(cleaned)) {
+    browser = 'Opera';
+  } else if (/Chrome\//i.test(cleaned) || /CriOS\//i.test(cleaned)) {
+    browser = 'Chrome';
+  } else if (/Firefox\//i.test(cleaned) || /FxiOS\//i.test(cleaned)) {
+    browser = 'Firefox';
+  } else if (/Safari\//i.test(cleaned)) {
+    browser = 'Safari';
+  }
+
+  let platform: string | null = null;
+  if (/iPhone|iPad|iPod/i.test(cleaned)) {
+    platform = 'iOS';
+  } else if (/Android/i.test(cleaned)) {
+    platform = 'Android';
+  } else if (/Windows/i.test(cleaned)) {
+    platform = 'Windows';
+  } else if (/Mac OS X|Macintosh/i.test(cleaned)) {
+    platform = 'macOS';
+  } else if (/Linux|X11/i.test(cleaned)) {
+    platform = 'Linux';
+  }
+
+  if (browser && platform) return `${browser} on ${platform}`;
+  if (browser) return browser;
+  if (platform) return platform;
+  return null;
 }

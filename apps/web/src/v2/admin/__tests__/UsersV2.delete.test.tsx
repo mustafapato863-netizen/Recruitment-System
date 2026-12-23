@@ -1,0 +1,138 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { UsersV2 } from '../UsersV2';
+import type { AdminUser, DeleteEligibility } from '../usersApi';
+import type * as UsersApiModule from '../usersApi';
+import type * as ConfigApiModule from '../configApi';
+
+const mockUseOptionalAuth = vi.fn();
+vi.mock('../../../auth/AuthContext', () => ({
+  useOptionalAuth: () => mockUseOptionalAuth(),
+}));
+
+const mockFetchUsers = vi.fn<() => Promise<AdminUser[]>>();
+const mockFetchDeleteEligibility = vi.fn<(id: string) => Promise<DeleteEligibility>>();
+const mockDeleteUser = vi.fn<(id: string) => Promise<void>>();
+
+vi.mock('../usersApi', async () => {
+  const actual = await vi.importActual<typeof UsersApiModule>('../usersApi');
+  return {
+    ...actual,
+    fetchUsers: () => mockFetchUsers(),
+    fetchDeleteEligibility: (id: string) => mockFetchDeleteEligibility(id),
+    deleteUser: (id: string) => mockDeleteUser(id),
+  };
+});
+
+vi.mock('../configApi', async () => {
+  const actual = await vi.importActual<typeof ConfigApiModule>('../configApi');
+  return {
+    ...actual,
+    fetchOptions: () => Promise.resolve([]),
+  };
+});
+
+const invitedUser: AdminUser = {
+  id: 'usr-inv-1',
+  email: 'invitee@example.test',
+  displayName: 'Invited Person',
+  status: 'Invited',
+  managerId: null,
+  roles: [{ id: 'r-emp', code: 'EMPLOYEE', name: 'Employee' }],
+  lastLoginAt: null,
+};
+
+const activeUser: AdminUser = {
+  id: 'usr-act-1',
+  email: 'active@example.test',
+  displayName: 'Active Person',
+  status: 'Active',
+  managerId: null,
+  roles: [{ id: 'r-emp', code: 'EMPLOYEE', name: 'Employee' }],
+  lastLoginAt: '2026-01-01T10:00:00.000Z',
+};
+
+function renderAt(initialEntry: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/users" element={<UsersV2 />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('UsersV2 ADM-07 permanent deletion in UserDrawer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseOptionalAuth.mockReturnValue({
+      user: { id: 'admin-1', roles: [{ id: 'r-adm', code: 'ADMINISTRATOR', name: 'Administrator' }] },
+    });
+    mockFetchUsers.mockResolvedValue([invitedUser, activeUser]);
+    mockFetchDeleteEligibility.mockResolvedValue({ eligible: true });
+    mockDeleteUser.mockResolvedValue(undefined);
+  });
+
+  it('does not fetch eligibility or show deletion when auth context is absent', async () => {
+    mockUseOptionalAuth.mockReturnValue(undefined);
+    renderAt(`/users?user=${invitedUser.id}`);
+
+    expect(await screen.findByRole('dialog', { name: 'Invited Person' })).toBeInTheDocument();
+    expect(mockFetchDeleteEligibility).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'Permanent deletion' })).not.toBeInTheDocument();
+  });
+
+  it('does not fetch eligibility for non-invited (Active) accounts', async () => {
+    renderAt(`/users?user=${activeUser.id}`);
+
+    expect(await screen.findByRole('dialog', { name: 'Active Person' })).toBeInTheDocument();
+    expect(mockFetchDeleteEligibility).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'Permanent deletion' })).not.toBeInTheDocument();
+  });
+
+  it('shows eligibility reason and deactivation alternative when ineligible', async () => {
+    mockFetchDeleteEligibility.mockResolvedValue({
+      eligible: false,
+      reason: 'Account has linked audit records.',
+    });
+    renderAt(`/users?user=${invitedUser.id}`);
+
+    expect(await screen.findByText(/Account has linked audit records\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Deactivate the account instead/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete invited account/i })).not.toBeInTheDocument();
+  });
+
+  it('requires deliberate confirmation and refreshes after permanent delete', async () => {
+    const user = userEvent.setup();
+    renderAt(`/users?user=${invitedUser.id}`);
+
+    const openConfirmBtn = await screen.findByRole('button', { name: 'Delete invited account' });
+    await user.click(openConfirmBtn);
+
+    expect(screen.getByText(/Confirm permanent deletion of/i)).toBeInTheDocument();
+    expect(mockDeleteUser).not.toHaveBeenCalled();
+
+    const confirmBtn = screen.getByRole('button', { name: 'Confirm permanent delete' });
+    await user.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(mockDeleteUser).toHaveBeenCalledWith(invitedUser.id);
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Invited Person permanently deleted.');
+  });
+
+  it('retains the record and shows retryable alert on delete conflict/error', async () => {
+    const user = userEvent.setup();
+    mockDeleteUser.mockRejectedValueOnce({ statusCode: 409, message: 'Account state changed; cannot delete.' });
+    renderAt(`/users?user=${invitedUser.id}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete invited account' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm permanent delete' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Account state changed; cannot delete.');
+    expect(screen.getByRole('button', { name: 'Recheck eligibility' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Invited Person' })).toBeInTheDocument();
+  });
+});
