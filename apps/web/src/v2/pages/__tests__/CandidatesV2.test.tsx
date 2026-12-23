@@ -479,6 +479,23 @@ describe('Ticket 10 intake', () => {
     expect(screen.queryByRole('button', { name: 'Add the chosen person to this job' })).not.toBeInTheDocument();
   });
 
+  it('shows the same final decision owner and wait in the list and cards', async () => {
+    const u = userEvent.setup();
+    const readiness = {
+      currentStage: 'Pre-Hire', behaviorCode: 'Pre-Hire', blockingReasons: ['Awaiting review'],
+      nextAction: { label: 'Awaiting final approval', disabled: true },
+      pendingApproval: { kind: 'FinalHiring', approver: { id: 'm', name: 'Salma Mahmoud' }, waitingDays: 3 },
+    };
+    api.getApi.mockImplementation(async (path: string) => path.split('?')[0] === '/applications'
+      ? { data: [{ ...rawApp(1, 'Pre-Hire'), readiness }], total: 1 } : defaultGet(path));
+    renderAt('/candidates');
+    const label = 'Final approval: Salma Mahmoud · 3d waiting';
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Cards' }));
+    expect(within(screen.getByRole('article')).getByText(label)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'List' }));
+  });
+
   it('paginates at 15 rows per page with Next page cached and supports interactive Cards and List views', async () => {
     const u = userEvent.setup();
     api.getApi.mockImplementation(async (path: string) => {

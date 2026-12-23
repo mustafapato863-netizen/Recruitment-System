@@ -12,7 +12,7 @@ import { loadCachedView, readViewCache } from '../api/viewCache';
 import { buildCandidatesHref, buildCompareHref, parseCompareIds, withReturnTo } from '../returnTarget';
 import { formatDay } from './OpenJobsV2';
 import { getInitials } from '../userIdentity';
-import { readinessNextActionLabel, readinessOverdue } from '../api/readiness';
+import { readinessIssue, readinessNextActionLabel, readinessOverdue, workflowOwner } from '../api/readiness';
 import './jobs.css';
 import './candidates.css';
 
@@ -69,6 +69,23 @@ function knownStage(value: string) {
 }
 
 /** E23 Candidates: active applications (one row per file) and the bank. No contact details or pay. */
+function CandidateNext({ row }: { row: ActiveRow }) {
+  const r = row.readiness;
+  const issue = readinessIssue(r);
+  if (issue) {
+    const owner = !r?.pendingApproval && workflowOwner(r);
+    return <>
+      <StatusChip tone={readinessOverdue(r) ? 'danger' : r?.pendingApproval ? 'info' : 'warning'} label={issue} />
+      {owner && owner !== row.owner ? <span className="rf2-cand__responsible">Next up · {owner}</span> : null}
+    </>;
+  }
+  const action = readinessNextActionLabel(r);
+  if (action) return <span>{action}</span>;
+  return row.nextAt
+    ? <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} />
+    : row.next ?? '-';
+}
+
 export function CandidatesV2() {
   const shell = useV2Shell();
   const isManagerSeat = shell?.seat === 'manager';
@@ -456,13 +473,7 @@ export function CandidatesV2() {
                         </div>
                         <div className="rf2-cand__card-foot">
                           <span className="rf2-cand__next">
-                            {row.readiness?.blockingReasons?.[0] ? (
-                              <StatusChip tone={readinessOverdue(row.readiness) ? 'danger' : 'warning'} label={row.readiness.blockingReasons[0]} />
-                            ) : readinessNextActionLabel(row.readiness) ? (
-                              <span>{readinessNextActionLabel(row.readiness)}</span>
-                            ) : row.nextAt ? (
-                              <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} />
-                            ) : row.next ?? '—'}
+                            <CandidateNext row={row} />
                           </span>
                           <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link>
                         </div>
@@ -513,13 +524,7 @@ export function CandidatesV2() {
                           <td className="rf2-cand__quiet"><span className="rf2-cand__label">Source</span>{row.source ?? '—'}</td>
                           <td className="rf2-cand__quiet"><span className="rf2-cand__label">Owner</span>{row.owner ?? '—'}</td>
                           <td className="rf2-cand__next">
-                            {row.readiness?.blockingReasons?.[0] ? (
-                              <StatusChip tone={readinessOverdue(row.readiness) ? 'danger' : 'warning'} label={row.readiness.blockingReasons[0]} />
-                            ) : readinessNextActionLabel(row.readiness) ? (
-                              <span>{readinessNextActionLabel(row.readiness)}</span>
-                            ) : row.nextAt ? (
-                              <StatusChip tone={row.nextAt < new Date().toISOString() ? 'warning' : 'neutral'} label={`Follow-up due ${formatDay(row.nextAt)}`} />
-                            ) : row.next ?? '—'}
+                            <CandidateNext row={row} />
                           </td>
                           <td className="rf2-jtable__act"><Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link></td>
                         </tr>

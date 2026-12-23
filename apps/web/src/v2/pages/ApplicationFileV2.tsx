@@ -8,10 +8,15 @@ import {
   MapPin, MessageSquare, RotateCw, Send, Sparkles, Star, UserCheck, XCircle,
 } from 'lucide-react';
 import {
+  approvalLabel,
   formatWaitingDuration,
+  forwardStage,
   normalizeReadinessRoute,
+  readinessFirstBlocker,
+  readinessIssue,
   resolveFileActionTarget,
   roleLabel,
+  workflowOwner,
   type WorkflowRequirementStatus,
 } from '../api/readiness';
 import { AtsMatchCard } from '../components/AtsMatchCard';
@@ -114,7 +119,7 @@ export function primaryFor(file: ApplicationFile): PrimaryAction | null {
     }
     const action = readiness.nextAction;
     if (action?.label) {
-      const target = resolveFileActionTarget(action.resolutionAction ?? { drawer: action.drawer, route: action.route });
+      const target = resolveFileActionTarget(action.resolutionAction ?? action);
       const disabled = Boolean(action.disabled);
       const disabledReason = action.disabledReason ?? undefined;
       if (target?.kind === 'drawer') {
@@ -174,7 +179,7 @@ type GateRow = {
 function gateRows(file: ApplicationFile): GateRow[] {
   const readiness = file.workspace.readiness ?? file.workspace.application.readiness;
   if (readiness) {
-    const nextName = readiness.availableNextStages?.[0]?.name ?? file.workspace.nextStage ?? label(readiness.currentStage?.name ?? file.workspace.application.stage);
+    const nextName = forwardStage(readiness)?.name ?? file.workspace.nextStage ?? label(readiness.currentStage?.name ?? file.workspace.application.stage);
     const items = [...readiness.missingRequirements, ...readiness.completedRequirements];
     if (items.length > 0) {
       return items.map((req) => ({
@@ -302,9 +307,11 @@ function nextCopy(file: ApplicationFile, mode: FileMode = 'owner'): { title: str
   const primary = skipped && mode === 'licence' && app.stage === 'Pre-Hire' ? { key: 'prehire' as const } : primaryFor(file);
   const g = gateState(file);
   const readiness = file.workspace.readiness ?? app.readiness;
-  const owner = readiness
-    ? personLine(readiness.responsibleUser?.name ?? app.primaryRecruiterName, roleLabel(readiness.responsibleRole) ?? 'Recruiter')
-    : personLine(app.primaryRecruiterName, 'Recruiter');
+  const owner = readiness?.pendingApproval
+    ? workflowOwner(readiness)!
+    : readiness?.responsibleRole && readiness.responsibleRole !== 'RECRUITER'
+      ? personLine(readiness.responsibleUser?.name, roleLabel(readiness.responsibleRole) ?? 'Owner')
+      : personLine(readiness?.responsibleUser?.name ?? app.primaryRecruiterName, 'Recruiter');
   if (isClosedStage(app.stage)) {
     const detail = app.stage === 'Rejected'
       ? `Closed as Rejected${app.rejectionReason ? ` — ${app.rejectionReason}` : ''}.`
@@ -331,12 +338,11 @@ function nextCopy(file: ApplicationFile, mode: FileMode = 'owner'): { title: str
         ? `Waiting on ${approverName}'s approval`
         : readiness.nextAction.label || 'Waiting on approval'
       : readiness.nextAction.label || stageLabel;
-    const detail = readiness.blockingReasons[0]
-      ?? readiness.nextAction.disabledReason
-      ?? (waiting ? `${readiness.pendingApproval?.kind === 'FinalHiring' ? 'Final hiring approval' : 'Offer approval'} (${waiting}).` : null)
-      ?? (readiness.availableNextStages?.length
-        ? `Ready to move to ${readiness.availableNextStages.map((s) => s.name).join(' or ')}.`
-        : null)
+    const issue = readinessIssue(readiness);
+    const next = forwardStage(readiness);
+    const detail = readinessFirstBlocker(readiness)
+      ?? issue
+      ?? (next ? `Ready to move to ${next.name}.` : null)
       ?? (readiness.nextAction.label
         ? `${readiness.nextAction.label} is the next step for ${stageLabel}.`
         : `Current stage: ${stageLabel}.`);
@@ -346,10 +352,10 @@ function nextCopy(file: ApplicationFile, mode: FileMode = 'owner'): { title: str
       who: approverName ? `${approverName} · ${roleLabel(readiness.responsibleRole) ?? 'Approver'}${waiting ? ` · ${waiting}` : ''}` : owner,
       status: readiness.pendingApproval
         ? 'Waiting on approval'
-        : readiness.missingRequirements.length > 0
+        : issue
           ? 'Action required'
-          : readiness.canAdvance && readiness.availableNextStages?.[0]?.name
-            ? `Ready for ${readiness.availableNextStages[0].name}`
+          : next
+            ? `Ready for ${next.name}`
             : stageLabel,
     };
   }
@@ -974,7 +980,6 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   const dueAtIso = readiness?.currentStage?.dueAt ?? (app.followUpDate ? `${app.followUpDate}T23:59:59Z` : null);
   const isOverdue = Boolean(readiness?.currentStage?.overdue || (app.followUpDate && !closed && app.followUpDate < new Date().toISOString().slice(0, 10)));
   const pendingApproval = readiness?.pendingApproval ?? null;
-  const pendingWaitLabel = pendingApproval ? formatWaitingDuration({ waitingDays: pendingApproval.waitingDays, waitingSince: pendingApproval.waitingSince }) : null;
   const resolveRequirement = (resolution?: WorkflowRequirementStatus['resolutionAction']) => {
     const target = resolveFileActionTarget(resolution);
     if (!target) return null;
@@ -1121,7 +1126,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                 {pendingApproval ? (
                   <StatusChip
                     tone="warning"
-                    label={`${pendingApproval.kind === 'FinalHiring' ? 'Final approval' : 'Offer approval'}${pendingApproval.approver?.name ? `: ${pendingApproval.approver.name}` : ''}${pendingWaitLabel ? ` · ${pendingWaitLabel}` : ''}`}
+                    label={approvalLabel(pendingApproval)}
                   />
                 ) : null}
               </div>

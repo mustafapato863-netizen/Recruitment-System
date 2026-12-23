@@ -121,9 +121,11 @@ export type ResolvedFileTarget =
  * inside the Application File or across V2 pages.
  */
 export function resolveFileActionTarget(
-  action?: { drawer?: string | null; route?: string | null } | null,
+  action?: { code?: string; drawer?: string | null; route?: string | null } | null,
 ): ResolvedFileTarget | null {
   if (!action) return null;
+  // An advance action points back at this same file. Open its stage form instead.
+  if (action.code?.startsWith('advance-to-')) return { kind: 'drawer', drawer: 'stage' };
   const drawer = action.drawer?.trim().toLowerCase() ?? '';
   const route = normalizeReadinessRoute(action.route);
 
@@ -158,6 +160,7 @@ export function resolveFileActionTarget(
     case 'answer':
       return { kind: 'drawer', drawer: 'answer' };
     case 'prehire':
+    case 'pre-hire':
     case 'joining':
     case 'assessment':
       return { kind: 'drawer', drawer: 'prehire' };
@@ -215,15 +218,52 @@ export function readinessDueAt(r?: AnyReadiness | null): string | null {
 
 export function readinessFirstBlocker(r?: AnyReadiness | null): string | null {
   if (!r) return null;
-  if ('missingRequirements' in r && r.missingRequirements.length > 0) {
-    return r.missingRequirements[0]?.label ?? r.blockingReasons[0] ?? null;
+  const missing = 'missingRequirements' in r ? r.missingRequirements.find(req => req.blocking !== false) : null;
+  return missing?.blockingReason?.trim() || r.blockingReasons?.[0]?.trim() || missing?.label
+    || (r.nextAction?.disabled ? r.nextAction.disabledReason || r.nextAction.label : null);
+}
+
+/** Rejection and withdrawal can be allowed even when the next hiring stage is locked. */
+export function forwardStage(r: WorkflowReadinessSummary) {
+  return r.availableNextStages?.find(s => s.behaviorCode !== 'Rejected' && s.behaviorCode !== 'Withdrawn');
+}
+
+export function readinessIssue(r?: AnyReadiness | null): string | null {
+  if (!r) return null;
+  if (r.pendingApproval) return approvalLabel(r.pendingApproval);
+  const scores = pendingScorecardCount(r);
+  if (scores > 0) return `${scores} scorecard${scores === 1 ? '' : 's'} pending`;
+  const reason = readinessFirstBlocker(r);
+  if (reason) return reason;
+  if ('canAdvance' in r && (!r.canAdvance || !forwardStage(r)?.allowed)) {
+    return forwardStage(r)?.blockingReasons?.[0] || 'Review stage requirements';
   }
-  return r.blockingReasons[0] ?? null;
+  return null;
 }
 
 export function readinessFirstRequirementCode(r?: AnyReadiness | null): string | undefined {
   if (!r || !('missingRequirements' in r)) return undefined;
-  return r.missingRequirements[0]?.code;
+  return r.missingRequirements.find(req => req.blocking !== false)?.code;
+}
+
+export function pendingScorecardCount(r?: AnyReadiness | null): number {
+  if (!r) return 0;
+  return 'missingScorecards' in r ? r.missingScorecards.length : r.missingScorecardCount ?? 0;
+}
+
+/** Use the decision owner, never the file's recruiter, for pending approvals. */
+export function approvalLabel(approval: WorkflowPendingApproval): string {
+  const kind = approval.kind === 'FinalHiring' ? 'Final approval' : 'Offer approval';
+  const name = approval.approver?.name?.trim();
+  const wait = formatWaitingDuration(approval);
+  return [name ? `${kind}: ${name}` : kind, wait].filter(Boolean).join(' · ');
+}
+
+export function workflowOwner(r?: AnyReadiness | null): string | null {
+  if (!r) return null;
+  if (r.pendingApproval) return r.pendingApproval.approver?.name?.trim()
+    || (r.pendingApproval.kind === 'FinalHiring' ? 'Final hiring approver' : 'Offer approver');
+  return r.responsibleUser?.name?.trim() || roleLabel(r.responsibleRole);
 }
 
 export function readinessNextActionLabel(r?: AnyReadiness | null): string | null {

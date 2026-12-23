@@ -424,6 +424,66 @@ describe('E09 Job pipeline', () => {
     expect(screen.getByText(/new applications are paused/i)).toBeInTheDocument();
     expect(screen.getByText(/stay on My Work/)).toBeInTheDocument();
   });
+  it('keeps approval waits out of ready, finds the approver and opens the file without moving it', async () => {
+    const u = userEvent.setup();
+    const applicant = fx.applications.data.find(row => row.id === 'a10');
+    const readiness = {
+      currentStage: 'Offer', behaviorCode: 'Offer', overdue: true, blockingReasons: [],
+      responsibleRole: 'OFFER_APPROVER', responsibleUser: null,
+      pendingApproval: { kind: 'Offer', approver: { id: 'manager', name: 'Karim Salem' }, waitingDays: 2, waitingSince: '2026-10-01T10:00:00Z' },
+      nextAction: { code: 'awaiting-offer-approval', label: 'Awaiting offer approval', disabled: true, disabledReason: null,
+        route: '/v2/applications/a10?tab=offer', drawer: 'offer-decision', resolutionAction: null },
+    };
+    serve({ '/applications': { ...fx.applications, data: [{ ...applicant, readiness }], total: 1 } });
+    renderAt('/vacancies/v1');
+    const approval = 'Offer approval: Karim Salem · 2d waiting';
+    expect(await screen.findByText(approval)).toBeInTheDocument();
+    const filter = screen.getByLabelText('Next-step filter');
+    await u.selectOptions(filter, 'ready');
+    expect(screen.getByText('0 of 1 active applications')).toBeInTheDocument();
+    await u.selectOptions(filter, 'overdue');
+    expect(screen.getByText(approval)).toBeInTheDocument();
+    await u.selectOptions(filter, 'approval');
+    await u.type(screen.getByLabelText('Search candidates'), 'Salem');
+    await u.click(screen.getByRole('button', { name: 'List' }));
+    expect(screen.getByText(approval)).toBeInTheDocument();
+    await waitFor(() => expect(readPipelineSourceSet()?.applicationIds).toEqual(['a10']));
+    const clear = screen.getByRole('button', { name: 'Clear filters' });
+    clear.focus();
+    await u.keyboard('{Enter}');
+    expect(screen.getByRole('search')).toHaveFocus();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/vacancies/v1?view=list');
+    await u.click(screen.getByRole('button', { name: 'Board' }));
+    const card = within(screen.getByRole('article', { name: 'Lina Hassan, Offer' }));
+    await u.click(card.getByRole('button', { name: /Move to…/ }));
+    await u.click(card.getByRole('menuitem', { name: /^Pre-hire/i }));
+    expect(await screen.findByText('E13 file')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a10');
+    expect(screen.getByTestId('loc')).not.toHaveTextContent('drawer=');
+    expect(api.patchApi).not.toHaveBeenCalled();
+  });
+  it('filters pending evaluations and links to the requested scorecard, even without legacy gates', async () => {
+    who.seat = 'employee';
+    const u = userEvent.setup();
+    const applicant = fx.applications.data.find(row => row.id === 'a7');
+    const readiness = {
+      currentStage: 'Interview', behaviorCode: 'Interview', blockingReasons: [], missingScorecardCount: 2,
+      responsibleRole: 'INTERVIEWER', responsibleUser: { id: 'iv', name: 'Ali Salem' },
+      nextAction: { code: 'submit-scorecard', label: 'Submit scorecard', disabled: false, disabledReason: null,
+        route: '/v2/interviews/iv-7/scorecard', drawer: 'scorecard', resolutionAction: null },
+    };
+    serve({ '/applications': { ...fx.applications, data: [{ ...applicant, gates: [], readiness }, fx.applications.data[0]], total: 2 } });
+    renderAt('/vacancies/v1?blocked=scorecards');
+    const card = within(await screen.findByRole('article', { name: 'Ahmed Embaby, Interview' }));
+    expect(card.getByText('2 scorecards pending')).toBeInTheDocument();
+    expect(card.getByText(/Next up · Ali Salem/)).toBeInTheDocument();
+    expect(card.getByRole('link', { name: /Submit scorecard for Ahmed/ })).toHaveAttribute('href',
+      '/interviews/iv-7/scorecard?returnTo=' + encodeURIComponent('/vacancies/v1?blocked=scorecards'));
+    expect(screen.getByText('1 of 2 active applications')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'List' }));
+    expect(screen.getByText('2 scorecards pending')).toBeInTheDocument();
+    await waitFor(() => expect(readPipelineSourceSet()?.applicationIds).toEqual(['a7']));
+  });
   it('keeps board and list on the same candidates, filters, and source set', async () => {
     const u = userEvent.setup();
     sessionStorage.clear();
