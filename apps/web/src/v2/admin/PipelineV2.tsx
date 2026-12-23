@@ -169,6 +169,7 @@ export function PipelineV2() {
                 <li key={s.id} className="rf2-admin__stage">
                   <span className="rf2-admin__num" aria-hidden="true">{i + 1}</span>
                   <p className="rf2-jtable__name">{s.name}</p>
+                  {s.behaviorCode ? <span className="rf2-chip rf2-chip--neutral">{s.behaviorCode}</span> : null}
                   <div><p className="rf2-field__label">Drawer</p><p className="rf2-jtable__sub">{info?.drawer ?? '—'}</p></div>
                   <div><p className="rf2-field__label">Actions</p><p className="rf2-jtable__sub">{info?.actions || '—'}</p>
                     {info?.gate ? <p className="rf2-admin__gate"><ShieldCheck aria-hidden="true" /> {info.gate}</p> : null}</div>
@@ -597,7 +598,8 @@ function AddStageDrawer({
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const selectedBehavior = STAGE_INFO[normStageKey(stageType)] ?? null;
+  const [behaviorCode, setBehaviorCode] = useState<string>('');
+  const selectedBehavior = STAGE_INFO[normStageKey(behaviorCode || stageType)] ?? null;
   // The stage this one will sit in front of, so the preview names the real next step.
   const nextStageName = placement !== 'end' ? stages.find((s) => s.id === placement)?.name : undefined;
 
@@ -610,17 +612,18 @@ function AddStageDrawer({
       const sortOrder = placement === 'end'
         ? stageType !== 'exit' && canonicalStageTypeValue(stageType) !== 'Joined' ? terminal?.sortOrder : undefined
         : stages.find((s) => s.id === placement)?.sortOrder;
-      const isHiredStage = canonicalStageTypeValue(stageType) === 'Joined';
+      const isHiredStage = canonicalStageTypeValue(behaviorCode || stageType) === 'Joined';
       await createStage(templateId, {
         name: trimmed,
         stageType,
+        ...(behaviorCode ? { behaviorCode } : {}),
         ...(sortOrder !== undefined ? { sortOrder } : {}),
         isHiredStage,
       });
       onDone(`Stage “${trimmed}” added.`);
     } catch (e) {
-      const fe = toFormErrs(e, { name: 'name', stageType: 'stageType' }, 'Could not add stage.');
-      setErr(fe.name ?? fe.stageType ?? fe.form ?? 'Could not add stage.');
+      const fe = toFormErrs(e, { name: 'name', stageType: 'stageType', behaviorCode: 'behaviorCode' }, 'Could not add stage.');
+      setErr(fe.name ?? fe.stageType ?? fe.behaviorCode ?? fe.form ?? 'Could not add stage.');
     } finally {
       setBusy(false);
     }
@@ -678,6 +681,18 @@ function AddStageDrawer({
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </SelectV2>
+        <SelectV2
+          label="Semantic behavior code (optional)"
+          value={behaviorCode}
+          disabled={busy}
+          onChange={(e) => { setBehaviorCode(e.target.value); setErr(null); }}
+          hint="Pins workflow gates even if you rename this stage."
+        >
+          <option value="">Auto from stage type</option>
+          {['Applied', 'Screening', 'Interview', 'Assessment', 'Offer', 'Pre-Hire', 'Joined', 'Rejected', 'Withdrawn', 'Custom'].map((code) => (
+            <option key={code} value={code}>{code}</option>
+          ))}
+        </SelectV2>
         {stageType !== 'exit' && stages.length > 0 ? (
           <SelectV2
             label="Position in flow"
@@ -719,6 +734,8 @@ function StageDrawer({
   const [name, setName] = useState(stage.name);
   const initialType = canonicalStageTypeValue(stage.stageType, stage.isHiredStage);
   const [stageType, setStageType] = useState(initialType);
+  const initialBehavior = stage.behaviorCode ?? '';
+  const [behaviorCode, setBehaviorCode] = useState(initialBehavior);
   const initialIndex = stages.findIndex((s) => s.id === stage.id);
   const [orderIndex, setOrderIndex] = useState(initialIndex >= 0 ? String(initialIndex) : '0');
   const [err, setErr] = useState<string | null>(null);
@@ -726,8 +743,9 @@ function StageDrawer({
 
   const nameChanged = name.trim() !== stage.name;
   const typeChanged = stageType !== initialType;
+  const behaviorChanged = behaviorCode !== initialBehavior;
   const orderChanged = initialIndex >= 0 && Number(orderIndex) !== initialIndex;
-  const dirty = nameChanged || typeChanged || orderChanged;
+  const dirty = nameChanged || typeChanged || behaviorChanged || orderChanged;
 
   const save = async () => {
     const trimmed = name.trim();
@@ -735,13 +753,14 @@ function StageDrawer({
     setBusy(true);
     setErr(null);
     try {
-      if (nameChanged && !typeChanged) {
+      if (nameChanged && !typeChanged && !behaviorChanged) {
         await renameStage(templateId, stage.id, trimmed);
-      } else if (nameChanged || typeChanged) {
-        const isHiredStage = stageType === 'Joined';
+      } else if (nameChanged || typeChanged || behaviorChanged) {
+        const isHiredStage = canonicalStageTypeValue(behaviorCode || stageType) === 'Joined';
         await updateStage(templateId, stage.id, {
           ...(nameChanged ? { name: trimmed } : {}),
           ...(typeChanged ? { stageType, isHiredStage } : {}),
+          ...(behaviorChanged ? { behaviorCode: behaviorCode || null } : {}),
         });
       }
       if (orderChanged && initialIndex >= 0) {
@@ -749,10 +768,10 @@ function StageDrawer({
         reorderedActive.splice(Number(orderIndex), 0, stage);
         await reorderStages(templateId, [...reorderedActive, ...exits].map((s) => s.id));
       }
-      onDone(nameChanged && !typeChanged && !orderChanged ? `Stage renamed to “${trimmed}”.` : `Stage “${trimmed}” updated.`);
+      onDone(nameChanged && !typeChanged && !behaviorChanged && !orderChanged ? `Stage renamed to “${trimmed}”.` : `Stage “${trimmed}” updated.`);
     } catch (e) {
-      const fe = toFormErrs(e, { name: 'name', stageType: 'stageType' }, 'Could not save.');
-      setErr(fe.name ?? fe.stageType ?? fe.form ?? 'Could not save.');
+      const fe = toFormErrs(e, { name: 'name', stageType: 'stageType', behaviorCode: 'behaviorCode' }, 'Could not save.');
+      setErr(fe.name ?? fe.stageType ?? fe.behaviorCode ?? fe.form ?? 'Could not save.');
     } finally {
       setBusy(false);
     }
@@ -773,6 +792,12 @@ function StageDrawer({
         <SelectV2 label="Stage behavior" value={stageType} disabled={busy} onChange={(e) => { setStageType(e.target.value); setErr(null); }}>
           {STAGE_TYPE_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </SelectV2>
+        <SelectV2 label="Semantic behavior code" value={behaviorCode} disabled={busy} onChange={(e) => { setBehaviorCode(e.target.value); setErr(null); }} hint="Pins workflow gates even if you rename this stage.">
+          <option value="">Auto from stage type</option>
+          {['Applied', 'Screening', 'Interview', 'Assessment', 'Offer', 'Pre-Hire', 'Joined', 'Rejected', 'Withdrawn', 'Custom'].map((code) => (
+            <option key={code} value={code}>{code}</option>
           ))}
         </SelectV2>
         {initialIndex >= 0 && stages.length > 1 ? (

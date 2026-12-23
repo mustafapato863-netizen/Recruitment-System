@@ -5,6 +5,13 @@ import { ButtonV2, EmptyStateV2, InputV2, PaginationBarV2, SkeletonV2, StatusChi
 import { getApi } from '../../api/client';
 import { useCachedResource } from '../api/useCachedResource';
 import { usePaginatedView } from '../api/usePaginatedView';
+import {
+  extractReadinessSummary,
+  readinessFirstBlocker,
+  readinessNextActionLabel,
+  readinessOverdue,
+  type AnyReadiness,
+} from '../api/readiness';
 import '../styles/v2-layout.css';
 
 type HiringCaseRow = {
@@ -21,6 +28,8 @@ type HiringCaseRow = {
   ownerUserId?: string | null;
   approvedHeadcount?: number | null;
   joinedHeadcount?: number | null;
+  readinessSummary?: AnyReadiness | null;
+  readiness?: AnyReadiness | null;
 };
 
 const filters = ['', 'Pending Compliance', 'Pending Final Approval', 'Awaiting Joining', 'Joined', 'Postponed', 'No-show', 'Withdrawn'] as const;
@@ -137,16 +146,30 @@ export function HiresV2() {
             <div className="rf2-jscroll">
               <table className="rf2-jtable" aria-label="Hiring cases">
                 <thead><tr><th scope="col">Candidate</th><th scope="col">Position / Site</th><th scope="col">Planned start</th><th scope="col">Status</th><th scope="col">Reporting cycle</th><th scope="col">Next step</th></tr></thead>
-                <tbody>{pager.pageRows.map((item) => (
+                <tbody>{pager.pageRows.map((item) => {
+                  const readiness = extractReadinessSummary(item);
+                  const blocker = readinessFirstBlocker(readiness);
+                  const overdue = readinessOverdue(readiness);
+                  const actionLabel = readinessNextActionLabel(readiness) ?? nextStep(item.status);
+                  return (
                   <tr key={item.id}>
                     <td><strong className="rf2-jtable__name">{item.candidateName}</strong></td>
                     <td><strong>{item.positionTitle}</strong><p className="rf2-jtable__sub">{item.branchName}</p></td>
                     <td>{dateLabel(item.plannedJoiningDate)}</td>
-                    <td><StatusChip tone={tone[item.status] ?? 'neutral'} label={item.status} /></td>
+                    <td>
+                      <StatusChip tone={tone[item.status] ?? 'neutral'} label={item.status} />
+                      {blocker || overdue ? (
+                        <StatusChip
+                          tone={overdue ? 'danger' : 'warning'}
+                          label={blocker ? `${overdue ? 'Overdue · ' : ''}${blocker}` : 'Overdue'}
+                        />
+                      ) : null}
+                    </td>
                     <td>{item.reportingCycle ? `${item.reportingCycle === 'weekly' ? 'Weekly' : 'Monthly'}${item.newJoinerTargetsStatus ? ` · Targets ${item.newJoinerTargetsStatus === 'Done' ? 'set' : 'pending'}` : ''}` : '—'}</td>
-                    <td><Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={caseHref(item.id, item.status)}>{nextStep(item.status)}</Link></td>
+                    <td><Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={caseHref(item.id, item.status)}>{actionLabel}</Link></td>
                   </tr>
-                ))}</tbody>
+                  );
+                })}</tbody>
               </table>
             </div>
             <PaginationBarV2

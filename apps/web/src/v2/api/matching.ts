@@ -11,7 +11,9 @@
  * not send `search` on the unfiltered load; when narrowed beyond the 10-page window, it sends privacy-safe filters.
  * Every row is reduced to an allowlist: no email/phone/salary/notice/national id is kept.
  */
+import type { LightweightReadinessSummary, WorkflowReadinessSummary } from '@recruitflow/contracts';
 import { domainError } from './gates';
+import { readinessBehaviorCode } from './readiness';
 import { getApi, postApi } from '../../api/client';
 import { downloadDocument } from './applicationFile';
 import { stripPay } from './paySafety';
@@ -102,7 +104,12 @@ export const SOURCE_LABEL: Record<string, string> = { CV: 'CV', CV_TEXT: 'CV', S
 export const sourceLabel = (t: string) => SOURCE_LABEL[t] ?? t.toLowerCase().replace(/_/g, ' ');
 
 // ── E23 Candidates ──────────────────────────────────────────────────────────
-export interface ActiveRow { applicationId: string; candidateId: string; name: string; title: string | null; experienceYears: number | null; vacancyId: string; job: string; stage: string; source: string | null; owner: string | null; next: string | null; nextAt: string | null }
+export interface ActiveRow {
+  applicationId: string; candidateId: string; name: string; title: string | null; experienceYears: number | null;
+  vacancyId: string; job: string; stage: string; source: string | null; owner: string | null;
+  next: string | null; nextAt: string | null;
+  readiness?: WorkflowReadinessSummary | LightweightReadinessSummary;
+}
 /** Caller-scoped pages of GET /applications. `truncated` is set only when 10 full pages are loaded and `total` is still larger. */
 export interface ActiveApplicationsResult { rows: ActiveRow[]; truncated: boolean; loaded: number; total: number | null }
 export interface ActiveApplicationFilters { search?: string; job?: string; source?: string; stage?: string }
@@ -113,6 +120,7 @@ type RawApp = {
   id: string; candidateId: string; vacancyId: string; stage: string; source?: string | null; positionTitle?: string;
   primaryRecruiterName?: string | null; lastActivityLabel?: string | null; nextFollowUpAt?: string | null;
   gates?: FileGate[] | null; interview?: CardInterview | null; offerStatus?: string | null; offerSentBack?: boolean;
+  readiness?: WorkflowReadinessSummary | LightweightReadinessSummary;
   candidate?: { firstName?: string; lastName?: string; currentTitle?: string | null; experienceYears?: number | null };
 };
 /** Past events belong on lastActivityLabel. They are never a next action. */
@@ -138,6 +146,7 @@ const ACTIVE_PAGE_SIZE = 100;
 const ACTIVE_MAX_PAGES = 10;
 
 function nextActionLabel(a: RawApp): string | null {
+  if (a.readiness?.nextAction?.label) return a.readiness.nextAction.label;
   const label = a.lastActivityLabel?.trim() ?? '';
   const workflowKnown = a.gates != null || a.offerStatus !== undefined || a.offerSentBack !== undefined;
   const past = PAST_EVENT.test(label);
@@ -153,6 +162,7 @@ function toActiveRow(a: RawApp): ActiveRow {
     title: a.candidate?.currentTitle ?? null, experienceYears: a.candidate?.experienceYears ?? null,
     vacancyId: a.vacancyId, job: a.positionTitle ?? '—', stage: a.stage, source: a.source ?? null,
     owner: a.primaryRecruiterName ?? null, next: nextActionLabel(a), nextAt: a.nextFollowUpAt ?? null,
+    ...(a.readiness ? { readiness: a.readiness } : {}),
   };
 }
 
@@ -187,7 +197,7 @@ export async function fetchActiveApplications(filters?: ActiveApplicationFilters
     if (page === ACTIVE_MAX_PAGES && total !== null && raw.length < total) truncated = true;
   }
   const closed = new Set<string>(CLOSED_APPLICATION_STAGES);
-  return { rows: raw.filter((a) => !closed.has(a.stage)).map(toActiveRow), truncated, loaded: raw.length, total };
+  return { rows: raw.filter((a) => !closed.has(readinessBehaviorCode(a.readiness) ?? a.stage)).map(toActiveRow), truncated, loaded: raw.length, total };
 }
 
 /** Bank = everyone Active in the org (CoS: all seats see the whole bank, never contact fields). Pages through up to 1000. */

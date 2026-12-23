@@ -227,7 +227,7 @@ export class PublicJobsService {
               ...(normalizedPhone ? [{ phone: { not: null } }] : []),
             ],
           },
-          select: { id: true, status: true, candidateCode: true, email: true, phone: true },
+          select: { id: true, status: true, anonymizedAt: true, candidateCode: true, email: true, phone: true },
           take: 1000,
         });
         const existingCandidate = candidateMatches.find((candidate) =>
@@ -236,8 +236,16 @@ export class PublicJobsService {
         );
         const candidateId = existingCandidate?.id ?? (await this.nextCode(tx, 'CND'));
 
-        if (existingCandidate?.status === 'Blacklisted') {
-          throw new ConflictException('This application could not be submitted.');
+        if (
+          existingCandidate &&
+          (existingCandidate.anonymizedAt != null ||
+            existingCandidate.status === 'Blacklisted' ||
+            existingCandidate.status === 'Archived')
+        ) {
+          throw new ConflictException({
+            code: 'CANDIDATE_NOT_ELIGIBLE',
+            message: 'This application could not be submitted.',
+          });
         }
 
         const existingApplication = existingCandidate
@@ -247,7 +255,10 @@ export class PublicJobsService {
             })
           : null;
         if (existingApplication) {
-          throw new ConflictException('An application for this vacancy already exists.');
+          throw new ConflictException({
+            code: 'APPLICATION_EXISTS',
+            message: 'An application for this vacancy already exists.',
+          });
         }
 
         const candidate = existingCandidate
@@ -369,7 +380,10 @@ export class PublicJobsService {
       };
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException('An application for this vacancy already exists.');
+        throw new ConflictException({
+          code: 'APPLICATION_EXISTS',
+          message: 'An application for this vacancy already exists.',
+        });
       }
       throw error;
     }

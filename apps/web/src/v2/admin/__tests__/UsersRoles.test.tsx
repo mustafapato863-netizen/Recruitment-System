@@ -11,18 +11,21 @@ const api = vi.hoisted(() => ({ getApi: vi.fn(), patchApi: vi.fn(), postApi: vi.
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
 const shell = vi.hoisted(() => ({ value: { seat: 'admin' } as null | { seat: string } }));
 vi.mock('../../../components/v2/shell/AppShellV2', () => ({ useV2Shell: () => shell.value }));
+const mockAuth = {
+  user: {
+    id: 'admin-1',
+    displayName: 'Admin User',
+    email: 'admin@sgh.com',
+    roles: [{ id: 'r1', name: 'Administrator', code: 'ADMINISTRATOR' }],
+    permissions: ['USERS_VIEW', 'USERS_MANAGE'],
+  },
+};
 vi.mock('../../../auth/AuthContext', () => ({
-  useAuth: () => ({
-    user: {
-      id: 'admin-1',
-      displayName: 'Admin User',
-      email: 'admin@sgh.com',
-      roles: [{ id: 'r1', name: 'Administrator', code: 'ADMINISTRATOR' }],
-      permissions: ['USERS_VIEW', 'USERS_MANAGE'],
-    },
-  }),
+  useAuth: () => mockAuth,
+  useOptionalAuth: () => mockAuth,
 }));
-import { RolesRoute, UsersRoute } from '../AdminRoutes';
+import { RolesRoute } from '../AdminRoutes';
+import { UsersV2 } from '../UsersV2';
 import { buildTree, flatten, isDescendant, ownedWork } from '../usersApi';
 
 let paths: Record<string, unknown> = {};
@@ -33,7 +36,7 @@ const serve = (extra: Record<string, unknown> = {}) => {
 const Loc = () => <div data-testid="loc">{useLocation().search}</div>;
 const renderAt = (path = '/users') => {
   document.documentElement.setAttribute('data-ui', 'v2');
-  return render(<MemoryRouter initialEntries={[path]}><Suspense fallback="…"><Routes><Route path="/users" element={<><UsersRoute /><Loc /></>} /><Route path="/roles" element={<RolesRoute />} /></Routes></Suspense></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[path]}><Suspense fallback="…"><Routes><Route path="/users" element={<><UsersV2 /><Loc /></>} /><Route path="/roles" element={<RolesRoute />} /></Routes></Suspense></MemoryRouter>);
 };
 beforeEach(() => { vi.clearAllMocks(); shell.value = { seat: 'admin' }; serve(); });
 

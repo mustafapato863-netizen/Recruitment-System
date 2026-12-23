@@ -10,16 +10,18 @@ const api = vi.hoisted(() => ({ getApi: vi.fn(), patchApi: vi.fn(), postApi: vi.
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
 const shell = vi.hoisted(() => ({ value: { seat: 'admin' } as null | { seat: string } }));
 vi.mock('../../../components/v2/shell/AppShellV2', () => ({ useV2Shell: () => shell.value }));
+const mockAuth = {
+  user: {
+    id: 'admin-1',
+    displayName: 'Admin User',
+    email: 'admin@sgh.com',
+    roles: [{ id: 'r1', name: 'Administrator', code: 'ADMINISTRATOR' }],
+    permissions: ['USERS_VIEW', 'USERS_MANAGE'],
+  },
+};
 vi.mock('../../../auth/AuthContext', () => ({
-  useAuth: () => ({
-    user: {
-      id: 'admin-1',
-      displayName: 'Admin User',
-      email: 'admin@sgh.com',
-      roles: [{ id: 'r1', name: 'Administrator', code: 'ADMINISTRATOR' }],
-      permissions: ['USERS_VIEW', 'USERS_MANAGE'],
-    },
-  }),
+  useAuth: () => mockAuth,
+  useOptionalAuth: () => mockAuth,
 }));
 import { UsersRoute } from '../AdminRoutes';
 

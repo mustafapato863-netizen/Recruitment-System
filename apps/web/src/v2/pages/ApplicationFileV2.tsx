@@ -3,10 +3,22 @@ import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, Award, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp,
+  AlertCircle, ArrowLeft, ArrowRight, Award, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp,
   CircleCheck, ClipboardCheck, Clock, Download, FileSignature, FileText, Lock,
   MapPin, MessageSquare, RotateCw, Send, Sparkles, Star, UserCheck, XCircle,
 } from 'lucide-react';
+import {
+  approvalLabel,
+  formatWaitingDuration,
+  forwardStage,
+  normalizeReadinessRoute,
+  readinessFirstBlocker,
+  readinessIssue,
+  resolveFileActionTarget,
+  roleLabel,
+  workflowOwner,
+  type WorkflowRequirementStatus,
+} from '../api/readiness';
 import { AtsMatchCard } from '../components/AtsMatchCard';
 import { SuggestJobsDrawer } from '../drawers/SuggestJobsDrawer';
 import { ApiError } from '../../api/client';
@@ -17,7 +29,7 @@ import { InputV2, TextareaV2 } from '../../components/v2/Field';
 import { TabsV2, TabPanelV2 } from '../../components/v2/Tabs';
 import '../../components/v2/v2-primitives.css';
 import './application-file.css';
-import { moveStage, fileSteps, isExtraStage, addNote, blockingSection, candidateName, downloadDocument, gateState, isClosedStage, isCvDoc, loadApplicationFile, loadMessageSection, reloadFileSection, setFollowUp, updateInterview, type ApplicationFile, type FileMessages, type FileSectionKey, type InterviewItem, type SectionState } from '../api/applicationFile';
+import { moveStage, fileSteps, isExtraStage, addNote, blockingSection, candidateName, downloadDocument, gateState, isClosedStage, isCvDoc, loadApplicationFile, loadMessageSection, reloadFileSection, resolveNoShow, setFollowUp, updateInterview, type ApplicationFile, type FileMessages, type FileSectionKey, type InterviewItem, type SectionState } from '../api/applicationFile';
 import { canRetrySection, isSectionKnown, SECTION_LABEL, sectionProblem } from '../api/sectionState';
 import { DocumentHistory, MessagesCard } from './FileHistory';
 import { DRAWERS, DRAWER_KEYS, errorText, sentBack, type DrawerKey } from '../drawers/FileDrawers';
@@ -28,7 +40,7 @@ import { useV2Shell } from '../../components/v2/shell/AppShellV2';
 import { useSetBreadcrumbTitle } from '../../context/BreadcrumbContext';
 import { authorizedLanding, routeActor, type RoutePolicy } from '../destinations';
 import { readPipelineSourceSet } from '../api/jobs';
-import { allowedReturnDest, fileReturnTo, withReturnTo } from '../returnTarget';
+import { allowedReturnDest, fileReturnTo, withInterviewReturnTo, withReturnTo } from '../returnTarget';
 import { CandidateActivityPanel } from '../../components/candidate/CandidateActivityPanel';
 import { getInitials } from '../userIdentity';
 import { DEFAULT_VIEW_STALE_MS, readViewCache, setViewCacheUser, writeViewCache } from '../api/viewCache';
@@ -88,9 +100,43 @@ export function offerDrawerFor(file: ApplicationFile): DrawerKey {
   return 'offer';
 }
 
-/** The one primary action per stage (v2 §7/§8) and the drawer it opens. Unknown required reads do not invent one. */
-export function primaryFor(file: ApplicationFile): { key: DrawerKey; label: string; icon: React.ReactElement } | null {
+export type PrimaryAction =
+  | { kind?: 'drawer'; key: DrawerKey; label: string; icon: React.ReactElement; disabled?: boolean; disabledReason?: string }
+  | { kind: 'route'; key?: undefined; to: string; label: string; icon: React.ReactElement; disabled?: boolean; disabledReason?: string }
+  | { kind: 'tab'; key?: undefined; tab: FileTab; label: string; icon: React.ReactElement; disabled?: boolean; disabledReason?: string };
+
+function iconForDrawer(key: DrawerKey): React.ReactElement {
+  return key === 'schedule' ? <CalendarDays /> : key === 'scorecard' ? <Star /> : key === 'waiting' ? <Clock /> : key === 'prehire' ? <CircleCheck /> : key === 'answer' || key === 'screen' || key === 'stage' ? <Check /> : <Send />;
+}
+
+/** The one primary action per stage (v2 §7/§8) and the drawer/route it opens. Unknown required reads do not invent one. */
+export function primaryFor(file: ApplicationFile): PrimaryAction | null {
   if (blockingSection(file)) return null;
+  const readiness = file.workspace.readiness ?? file.workspace.application.readiness;
+  if (readiness) {
+    if (isClosedStage(readiness.currentStage?.behaviorCode ?? file.workspace.application.stage)) {
+      return null;
+    }
+    const action = readiness.nextAction;
+    if (action?.label) {
+      const target = resolveFileActionTarget(action.resolutionAction ?? action);
+      const disabled = Boolean(action.disabled);
+      const disabledReason = action.disabledReason ?? undefined;
+      if (target?.kind === 'drawer') {
+        const key: DrawerKey = target.drawer === 'decision' ? 'waiting' : target.drawer;
+        if (DRAWER_KEYS.includes(key)) {
+          return { kind: 'drawer', key, label: action.label, icon: iconForDrawer(key), disabled, disabledReason };
+        }
+      }
+      if (target?.kind === 'route') {
+        return { kind: 'route', to: target.to, label: action.label, icon: <ArrowRight />, disabled, disabledReason };
+      }
+      if (target?.kind === 'tab') {
+        return { kind: 'tab', tab: target.tab, label: action.label, icon: <FileText />, disabled, disabledReason };
+      }
+    }
+    return null;
+  }
   const { stage } = file.workspace.application;
   const g = gateState(file);
   if ((stage === 'Screening' || stage === 'Interview') && offerLeadsFile(file)) return offerPrimary(file);
@@ -122,16 +168,62 @@ export function primaryFor(file: ApplicationFile): { key: DrawerKey; label: stri
   }
 }
 
-function gateRows(file: ApplicationFile): Array<{ to: string; label: string; ok: boolean; unknown?: boolean }> {
+type GateRow = {
+  to: string;
+  label: string;
+  ok: boolean;
+  unknown?: boolean;
+  resolution?: WorkflowRequirementStatus['resolutionAction'];
+};
+
+function gateRows(file: ApplicationFile): GateRow[] {
+  const readiness = file.workspace.readiness ?? file.workspace.application.readiness;
+  if (readiness) {
+    const nextName = forwardStage(readiness)?.name ?? file.workspace.nextStage ?? label(readiness.currentStage?.name ?? file.workspace.application.stage);
+    const items = [...readiness.missingRequirements, ...readiness.completedRequirements];
+    if (items.length > 0) {
+      return items.map((req) => ({
+        to: nextName,
+        label: req.label,
+        ok: Boolean(req.complete),
+        resolution: req.resolutionAction,
+      }));
+    }
+  }
   const g = gateState(file);
   const stage = file.workspace.application.stage;
-  if (stage === 'Applied' || stage === 'Screening') return [{ to: 'Interview', label: 'Screen note saved', ok: g.screenNote, unknown: g.unknown.screening }];
-  if (stage === 'Interview') return [{ to: 'Offer', label: 'Scorecard submitted', ok: g.scorecard, unknown: g.unknown.interviews || g.unknown.scorecards }];
-  if (stage === 'Offer') return [{ to: 'Pre-hire', label: 'Offer accepted', ok: g.offerAccepted, unknown: g.unknown.offer }];
+  if (stage === 'Applied' || stage === 'Screening') {
+    return [{
+      to: 'Interview',
+      label: 'Screen note saved',
+      ok: g.screenNote,
+      unknown: g.unknown.screening,
+    }];
+  }
+  if (stage === 'Interview') {
+    return [{
+      to: 'Offer',
+      label: 'Scorecard submitted',
+      ok: g.scorecard,
+      unknown: g.unknown.interviews || g.unknown.scorecards,
+    }];
+  }
+  if (stage === 'Offer') {
+    return [{
+      to: 'Pre-hire',
+      label: 'Offer accepted',
+      ok: g.offerAccepted,
+      unknown: g.unknown.offer,
+    }];
+  }
   if (stage === 'Pre-Hire') {
     if (g.unknown.joining) return [{ to: 'Joined', label: 'Required checks', ok: false, unknown: true }];
     if (g.joining.length === 0) return [{ to: 'Joined', label: 'Required checks', ok: false }];
-    return g.joining.map((j) => ({ to: 'Joined', label: `${j.label} checked`, ok: j.done }));
+    return g.joining.map((j) => ({
+      to: 'Joined',
+      label: `${j.label} checked`,
+      ok: j.done,
+    }));
   }
   return [];
 }
@@ -214,7 +306,12 @@ function nextCopy(file: ApplicationFile, mode: FileMode = 'owner'): { title: str
   const skipped = Boolean(blocked && (mode === 'licence' || mode === 'approver') && file.sections?.[blocked]?.status === 'unavailable');
   const primary = skipped && mode === 'licence' && app.stage === 'Pre-Hire' ? { key: 'prehire' as const } : primaryFor(file);
   const g = gateState(file);
-  const owner = personLine(app.primaryRecruiterName, 'Recruiter');
+  const readiness = file.workspace.readiness ?? app.readiness;
+  const owner = readiness?.pendingApproval
+    ? workflowOwner(readiness)!
+    : readiness?.responsibleRole && readiness.responsibleRole !== 'RECRUITER'
+      ? personLine(readiness.responsibleUser?.name, roleLabel(readiness.responsibleRole) ?? 'Owner')
+      : personLine(readiness?.responsibleUser?.name ?? app.primaryRecruiterName, 'Recruiter');
   if (isClosedStage(app.stage)) {
     const detail = app.stage === 'Rejected'
       ? `Closed as Rejected${app.rejectionReason ? ` — ${app.rejectionReason}` : ''}.`
@@ -228,6 +325,38 @@ function nextCopy(file: ApplicationFile, mode: FileMode = 'owner'): { title: str
       detail: problem?.message ?? `${SECTION_LABEL[blocked]} could not be checked.`,
       who: owner,
       status: 'Action unavailable',
+    };
+  }
+  if (readiness && !skipped) {
+    const waiting = readiness.pendingApproval
+      ? formatWaitingDuration({ waitingDays: readiness.pendingApproval.waitingDays, waitingSince: readiness.pendingApproval.waitingSince })
+      : null;
+    const approverName = readiness.pendingApproval?.approver?.name;
+    const stageLabel = readiness.currentStage?.name ? label(readiness.currentStage.name) : label(app.stage);
+    const title = readiness.pendingApproval
+      ? approverName
+        ? `Waiting on ${approverName}'s approval`
+        : readiness.nextAction.label || 'Waiting on approval'
+      : readiness.nextAction.label || stageLabel;
+    const issue = readinessIssue(readiness);
+    const next = forwardStage(readiness);
+    const detail = readinessFirstBlocker(readiness)
+      ?? issue
+      ?? (next ? `Ready to move to ${next.name}.` : null)
+      ?? (readiness.nextAction.label
+        ? `${readiness.nextAction.label} is the next step for ${stageLabel}.`
+        : `Current stage: ${stageLabel}.`);
+    return {
+      title,
+      detail,
+      who: approverName ? `${approverName} · ${roleLabel(readiness.responsibleRole) ?? 'Approver'}${waiting ? ` · ${waiting}` : ''}` : owner,
+      status: readiness.pendingApproval
+        ? 'Waiting on approval'
+        : issue
+          ? 'Action required'
+          : next
+            ? `Ready for ${next.name}`
+            : stageLabel,
     };
   }
   const live = file.interviews.filter((i) => i.status !== 'Cancelled' && i.status !== 'No-show');
@@ -328,7 +457,8 @@ export function isSystemNote(note: { authorId?: string | null; authorName?: stri
 /** Drawer a stage-rail click may open. A later stage whose gate is still open uses the current next action and does not move the file. */
 export function drawerForStage(file: ApplicationFile, target: string): DrawerKey | null {
   if (blockingSection(file)) return null;
-  const order = fileSteps(file.workspace).map(s => s.key);
+  const steps = fileSteps(file.workspace);
+  const order = steps.map(s => s.key);
   const current = file.workspace.application.stage;
   const found = order.indexOf(current);
   // A file whose stage is not in the configured pipeline (a brand-new "Applied" file
@@ -344,14 +474,16 @@ export function drawerForStage(file: ApplicationFile, target: string): DrawerKey
     if (blocked) return primaryFor(file)?.key ?? null;
     return 'stage';
   }
+  const targetStep = steps[tgt];
+  const semanticTarget = targetStep?.behaviorCode ?? target;
   const gates = gateState(file);
-  if (target === 'Applied' || target === 'Screening') return gates.screenNote ? 'schedule' : 'screen';
-  if (target === 'Interview') {
+  if (semanticTarget === 'Applied' || semanticTarget === 'Screening') return gates.screenNote ? 'schedule' : 'screen';
+  if (semanticTarget === 'Interview') {
     const live = file.interviews.filter((interview) => interview.status !== 'Cancelled' && interview.status !== 'No-show');
     return live.length === 0 ? 'schedule' : 'scorecard';
   }
-  if (target === 'Offer') return offerDrawerFor(file);
-  if (target === 'Pre-Hire' || target === 'Joined') return 'prehire';
+  if (semanticTarget === 'Offer') return offerDrawerFor(file);
+  if (semanticTarget === 'Pre-Hire' || semanticTarget === 'Joined') return 'prehire';
   return null;
 }
 
@@ -519,20 +651,52 @@ function markSectionLoading(file: ApplicationFile, key: FileSectionKey): Applica
   };
 }
 
-function RejectedActions({ app, onDone }: { app: ApplicationFile['workspace']['application']; onDone: () => void }) {
+function RejectedActions({ app, stages, onDone }: {
+  app: ApplicationFile['workspace']['application'];
+  stages: ApplicationFile['workspace']['stages'];
+  onDone: () => void;
+}) {
   const { user } = useAuth();
+  const reopenStages = stages.filter(
+    (s) =>
+      s.behaviorCode !== 'Rejected'
+      && s.behaviorCode !== 'Withdrawn'
+      && s.behaviorCode !== 'Joined'
+      && !/^(rejected|withdrawn|joined)$/i.test(s.stageKey ?? s.name)
+      && !/^(rejected|withdrawn|joined)$/i.test(s.name),
+  );
+  const screeningStage = reopenStages.find((s) => s.behaviorCode === 'Screening')
+    ?? reopenStages.find((s) => (s.stageKey ?? s.name) === 'Screening');
+  const defaultTarget = screeningStage ? (screeningStage.stageKey ?? screeningStage.name) : (reopenStages[0]?.stageKey ?? reopenStages[0]?.name ?? 'Screening');
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const [targetStage, setTargetStage] = useState(defaultTarget);
+  const [evidenceVerified, setEvidenceVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const can = (permission: string) => user?.permissions?.includes(permission);
   const id = app.candidateId && can('CANDIDATE_VIEW') ? encodeURIComponent(app.candidateId) : '';
+  const blockedCandidateReason = app.candidate?.isAnonymized
+    ? 'Anonymized candidates cannot be reopened.'
+    : app.candidate?.isBlacklisted
+      ? 'Blacklisted candidates cannot be reopened.'
+      : app.candidate?.isArchived
+        ? 'Archived candidates cannot be reopened.'
+        : null;
+  const selectedStageObj = reopenStages.find((s) => (s.stageKey ?? s.name) === targetStage) ?? null;
+  const selectedBehavior = selectedStageObj?.behaviorCode
+    ?? (targetStage === 'Screening' || targetStage === 'Applied' ? targetStage : null);
+  const needsEvidenceCheck = selectedBehavior !== 'Screening' && selectedBehavior !== 'Applied';
   async function reopen() {
-    if (!reason.trim() || busy) return;
+    if (!reason.trim() || busy || blockedCandidateReason) return;
+    if (needsEvidenceCheck && !evidenceVerified) {
+      setError('Confirm fresh or revalidated evidence before skipping past Screening.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      await moveStage(app, 'Screening', reason.trim());
+      await moveStage(app, targetStage, reason.trim(), undefined, needsEvidenceCheck ? { reopenEvidenceVerified: true } : undefined);
       onDone();
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
@@ -542,13 +706,36 @@ function RejectedActions({ app, onDone }: { app: ApplicationFile['workspace']['a
       <div className="rf2-file__actions">
         {id && can('VACANCY_VIEW') && can('APPLICATION_CREATE') && <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={'/candidates/' + id + '?assign=1'}>Apply to another job</Link>}
         {id && can('CANDIDATE_EDIT') && <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={'/candidates/upload-cv?candidateId=' + id}>Update CV</Link>}
-        {can('APPLICATION_MOVE_STAGE') && <ButtonV2 kind="secondary" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>{open ? 'Cancel reopening' : 'Reopen application'}</ButtonV2>}
+        {can('APPLICATION_MOVE_STAGE') && (
+          <ButtonV2 kind="secondary" aria-expanded={open} disabled={busy || Boolean(blockedCandidateReason)} onClick={() => setOpen(!open)}>
+            {open ? 'Cancel reopening' : 'Reopen application'}
+          </ButtonV2>
+        )}
       </div>
-      {open && <div className="rf2-drawer-form">
+      {blockedCandidateReason ? <p className="rf2-file__muted" role="note">{blockedCandidateReason}</p> : null}
+      {open && !blockedCandidateReason && <div className="rf2-drawer-form">
+        {reopenStages.length > 1 ? (
+          <label className="rf2-field">
+            <span className="rf2-field__label">Reopen to stage</span>
+            <select className="rf2-input" value={targetStage} disabled={busy} onChange={(e) => setTargetStage(e.target.value)}>
+              {reopenStages.map((s) => (
+                <option key={s.id} value={s.stageKey ?? s.name}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <TextareaV2 label="Reason for reopening" required rows={2} value={reason} disabled={busy}
           onChange={event => setReason(event.target.value)} placeholder="What changed in the CV or qualifications?"
           hint="The previous rejection stays in the application history." error={error || undefined} />
-        <ButtonV2 disabled={!reason.trim()} loading={busy} onClick={() => void reopen()}>Return to Screening</ButtonV2>
+        {needsEvidenceCheck ? (
+          <label className="rf2-check">
+            <input type="checkbox" checked={evidenceVerified} disabled={busy} onChange={(e) => setEvidenceVerified(e.target.checked)} />
+            <span>Fresh or revalidated screening/interview evidence has been verified</span>
+          </label>
+        ) : null}
+        <ButtonV2 disabled={!reason.trim() || (needsEvidenceCheck && !evidenceVerified)} loading={busy} onClick={() => void reopen()}>
+          {selectedBehavior === 'Screening' ? `Return to ${selectedStageObj?.name ?? 'Screening'}` : `Reopen to ${selectedStageObj?.name ?? targetStage}`}
+        </ButtonV2>
       </div>}
     </>
   );
@@ -789,6 +976,17 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
     return problem ? [{ key, problem, retry: canRetrySection(section) }] : [];
   });
   const openTab = (key: FileTab) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', key); return n; });
+  const readiness = file.workspace.readiness ?? app.readiness;
+  const dueAtIso = readiness?.currentStage?.dueAt ?? (app.followUpDate ? `${app.followUpDate}T23:59:59Z` : null);
+  const isOverdue = Boolean(readiness?.currentStage?.overdue || (app.followUpDate && !closed && app.followUpDate < new Date().toISOString().slice(0, 10)));
+  const pendingApproval = readiness?.pendingApproval ?? null;
+  const resolveRequirement = (resolution?: WorkflowRequirementStatus['resolutionAction']) => {
+    const target = resolveFileActionTarget(resolution);
+    if (!target) return null;
+    if (target.kind === 'route') return { kind: 'link' as const, to: target.to, label: resolution?.label ?? 'Resolve' };
+    if (target.kind === 'tab') return { kind: 'button' as const, onClick: () => openTab(target.tab), label: resolution?.label ?? 'Open' };
+    return { kind: 'button' as const, onClick: () => openDrawer(target.drawer === 'decision' ? 'waiting' : target.drawer), label: resolution?.label ?? 'Resolve' };
+  };
   const openDocuments = () => openTab('documents');
   const focusNote = () => { setMoreOpen(true); openTab('history'); setNoteSignal((n) => n + 1); };
   const initials = getInitials(name);
@@ -859,29 +1057,59 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
               {stageAt >= 0 && steps.length > 1 ? <span className="rf2-file__stage-step">step {stageAt + 1} of {steps.length}</span> : null}
             </span>
             <span className="rf2-file__code-pill">{app.applicationCode}</span>
+            {app.reopenedAt ? <StatusChip tone="info" label={`Reopened${app.reopenEvidenceVerified ? ' · evidence verified' : ''}`} /> : null}
             {!manager && ((app.candidate?.phone && !/^\*+$/.test(app.candidate.phone.trim())) || (messages.status === 'ready' && messages.data.whatsappReady)) ? <a href="#msgs-h" className="rf2-file__wa-pill">WhatsApp candidate</a> : null}
           </div>
         </div>
         <div className="rf2-file__stage">
-          <ol className="rf2-rail" aria-label="Stages">
-            {steps.map(({ key: stage, label: stageName, id: stepId }, index) => {
+          <ol className="rf2-rail rf2-rail--connected" aria-label="Stages">
+            {steps.map(({ key: stage, label: stageName, id: stepId, behaviorCode }, index) => {
               const currentStep = index === stageAt;
               const place = stageAt < 0 ? 'later' : index < stageAt ? 'done' : currentStep ? 'current' : 'later';
+              const stepBlocked = currentStep && Boolean(readiness?.missingRequirements?.length || (pendingApproval && !closed));
+              const stepTerminalJoined = app.stage === 'Joined' && (behaviorCode === 'Joined' || stage === 'Joined');
+              const icon = place === 'done' || stepTerminalJoined
+                ? <Check className="rf2-rail__icon" aria-hidden="true" />
+                : stepBlocked
+                  ? <AlertCircle className="rf2-rail__icon" aria-hidden="true" />
+                  : currentStep
+                    ? <Clock className="rf2-rail__icon" aria-hidden="true" />
+                    : null;
+              const dataBlocked = stepBlocked ? 'true' : undefined;
+              const dataTerminal = stepTerminalJoined ? 'joined' : undefined;
               if (manager || closed) {
-                return <li key={stage}><span className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined}>{stageName}</span></li>;
+                return (
+                  <li key={stage} className="rf2-rail__item" data-place={place}>
+                    <span className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} data-blocked={dataBlocked} data-terminal={dataTerminal} aria-current={currentStep ? 'step' : undefined}>
+                      {icon}
+                      <span>{stageName}</span>
+                    </span>
+                  </li>
+                );
               }
               return (
-                <li key={stage}>
-                  <button type="button" className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} aria-current={currentStep ? 'step' : undefined} disabled={actionBlocked != null} onClick={() => { const key = drawerForStage(file, stage); if (key) openDrawer(key, key === 'stage' ? { step: stepId } : undefined); }}>{stageName}</button>
+                <li key={stage} className="rf2-rail__item" data-place={place}>
+                  <button type="button" className="rf2-rail__step" data-place={place} data-done={place === 'done' ? 'true' : undefined} data-blocked={dataBlocked} data-terminal={dataTerminal} aria-current={currentStep ? 'step' : undefined} disabled={actionBlocked != null} onClick={() => { const key = drawerForStage(file, stage); if (key) openDrawer(key, key === 'stage' ? { step: stepId } : undefined); }}>
+                    {icon}
+                    <span>{stageName}</span>
+                  </button>
                 </li>
               );
             })}
+            {closed && (app.stage === 'Rejected' || app.stage === 'Withdrawn') ? (
+              <li className="rf2-rail__item rf2-rail__item--terminal" data-place="terminal">
+                <span className="rf2-rail__step" data-terminal="closed" aria-current="step">
+                  <XCircle className="rf2-rail__icon" aria-hidden="true" />
+                  <span>{app.stage}</span>
+                </span>
+              </li>
+            ) : null}
           </ol>
           <p className="rf2-file__status" data-tone={statusTone}>{copy.status}</p>
         </div>
         <div className="rf2-file__hero-next">
           <div className="rf2-file__next-copy">
-            <p className="rf2-file__next-cap">What&apos;s next</p>
+            <p className="rf2-file__next-cap">Next action</p>
             <h3 id="next-h" className="rf2-card__title rf2-file__next-title">{copy.title}</h3>
             {blockedProblem ? (
               <div className="rf2-file__section" role={blockedProblem.tone === 'loading' ? 'status' : 'alert'} data-tone={blockedProblem.tone === 'transient' || blockedProblem.tone === 'loading' ? 'warning' : blockedProblem.tone === 'unavailable' ? 'unavailable' : 'danger'}>
@@ -890,17 +1118,56 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
             ) : (
               <p className={closed ? 'rf2-file__closed' : 'rf2-file__next-detail'} role={closed ? 'note' : undefined} data-testid={closed && app.stage !== 'Rejected' ? 'file-closed' : undefined}>{copy.detail}</p>
             )}
+            {(dueAtIso || pendingApproval) && !closed ? (
+              <div className="rf2-file__readiness-meta">
+                {dueAtIso ? (
+                  <StatusChip tone={isOverdue ? 'danger' : 'neutral'} label={`${isOverdue ? 'Overdue' : 'Due'} · ${fmt(dueAtIso)}`} />
+                ) : null}
+                {pendingApproval ? (
+                  <StatusChip
+                    tone="warning"
+                    label={approvalLabel(pendingApproval)}
+                  />
+                ) : null}
+              </div>
+            ) : null}
             {gates.length ? (
               <ul className="rf2-gates rf2-gates--inline" aria-label={`Gate to ${gates[0].to}`}>
                 <li className="rf2-gates__title">To move to {gates[0].to}:</li>
-                {gates.map((g) => (
-                  <li key={g.label} className="rf2-gate" data-ok={g.unknown ? 'unknown' : g.ok ? 'true' : 'false'}>{g.ok && !g.unknown ? <CircleCheck aria-hidden="true" /> : <Clock aria-hidden="true" />}<span>{g.label}{g.unknown ? <span className="rf2-gate__hint"> — could not be checked</span> : null}</span><span className="rf2-visually-hidden">{g.unknown ? '(unknown)' : g.ok ? '(done)' : '(not done)'}</span></li>
-                ))}
+                {gates.map((g) => {
+                  const rawFix = !g.ok && !g.unknown && !manager ? resolveRequirement(g.resolution) : null;
+                  const fix = rawFix && (!primary || rawFix.label !== primary.label) ? rawFix : null;
+                  return (
+                    <li key={g.label} className="rf2-gate" data-ok={g.unknown ? 'unknown' : g.ok ? 'true' : 'false'}>
+                      {g.ok && !g.unknown ? <CircleCheck aria-hidden="true" /> : <Clock aria-hidden="true" />}
+                      <span>{g.label}{g.unknown ? <span className="rf2-gate__hint"> — could not be checked</span> : null}</span>
+                      <span className="rf2-visually-hidden">{g.unknown ? '(unknown)' : g.ok ? '(done)' : '(not done)'}</span>
+                      {fix ? (
+                        fix.kind === 'link'
+                          ? <Link className="rf2-link rf2-gate__fix" to={fix.to}>{fix.label}</Link>
+                          : <button type="button" className="rf2-link rf2-gate__fix" onClick={fix.onClick}>{fix.label}</button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            {readiness?.missingScorecards?.length && !closed ? (
+              <ul className="rf2-file__scorecard-links" aria-label="Pending interviewer scorecards">
+                {readiness.missingScorecards.map((ms) => {
+                  const scRoute = normalizeReadinessRoute(ms.scorecardRoute) ?? `/interviews/${encodeURIComponent(ms.interviewId)}/scorecard`;
+                  return (
+                    <li key={`${ms.interviewId}-${ms.interviewerId}`}>
+                      <span>{ms.roundName}: {ms.interviewerName}</span>
+                      <Link className="rf2-link" to={withInterviewReturnTo(scRoute, `/applications/${encodeURIComponent(app.id)}`)}>Open scorecard</Link>
+                    </li>
+                  );
+                })}
               </ul>
             ) : null}
             <p className="rf2-file__muted">{copy.who}</p>
             {app.stage === 'Rejected' && !licence && !approver && (
-              <RejectedActions key={app.id} app={app} onDone={done} />
+              <RejectedActions key={app.id} app={app} stages={file.workspace.stages} onDone={done} />
             )}
           </div>
         <div className="rf2-smart rf2-file__actions" ref={moreMenuRef} role="group" aria-label="Smart actions" onKeyDown={(event) => {
@@ -923,7 +1190,25 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
               </>
             ) : (
               <>
-                {actionBlocked && !closed ? <ButtonV2 size="md" disabled>Action unavailable</ButtonV2> : primary && !closed ? <ButtonV2 size="md" icon={primary.icon} onClick={() => openDrawer(primary.key)}>{primary.label}</ButtonV2> : null}
+                {actionBlocked && !closed ? <ButtonV2 size="md" disabled>Action unavailable</ButtonV2> : primary && !closed ? (
+                  primary.kind === 'route' ? (
+                    primary.disabled ? (
+                      <ButtonV2 size="md" icon={primary.icon} disabled title={primary.disabledReason}>{primary.label}</ButtonV2>
+                    ) : (
+                      <Link
+                        className="rf2-btn rf2-btn--primary rf2-btn--md"
+                        to={/\/interviews\/[^/]+\/scorecard/.test(primary.to) ? withInterviewReturnTo(primary.to, `/applications/${encodeURIComponent(app.id)}`) : primary.to}
+                      >
+                        {primary.icon}
+                        <span>{primary.label}</span>
+                      </Link>
+                    )
+                  ) : primary.kind === 'tab' ? (
+                    <ButtonV2 size="md" icon={primary.icon} disabled={primary.disabled} title={primary.disabledReason} onClick={() => openTab(primary.tab)}>{primary.label}</ButtonV2>
+                  ) : (
+                    <ButtonV2 size="md" icon={primary.icon} disabled={primary.disabled} title={primary.disabledReason} onClick={() => openDrawer(primary.key)}>{primary.label}</ButtonV2>
+                  )
+                ) : null}
                 {actionBlocked && canRetrySection(file.sections?.[actionBlocked]) ? <ButtonV2 kind="secondary" size="md" icon={<RotateCw />} onClick={() => retrySection(actionBlocked)}>Retry {retryName(actionBlocked)}</ButtonV2> : null}
                 <div className="rf2-file__menu-anchor">
                   <ButtonV2
@@ -1445,9 +1730,28 @@ function InterviewList({ file, interviewsKnown, scorecardsKnown, writable, onSco
   onChanged: () => void;
 }) {
   const [err, setErr] = useState<string | null>(null);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [resolution, setResolution] = useState<'Reschedule' | 'Proceed' | 'Reject'>('Proceed');
+  const [decisionNotes, setDecisionNotes] = useState('');
+  const [busyResolution, setBusyResolution] = useState(false);
   const markNoShow = async (interview: InterviewItem) => {
     setErr(null);
     try { await updateInterview(interview.id, { status: 'No-show' }); onChanged(); } catch (e) { setErr(errorText(e)); }
+  };
+  const submitNoShowResolution = async (interviewId: string) => {
+    if (!decisionNotes.trim()) { setErr('Write a decision note to resolve this no-show.'); return; }
+    setErr(null);
+    setBusyResolution(true);
+    try {
+      await resolveNoShow(interviewId, { resolution, decisionNotes: decisionNotes.trim() });
+      setResolvingId(null);
+      setDecisionNotes('');
+      onChanged();
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusyResolution(false);
+    }
   };
   const interviews = [...file.interviews].sort((a, b) => b.scheduledStart.localeCompare(a.scheduledStart));
   const nextAppointment = [...file.interviews].filter((i) => i.status === 'Scheduled' || i.status === 'Rescheduled').sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart))[0] ?? null;
@@ -1468,6 +1772,7 @@ function InterviewList({ file, interviewsKnown, scorecardsKnown, writable, onSco
           {interviews.map((i) => {
             const cards = file.scorecards[i.id] ?? [];
             const submittedForInterview = cards.filter(isScorecardSubmitted).length;
+            const draftForInterview = cards.filter((c) => !isScorecardSubmitted(c)).length;
             const open = i.status === 'Scheduled' || i.status === 'Rescheduled';
             const commitment = !i.createdAt && (open ? 'Scheduled commitment' : 'Appointment on the file');
             const outstanding = scorecardsKnown && i.attendees && i.attendees.length > submittedForInterview && i.status !== 'Cancelled' && i.status !== 'No-show'
@@ -1478,16 +1783,34 @@ function InterviewList({ file, interviewsKnown, scorecardsKnown, writable, onSco
                 {i.createdAt ? <time dateTime={i.createdAt}>{fmt(i.createdAt)}</time> : <time>On file</time>}
                 <div>
                   <p className="rf2-timeline__title">{`${i.title} — ${fmt(i.scheduledStart, true)}${i.status !== 'Scheduled' ? ` (${i.status})` : ''}`}</p>
-                  <p className="rf2-timeline__sub">{[commitment, i.locationUrl ? 'Room link' : i.roomName, i.interviewerName, scorecardsKnown ? `${submittedForInterview} scorecard${submittedForInterview === 1 ? '' : 's'} submitted` : 'Scorecard could not be checked', outstanding].filter(Boolean).join(' · ')}</p>
+                  <p className="rf2-timeline__sub">{[commitment, i.locationUrl ? 'Room link' : i.roomName, i.interviewerName, scorecardsKnown ? `${submittedForInterview} scorecard${submittedForInterview === 1 ? '' : 's'} submitted${draftForInterview > 0 ? ` (${draftForInterview} draft)` : ''}` : 'Scorecard could not be checked', outstanding].filter(Boolean).join(' · ')}</p>
+                  {resolvingId === i.id ? (
+                    <div className="rf2-drawer-form rf2-file__noshow-resolve">
+                      <label className="rf2-field">
+                        <span className="rf2-field__label">No-show resolution</span>
+                        <select className="rf2-input" value={resolution} disabled={busyResolution} onChange={(e) => setResolution(e.target.value as 'Reschedule' | 'Proceed' | 'Reject')}>
+                          <option value="Proceed">Proceed with documented note</option>
+                          <option value="Reschedule">Reschedule interview</option>
+                          <option value="Reject">Reject application</option>
+                        </select>
+                      </label>
+                      <TextareaV2 label="Decision note" required rows={2} value={decisionNotes} disabled={busyResolution} onChange={(e) => setDecisionNotes(e.target.value)} placeholder="Explain how this no-show was resolved." />
+                      <div className="rf2-drawer-form__actions">
+                        <ButtonV2 kind="secondary" size="sm" loading={busyResolution} onClick={() => void submitNoShowResolution(i.id)}>Save resolution</ButtonV2>
+                        <ButtonV2 kind="tertiary" size="sm" disabled={busyResolution} onClick={() => setResolvingId(null)}>Cancel</ButtonV2>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
                 <span className="rf2-timeline__actions">
                   {writable && open ? <button type="button" className="rf2-link" onClick={() => void markNoShow(i)}>Mark no-show</button> : null}
                   {writable && open && onReschedule ? <button type="button" className="rf2-link" onClick={() => onReschedule(i.id)}>Reschedule</button> : null}
+                  {writable && i.status === 'No-show' ? <button type="button" className="rf2-link" onClick={() => { setResolvingId(i.id); setDecisionNotes(''); }}>Resolve no-show</button> : null}
                   {writable && i.status === 'No-show' && onReschedule ? <button type="button" className="rf2-link" onClick={() => onReschedule('')}>Schedule new interview</button> : null}
                   {i.status !== 'Cancelled' && i.status !== 'No-show' && onScorecard ? (
                     <>
                       <button type="button" className="rf2-link" onClick={() => onScorecard(i.id)}>Scorecards</button>
-                      <Link className="rf2-link" to={`/interviews/${encodeURIComponent(i.id)}/scorecard`}>SGH form</Link>
+                      <Link className="rf2-link" to={withInterviewReturnTo(`/interviews/${encodeURIComponent(i.id)}/scorecard`, `/applications/${encodeURIComponent(file.workspace.application.id)}`)}>SGH form</Link>
                     </>
                   ) : null}
                 </span>

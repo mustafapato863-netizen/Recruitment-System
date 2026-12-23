@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { IsArray, IsIn, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import type { AuthUser } from '@recruitflow/contracts';
 // Runtime service imports must remain value imports for Nest DI metadata reflection.
@@ -22,21 +22,36 @@ export class GradeBandDto {
   @IsOptional() @IsIn(['Active', 'Inactive']) status?: 'Active' | 'Inactive';
 }
 export class DecisionAllowanceDto {
+  @IsOptional() @IsString() @MaxLength(64) id?: string;
   @IsString() @MaxLength(150) name!: string;
   @IsNumber() @Min(0) amount!: number;
   @IsOptional() @IsIn(['Monthly', 'Annual', 'Once']) frequency?: 'Monthly' | 'Annual' | 'Once';
 }
+export class DecisionComponentDto {
+  @IsOptional() @IsString() @MaxLength(64) id?: string;
+  @IsIn(['Salary', 'Allowance', 'Benefit']) type!: 'Salary' | 'Allowance' | 'Benefit';
+  @IsString() @MaxLength(150) name!: string;
+  @IsNumber() @Min(0) amount!: number;
+  @IsOptional() @IsString() @MaxLength(3) currency?: string;
+  @IsOptional() @IsIn(['Monthly', 'Annual', 'Once']) frequency?: 'Monthly' | 'Annual' | 'Once';
+  @IsOptional() @IsBoolean() isTaxable?: boolean;
+}
 /**
- * B2-15: FLAT body only: {decision, reason?, basePay?, allowances?[{name, amount, frequency?}], currency?}.
+ * B2-15: FLAT body only: {decision, reason?, basePay?, allowances?[{name, amount, frequency?}], currency?, components?, expectedUpdatedAt?, expectedVersionNumber?, confirmCompensationChange?}.
  * A nested {pay:{...}} is rejected: 400 VALIDATION_ERROR, field "pay".
  */
 export class ManagerDecisionDto {
   @IsIn(['Approve', 'Reject', 'RequestChanges']) decision!: 'Approve' | 'Reject' | 'RequestChanges';
   @IsOptional() @IsString() @MaxLength(1000) reason?: string;
-  /** M3: Approve may carry the pay (monthly base + allowances); needs OFFER_PAY_VIEW (403 otherwise). */
+  /** M3: Approve may carry the pay (monthly base + allowances or structured components); needs OFFER_PAY_VIEW (403 otherwise). */
   @IsOptional() @IsNumber() @Min(0) basePay?: number;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => DecisionAllowanceDto) allowances?: DecisionAllowanceDto[];
   @IsOptional() @IsString() @MaxLength(3) currency?: string;
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => DecisionComponentDto) components?: DecisionComponentDto[];
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
+  @IsOptional() @IsInt() @Min(1) expectedVersionNumber?: number;
+  @IsOptional() @IsInt() @Min(1) expectedLockVersion?: number;
+  @IsOptional() @IsBoolean() confirmCompensationChange?: boolean;
 }
 export class ReassignFilesDto {
   @IsOptional() @IsArray() @IsUUID('4', { each: true }) applicationIds?: string[];
@@ -87,7 +102,7 @@ export class ManagerDecisionController {
   @Post('offers/:id/versions/:versionId/decision')
   @RequirePermissions('APPLICATION_VIEW')
   decide(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('versionId', ParseUUIDPipe) versionId: string, @Body() dto: ManagerDecisionDto) {
-    return this.decisions.decide(user, id, versionId, dto);
+    return this.decisions.decide(user, id, versionId, dto, { requireExplicitConfirmation: true, requireReason: true });
   }
 
   /** B9 admin override file.reassign (lives here because it routes through B7's reassign logic). Admin-only, audited. */

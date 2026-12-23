@@ -212,7 +212,10 @@ export class CandidatesController {
     @Body() body: AnonymizeCandidateDto,
   ) {
     await this.candidatesService.assertAdministrator(tenantId, user.userId);
-    return this.candidatesService.anonymizeCandidate(tenantId, id, body.reason.trim(), user);
+    return this.candidatesService.anonymizeCandidate(tenantId, id, body.reason.trim(), user, {
+      confirmed: body.confirmed,
+      confirmationPhrase: body.confirmationPhrase,
+    });
   }
 
   /** Explicit recruiter outreach / invite event (kept separate from CV upload). */

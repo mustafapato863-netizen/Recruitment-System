@@ -90,4 +90,79 @@ describe('PipelineSettingsService.addStage & updateStage', () => {
       ConflictException,
     );
   });
+
+  it('rejects invalid behaviorCode, invalid slaDays, and duplicate terminal Joined stage', async () => {
+    const prisma = makePrisma([
+      { id: 's-offer', name: 'Offer', stageType: 'Offer', behaviorCode: 'Offer', sortOrder: 1, status: 'Active' },
+      { id: 's-pre', name: 'Pre-Hire', stageType: 'Pre-Hire', behaviorCode: 'Pre-Hire', sortOrder: 2, status: 'Active' },
+      { id: 's-joined', name: 'Joined', stageType: 'Joined', behaviorCode: 'Joined', sortOrder: 3, isHiredStage: true, status: 'Active' },
+    ]);
+    const service = new PipelineSettingsService(prisma as never);
+
+    await expect(
+      service.addStage(orgId, templateId, { name: 'Bad', stageType: 'Custom', behaviorCode: 'NotARealCode' }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'INVALID_STAGE_CONFIG', fields: expect.objectContaining({ behaviorCode: expect.any(Array) }) }),
+    });
+
+    await expect(
+      service.addStage(orgId, templateId, { name: 'Phone Screen', stageType: 'Screening', slaDays: 0 }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'INVALID_STAGE_CONFIG', fields: expect.objectContaining({ slaDays: expect.any(Array) }) }),
+    });
+
+    await expect(
+      service.addStage(orgId, templateId, { name: 'Hired Copy', stageType: 'Joined', behaviorCode: 'Joined' }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'INVALID_STAGE_CONFIG' }),
+    });
+  });
+
+  it('blocks bypassing mandatory Offer -> Pre-Hire -> Joined ordering on reorderStages', async () => {
+    const prisma = makePrisma([
+      { id: 's-offer', name: 'Offer', stageType: 'Offer', behaviorCode: 'Offer', sortOrder: 0, status: 'Active' },
+      { id: 's-pre', name: 'Pre-Hire', stageType: 'Pre-Hire', behaviorCode: 'Pre-Hire', sortOrder: 1, status: 'Active' },
+      { id: 's-joined', name: 'Joined', stageType: 'Joined', behaviorCode: 'Joined', sortOrder: 2, isHiredStage: true, status: 'Active' },
+    ]);
+    const service = new PipelineSettingsService(prisma as never);
+
+    await expect(
+      service.reorderStages(orgId, templateId, { stageIds: ['s-pre', 's-offer', 's-joined'] }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'INVALID_STAGE_CONFIG' }),
+    });
+  });
+
+  it('blocks disabling/deleting mandatory Offer/Pre-Hire/Joined or stages with active applications, and migrates app stage names on rename', async () => {
+    const prisma = makePrisma([
+      { id: 's-screen', name: 'Screening', stageType: 'Screening', behaviorCode: 'Screening', sortOrder: 0, status: 'Active' },
+      { id: 's-offer', name: 'Offer', stageType: 'Offer', behaviorCode: 'Offer', sortOrder: 1, status: 'Active' },
+      { id: 's-pre', name: 'Pre-Hire', stageType: 'Pre-Hire', behaviorCode: 'Pre-Hire', sortOrder: 2, status: 'Active' },
+      { id: 's-joined', name: 'Joined', stageType: 'Joined', behaviorCode: 'Joined', sortOrder: 3, isHiredStage: true, status: 'Active' },
+    ]) as unknown as Record<string, unknown>;
+    const appCount = vi.fn().mockResolvedValue(2);
+    const appUpdateMany = vi.fn().mockResolvedValue({ count: 2 });
+    prisma.application = { count: appCount, updateMany: appUpdateMany };
+    const service = new PipelineSettingsService(prisma as never);
+
+    // Deleting mandatory Offer stage is blocked
+    await expect(service.deleteStage(orgId, templateId, 's-offer')).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'MANDATORY_STAGE_REQUIRED' }),
+    });
+
+    // Disabling Screening while 2 applications are in it is blocked
+    await expect(service.updateStage(orgId, templateId, 's-screen', { status: 'Inactive' })).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'STAGE_IN_USE' }),
+    });
+
+    // Renaming Screening -> Initial Screen updates applications atomically
+    (prisma.pipelineStage as { findFirst: ReturnType<typeof vi.fn> }).findFirst
+      .mockResolvedValueOnce({ id: 's-screen', name: 'Screening', stageType: 'Screening', behaviorCode: 'Screening', sortOrder: 0, status: 'Active' })
+      .mockResolvedValueOnce(null);
+    await service.updateStage(orgId, templateId, 's-screen', { name: 'Initial Screen' });
+    expect(appUpdateMany).toHaveBeenCalledWith({
+      where: { organizationId: orgId, stage: 'Screening' },
+      data: { stage: 'Initial Screen' },
+    });
+  });
 });

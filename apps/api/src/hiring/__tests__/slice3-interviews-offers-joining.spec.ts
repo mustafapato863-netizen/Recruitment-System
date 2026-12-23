@@ -135,8 +135,9 @@ describe('Slice 3 — WhatsApp, Interviews & SGH Scorecards, Offers, Pre-Hire, F
   it('sendOffer records OfferSendEvent and updateOfferStatus(Declined) persists declineReason', async () => {
     const sendEventCreate = vi.fn(async () => ({ id: 'ev-1' }));
     const offerVersionUpdate = vi.fn(async () => ({}));
+    const offerVersionUpdateMany = vi.fn(async () => ({ count: 1 }));
     const tx = {
-      offerVersion: { updateMany: vi.fn(async () => ({ count: 1 })), update: offerVersionUpdate },
+      offerVersion: { updateMany: offerVersionUpdateMany, update: offerVersionUpdate },
       offer: { update: vi.fn(async () => ({})) },
       offerSendEvent: { create: sendEventCreate },
       application: { findUnique: vi.fn(async () => ({ stage: 'Offer' })), update: vi.fn(async () => ({})) },
@@ -186,7 +187,7 @@ describe('Slice 3 — WhatsApp, Interviews & SGH Scorecards, Offers, Pre-Hire, F
       versions: [{ id: 'ov-1', versionNumber: 1, status: 'Sent', proposedJoiningDate: new Date('2026-12-20T00:00:00.000Z') }],
     } as never);
     await service.updateOfferStatus(RECRUITER, 'off-1', { status: 'Declined', reason: 'Compensation gap' });
-    expect(offerVersionUpdate).toHaveBeenCalledWith(expect.objectContaining({
+    expect(offerVersionUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'Declined', declineReason: 'Compensation gap' }),
     }));
   });

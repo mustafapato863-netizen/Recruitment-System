@@ -8,6 +8,12 @@ function blankToNull(value: unknown): unknown {
   return trimmed.length === 0 ? null : trimmed;
 }
 
+function blankToUndefined(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? undefined : trimmed;
+}
+
 export class CreateScreeningLogDto {
   @IsUUID()
   applicationId!: string;
@@ -46,12 +52,43 @@ export class CreateScreeningLogDto {
   currentSalary?: number;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    const cleaned = blankToUndefined(value);
+    return typeof cleaned === 'string' ? cleaned.toUpperCase() : cleaned;
+  })
   @IsIn(['AED', 'EGP', 'EGY', 'SAR', 'USD'], { message: 'Currency must be AED, EGP, SAR, or USD' })
   salaryCurrency?: string;
 
   @IsOptional()
+  @Transform(({ value }) => (value === null ? null : blankToUndefined(value)))
   @IsIn(['Monthly', 'Annual'])
   salaryPeriod?: 'Monthly' | 'Annual' | null;
+
+  @IsOptional()
+  @Transform(({ value }) => blankToNull(value))
+  @IsString()
+  @MaxLength(100)
+  idempotencyKey?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  advanceToInterview?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  enforceSalaryRange?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) => blankToNull(value))
+  @IsString()
+  @MaxLength(500)
+  infoRequestNote?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => blankToNull(value))
+  @IsString()
+  @MaxLength(20)
+  followUpDate?: string | null;
 
   @IsOptional()
   @Transform(({ value }) => blankToNull(value))

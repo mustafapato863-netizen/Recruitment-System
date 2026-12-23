@@ -4,7 +4,7 @@ import IORedis from 'ioredis';
 import { createOutboxProcessor } from './processor';
 import { assertOutboxEncryptionKey } from './outbox-crypto';
 import { createTransportFromEnv } from './transport';
-import { sweepStaleApplicants, sweepConsentExpiry } from './sweepers';
+import { sweepStaleApplicants, sweepConsentExpiry, retryPendingDocumentCleanups } from './sweepers';
 import { dueReminderConfigFromEnv, sweepDueDateReminders, touchDueReminderHeartbeat } from './due-reminders';
 import { sweepScorecardReminders } from './scorecard-reminders';
 import { expireOverdueOffers } from './offer-expiry';
@@ -92,17 +92,18 @@ async function runSweeperLoop(): Promise<void> {
   await sleep(30_000);
   while (!stopping) {
     try {
-      const [nudges, expiries, reminders, offersExpired, scorecardReminders] = await Promise.all([
+      const [nudges, expiries, docCleanups, reminders, offersExpired, scorecardReminders] = await Promise.all([
         sweepStaleApplicants(prisma),
         sweepConsentExpiry(prisma),
+        retryPendingDocumentCleanups(prisma),
         sweepDueDateReminders(prisma, new Date(), DUE_REMINDER_CONFIG),
         expireOverdueOffers(prisma, new Date()),
         sweepScorecardReminders(prisma, new Date()),
       ]);
       // E1: the reminder sweep completed; record it for reminderWorkerHealthy.
       await touchDueReminderHeartbeat(prisma, new Date(), SWEEPER_INTERVAL_MS, reminders);
-      if (nudges > 0 || expiries > 0 || reminders > 0 || offersExpired > 0 || scorecardReminders > 0) {
-        console.log(`[sweeper] stale-nudges=${nudges} consent-expiries=${expiries} due-reminders=${reminders} offers-expired=${offersExpired} scorecard-reminders=${scorecardReminders}`);
+      if (nudges > 0 || expiries > 0 || docCleanups > 0 || reminders > 0 || offersExpired > 0 || scorecardReminders > 0) {
+        console.log(`[sweeper] stale-nudges=${nudges} consent-expiries=${expiries} doc-cleanups=${docCleanups} due-reminders=${reminders} offers-expired=${offersExpired} scorecard-reminders=${scorecardReminders}`);
       }
     } catch (err) {
       console.error(`[sweeper] error: ${err instanceof Error ? err.message : err}`);

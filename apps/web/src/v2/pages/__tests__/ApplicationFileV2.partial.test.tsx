@@ -390,7 +390,7 @@ describe('partial application file', () => {
     expect(api.postApi).not.toHaveBeenCalled();
 
     await user.click(savePrimary);
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/screening', {
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/screening', expect.objectContaining({
       applicationId: 'a1',
       outcome: 'Passed',
       notes: 'Typed while draft was pending.',
@@ -398,7 +398,8 @@ describe('partial application file', () => {
       method: 'Video',
       evidenceSource: 'Live phone screen',
       nextStep: 'Keep in screening',
-    }));
+      idempotencyKey: expect.stringMatching(/.+/),
+    })));
   });
 
   it('reconciles dependent scorecards after interview retry for empty and non-empty interviews', async () => {

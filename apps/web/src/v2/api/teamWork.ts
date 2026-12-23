@@ -1,3 +1,4 @@
+import type { LightweightReadinessSummary } from '@recruitflow/contracts';
 /**
  * M2 adapters: Manager team work + reassign (Figma M02 / M06).
  *
@@ -35,8 +36,13 @@ export interface RawTeamApp {
   followUpDate?: string | null; positionTitle?: string | null; vacancyBranchName?: string | null; vacancyLocation?: string | null;
   candidate?: { firstName?: string; lastName?: string } | null; gates?: FileGate[]; interview?: CardInterview | null; updatedAt?: string;
   lastActivityAt?: string | null; lastActivityLabel?: string | null;
+  readiness?: LightweightReadinessSummary;
 }
-export interface TeamFile { id: string; code: string; candidate: string; vacancyId: string; job: string; site: string | null; stage: string; followUpDate: string | null; gates?: FileGate[]; interview?: CardInterview | null; updatedAt?: string; lastActivityAt?: string | null; lastActivityLabel?: string | null }
+export interface TeamFile {
+  id: string; code: string; candidate: string; vacancyId: string; job: string; site: string | null; stage: string; followUpDate: string | null;
+  gates?: FileGate[]; interview?: CardInterview | null; updatedAt?: string; lastActivityAt?: string | null; lastActivityLabel?: string | null;
+  readiness?: LightweightReadinessSummary;
+}
 export type TaskTone = 'overdue' | 'today' | 'week' | 'waiting' | null;
 export type TaskKind = 'followup-overdue' | 'gate' | 'offer' | 'followup' | 'interview' | 'next';
 export interface TeamTask { fileId: string; kind: TaskKind; title: string; meta: string; tone: TaskTone; blockerLabel?: string }
@@ -69,6 +75,7 @@ const toFile = (a: RawTeamApp): TeamFile => {
     candidate: `${a.candidate?.firstName ?? ''} ${a.candidate?.lastName ?? ''}`.trim() || a.applicationCode,
     job: a.positionTitle ?? 'Job', site: a.vacancyBranchName ?? a.vacancyLocation ?? null, gates: a.gates, updatedAt: effectiveUpdatedAt,
     lastActivityAt: a.lastActivityAt ?? null, lastActivityLabel: a.lastActivityLabel ?? null,
+    readiness: a.readiness,
     // Missing `interview` is unknown. An explicit null means this file has no scheduled interview.
     interview: a.interview === undefined ? undefined : a.interview,
   };
@@ -124,6 +131,36 @@ function taskAge(f: TeamFile, today: string): string | null {
 /** One task per file, most urgent first: overdue follow-up › blocked gate › offer waiting › follow-up today › interview › next step. */
 export function taskFor(f: TeamFile, today = cairoToday()): TeamTask {
   const meta = [f.job, f.site, taskAge(f, today)].filter(Boolean).join(' · ');
+  if (f.readiness) {
+    const r = f.readiness;
+    const isOverdue = Boolean(r.overdue || (f.followUpDate && f.followUpDate < today));
+    const blocker = r.blockingReasons[0];
+    if (blocker) {
+      return {
+        fileId: f.id,
+        kind: 'gate',
+        title: `${r.nextAction.label || blocker} — ${f.candidate}`,
+        meta,
+        tone: isOverdue ? 'overdue' : r.pendingApproval ? 'waiting' : 'today',
+        blockerLabel: blocker,
+      };
+    }
+    if (isOverdue) {
+      return { fileId: f.id, kind: 'followup-overdue', title: `${r.nextAction.label || 'Follow-up overdue'} — ${f.candidate}`, meta, tone: 'overdue' };
+    }
+    if (r.pendingApproval) {
+      return { fileId: f.id, kind: 'offer', title: `${r.nextAction.label || 'Waiting approval'} — ${f.candidate}`, meta, tone: 'waiting' };
+    }
+    if (r.nextAction?.label) {
+      return {
+        fileId: f.id,
+        kind: 'next',
+        title: `${r.nextAction.label} — ${f.candidate}`,
+        meta,
+        tone: f.followUpDate === today ? 'today' : f.followUpDate && f.followUpDate <= addDays(today, 7) ? 'week' : null,
+      };
+    }
+  }
   if (f.followUpDate && f.followUpDate < today) return { fileId: f.id, kind: 'followup-overdue', title: `Follow-up overdue — ${f.candidate}`, meta, tone: 'overdue' };
   const g = blockingGate({ stage: f.stage as never, gates: f.gates, interview: f.interview ?? undefined });
   if (g) return { fileId: f.id, kind: 'gate', title: `${GATE_TASK[g.gate] ?? 'Gate open'} — ${f.candidate}`, meta, tone: 'overdue', blockerLabel: GATE_TASK[g.gate] ?? 'Gate open' };

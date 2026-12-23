@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { allowedReturn, usePageReturn, withReturnTo } from '../returnTarget';
+import { allowedReturn, usePageReturn, withInterviewReturnTo, withReturnTo } from '../returnTarget';
 import { routeActor } from '../destinations';
 import { resolveSeat } from '../seat';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
@@ -11,11 +11,12 @@ import { ButtonV2, EmptyStateV2, ForbiddenStateV2, InputV2, SelectV2, SkeletonV2
 import { patchApi } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  ACCEPTING_JOB_STATUSES, boardLabel, boardStages, MOVE_GATE_HINT, blockingGate, canChangeJobStatus, cardFileHref, cardNextAction, changeJobStatus, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, pauseJob, savePipelineSourceSet, updateJobBlocker,
+  ACCEPTING_JOB_STATUSES, boardLabel, boardStages, MOVE_GATE_HINT, pipelineStep, canChangeJobStatus, cardFileHref, cardNextAction, changeJobStatus, errorMessage, fetchAssignable, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobOwner, jobTitle, loadClosedFiles, loadJobBoard, moveCheck, pauseJob, savePipelineSourceSet, updateJobBlocker,
   type AssignablePerson, type BoardApplication, type BoardStage, type JobBoard, type JobDetail,
 } from '../api/jobs';
 import { GATE_COPY, type GateCode } from '../api/gates';
 import { getInitials } from '../userIdentity';
+import { readinessOverdue, workflowOwner } from '../api/readiness';
 import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
 import { SuggestDrawer } from '../drawers/SuggestDrawer';
 import { HoldDurationBadge } from '../components/HoldDurationBadge';
@@ -59,19 +60,29 @@ function cardActivity(app: BoardApplication): string | null {
   return `${label}${app.lastActivityAt ? ` · ${formatDay(app.lastActivityAt)}` : ''}`;
 }
 
+function pipelineActionHref(app: BoardApplication, job: JobDetail, pageReturn: string | null) {
+  const href = cardFileHref(app, job);
+  return href.startsWith('/interviews/') ? withInterviewReturnTo(href, pageReturn) : withReturnTo(href, pageReturn);
+}
+
 /** Job-scoped scan. `stage` stays a return target; the toolbar stage filter is `filterStage`. */
 function filterPipelineApps(apps: BoardApplication[], filters: { q: string; stageFilter: string; blockerFilter: string }): BoardApplication[] {
   const needle = filters.q.trim().toLowerCase();
   return apps.filter((app) => {
     if (needle) {
-      const hay = [cardName(app), app.applicationCode, app.candidate?.currentTitle ?? '', app.source ?? '', app.lastActivityLabel ?? ''].join('\n').toLowerCase();
+      const hay = [cardName(app), app.applicationCode, app.candidate?.currentTitle, app.source, app.lastActivityLabel,
+        app.primaryRecruiterName, workflowOwner(app.readiness), app.readiness?.nextAction.label].join('\n').toLowerCase();
       if (!hay.includes(needle)) return false;
     }
     if (filters.stageFilter && app.stage !== filters.stageFilter) return false;
-    const blocked = Boolean(blockingGate(app));
-    if (filters.blockerFilter === 'blocked' && !blocked) return false;
-    if (filters.blockerFilter === 'ready' && blocked) return false;
-    return true;
+    switch (filters.blockerFilter) {
+      case 'blocked': return pipelineStep(app).blocked;
+      case 'ready': return !pipelineStep(app).blocked;
+      case 'approval': return pipelineStep(app).waiting;
+      case 'scorecards': return pipelineStep(app).scorecards;
+      case 'overdue': return readinessOverdue(app.readiness);
+      default: return true;
+    }
   });
 }
 
@@ -204,7 +215,7 @@ export function JobPipelineV2() {
     const check = moveCheck(app, target, job);
     const name = cardName(app);
     if (!check.ok) { setToast({ tone: 'danger', title: `Can't move ${name} to ${boardLabel(job, target)}`, body: check.reason }); return; }
-    if (gateRefusesMove(app, target, state.board.job)) { navigate(withReturnTo(cardFileHref(app, job), pageReturn)); return; }
+    if (gateRefusesMove(app, target, state.board.job)) { navigate(pipelineActionHref(app, job, pageReturn)); return; }
     setMoving(app.id);
     setToast(null);
     try {
@@ -214,7 +225,7 @@ export function JobPipelineV2() {
     } catch (e) {
       const d = jobErrorFromError(e);
       const gate = d && 'gate' in d && d.gate ? GATE_COPY[d.gate as GateCode] : null;
-      if (gate) { navigate(withReturnTo(cardFileHref(app, job), pageReturn)); return; }
+      if (gate) { navigate(pipelineActionHref(app, job, pageReturn)); return; }
       const closedFile = d?.code === 'FILE_CLOSED';
       const body = isStaleStage(e) ? 'Someone changed this file first. The board was refreshed.'
         : closedFile ? `${d?.message || 'This file is closed.'} The board was refreshed.` : errorMessage(e, 'The move failed.');
@@ -252,11 +263,9 @@ export function JobPipelineV2() {
   const due = job.targetChip?.dueDate ?? null;
   const overdue = due ? due < new Date().toISOString().slice(0, 10) : false;
   const matchingApps = filterPipelineApps(apps, { q, stageFilter, blockerFilter: '' });
-  const blockedApps = matchingApps.filter((app) => blockingGate(app));
-  const blockedCount = blockedApps.length;
-  const filteredApps = blockerFilter === 'blocked' ? blockedApps
-    : blockerFilter === 'ready' ? matchingApps.filter((app) => !blockingGate(app))
-    : matchingApps;
+  const steps = matchingApps.map(pipelineStep);
+  const blockedCount = steps.filter(s => s.blocked).length;
+  const filteredApps = blockerFilter ? filterPipelineApps(matchingApps, { q: '', stageFilter: '', blockerFilter }) : matchingApps;
   const stages = boardStages(job);
   const columns = Object.fromEntries(stages.map((stage) => [stage, filteredApps.filter((a) => a.stage === stage)])) as Record<BoardStage, BoardApplication[]>;
 
@@ -359,7 +368,7 @@ export function JobPipelineV2() {
       </section>
 
       <div ref={filtersRef} tabIndex={-1} className="rf2-jobs__filters" role="search" aria-label="Filter candidates in this job">
-        <InputV2 label="Search candidates" fieldClassName="rf2-jobs__search rf2-sr-label" placeholder="Search candidates in this job" leadingIcon={<Search />} value={q} onChange={(event) => updateFilter('q', event.target.value)} />
+        <InputV2 label="Search candidates" fieldClassName="rf2-jobs__search rf2-sr-label" placeholder="Candidate, recruiter or approver" leadingIcon={<Search />} value={q} onChange={(event) => updateFilter('q', event.target.value)} />
         <SelectV2 label="Stage filter" fieldClassName="rf2-jobs__select rf2-sr-label" value={stageFilter} onChange={(event) => updateFilter('filterStage', event.target.value)}>
           <option value="">All active stages</option>
           {stages.map((stage) => <option key={stage} value={stage}>{boardLabel(job, stage)}</option>)}
@@ -367,6 +376,9 @@ export function JobPipelineV2() {
         <SelectV2 label="Next-step filter" fieldClassName="rf2-jobs__select rf2-sr-label" value={blockerFilter} onChange={(event) => updateFilter('blocked', event.target.value)}>
           <option value="">Any next-step status</option>
           <option value="blocked">Missing a next step</option>
+          <option value="approval">Awaiting approval ({steps.filter(s => s.waiting).length})</option>
+          <option value="scorecards">Pending scorecards ({steps.filter(s => s.scorecards).length})</option>
+          <option value="overdue">Overdue stage ({matchingApps.filter(app => readinessOverdue(app.readiness)).length})</option>
           <option value="ready">No missing next step</option>
         </SelectV2>
         <div className="rf2-jobs__tools">
@@ -381,6 +393,17 @@ export function JobPipelineV2() {
         </div>
       </div>
 
+      {q || stageFilter || blockerFilter ? (
+        <div className="rf2-pipeline__filter-summary">
+          <span role="status">{filteredApps.length} of {apps.length} active applications</span>
+          <button type="button" className="rf2-btn rf2-btn--secondary rf2-btn--sm" onClick={() => {
+            const next = new URLSearchParams(params);
+            for (const key of ['q', 'filterStage', 'blocked']) next.delete(key);
+            setParams(next, { replace: true });
+            filtersRef.current?.focus();
+          }}>Clear filters</button>
+        </div>
+      ) : null}
       {view === 'list' ? (
         <PipelineList title={title} apps={filteredApps} job={job} moving={moving} onMove={move} pageReturn={pageReturn} />
       ) : (
@@ -622,7 +645,9 @@ function CardStamp({ app }: { app: BoardApplication }) {
 }
 
 function CardSignals({ app, preview = false }: { app: BoardApplication; preview?: boolean }) {
-  const blocked = blockingGate(app);
+  const { legacy, reason, waiting } = pipelineStep(app);
+  const blockerLabel = reason ?? (legacy ? GATE_BADGE[legacy.gate] : null);
+  const owner = workflowOwner(app.readiness);
   const followUp = app.followUpDate ?? app.nextFollowUpAt?.slice(0, 10) ?? null;
   const todayIso = new Date().toISOString().slice(0, 10);
   const activity = cardActivity(app);
@@ -630,7 +655,11 @@ function CardSignals({ app, preview = false }: { app: BoardApplication; preview?
     <>
       {activity ? <p className="rf2-kcard__sub">{activity}</p> : null}
       {app.interview ? <p className="rf2-kcard__iv"><CalendarDays aria-hidden="true" /> {app.interview.when === 'next' ? 'Interview' : 'Last interview'} {formatSlot(app.interview.startAt, app.interview.endAt)}{app.interview.room.name ? ` · ${app.interview.room.name}` : app.interview.room.url ? ' · room link' : ''}</p> : null}
-      {blocked ? <p className="rf2-kcard__chip" data-tone="warning" data-testid={preview ? undefined : 'gate-badge'}><CircleAlert aria-hidden="true" /> {GATE_BADGE[blocked.gate]}</p> : null}
+      {blockerLabel ? <p className="rf2-kcard__chip" data-tone={waiting ? 'info' : 'warning'} data-testid={preview ? undefined : 'gate-badge'}>
+        {waiting ? <Clock aria-hidden="true" /> : <CircleAlert aria-hidden="true" />} {blockerLabel}
+      </p> : null}
+      {owner && !waiting && blockerLabel ? <p className="rf2-kcard__responsible"><UserRound aria-hidden="true" /> Next up · {owner}</p> : null}
+      {readinessOverdue(app.readiness) ? <p className="rf2-kcard__chip" data-tone="warning"><Clock aria-hidden="true" /> Overdue</p> : null}
       {followUp ? <p className="rf2-kcard__chip" data-tone={followUp < todayIso ? 'warning' : 'info'}><Clock aria-hidden="true" /> Follow-up {formatDay(`${followUp}T12:00:00Z`)}</p> : null}
     </>
   );
@@ -686,7 +715,9 @@ function MoveMenu({ app, job, moving, onMove }: { app: BoardApplication; job: Jo
             <button key={t.stage} type="button" role="menuitem" aria-disabled={!t.ok || undefined} className="rf2-menu__item"
               onClick={() => { if (!t.ok) return; setMenu(false); btnRef.current?.focus(); onMove(app, t.stage); }}>
               <span>{boardLabel(job, t.stage)}</span>
-              <span className="rf2-menu__hint">{t.ok ? MOVE_GATE_HINT[t.stage] ?? '' : t.reason}</span>
+              <span className="rf2-menu__hint">{!t.ok ? t.reason : app.readiness
+                ? (gateRefusesMove(app, t.stage, job) ? pipelineStep(app).reason ?? 'Review stage requirements' : '')
+                : MOVE_GATE_HINT[t.stage] ?? ''}</span>
             </button>
           ))}
         </div>
@@ -717,7 +748,7 @@ function Card({ app, job, moving, onMove }: { app: BoardApplication; job: JobDet
       <CardSignals app={app} />
       <div className="rf2-kcard__foot">
       <CardStamp app={app} />
-      {next ? <Link className="rf2-kcard__next" to={withReturnTo(cardFileHref(app, job), pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : null}
+      {next ? <Link className="rf2-kcard__next" to={pipelineActionHref(app, job, pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : null}
       <MoveMenu app={app} job={job} moving={moving} onMove={onMove} />
       </div>
     </article>
@@ -759,7 +790,7 @@ function PipelineList({ title, apps, job, moving, onMove, pageReturn }: { title:
                     <td><StatusChip tone="neutral" label={stageLabel} /></td>
                     <td>{app.primaryRecruiterName?.trim() || jobOwner(job)?.name || 'Unassigned'}</td>
                     <td><CardSignals app={app} /></td>
-                    <td>{next ? <Link className="rf2-kcard__next" to={withReturnTo(cardFileHref(app, job), pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : '—'}</td>
+                    <td>{next ? <Link className="rf2-kcard__next" to={pipelineActionHref(app, job, pageReturn)}>{next.label} <span className="rf2-sr-only">for {name}</span></Link> : '-'}</td>
                     <td><MoveMenu app={app} job={job} moving={moving === app.id} onMove={onMove} /></td>
                   </tr>
                 );

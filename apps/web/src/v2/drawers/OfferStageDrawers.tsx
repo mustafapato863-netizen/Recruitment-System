@@ -11,6 +11,7 @@ import {
   type ApplicationFile, type FileStage, type OfferTemplate, type OfferTerms, type SendChannel, type SendOfferResult,
 } from '../api/applicationFile';
 import { WITHDRAWN_BY_CANDIDATE_REASON } from '../api/gates';
+import { formatWaitingDuration, roleLabel } from '../api/readiness';
 import {
   ApplicationStagePage, FormError, Gate, Note, advanceTo, drawerSearch, errorText, useSubmit,
   type DrawerProps, type StageCursor,
@@ -44,26 +45,37 @@ const PayNote = () => (
 );
 
 /** Current version of an offer (B5 offers carry status per version). */
-const currentVersion = (o: ApplicationFile['offer']) => o?.currentVersion ?? o?.versions?.[0] ?? null;
+const currentVersion = (o: ApplicationFile['offer']) => {
+  if (!o) return null;
+  const withId = o as ApplicationFile['offer'] & { currentVersionId?: string | null };
+  return o.currentVersion
+    ?? (withId.currentVersionId ? o.versions?.find((v) => v.id === withId.currentVersionId) : undefined)
+    ?? o.versions?.[0]
+    ?? null;
+};
 
 /** The Manager sent the version back (B7: Reject → version Changes Requested, offer Draft, file stays in Offer). */
 export const sentBack = (o: ApplicationFile['offer']) => o?.status === 'Draft' && currentVersion(o)?.status === 'Changes Requested';
+export const isWithdrawnVersion = (o: ApplicationFile['offer']) =>
+  Boolean(o && (o.status === 'Withdrawn' || currentVersion(o)?.status === 'Withdrawn'));
 
-function existingOfferAction(status: string, params?: URLSearchParams): { to: string; label: string } | null {
+function existingOfferAction(offer: NonNullable<ApplicationFile['offer']>, params?: URLSearchParams): { to: string; label: string } | null {
+  const status = offer.status;
+  if (isWithdrawnVersion(offer)) return { to: drawerSearch(params, 'offer', { revise: '1' }), label: 'Create new offer version' };
   if (status === 'Approved') return { to: drawerSearch(params, 'send'), label: 'Send offer' };
   if (status === 'Sent') return { to: drawerSearch(params, 'answer'), label: 'Record candidate answer' };
-  if (status === 'Withdrawn') return { to: drawerSearch(params, 'answer'), label: 'Finish withdrawal' };
   if (status === 'Accepted') return { to: drawerSearch(params, 'prehire'), label: 'Move to Pre-hire' };
   if (status === 'Draft') return { to: drawerSearch(params, 'waiting'), label: 'Continue draft' };
   if (status === 'Pending Approval') return { to: drawerSearch(params, 'waiting'), label: 'View approval' };
   return null;
 }
 
-function existingOfferChip(status: string): { tone: 'success' | 'warning' | 'info' | 'neutral' | 'danger'; label: string } {
+function existingOfferChip(offer: NonNullable<ApplicationFile['offer']>): { tone: 'success' | 'warning' | 'info' | 'neutral' | 'danger'; label: string } {
+  const status = offer.status;
+  if (isWithdrawnVersion(offer)) return { tone: 'danger', label: 'Withdrawn (rejected) — revise or close' };
   if (status === 'Pending Approval') return { tone: 'warning', label: 'Pending approval' };
   if (status === 'Approved') return { tone: 'success', label: 'Approved — ready to send' };
   if (status === 'Sent') return { tone: 'info', label: 'Sent — waiting on candidate' };
-  if (status === 'Withdrawn') return { tone: 'warning', label: 'Withdrawn — finish closing file' };
   if (status === 'Accepted') return { tone: 'success', label: 'Accepted' };
   if (status === 'Declined' || status === 'Expired') return { tone: 'danger', label: status };
   return { tone: 'neutral', label: status };
@@ -73,15 +85,34 @@ function existingOfferChip(status: string): { tone: 'success' | 'warning' | 'inf
 function ExistingOfferView({ file, offer, onClose, params }: { file: ApplicationFile; offer: NonNullable<ApplicationFile['offer']>; onClose: () => void; params?: URLSearchParams }) {
   const app = file.workspace.application;
   const version = currentVersion(offer);
-  const chip = existingOfferChip(offer.status);
-  const action = ['Joined', 'Rejected', 'Withdrawn'].includes(app.stage) ? null : existingOfferAction(offer.status, params);
+  const chip = existingOfferChip(offer);
+  const withdrawn = isWithdrawnVersion(offer);
+  const action = ['Joined', 'Rejected', 'Withdrawn'].includes(app.stage) ? null : existingOfferAction(offer, params);
+  const waitDuration = formatWaitingDuration({ pendingDurationHours: offer.pendingDurationHours, waitingSince: offer.pendingSince });
+  const nextWho = offer.nextActor || roleLabel(offer.nextActorRole);
   return (
     <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${version?.versionNumber ?? 1}`} title={`Offer overview — ${candidateName(app)}`}
       primaryAction={action ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={action.to}>{action.label}</Link> : undefined}
-      secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2>}>
+      secondaryAction={withdrawn && !['Joined', 'Rejected', 'Withdrawn'].includes(app.stage)
+        ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={drawerSearch(params, 'reject')}>Close application</Link>
+        : <ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
+        {withdrawn ? (
+          <Note tone="warning">
+            Offer v{version?.versionNumber ?? 1} was rejected and marked Withdrawn. Create a new offer version to propose revised terms, or close this application.
+          </Note>
+        ) : null}
         <StageFormSection headingLevel={2} title="Offer status & approvals" icon={FileSignature}>
           <p><StatusChip tone={chip.tone} label={chip.label} /> <strong>{offer.offerCode}</strong></p>
+          {(offer.responsibleApprover?.name || waitDuration || nextWho) ? (
+            <p className="rf2-file__muted">
+              {[
+                offer.responsibleApprover?.name ? `Approver: ${offer.responsibleApprover.name}` : null,
+                waitDuration,
+                nextWho ? `Next actor: ${nextWho}` : null,
+              ].filter(Boolean).join(' · ')}
+            </p>
+          ) : null}
           <ul className="rf2-approvals" aria-label="Approvals">
             {(version?.approvals ?? []).map((approval) => <li key={approval.id}>{approval.approverName ?? 'Offer approver'} · {approval.status}{approval.comment ? ` · “${approval.comment}”` : ''}</li>)}
             {!version?.approvals?.length ? <li>{offer.status === 'Pending Approval' ? 'Waiting for approval' : 'No approval record'}</li> : null}
@@ -104,14 +135,16 @@ function ExistingOfferView({ file, offer, onClose, params }: { file: Application
 
 /** E17: create a Draft (no pay; CreateOfferDto has no grade/approver-note field) then POST /offers/:id/submit. From Expired or sent back: a new version, then submit. */
 export function OfferDraftDrawer({ file, onClose, onDone, params }: DrawerProps) {
-  const activeOffer = file.offer && !sentBack(file.offer) && file.offer.status !== 'Expired' ? file.offer : null;
+  const wantRevision = params?.get('revise') === '1';
+  const revisable = Boolean(file.offer && (sentBack(file.offer) || file.offer.status === 'Expired' || (isWithdrawnVersion(file.offer) && wantRevision)));
+  const activeOffer = file.offer && !revisable ? file.offer : null;
   if (activeOffer) return <ExistingOfferView file={file} offer={activeOffer} onClose={onClose} params={params} />;
   return <OfferDraftForm file={file} onClose={onClose} onDone={onDone} params={params} />;
 }
 
 function OfferDraftForm({ file, onClose, onDone }: DrawerProps) {
   const app = file.workspace.application;
-  const prior = file.offer && (file.offer.status === 'Expired' || sentBack(file.offer)) ? file.offer : null;
+  const prior = file.offer && (file.offer.status === 'Expired' || sentBack(file.offer) || isWithdrawnVersion(file.offer)) ? file.offer : null;
   const pv = currentVersion(prior);
   const [terms, setTerms] = useState<OfferTerms>(pv ? {
     contractType: pv.contractType ?? undefined, probationPeriod: pv.probationPeriod ?? undefined, proposedJoiningDate: pv.proposedJoiningDate?.slice(0, 10) ?? undefined,
@@ -140,7 +173,11 @@ function OfferDraftForm({ file, onClose, onDone }: DrawerProps) {
       if (savedOfferRef.current?.key !== termsKey) {
         let offerId: string;
         if (prior) {
-          await createOfferRevision(prior.id, terms);
+          await createOfferRevision(prior.id, {
+            ...terms,
+            ...(pv?.lockVersion !== undefined ? { expectedLockVersion: pv.lockVersion } : {}),
+            ...(pv?.updatedAt ?? prior.updatedAt ? { expectedUpdatedAt: pv?.updatedAt ?? prior.updatedAt } : {}),
+          });
           offerId = prior.id;
         } else {
           offerId = await createOfferDraft(app.id, terms);
@@ -158,7 +195,11 @@ function OfferDraftForm({ file, onClose, onDone }: DrawerProps) {
         }
       }
       try {
-        await submitOffer(offerId);
+        const lockVer = prior ? (pv?.lockVersion ?? prior.lockVersion) : undefined;
+        await submitOffer(offerId, lockVer !== undefined ? {
+          expectedLockVersion: lockVer,
+          ...(pv?.updatedAt ?? prior?.updatedAt ? { expectedUpdatedAt: pv?.updatedAt ?? prior?.updatedAt } : {}),
+        } : undefined);
       } catch (err) {
         setPartialNotice('Offer draft saved, but submitting for approval did not finish. Retry to submit the saved draft without creating a duplicate offer version.');
         throw err;
@@ -196,24 +237,44 @@ export function WaitingDrawer({ file, onClose, onDone, params }: DrawerProps) {
   const v = currentVersion(offer);
   const s = useSubmit(onDone);
   const back = sentBack(offer);
-  const unsentDraft = offer?.status === 'Draft' && !back;
+  const withdrawn = isWithdrawnVersion(offer);
+  const unsentDraft = offer?.status === 'Draft' && !back && !withdrawn;
   const sent = offer?.status === 'Sent';
-  const chip = back ? { tone: 'danger' as const, label: 'Sent back by the manager' } : unsentDraft ? { tone: 'neutral' as const, label: 'Draft — not submitted' }
+  const waitDuration = offer ? formatWaitingDuration({ pendingDurationHours: offer.pendingDurationHours, waitingSince: offer.pendingSince }) : null;
+  const nextWho = offer?.nextActor || roleLabel(offer?.nextActorRole);
+  const chip = withdrawn ? { tone: 'danger' as const, label: 'Version rejected & withdrawn' }
+    : back ? { tone: 'danger' as const, label: 'Sent back by the manager' }
+    : unsentDraft ? { tone: 'neutral' as const, label: 'Draft — not submitted' }
     : sent ? { tone: 'info' as const, label: 'Sent — waiting on candidate' }
-    : offer?.status === 'Approved' ? { tone: 'success' as const, label: 'Approved' } : { tone: 'warning' as const, label: 'Waiting on approver' };
+    : offer?.status === 'Approved' ? { tone: 'success' as const, label: 'Approved' }
+    : { tone: 'warning' as const, label: 'Waiting on approver' };
   return (
-    <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${v?.versionNumber ?? 1}`} title={`${back ? 'Sent back' : unsentDraft ? 'Draft offer' : 'Waiting on approval'} — ${candidateName(app)}`}
-      primaryAction={back ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={drawerSearch(params, 'offer')}>Revise and resubmit</Link>
-        : unsentDraft && offer ? <ButtonV2 onClick={() => s.run(() => submitOffer(offer.id))} loading={s.busy}>Submit for approval</ButtonV2>
+    <ApplicationStagePage open onClose={onClose} kicker={`Offer · v${v?.versionNumber ?? 1}`} title={`${withdrawn ? 'Offer version withdrawn' : back ? 'Sent back' : unsentDraft ? 'Draft offer' : 'Waiting on approval'} — ${candidateName(app)}`}
+      primaryAction={withdrawn ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={drawerSearch(params, 'offer', { revise: '1' })}>Create new offer version</Link>
+        : back ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={drawerSearch(params, 'offer')}>Revise and resubmit</Link>
+        : unsentDraft && offer ? <ButtonV2 onClick={() => {
+            const lockVer = v?.lockVersion ?? offer.lockVersion;
+            return s.run(() => submitOffer(offer.id, lockVer !== undefined ? { expectedLockVersion: lockVer, ...(v?.updatedAt ?? offer.updatedAt ? { expectedUpdatedAt: v?.updatedAt ?? offer.updatedAt } : {}) } : undefined));
+          }} loading={s.busy}>Submit for approval</ButtonV2>
         : sent ? <Link className="rf2-btn rf2-btn--primary rf2-btn--md" to={drawerSearch(params, 'answer')}>Record candidate answer</Link>
         : <ButtonV2 onClick={onClose}>Back to the file</ButtonV2>}
-      secondaryAction={back || unsentDraft || sent ? <ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2> : undefined}>
+      secondaryAction={withdrawn ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={drawerSearch(params, 'reject')}>Close application</Link>
+        : back || unsentDraft || sent ? <ButtonV2 kind="secondary" onClick={onClose}>Close</ButtonV2> : undefined}>
       <div className="rf2-drawer-form rf2-stage-form">
-        <StageFormSection headingLevel={2} title="Approval progress" icon={Clock} tone={back ? 'warning' : offer?.status === 'Approved' ? 'success' : 'info'}>
+        <StageFormSection headingLevel={2} title="Approval progress" icon={Clock} tone={withdrawn || back ? 'warning' : offer?.status === 'Approved' ? 'success' : 'info'}>
           <p><StatusChip tone={chip.tone} label={chip.label} /> <strong>{offer?.offerCode}</strong></p>
+          {(offer?.responsibleApprover?.name || waitDuration || nextWho) ? (
+            <p className="rf2-file__muted">
+              {[
+                offer?.responsibleApprover?.name ? `Approver: ${offer.responsibleApprover.name}` : null,
+                waitDuration,
+                nextWho ? `Next actor: ${nextWho}` : null,
+              ].filter(Boolean).join(' · ')}
+            </p>
+          ) : null}
           <ul className="rf2-approvals" aria-label="Approvals">
             {(v?.approvals ?? []).map((a) => <li key={a.id}>{a.approverName ?? 'Offer approver'} · {a.status}{a.comment ? ` · “${a.comment}”` : ''}</li>)}
-            {!v?.approvals?.length && !unsentDraft ? <li>Offer approver · Pending</li> : null}
+            {!v?.approvals?.length && !unsentDraft && !withdrawn ? <li>Offer approver · Pending</li> : null}
           </ul>
         </StageFormSection>
         <StageFormSection headingLevel={2} title="Submitted terms" icon={FileSignature} tone="neutral">
@@ -223,7 +284,8 @@ export function WaitingDrawer({ file, onClose, onDone, params }: DrawerProps) {
             <dt>Probation</dt><dd>{v?.probationPeriod ?? '—'}</dd>
           </dl>
         </StageFormSection>
-        {back ? <Note tone="warning">The manager rejected v{v?.versionNumber}. The offer is back in Draft and the file stays in Offer. Change the terms and submit again.</Note>
+        {withdrawn ? <Note tone="warning">The manager rejected v{v?.versionNumber}, marking it Withdrawn. You cannot resubmit a withdrawn version — create a new version or close the application.</Note>
+          : back ? <Note tone="warning">The manager requested changes on v{v?.versionNumber}. The offer is back in Draft and the file stays in Offer. Change the terms and submit again.</Note>
           : unsentDraft ? <Note>This draft has not gone to the manager yet.</Note>
           : sent ? <Note>The offer is with the candidate. Record their answer when it arrives.</Note>
           : <Note>Nothing to do until the manager decides. You&apos;ll see it on My Work when it&apos;s approved.</Note>}
@@ -292,6 +354,12 @@ export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
         ...(isResend ? { resend: true } : {}),
         ...(prepareOnly ? { prepareOnly: true } : {}),
         ...(dateChanged ? { proposedJoiningDate: isoDate(expectedJoiningDate.trim()) } : {}),
+        ...((currentVersion(offer)?.lockVersion ?? offer.lockVersion) !== undefined
+          ? {
+              expectedLockVersion: currentVersion(offer)?.lockVersion ?? offer.lockVersion,
+              ...(currentVersion(offer)?.updatedAt ?? offer.updatedAt ? { expectedUpdatedAt: currentVersion(offer)?.updatedAt ?? offer.updatedAt } : {}),
+            }
+          : {}),
       });
       setResult(prepareOnly ? { ...res, prepared: true, status: 'Approved' } : { ...res, prepared: false });
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -370,7 +438,7 @@ export function SendOfferDrawer({ file, onClose, onDone }: DrawerProps) {
 export function AnswerDrawer({ file, onClose, onDone }: DrawerProps) {
   const app = file.workspace.application;
   const offer = file.offer;
-  const v = offer?.currentVersion ?? offer?.versions?.[0];
+  const v = currentVersion(offer);
   const partialWithdrawn = offer?.status === 'Withdrawn' && app.stage !== 'Rejected';
   const [answer, setAnswer] = useState<'Accepted' | 'Declined' | 'Expired' | 'Withdrawn' | ''>(partialWithdrawn ? 'Withdrawn' : '');
   const [why, setWhy] = useState('');
@@ -388,20 +456,25 @@ export function AnswerDrawer({ file, onClose, onDone }: DrawerProps) {
     if ((answer === 'Declined' || answer === 'Withdrawn') && !why.trim() && !partialWithdrawn) next.why = 'Say what the candidate told you.';
     setErrs(next);
     if (Object.keys(next).length || !offer) return;
+    const lockVer = v?.lockVersion ?? offer.lockVersion;
+    const lockOpts = lockVer !== undefined ? {
+      expectedLockVersion: lockVer,
+      ...(v?.updatedAt ?? offer.updatedAt ? { expectedUpdatedAt: v?.updatedAt ?? offer.updatedAt } : {}),
+    } : undefined;
     void s.run(async () => {
-      if (answer === 'Accepted' || answer === 'Expired') { await setOfferStatus(offer.id, answer); return; }
+      if (answer === 'Accepted' || answer === 'Expired') { await setOfferStatus(offer.id, answer, undefined, lockOpts); return; }
       if (answer === 'Declined') {
         // #11 + Figma E20 + R06: PATCH /offers/:id/status { status: 'Declined', reason } atomically updates the offer,
         // closes the file as Rejected ("Declined offer"), and records the decline note inside one backend transaction.
         if (statusSavedRef.current !== 'Declined') {
-          await setOfferStatus(offer.id, 'Declined', why.trim());
+          await setOfferStatus(offer.id, 'Declined', why.trim(), lockOpts);
           statusSavedRef.current = 'Declined';
         }
         return;
       }
       // Withdrawn records the offer status + note in the offer status transaction, then closes the file with a reason.
       if (statusSavedRef.current !== 'Withdrawn') {
-        await setOfferStatus(offer.id, 'Withdrawn', why.trim());
+        await setOfferStatus(offer.id, 'Withdrawn', why.trim(), lockOpts);
         statusSavedRef.current = 'Withdrawn';
       }
       if (!stageMovedRef.current && cursorRef.current.stage !== 'Rejected') {

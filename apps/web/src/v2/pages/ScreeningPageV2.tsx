@@ -15,8 +15,10 @@ import { EmptyStateV2, ForbiddenStateV2, SkeletonV2 } from '../../components/v2/
 import { StatusChip } from '../../components/v2/StatusChip';
 import { StageFormSection } from '../drawers/StageFormSection';
 import { errorText } from '../drawers/FileDrawers';
+import { resolveScreeningOutcomeBehavior } from '@recruitflow/validation';
 import {
   fetchScreeningCatalog,
+  fetchScreeningCatalogItems,
   loadApplicationFile,
   loadScreeningContext,
   loadScreeningDraft,
@@ -29,6 +31,7 @@ import {
   saveScreeningDraft,
   type ApplicationFile,
   type FileStage,
+  type ScreeningCatalogOption,
   type ScreeningContext,
 } from '../api/applicationFile';
 import { SYSTEM_REJECTION_REASONS } from '../api/gates';
@@ -69,6 +72,7 @@ export function ScreeningPageV2() {
 
   const [screenMethods, setScreenMethods] = useState<string[]>([...SCREEN_METHODS]);
   const [screenOutcomes, setScreenOutcomes] = useState<string[]>([...SCREEN_OUTCOMES]);
+  const [outcomeCatalog, setOutcomeCatalog] = useState<ScreeningCatalogOption[]>([]);
   const [screenNextSteps, setScreenNextSteps] = useState<string[]>([...SCREEN_NEXT_STEPS]);
   const [outcome, setOutcome] = useState<string>('Passed');
   const [method, setMethod] = useState<string>('Phone');
@@ -96,6 +100,8 @@ export function ScreeningPageV2() {
   const [draftBusy, setDraftBusy] = useState(false);
 
   const cursorRef = useRef<{ id: string; stage: FileStage; version: number } | null>(null);
+  const loggedKeyRef = useRef<string | null>(null);
+  const idempotencyRef = useRef<{ screenKey: string; key: string } | null>(null);
   const touchedRef = useRef<{ outcome: boolean; method: boolean; nextStep: boolean }>({
     outcome: false,
     method: false,
@@ -111,11 +117,13 @@ export function ScreeningPageV2() {
       .catch(() => undefined);
     Promise.all([
       fetchScreeningCatalog('screening-methods'),
-      fetchScreeningCatalog('screening-outcomes'),
+      fetchScreeningCatalogItems('screening-outcomes'),
       fetchScreeningCatalog('screening-next-actions'),
     ])
-      .then(([methods, outcomes, actions]) => {
+      .then(([methods, outcomeItems, actions]) => {
         if (!alive) return;
+        const outcomes = outcomeItems.map((o) => o.name);
+        setOutcomeCatalog(outcomeItems);
         if (methods.length > 0) {
           setScreenMethods(methods);
           if (!touchedRef.current.method) {
@@ -124,8 +132,10 @@ export function ScreeningPageV2() {
         }
         if (outcomes.length > 0) {
           setScreenOutcomes(outcomes);
+          const passedItem = outcomeItems.find((o) => resolveScreeningOutcomeBehavior(o) === 'PASSED');
+          const preferred = passedItem?.name ?? (outcomes.includes('Passed') ? 'Passed' : outcomes[0]);
           if (!touchedRef.current.outcome) {
-            setOutcome((cur) => (outcomes.includes(cur) ? cur : outcomes[0]));
+            setOutcome((cur) => (outcomes.includes(cur) ? cur : preferred));
           }
         }
         if (actions.length > 0) {
@@ -209,12 +219,15 @@ export function ScreeningPageV2() {
   );
   const fitBadge = FIT_BADGE[liveFit];
 
+  const selectedOutcomeObj = outcomeCatalog.find((o) => o.name === outcome) ?? { name: outcome };
+  const outcomeBehavior = resolveScreeningOutcomeBehavior(selectedOutcomeObj);
+  const isPassedOutcome = outcomeBehavior === 'PASSED';
   const app = file?.workspace.application;
   const plan = screeningPlan(file);
   const canMove = Boolean(app && ['Applied', 'Screening'].includes(app.stage));
-  const willMoveToInterview = canMove && outcome === 'Passed' && nextStep === 'Move to interview';
-  const willRequestInfo = canMove && nextStep === 'Request information';
-  const willReject = canMove && nextStep === 'Do not proceed';
+  const willMoveToInterview = canMove && isPassedOutcome && nextStep === 'Move to interview';
+  const willRequestInfo = canMove && (nextStep === 'Request information' || outcomeBehavior === 'INFO_REQUESTED');
+  const willReject = canMove && (nextStep === 'Do not proceed' || outcomeBehavior === 'FAILED');
   const otherReject = needsReasonNote(rejectReason);
   const canViewCurrentSalary = Boolean(
     (context && 'latestCurrentSalary' in context && context.latestCurrentSalary !== undefined)
@@ -244,7 +257,7 @@ export function ScreeningPageV2() {
         method: method.trim() || null,
         evidenceSource: evidenceSource.trim() || null,
         nextStep: nextStep.trim() || null,
-        moveToInterview: outcome === 'Passed' && nextStep === 'Move to interview',
+        moveToInterview: isPassedOutcome && nextStep === 'Move to interview',
       });
       setDraftNotice('Draft saved. Expected salary is not stored in private drafts and is saved when you submit screening.');
       setDirty(false);
@@ -263,25 +276,25 @@ export function ScreeningPageV2() {
     if (!evidenceSource.trim()) next.evidenceSource = 'Write the evidence source.';
     if (!notes.trim()) next.notes = 'Write the screen note. Interview needs a saved screen note.';
     if (!nextStep.trim()) next.nextStep = 'Choose the next step.';
-    else if (nextStep === 'Move to interview' && outcome !== 'Passed') {
-      next.nextStep = 'Only a Passed screen can move to Interview.';
+    else if (nextStep === 'Move to interview' && !isPassedOutcome) {
+      next.nextStep = 'Only a passing screen outcome can move to Interview.';
     }
 
     const parsedSalary = expectedSalary.trim() === '' ? null : Number(expectedSalary);
-    if (parsedSalary !== null && (!Number.isFinite(parsedSalary) || parsedSalary < 0)) {
-      next.expectedSalary = 'Expected salary must be a valid non-negative number.';
+    if (parsedSalary !== null && (!Number.isFinite(parsedSalary) || parsedSalary <= 0)) {
+      next.expectedSalary = 'Expected salary must be a positive number.';
     }
     const parsedCurrentSalary = currentSalary.trim() === '' ? null : Number(currentSalary);
     if (canViewCurrentSalary && parsedCurrentSalary !== null && (!Number.isFinite(parsedCurrentSalary) || parsedCurrentSalary < 0)) {
       next.currentSalary = 'Current salary must be a valid non-negative number.';
     }
-    if (willMoveToInterview && parsedSalary === null) {
+    if (willMoveToInterview && (parsedSalary === null || !Number.isFinite(parsedSalary) || parsedSalary <= 0)) {
       next.expectedSalary = 'Expected salary is required before moving to Interview.';
     }
-    if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryCurrency.trim()) {
+    if ((willMoveToInterview || parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryCurrency.trim()) {
       next.salaryCurrency = 'Choose the salary currency explicitly.';
     }
-    if ((parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryPeriod) {
+    if ((willMoveToInterview || parsedSalary !== null || (canViewCurrentSalary && parsedCurrentSalary !== null)) && !salaryPeriod) {
       next.salaryPeriod = 'Choose the pay period explicitly.';
     }
     if (willRequestInfo && infoNote.trim().length < OTHER_NOTE_MIN) {
@@ -299,19 +312,46 @@ export function ScreeningPageV2() {
 
     setBusy(true);
     setFormError(null);
+    const includeCurrentPay = canViewCurrentSalary && parsedCurrentSalary !== null;
+    const includeExpectedPay = parsedSalary !== null;
+    const screenKey = JSON.stringify({
+      id: app.id,
+      outcome,
+      notes: notes.trim(),
+      method: method.trim(),
+      evidenceSource: evidenceSource.trim(),
+      nextStep: nextStep.trim(),
+      notice: notice.trim(),
+      screenedAt,
+      currentSalary: includeCurrentPay ? parsedCurrentSalary : null,
+      expectedSalary: includeExpectedPay ? parsedSalary : null,
+      salaryCurrency: includeCurrentPay || includeExpectedPay ? salaryCurrency : '',
+      salaryPeriod: includeCurrentPay || includeExpectedPay ? salaryPeriod : '',
+    });
+    const idempotencyKey = idempotencyRef.current?.screenKey === screenKey
+      ? idempotencyRef.current.key
+      : (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `scr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+    idempotencyRef.current = { screenKey, key: idempotencyKey };
     try {
-      await logScreening({
-        applicationId: app.id,
-        outcome,
-        notes: notes.trim(),
-        method: method.trim(),
-        evidenceSource: evidenceSource.trim(),
-        nextStep: nextStep.trim(),
-        ...(screenedAt ? { screenedAt: new Date(`${screenedAt}T12:00:00Z`).toISOString() } : {}),
-        ...(notice.trim() ? { noticePeriodDays: Number(notice) } : {}),
-        ...(canViewCurrentSalary && parsedCurrentSalary !== null ? { currentSalary: parsedCurrentSalary } : {}),
-        ...(parsedSalary !== null ? { expectedSalary: parsedSalary, salaryCurrency, salaryPeriod: salaryPeriod as 'Monthly' | 'Annual' } : {}),
-      });
+      if (loggedKeyRef.current !== screenKey) {
+        await logScreening({
+          applicationId: app.id,
+          outcome,
+          notes: notes.trim(),
+          method: method.trim(),
+          evidenceSource: evidenceSource.trim(),
+          nextStep: nextStep.trim(),
+          idempotencyKey,
+          ...(screenedAt ? { screenedAt: new Date(`${screenedAt}T12:00:00Z`).toISOString() } : {}),
+          ...(notice.trim() ? { noticePeriodDays: Number(notice) } : {}),
+          ...(includeCurrentPay ? { currentSalary: parsedCurrentSalary } : {}),
+          ...(includeExpectedPay ? { expectedSalary: parsedSalary } : {}),
+          ...((includeCurrentPay || includeExpectedPay) ? { salaryCurrency, salaryPeriod: salaryPeriod as 'Monthly' | 'Annual' } : {}),
+        });
+        loggedKeyRef.current = screenKey;
+      }
 
       if (willMoveToInterview) {
         await plan.advance(cursorRef);

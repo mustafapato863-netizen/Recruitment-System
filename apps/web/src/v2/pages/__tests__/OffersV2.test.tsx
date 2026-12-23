@@ -75,6 +75,32 @@ describe('OffersV2', () => {
     expect(await screen.findByRole('link', { name: /^OFF-001/ })).toBeInTheDocument();
   });
 
+  it('never renders separated recurring or one-time compensation fields on the offer index', async () => {
+    getOffers.mockResolvedValue([
+      {
+        ...rows[0],
+        currentVersion: {
+          id: 'ov-rich',
+          offerId: 'offer-1',
+          versionNumber: 1,
+          approvalStatus: 'Pending',
+          isLocked: false,
+          components: [],
+          approvals: [],
+          createdAt: '2026-10-01T00:00:00Z',
+          monthlyPackage: 11000,
+          annualFixed: 132000,
+          monthlyRecurringTotal: 10000,
+          annualRecurringTotal: 12000,
+          oneTimeTotal: 5000,
+        },
+      },
+    ]);
+    show();
+    expect(await screen.findByRole('link', { name: /^OFF-001/ })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/10,?000|11,?000|12,?000|5,?000|132,?000/);
+  });
+
   it('fails visibly and offers a retry rather than silently showing an empty list', async () => {
     const user = userEvent.setup();
     getOffers.mockRejectedValueOnce(new Error('Offers service unavailable')).mockResolvedValueOnce(rows);

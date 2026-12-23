@@ -68,7 +68,8 @@ export class AuthController {
     @Req() request: Request,
   ) {
     const clientIp = request.ip || request.socket?.remoteAddress || 'unknown';
-    const result = await this.authService.login(loginDto.email, loginDto.password, clientIp);
+    const userAgent = request.headers?.['user-agent'];
+    const result = await this.authService.login(loginDto.email, loginDto.password, clientIp, userAgent);
 
     response.cookie('access_token', result.accessToken, authCookieOptions('/api/v1'));
     response.cookie('refresh_token', result.refreshToken, authCookieOptions('/api/v1/auth/refresh'));
@@ -81,7 +82,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   async logout(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) response: Response) {
-    await this.authService.logout(user.userId);
+    await this.authService.logout(user.userId, user.organizationId, user.sessionId);
 
     response.cookie('access_token', '', {
       ...authCookieOptions('/api/v1'),
@@ -106,10 +107,33 @@ export class AuthController {
   @Post('refresh')
   @UseGuards(AuthGuard('jwt-refresh'))
   @HttpCode(HttpStatus.OK)
-  async refresh(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) response: Response) {
-    const tokenVersion = await this.authService.rotateRefreshToken(user.userId, user.tokenVersion);
-    const accessToken = await this.authService.generateAccessToken(user.userId, user.organizationId, tokenVersion);
-    const refreshToken = await this.authService.generateRefreshToken(user.userId, user.organizationId, tokenVersion);
+  async refresh(
+    @CurrentUser() user: AuthUser,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const userAgent = request.headers?.['user-agent'];
+    const rotated = await this.authService.rotateRefreshToken(
+      user.userId,
+      user.tokenVersion,
+      user.sessionId,
+      user.refreshVersion,
+      userAgent,
+    );
+    const sessionId = rotated.sessionId ?? user.sessionId;
+    const accessToken = await this.authService.generateAccessToken(
+      user.userId,
+      user.organizationId,
+      rotated.tokenVersion,
+      sessionId,
+    );
+    const refreshToken = await this.authService.generateRefreshToken(
+      user.userId,
+      user.organizationId,
+      rotated.tokenVersion,
+      sessionId,
+      rotated.refreshVersion,
+    );
 
     response.cookie('access_token', accessToken, authCookieOptions('/api/v1'));
     response.cookie('refresh_token', refreshToken, authCookieOptions('/api/v1/auth/refresh'));

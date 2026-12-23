@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsInt,
@@ -226,6 +227,15 @@ export class AnonymizeCandidateDto {
   @MinLength(10, { message: `A reason of at least 10 characters is required. ${ANONYMIZE_REASON_DESCRIPTION}` })
   @MaxLength(1000, { message: `The reason must be at most 1000 characters. ${ANONYMIZE_REASON_DESCRIPTION}` })
   reason!: string;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Explicit confirmation must be a boolean.' })
+  confirmed?: boolean;
+
+  @IsOptional()
+  @IsString({ message: 'Confirmation phrase must be a string.' })
+  @MaxLength(40)
+  confirmationPhrase?: string;
 }
 
 export class RecordCandidateOutreachDto {

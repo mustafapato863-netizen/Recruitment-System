@@ -1,11 +1,17 @@
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@recruitflow/database';
 import type { ScreeningDraft, ScreeningLog, ScreeningOutcome } from '@recruitflow/contracts';
+import {
+  isScreeningOutcomeReadyForInterview,
+  resolveScreeningOutcomeBehavior,
+  type ScreeningOutcomeBehavior,
+} from '@recruitflow/validation';
 import { PrismaService } from '../database/prisma.service';
 // Runtime service import must remain a value import for Nest DI metadata reflection.
 /* eslint-disable @typescript-eslint/consistent-type-imports */
@@ -17,7 +23,26 @@ import type { AuthUser } from '@recruitflow/contracts';
 // Drafts are private working records. Keep their contents when discarded, in line
 // with the no-hard-delete policy; this reserved value is never returned as an outcome.
 const DISCARDED_DRAFT = '__discarded__';
-const DEFAULT_SCREENING_OUTCOMES = ['Passed', 'Failed', 'On Hold'] as const;
+const DEFAULT_SCREENING_OUTCOMES = ['Passed', 'Failed', 'On Hold', 'Information Requested'] as const;
+const APPLICATION_FOLLOW_UP_TASK_TYPE = 'ApplicationFollowUp';
+const DUPLICATE_GUARD_WINDOW_MS = 15_000;
+const SUPPORTED_CURRENCIES = new Set(['AED', 'EGP', 'EGY', 'SAR', 'USD']);
+
+function isPrismaUniqueError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { code?: unknown }).code === 'P2002'
+  );
+}
+
+function normalizeCurrency(raw: string | null | undefined): string {
+  const upper = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  if (!upper) return '';
+  if (upper === 'EGY' || upper === 'EGP') return 'EGP';
+  if (upper === 'SAR' || upper === 'USD' || upper === 'AED') return upper;
+  return '';
+}
 
 function blankToNull(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
@@ -82,58 +107,338 @@ export class ScreeningService {
     const visibility = user
       ? await this.accessControl.getApplicationVisibilityWhere(user)
       : { organizationId };
-    const app = await this.prisma.application.findFirst({ where: { AND: [visibility, { id: dto.applicationId }] } });
+    const app = await this.prisma.application.findFirst({
+      where: { AND: [visibility, { id: dto.applicationId }] },
+      include: {
+        candidate: { select: { firstName: true, lastName: true } },
+        vacancy: {
+          select: {
+            vacancyCode: true,
+            position: { select: { title: true, metadata: true } },
+            vacancyRequest: {
+              select: { budgetMin: true, budgetMax: true, budgetCurrency: true, budgetPeriod: true },
+            },
+          },
+        },
+      },
+    });
 
     if (!app || app.organizationId !== organizationId) {
       throw new NotFoundException(`Application ${dto.applicationId} was not found.`);
     }
 
-    const rawCurrency = dto.salaryCurrency?.trim().toUpperCase();
-    const normalizedCurrency =
-      rawCurrency === 'EGP' || rawCurrency === 'EGY'
-        ? 'EGP'
-        : rawCurrency === 'SAR'
-          ? 'SAR'
-          : rawCurrency === 'USD'
-            ? 'USD'
-            : rawCurrency === 'AED'
-              ? 'AED'
-              : '';
-    const normalizedPeriod = dto.salaryPeriod === 'Annual' || dto.salaryPeriod === 'Monthly' ? dto.salaryPeriod : null;
+    const fields: Record<string, string[]> = {};
+    const rawCurrencyInput = typeof dto.salaryCurrency === 'string' ? dto.salaryCurrency.trim().toUpperCase() : '';
+    if (rawCurrencyInput && !SUPPORTED_CURRENCIES.has(rawCurrencyInput)) {
+      fields.salaryCurrency = ['Currency must be AED, EGP, SAR, or USD.'];
+    }
+    const normalizedCurrency = normalizeCurrency(rawCurrencyInput);
+
+    const rawPeriodInput = typeof dto.salaryPeriod === 'string' ? dto.salaryPeriod.trim() : dto.salaryPeriod;
+    if (rawPeriodInput !== undefined && rawPeriodInput !== null && rawPeriodInput !== '' && rawPeriodInput !== 'Monthly' && rawPeriodInput !== 'Annual') {
+      fields.salaryPeriod = ['Salary period must be Monthly or Annual.'];
+    }
+    const normalizedPeriod = rawPeriodInput === 'Annual' || rawPeriodInput === 'Monthly' ? rawPeriodInput : null;
+
+    if (dto.expectedSalary !== undefined && dto.expectedSalary !== null && (!Number.isFinite(dto.expectedSalary) || dto.expectedSalary < 0)) {
+      fields.expectedSalary = ['Expected salary must be a valid non-negative number.'];
+    }
+    if (dto.currentSalary !== undefined && dto.currentSalary !== null && (!Number.isFinite(dto.currentSalary) || dto.currentSalary < 0)) {
+      fields.currentSalary = ['Current salary must be a valid non-negative number.'];
+    }
+
     const screenedAt = dto.screenedAt ? new Date(dto.screenedAt) : undefined;
     if (screenedAt && Number.isNaN(screenedAt.getTime())) {
-      throw new BadRequestException({ code: 'VALIDATION_ERROR', field: 'screenedAt', message: 'Invalid screening date.' });
+      fields.screenedAt = ['Invalid screening date.'];
     }
+
+    let parsedFollowUpDate: Date | null = null;
+    if (dto.followUpDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dto.followUpDate) || Number.isNaN(Date.parse(`${dto.followUpDate}T00:00:00Z`))) {
+        fields.followUpDate = ['Follow-up date must be in YYYY-MM-DD format.'];
+      } else {
+        parsedFollowUpDate = new Date(`${dto.followUpDate}T00:00:00Z`);
+      }
+    }
+
     const resolvedOutcome = await this.resolveScreeningOutcome(organizationId, dto.outcome);
 
-    const created = await this.prisma.screeningLog.create({
-      data: {
-        organizationId,
-        applicationId: dto.applicationId,
-        screenerId,
-        outcome: resolvedOutcome,
-        notes: dto.notes?.trim() ?? null,
-        noticePeriodDays: dto.noticePeriodDays ?? null,
-        // Ticket 11: expectedSalary is always stored when recorded during screening (required before Interview).
-        // currentSalary remains gated by VIEW_CURRENT_SALARY.
-        expectedSalary: dto.expectedSalary ?? null,
-        currentSalary: options.viewSalary ? (dto.currentSalary ?? null) : null,
-        salaryCurrency: normalizedCurrency,
-        salaryPeriod: normalizedPeriod,
-        method: blankToNull(dto.method),
-        evidenceSource: blankToNull(dto.evidenceSource),
-        nextStep: blankToNull(dto.nextStep),
-        ...(screenedAt ? { screenedAt } : {}),
-      },
-      include: { screener: true },
-    });
+    if (dto.advanceToInterview === true) {
+      if (!isScreeningOutcomeReadyForInterview(resolvedOutcome.behaviorCode)) {
+        fields.outcome = ['Screening outcome must pass before advancing to Interview.'];
+      }
+      if (!dto.notes?.trim()) {
+        fields.notes = ['Save a screening note before advancing to Interview.'];
+      }
+      if (dto.expectedSalary === undefined || dto.expectedSalary === null || !Number.isFinite(dto.expectedSalary) || dto.expectedSalary <= 0) {
+        fields.expectedSalary = ['Expected salary greater than 0 is required before advancing to Interview.'];
+      }
+      if (!normalizedCurrency) {
+        fields.salaryCurrency = ['Choose the salary currency explicitly (AED, EGP, SAR, or USD).'];
+      }
+      if (!normalizedPeriod) {
+        fields.salaryPeriod = ['Choose the salary period explicitly (Monthly or Annual).'];
+      }
+    }
 
-    // A saved screen replaces only this user's draft. The stage stays where it is.
-    if (this.prisma.screeningDraft) {
-      await this.prisma.screeningDraft.updateMany({
-        where: { organizationId, userId: screenerId, applicationId: dto.applicationId, outcome: { not: DISCARDED_DRAFT } },
-        data: { outcome: DISCARDED_DRAFT },
+    const infoNoteText = (dto.infoRequestNote?.trim() || dto.notes?.trim() || '').slice(0, 500);
+    if (resolvedOutcome.behaviorCode === 'INFO_REQUESTED' && !infoNoteText) {
+      fields.infoRequestNote = ['Specify what information is requested from the candidate.'];
+    }
+
+    if (Object.keys(fields).length > 0) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'VALIDATION_ERROR',
+        message: 'Please correct the highlighted fields.',
+        fields,
+        field: Object.keys(fields)[0],
       });
+    }
+
+    const posMeta = app.vacancy?.position?.metadata as Record<string, unknown> | null | undefined;
+    const enforceRange = dto.enforceSalaryRange === true || posMeta?.enforceScreeningSalaryRange === true;
+    const reqBudget = app.vacancy?.vacancyRequest;
+    if (
+      enforceRange &&
+      dto.expectedSalary !== undefined &&
+      dto.expectedSalary !== null &&
+      dto.expectedSalary > 0 &&
+      reqBudget &&
+      reqBudget.budgetMin != null &&
+      reqBudget.budgetMax != null &&
+      reqBudget.budgetMax > 0
+    ) {
+      const budgetCurrency = reqBudget.budgetCurrency?.trim().toUpperCase() || null;
+      if (budgetCurrency && normalizedCurrency && budgetCurrency !== normalizedCurrency) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'SCREENING_SALARY_OUT_OF_RANGE',
+          message: `Expected salary currency (${normalizedCurrency}) must match vacancy budget currency (${budgetCurrency}).`,
+          fields: {
+            salaryCurrency: [`Expected salary currency (${normalizedCurrency}) must match vacancy budget currency (${budgetCurrency}).`],
+          },
+          field: 'salaryCurrency',
+        });
+      }
+      const budgetPeriod = reqBudget.budgetPeriod === 'Annual' ? 'Annual' : reqBudget.budgetPeriod === 'Monthly' ? 'Monthly' : null;
+      let comparableSalary = dto.expectedSalary;
+      if (budgetPeriod && normalizedPeriod && budgetPeriod !== normalizedPeriod) {
+        comparableSalary = budgetPeriod === 'Annual' ? dto.expectedSalary * 12 : dto.expectedSalary / 12;
+      }
+      if (comparableSalary < reqBudget.budgetMin || comparableSalary > reqBudget.budgetMax) {
+        const rangeLabel = `${budgetCurrency ?? normalizedCurrency} ${reqBudget.budgetMin}–${reqBudget.budgetMax} ${budgetPeriod ?? normalizedPeriod ?? ''}`.trim();
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'SCREENING_SALARY_OUT_OF_RANGE',
+          message: `Expected salary falls outside the configured vacancy salary range (${rangeLabel}).`,
+          fields: {
+            expectedSalary: [`Expected salary falls outside the configured vacancy salary range (${rangeLabel}).`],
+          },
+          field: 'expectedSalary',
+        });
+      }
+    }
+
+    const idempotencyKey = blankToNull(dto.idempotencyKey);
+    const trimmedNotes = dto.notes?.trim() ?? null;
+    const methodVal = blankToNull(dto.method);
+    const evidenceSourceVal = blankToNull(dto.evidenceSource);
+    const nextStepVal = blankToNull(dto.nextStep);
+    const now = new Date();
+
+    const runInTx = async <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> => {
+      if (typeof this.prisma.$transaction === 'function') {
+        return this.prisma.$transaction((tx) => fn(tx));
+      }
+      return fn(this.prisma as unknown as Prisma.TransactionClient);
+    };
+
+    const retireDraft = async (tx: Prisma.TransactionClient) => {
+      if (tx.screeningDraft?.updateMany) {
+        await tx.screeningDraft.updateMany({
+          where: { organizationId, userId: screenerId, applicationId: dto.applicationId, outcome: { not: DISCARDED_DRAFT } },
+          data: { outcome: DISCARDED_DRAFT },
+        });
+      }
+    };
+
+    let created: Prisma.ScreeningLogGetPayload<{ include: { screener: true } }>;
+    try {
+      created = await runInTx(async (tx) => {
+        if (idempotencyKey && typeof tx.screeningLog?.findFirst === 'function') {
+          const existing = await tx.screeningLog.findFirst({
+            where: { organizationId, applicationId: dto.applicationId, idempotencyKey },
+            include: { screener: true },
+          });
+          if (existing) {
+            await retireDraft(tx);
+            return existing;
+          }
+        } else if (!idempotencyKey && typeof tx.screeningLog?.findFirst === 'function') {
+          const windowStart = new Date(now.getTime() - DUPLICATE_GUARD_WINDOW_MS);
+          const recentDuplicate = await tx.screeningLog.findFirst({
+            where: {
+              organizationId,
+              applicationId: dto.applicationId,
+              screenerId,
+              outcome: resolvedOutcome.storedName,
+              notes: trimmedNotes,
+              expectedSalary: dto.expectedSalary ?? null,
+              salaryCurrency: normalizedCurrency,
+              salaryPeriod: normalizedPeriod,
+              method: methodVal,
+              evidenceSource: evidenceSourceVal,
+              nextStep: nextStepVal,
+              createdAt: { gte: windowStart },
+            },
+            include: { screener: true },
+            orderBy: { createdAt: 'desc' },
+          });
+          if (recentDuplicate) {
+            await retireDraft(tx);
+            return recentDuplicate;
+          }
+        }
+
+        const log = await tx.screeningLog.create({
+          data: {
+            organizationId,
+            applicationId: dto.applicationId,
+            screenerId,
+            outcome: resolvedOutcome.storedName,
+            notes: trimmedNotes,
+            noticePeriodDays: dto.noticePeriodDays ?? null,
+            // Ticket 11: expectedSalary is always stored when recorded during screening (required before Interview).
+            // currentSalary remains gated by VIEW_CURRENT_SALARY.
+            expectedSalary: dto.expectedSalary ?? null,
+            currentSalary: options.viewSalary ? (dto.currentSalary ?? null) : null,
+            salaryCurrency: normalizedCurrency,
+            salaryPeriod: normalizedPeriod,
+            method: methodVal,
+            evidenceSource: evidenceSourceVal,
+            nextStep: nextStepVal,
+            ...(idempotencyKey ? { idempotencyKey } : {}),
+            ...(screenedAt ? { screenedAt } : {}),
+          },
+          include: { screener: true },
+        });
+
+        // A saved screen replaces only this user's draft atomically inside the same transaction.
+        await retireDraft(tx);
+
+        if (resolvedOutcome.behaviorCode === 'INFO_REQUESTED') {
+          if (typeof tx.application?.update === 'function') {
+            await tx.application.update({
+              where: { id: dto.applicationId },
+              data: {
+                infoRequestedAt: now,
+                infoRequestNote: infoNoteText,
+                ...(parsedFollowUpDate ? { followUpDate: parsedFollowUpDate } : {}),
+              },
+            });
+          }
+          if (typeof tx.applicationNote?.create === 'function') {
+            await tx.applicationNote.create({
+              data: {
+                organizationId,
+                applicationId: dto.applicationId,
+                authorId: screenerId,
+                content: `[Information Requested] ${infoNoteText}`,
+              },
+            });
+          }
+          if (typeof tx.task?.findFirst === 'function') {
+            const candName = app.candidate ? `${app.candidate.firstName ?? ''} ${app.candidate.lastName ?? ''}`.trim() : '';
+            const jobTitle = app.vacancy?.position?.title ?? app.vacancy?.vacancyCode ?? '';
+            const title = candName && jobTitle
+              ? `Information requested: ${candName} · ${jobTitle}`
+              : candName
+                ? `Information requested: ${candName}`
+                : 'Follow up on candidate information request';
+            const assigneeUserId = app.primaryRecruiterId ?? app.taskOwnerId ?? screenerId;
+            const dueAt = parsedFollowUpDate ?? new Date(now.getTime() + 3 * 86_400_000);
+            const existingTask = await tx.task.findFirst({
+              where: {
+                organizationId,
+                entityType: 'Application',
+                entityId: dto.applicationId,
+                type: APPLICATION_FOLLOW_UP_TASK_TYPE,
+                status: { in: ['Open', 'In Progress'] },
+              },
+              orderBy: { createdAt: 'desc' },
+            });
+            if (existingTask && typeof tx.task?.update === 'function') {
+              await tx.task.update({
+                where: { id: existingTask.id },
+                data: {
+                  title,
+                  description: infoNoteText,
+                  dueAt,
+                  assigneeUserId,
+                  updatedAt: now,
+                },
+              });
+            } else if (typeof tx.task?.create === 'function') {
+              await tx.task.create({
+                data: {
+                  organizationId,
+                  createdById: screenerId,
+                  assigneeUserId,
+                  type: APPLICATION_FOLLOW_UP_TASK_TYPE,
+                  title,
+                  description: infoNoteText,
+                  priority: 'Normal',
+                  status: 'Open',
+                  dueAt,
+                  entityType: 'Application',
+                  entityId: dto.applicationId,
+                },
+              });
+            }
+          }
+        } else if (
+          resolvedOutcome.behaviorCode === 'PASSED' &&
+          (app as { infoRequestedAt?: Date | null }).infoRequestedAt != null
+        ) {
+          if (typeof tx.application?.update === 'function') {
+            await tx.application.update({
+              where: { id: dto.applicationId },
+              data: { infoRequestedAt: null, infoRequestNote: null },
+            });
+          }
+          if (typeof tx.task?.updateMany === 'function') {
+            await tx.task.updateMany({
+              where: {
+                organizationId,
+                entityType: 'Application',
+                entityId: dto.applicationId,
+                type: APPLICATION_FOLLOW_UP_TASK_TYPE,
+                status: { in: ['Open', 'In Progress'] },
+              },
+              data: { status: 'Completed', completedAt: now, completedById: screenerId, updatedAt: now },
+            });
+          }
+        }
+
+        return log;
+      });
+    } catch (err: unknown) {
+      if (isPrismaUniqueError(err) && idempotencyKey && typeof this.prisma.screeningLog?.findFirst === 'function') {
+        const existing = await this.prisma.screeningLog.findFirst({
+          where: { organizationId, applicationId: dto.applicationId, idempotencyKey },
+          include: { screener: true },
+        });
+        if (existing) {
+          await retireDraft(this.prisma as unknown as Prisma.TransactionClient);
+          return this.toScreeningLog(existing, options);
+        }
+        throw new ConflictException({
+          code: 'DUPLICATE_SCREENING_SUBMISSION',
+          message: 'This screening submission was already recorded.',
+        });
+      }
+      throw err;
     }
 
     return this.toScreeningLog(created, options);
@@ -163,7 +468,7 @@ export class ScreeningService {
     await this.requireApplication(organizationId, applicationId, user);
     const resolvedOutcome = await this.resolveScreeningOutcome(organizationId, dto.outcome);
     const data = {
-      outcome: resolvedOutcome,
+      outcome: resolvedOutcome.storedName,
       notes: blankToNull(dto.notes),
       noticePeriodDays: dto.noticePeriodDays ?? null,
       method: blankToNull(dto.method),
@@ -307,51 +612,84 @@ export class ScreeningService {
     };
   }
 
-  private async resolveScreeningOutcome(organizationId: string, rawOutcome: string): Promise<string> {
+  private async resolveScreeningOutcome(
+    organizationId: string,
+    rawOutcome: string,
+  ): Promise<{ storedName: string; behaviorCode: ScreeningOutcomeBehavior | null }> {
     const trimmed = typeof rawOutcome === 'string' ? rawOutcome.trim() : '';
     if (!trimmed || trimmed === DISCARDED_DRAFT) {
       throw new BadRequestException({
         code: 'VALIDATION_ERROR',
         field: 'outcome',
+        fields: { outcome: ['Choose a valid screening outcome.'] },
         message: 'Choose a valid screening outcome.',
       });
     }
+    const inputBehavior = resolveScreeningOutcomeBehavior(trimmed);
     const masterData = (this.prisma as unknown as {
       masterDataValue?: {
         findMany?: (args: {
           where: { organizationId: string; category: string; status: string };
-          select: { name: true; code: true };
-        }) => Promise<Array<{ name: string; code: string | null }>>;
+          select: { name: true; code: true; metadata: true };
+        }) => Promise<Array<{ name: string; code: string | null; metadata?: unknown }>>;
       };
     }).masterDataValue;
-    if (!masterData?.findMany) return trimmed;
+    if (!masterData?.findMany) {
+      return { storedName: trimmed, behaviorCode: inputBehavior };
+    }
     const configured = await masterData.findMany({
       where: { organizationId, category: 'screening-outcomes', status: 'Active' },
-      select: { name: true, code: true },
+      select: { name: true, code: true, metadata: true },
     });
     const lowered = trimmed.toLowerCase();
     if (configured.length > 0) {
-      const matched = configured.find(
-        (item) => item.name.trim().toLowerCase() === lowered || (item.code && item.code.trim().toLowerCase() === lowered),
-      );
+      const matched =
+        configured.find(
+          (item) =>
+            item.name.trim().toLowerCase() === lowered ||
+            (item.code && item.code.trim().toLowerCase() === lowered),
+        ) ??
+        (inputBehavior
+          ? configured.find((item) => resolveScreeningOutcomeBehavior(item) === inputBehavior)
+          : undefined);
       if (!matched) {
         throw new BadRequestException({
-          code: 'VALIDATION_ERROR',
+          code: 'SCREENING_OUTCOME_INVALID',
           field: 'outcome',
+          fields: { outcome: [`"${trimmed}" is not an active screening outcome.`] },
           message: `"${trimmed}" is not an active screening outcome.`,
         });
       }
-      return matched.name.trim();
+      return {
+        storedName: matched.name.trim(),
+        behaviorCode: resolveScreeningOutcomeBehavior(matched),
+      };
     }
     const fallbackMatch = DEFAULT_SCREENING_OUTCOMES.find((item) => item.toLowerCase() === lowered);
-    if (!fallbackMatch) {
-      throw new BadRequestException({
-        code: 'VALIDATION_ERROR',
-        field: 'outcome',
-        message: `"${trimmed}" is not an active screening outcome.`,
-      });
+    if (fallbackMatch) {
+      return {
+        storedName: fallbackMatch,
+        behaviorCode: resolveScreeningOutcomeBehavior(fallbackMatch),
+      };
     }
-    return fallbackMatch;
+    if (inputBehavior) {
+      const canonicalByBehavior: Record<ScreeningOutcomeBehavior, string> = {
+        PASSED: 'Passed',
+        FAILED: 'Failed',
+        INFO_REQUESTED: 'Information Requested',
+        HOLD: 'On Hold',
+      };
+      return {
+        storedName: canonicalByBehavior[inputBehavior],
+        behaviorCode: inputBehavior,
+      };
+    }
+    throw new BadRequestException({
+      code: 'SCREENING_OUTCOME_INVALID',
+      field: 'outcome',
+      fields: { outcome: [`"${trimmed}" is not an active screening outcome.`] },
+      message: `"${trimmed}" is not an active screening outcome.`,
+    });
   }
 
   private async requireApplication(organizationId: string, applicationId: string, user?: AuthUser): Promise<void> {

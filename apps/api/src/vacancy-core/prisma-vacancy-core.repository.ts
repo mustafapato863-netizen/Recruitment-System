@@ -393,7 +393,7 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
       select: { stages: {
         where: { status: { not: 'Archived' } },
         orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-        select: { id: true, name: true, stageType: true, isHiredStage: true },
+        select: { id: true, name: true, stageType: true, behaviorCode: true, isHiredStage: true },
       } },
     });
     return {

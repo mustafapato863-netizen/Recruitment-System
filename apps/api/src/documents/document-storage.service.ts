@@ -48,7 +48,15 @@ export class DocumentStorageService {
   }
 
   async remove(storageKey: string): Promise<void> {
-    if (!storageKey || storageKey.startsWith('metadata-only/')) return;
-    await unlink(this.absolutePath(storageKey)).catch(() => undefined);
+    if (!storageKey || storageKey.startsWith('metadata-only/') || storageKey === 'anonymized') return;
+    const absolutePath = this.absolutePath(storageKey);
+    try {
+      await unlink(absolutePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+        return;
+      }
+      throw error;
+    }
   }
 }

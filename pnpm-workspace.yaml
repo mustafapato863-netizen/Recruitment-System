@@ -15,6 +15,7 @@ overrides:
   tmp: ">=0.2.4"
   cross-spawn: ">=7.0.5"
   effect: "^3.22.1"
+  semver: ">=7.8.6"
 
 onlyBuiltDependencies:
   - "@prisma/client"

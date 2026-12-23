@@ -15,6 +15,7 @@ import {
   CreateOfferDto,
   CreateOfferRevisionDto,
   OfferDecisionDto,
+  SubmitOfferDto,
   UpdateOfferStatusDto, SendOfferDto } from './offers.dto';
 import { UserPermissionsService } from '../common/user-permissions.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
@@ -143,8 +144,12 @@ export class OffersController {
   @AuditAction('OFFER_SUBMIT')
   @UseGuards(TenantScopedGuard)
   @TenantResource({ resource: 'offer', param: 'id' })
-  submitOffer(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.offersService.submitOffer(user, id);
+  submitOffer(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto?: SubmitOfferDto,
+  ) {
+    return this.offersService.submitOffer(user, id, dto);
   }
 
   @Post(':id/send')
@@ -166,6 +171,6 @@ export class OffersController {
     @Param('approvalId', ParseUUIDPipe) approvalId: string,
     @Body() dto: OfferDecisionDto,
   ) {
-    return this.offersService.submitDecision(user, approvalId, dto);
+    return this.offersService.submitDecision(user, approvalId, dto, { requireReason: true });
   }
 }

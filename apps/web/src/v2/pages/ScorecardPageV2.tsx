@@ -13,6 +13,13 @@ import { errorText } from '../drawers/FileDrawers';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { interviewReturnTo } from '../returnTarget';
 import {
+  extractReadinessSummary,
+  readinessFirstBlocker,
+  readinessNextActionLabel,
+  readinessOverdue,
+  type AnyReadiness,
+} from '../api/readiness';
+import {
   loadInterviewDetail,
   loadInterviewScorecards,
   reviseScorecard,
@@ -133,7 +140,13 @@ export function ScorecardPageV2() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ status?: number; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [interview, setInterview] = useState<(InterviewItem & { candidateName?: string; positionTitle?: string; applicationCode?: string }) | null>(null);
+  const [interview, setInterview] = useState<(InterviewItem & {
+    candidateName?: string;
+    positionTitle?: string;
+    applicationCode?: string;
+    readinessSummary?: AnyReadiness | null;
+    readiness?: AnyReadiness | null;
+  }) | null>(null);
   const [scorecards, setScorecards] = useState<ScorecardItem[]>([]);
 
   const [criteria, setCriteria] = useState<Record<string, CriterionState>>(() => buildInitialCriteria());
@@ -390,6 +403,10 @@ export function ScorecardPageV2() {
   }
 
   const isPreHireAssessment = interview.stageContext === 'Pre-Hire' || interview.interviewType === 'Assessment';
+  const readiness = extractReadinessSummary(interview);
+  const readinessBlocker = readinessFirstBlocker(readiness);
+  const readinessNext = readinessNextActionLabel(readiness);
+  const readinessIsOverdue = readinessOverdue(readiness);
   const profile = interview.candidateProfile ?? {};
   const hrInterviewers = attendees.filter((att) => /hr|human resources/i.test(`${att.role ?? ''} ${att.jobTitle ?? ''}`));
   const hiringManagers = attendees.filter((att) => /hiring manager|manager/i.test(`${att.role ?? ''} ${att.jobTitle ?? ''}`));
@@ -462,6 +479,7 @@ export function ScorecardPageV2() {
           <div className="rf2-scorecard__hero-status">
             <StatusChip tone={isPreHireAssessment ? 'info' : 'neutral'} label={isPreHireAssessment ? 'Pre-hire assessment' : 'Interview evaluation'} />
             <StatusChip tone={mySubmitted ? 'success' : mine ? 'info' : 'neutral'} label={scorecardStatus} />
+            {readinessIsOverdue ? <StatusChip tone="danger" label="Overdue" /> : null}
           </div>
         </div>
         <nav className="rf2-scorecard__jump-nav" aria-label="Evaluation sections">
@@ -477,7 +495,15 @@ export function ScorecardPageV2() {
 
       <div className="rf2-scorecard__gate" role="status" data-submitted={mySubmitted}>
         <strong>{mySubmitted ? 'Your scorecard is submitted' : 'Scorecard required'}</strong>
-        <span>{mySubmitted ? 'Offer readiness also checks that all required panel evaluations are submitted.' : 'A submitted evaluation is required before the offer can move forward.'}</span>
+        <span>
+          {readinessBlocker
+            ? readinessBlocker
+            : readinessNext
+              ? `Next action: ${readinessNext}`
+              : mySubmitted
+                ? 'Offer readiness also checks that all required panel evaluations are submitted.'
+                : 'A submitted evaluation is required before the offer can move forward.'}
+        </span>
       </div>
 
       <div className="rf2-scorecard__stack">

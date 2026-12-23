@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { ChangePasswordDto, UpdateSelfProfileDto, UpdateUserPreferencesDto } from './auth.dto';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
@@ -9,7 +9,7 @@ import { authCookieOptions, sessionHintCookieOptions } from './auth.controller';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '@recruitflow/contracts';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 @UseGuards(JwtAuthGuard)
 @Controller('me')
@@ -41,14 +41,31 @@ export class MeController {
   async changePassword(
     @CurrentUser() user: AuthUser,
     @Body() body: ChangePasswordDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    // tokenVersion++ inside changeOwnPassword invalidates the caller's own
-    // tokens too, so reissue fresh cookies (same helper as login/refresh)
+    // tokenVersion++ and session revocation inside changeOwnPassword invalidate
+    // all prior sessions, so reissue fresh cookies bound to the new session
     // and return the updated profile with mustChangePassword cleared.
-    const result = await this.authService.changeOwnPassword(user.userId, user.organizationId, body);
-    const accessToken = await this.authService.generateAccessToken(user.userId, user.organizationId, result.tokenVersion);
-    const refreshToken = await this.authService.generateRefreshToken(user.userId, user.organizationId, result.tokenVersion);
+    const result = await this.authService.changeOwnPassword(
+      user.userId,
+      user.organizationId,
+      body,
+      request.headers?.['user-agent'],
+    );
+    const accessToken = await this.authService.generateAccessToken(
+      user.userId,
+      user.organizationId,
+      result.tokenVersion,
+      result.sessionId,
+    );
+    const refreshToken = await this.authService.generateRefreshToken(
+      user.userId,
+      user.organizationId,
+      result.tokenVersion,
+      result.sessionId,
+      result.refreshVersion,
+    );
     response.cookie('access_token', accessToken, authCookieOptions('/api/v1'));
     response.cookie('refresh_token', refreshToken, authCookieOptions('/api/v1/auth/refresh'));
     response.cookie('rf_has_session', '1', sessionHintCookieOptions());

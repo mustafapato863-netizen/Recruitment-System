@@ -1,15 +1,15 @@
 # 05 — Database Schema, Seed & Background Workers
 
-PostgreSQL (`database/prisma/schema.prisma`) is the system of record across **64 Prisma models** (`@recruitflow/database`), paired with `apps/worker` (`9` modules) handling encrypted async email delivery and 5 concurrent SLA/compliance sweepers.
+PostgreSQL (`database/prisma/schema.prisma`) is the system of record across **65 Prisma models** (`@recruitflow/database`), paired with `apps/worker` (`9` modules) handling encrypted async email delivery and 5 concurrent SLA/compliance sweepers.
 
 ---
 
-## 1. All 64 Prisma Models by Domain (`database/prisma/schema.prisma`)
+## 1. All 65 Prisma Models by Domain (`database/prisma/schema.prisma`)
 
 | Domain Group | Count | Exact Model Names |
 |---|---:|---|
 | **Organization & Master Data** | 5 | `Organization`, `Branch`, `Position`, `MasterDataValue`, `GradeBand` |
-| **Identity, Auth & RBAC** | 7 | `User`, `Role`, `Permission`, `UserRole`, `RolePermission`, `AuthToken`, `AuthRateLimit` |
+| **Identity, Auth & RBAC** | 8 | `User`, `Role`, `Permission`, `UserRole`, `RolePermission`, `AuthToken`, `AuthRateLimit`, `UserSession` |
 | **Vacancies & Requisitions** | 6 | `VacancyRequest`, `VacancyRequestDepartment`, `VacancyRequestApproval`, `Vacancy`, `VacancyAssignment`, `VacancyStatusHistory` |
 | **Candidates, Documents & Skills** | 8 | `Candidate`, `CandidateDocument`, `CandidateOutreach`, `VacancyDocument`, `TalentPool`, `TalentPoolCandidate`, `CandidateSkill`, `CandidateSkillEvidence` |
 | **Pipeline, Screening & Interviews** | 9 | `Application`, `ApplicationStatusHistory`, `ApplicationNote`, `ScreeningLog`, `ScreeningDraft`, `Interview`, `InterviewAttendee`, `InterviewScorecard`, `InterviewScorecardRating` |
@@ -18,8 +18,8 @@ PostgreSQL (`database/prisma/schema.prisma`) is the system of record across **64
 | **Import, Templates, Notifications & Tasks** | 9 | `CandidateImportJob`, `CandidateImportRow`, `EmailTemplate`, `WhatsAppTemplate`, `PipelineTemplate`, `PipelineStage`, `Notification`, `Task`, `DueDateReminder` |
 | **Integrations, Outbox & Audit** | 5 | `Integration`, `ServiceHeartbeat`, `EmailOutbox`, `AuditLog`, `CodeSequence` |
 
-Exact alphabetical check confirms **64 `model` declarations** in `database/prisma/schema.prisma`:
-`Application`, `ApplicationNote`, `ApplicationStatusHistory`, `AuditLog`, `AuthRateLimit`, `AuthToken`, `Branch`, `Candidate`, `CandidateDocument`, `CandidateImportJob`, `CandidateImportRow`, `CandidateOutreach`, `CandidateSkill`, `CandidateSkillEvidence`, `CodeSequence`, `ComplianceRequirement`, `DueDateReminder`, `EmailOutbox`, `EmailTemplate`, `EmployeeActivityTarget`, `EmployeeActivityTargetRevision`, `FileReassignment`, `GradeBand`, `HiringCase`, `HiringCaseApproval`, `Integration`, `Interview`, `InterviewAttendee`, `InterviewScorecard`, `InterviewScorecardRating`, `JoiningCheck`, `JoiningPostponement`, `MasterDataValue`, `Notification`, `Offer`, `OfferApproval`, `OfferComponent`, `OfferSendEvent`, `OfferVersion`, `OfferVersionDecision`, `Organization`, `Permission`, `PipelineStage`, `PipelineTemplate`, `Position`, `RecruiterTarget`, `Role`, `RolePermission`, `ScreeningDraft`, `ScreeningLog`, `ServiceHeartbeat`, `TalentPool`, `TalentPoolCandidate`, `Task`, `User`, `UserRole`, `Vacancy`, `VacancyAssignment`, `VacancyDocument`, `VacancyRequest`, `VacancyRequestApproval`, `VacancyRequestDepartment`, `VacancyStatusHistory`, `WhatsAppTemplate`.
+Exact alphabetical check confirms **65 `model` declarations** in `database/prisma/schema.prisma`:
+`Application`, `ApplicationNote`, `ApplicationStatusHistory`, `AuditLog`, `AuthRateLimit`, `AuthToken`, `Branch`, `Candidate`, `CandidateDocument`, `CandidateImportJob`, `CandidateImportRow`, `CandidateOutreach`, `CandidateSkill`, `CandidateSkillEvidence`, `CodeSequence`, `ComplianceRequirement`, `DueDateReminder`, `EmailOutbox`, `EmailTemplate`, `EmployeeActivityTarget`, `EmployeeActivityTargetRevision`, `FileReassignment`, `GradeBand`, `HiringCase`, `HiringCaseApproval`, `Integration`, `Interview`, `InterviewAttendee`, `InterviewScorecard`, `InterviewScorecardRating`, `JoiningCheck`, `JoiningPostponement`, `MasterDataValue`, `Notification`, `Offer`, `OfferApproval`, `OfferComponent`, `OfferSendEvent`, `OfferVersion`, `OfferVersionDecision`, `Organization`, `Permission`, `PipelineStage`, `PipelineTemplate`, `Position`, `RecruiterTarget`, `Role`, `RolePermission`, `ScreeningDraft`, `ScreeningLog`, `ServiceHeartbeat`, `TalentPool`, `TalentPoolCandidate`, `Task`, `User`, `UserRole`, `UserSession`, `Vacancy`, `VacancyAssignment`, `VacancyDocument`, `VacancyRequest`, `VacancyRequestApproval`, `VacancyRequestDepartment`, `VacancyStatusHistory`, `WhatsAppTemplate`.
 
 ---
 

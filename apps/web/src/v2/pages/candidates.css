@@ -428,7 +428,9 @@
 [data-ui='v2'] .rf2-cand__actions { display: flex; flex-wrap: wrap; gap: var(--rf2-space-1); }
 [data-ui='v2'] .rf2-cand__actions .rf2-btn { text-decoration: none; }
 [data-ui='v2'] .rf2-cand__who { width: 34%; }
-[data-ui='v2'] .rf2-cand__next { width: 28%; color: var(--rf2-ink); }
+[data-ui='v2'] .rf2-cand__next { width: 28%; color: var(--rf2-ink); white-space: normal; overflow-wrap: anywhere; }
+[data-ui='v2'] .rf2-cand__next .rf2-chip { max-width: 100%; white-space: normal; }
+[data-ui='v2'] .rf2-cand__responsible { display: block; margin-top: var(--rf2-space-0-5); font-size: var(--rf2-text-caption); color: var(--rf2-ink-2); }
 [data-ui='v2'] .rf2-cand__quiet { color: var(--rf2-ink-2); font-size: var(--rf2-text-label); }
 [data-ui='v2'] .rf2-cand__label { display: none; }
 [data-ui='v2'] .rf2-cand__bound { margin: 0; padding: var(--rf2-space-1) var(--rf2-space-1-5); background: var(--rf2-warning-tint); color: var(--rf2-warning); font-size: var(--rf2-text-label); }

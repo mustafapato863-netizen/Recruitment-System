@@ -15,6 +15,7 @@ import { PrismaService } from '../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentScannerService } from './document-scanner.service';
 import { DocumentStorageService } from './document-storage.service';
+import { eligibleCvDocumentWhere, isCvDocumentType } from './cv-eligibility';
 import { fileInvalid, fileTooLarge } from '../common/errors/api-error';
 import { AccessControlService } from '../access-control/access-control.service';
 import type { AuthUser } from '@recruitflow/contracts';
@@ -208,7 +209,7 @@ export class DocumentsService {
     const scan = this.scanner.scan(file.buffer, safeName, resolvedMime);
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
     const documentType = dto.documentType.trim() || 'CV';
-    const isCvUpload = CV_DOCUMENT_TYPES.some((type) => type.toLowerCase() === documentType.toLowerCase());
+    const isCvUpload = isCvDocumentType(documentType);
     // A replacement never overwrites: the previous CV row stays in the file history and
     // this audit row names both versions.
     const previousCv = isCvUpload
@@ -216,8 +217,7 @@ export class DocumentsService {
           where: {
             organizationId,
             candidateId: candidate.id,
-            documentType: { in: CV_DOCUMENT_TYPES },
-            deletedAt: null,
+            ...eligibleCvDocumentWhere(),
             storageProvider: { not: 'metadata-only' },
             NOT: { storageKey: { startsWith: 'metadata-only/' } },
           },

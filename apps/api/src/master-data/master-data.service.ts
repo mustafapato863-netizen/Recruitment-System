@@ -17,6 +17,8 @@ import { Prisma } from '@recruitflow/database';
 import type { MasterDataCategory, MasterDataValueRecord } from '@recruitflow/contracts';
 import { REASON_CATEGORIES } from './reason-lists';
 import { catalogKey, normalizeBranchCity, normalizeCatalogText, uniqueCatalogNames } from './catalog-normalization';
+import { enrichScreeningOutcomeMetadata } from './screening-outcomes';
+import { resolveScreeningOutcomeBehavior } from '@recruitflow/validation';
 
 const CATALOG_CATEGORIES = new Set<MasterDataCategory>([
   'departments',
@@ -130,7 +132,10 @@ export class MasterDataService {
       category: record.category as MasterDataCategory,
       code: record.code,
       name: record.name,
-      metadata: record.metadata as Record<string, unknown> | null,
+      metadata:
+        category === 'screening-outcomes'
+          ? enrichScreeningOutcomeMetadata(record)
+          : (record.metadata as Record<string, unknown> | null),
       status: record.status,
       version: record.version,
       createdAt: record.createdAt.toISOString(),
@@ -246,10 +251,29 @@ export class MasterDataService {
           if (duplicate) throw new ConflictException(`${category} code or name already exists in this organization.`);
           if (row.id) {
             if (!existing || (row.expectedVersion !== undefined && existing.version !== row.expectedVersion)) throw new ConflictException(`${name} changed since it was loaded. Reload before saving.`);
+            // R8: preserve canonical semantic code and behaviorCode for screening-outcomes when display labels are renamed.
+            let nextCode = row.code !== undefined ? row.code?.trim() || null : undefined;
+            let nextMetadata = row.metadata;
+            if (category === 'screening-outcomes') {
+              const canonicalBehavior = resolveScreeningOutcomeBehavior(existing);
+              if (existing.code && canonicalBehavior && (nextCode === undefined || nextCode === null)) {
+                nextCode = existing.code;
+              }
+              const baseMeta =
+                (nextMetadata !== undefined ? nextMetadata : (existing.metadata as Record<string, unknown> | null)) ?? {};
+              const behavior = resolveScreeningOutcomeBehavior({
+                code: nextCode ?? existing.code,
+                name,
+                metadata: baseMeta,
+              }) ?? canonicalBehavior;
+              if (behavior) {
+                nextMetadata = { ...baseMeta, behaviorCode: (baseMeta as Record<string, unknown>).behaviorCode ?? behavior };
+              }
+            }
             const savedValue = await tx.masterDataValue.update({ where: { id: row.id }, data: {
-              ...(row.code !== undefined ? { code: row.code?.trim() || null } : {}),
+              ...(nextCode !== undefined ? { code: nextCode } : {}),
               name,
-              ...(row.metadata !== undefined ? { metadata: row.metadata == null ? Prisma.JsonNull : row.metadata as Prisma.InputJsonValue } : {}),
+              ...(nextMetadata !== undefined ? { metadata: nextMetadata == null ? Prisma.JsonNull : nextMetadata as Prisma.InputJsonValue } : {}),
               status,
               version: { increment: 1 },
             } });
@@ -257,12 +281,23 @@ export class MasterDataService {
             if (idx >= 0) existingValues[idx] = { id: savedValue.id, code: savedValue.code, name: savedValue.name };
             results.push(savedValue);
           } else {
+            let createMetadata = row.metadata;
+            if (category === 'screening-outcomes') {
+              const behavior = resolveScreeningOutcomeBehavior({
+                code: row.code?.trim() || null,
+                name,
+                metadata: row.metadata,
+              });
+              if (behavior) {
+                createMetadata = { ...(row.metadata ?? {}), behaviorCode: (row.metadata as Record<string, unknown> | null)?.behaviorCode ?? behavior };
+              }
+            }
             const createdValue = await tx.masterDataValue.create({ data: {
               organizationId,
               category,
               code: row.code?.trim() || null,
               name,
-              metadata: row.metadata == null ? Prisma.JsonNull : row.metadata as Prisma.InputJsonValue,
+              metadata: createMetadata == null ? Prisma.JsonNull : createMetadata as Prisma.InputJsonValue,
               status,
             } });
             existingValues.push({ id: createdValue.id, code: createdValue.code, name: createdValue.name });

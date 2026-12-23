@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { TeamWorkResponse, AuthUser } from '@recruitflow/contracts';
 // Runtime service imports must remain value imports for Nest DI metadata reflection.
 import { PrismaService } from '../database/prisma.service';
@@ -7,6 +7,7 @@ import { panelAssessmentFacts, preHireAssessmentQuery, joiningTypeForRequirement
 import { ownedVacancyWhere } from '../vacancy-core/job-ownership';
 import { buildMyWork, UPCOMING_WINDOW_DAYS, type MyWorkJoiningDecisionFacts, type MyWorkJoiningInput, type MyWorkResponse } from './my-work.buckets';
 import { normalizeUserIdentity } from '../common/user-name-normalization';
+import { WorkflowReadinessService } from '../applications/workflow-readiness.service';
 
 /** E1: the reminder worker's heartbeat (service_heartbeats, written after each sweep). */
 export const DUE_REMINDER_HEARTBEAT_SERVICE = 'due-reminders';
@@ -137,7 +138,10 @@ const COMMITMENT_JOB = ['Open', 'Partially Filled', 'On Hold'];
  */
 @Injectable()
 export class MyWorkService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(WorkflowReadinessService) private readonly workflowReadiness?: WorkflowReadinessService,
+  ) {}
 
   /**
    * M2-M4: GET /team/work — the My Work buckets of each ACTIVE direct report of the caller (users.managerId),
@@ -309,7 +313,7 @@ export class MyWorkService {
       if (r.assignedEmployee.status !== 'Active' || r.assignedEmployee.userRoles.length) return 'The assigned employee is not eligible (inactive or administrator)';
       return undefined;
     };
-    return buildMyWork({
+    const work = buildMyWork({
       jobs: jobs.map((j) => {
         const due = j.vacancyRequest?.targetFillDate ?? j.targetStartDate ?? null;
         const assignmentOwner = j.assignments.find((a) => a.userId === j.primaryRecruiterId)?.user ?? j.assignments[0]?.user ?? null;
@@ -372,5 +376,29 @@ export class MyWorkService {
       joiningSoon: joiningCases.map((row) => joiningSoonFact(row)),
       reminderWorkerHealthy: reminderWorkerHealthy(beat, now),
     }, now, day);
+
+    if (this.workflowReadiness) {
+      const appIds = [
+        ...work.overdue,
+        ...work.dueToday,
+        ...work.waitingOnOthers,
+      ]
+        .map((item) => item.applicationId ?? (item.entity.type === 'application' ? item.entity.id : undefined))
+        .filter((id): id is string => Boolean(id));
+      if (appIds.length > 0) {
+        const readinessMap = await this.workflowReadiness.computeBatchForApplications(org, appIds, now);
+        for (const bucket of [work.overdue, work.dueToday, work.waitingOnOthers]) {
+          for (const item of bucket) {
+            const appId = item.applicationId ?? (item.entity.type === 'application' ? item.entity.id : undefined);
+            const summary = appId ? readinessMap.get(appId) : undefined;
+            if (summary) {
+              item.readiness = this.workflowReadiness.toLightweight(summary);
+            }
+          }
+        }
+      }
+    }
+
+    return work;
   }
 }

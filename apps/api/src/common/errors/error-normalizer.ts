@@ -486,7 +486,7 @@ export function normalizeError(
         ? (resObj.fields as ErrorFieldErrors)
         : undefined;
       const details =
-        (status === HttpStatus.CONFLICT || bodyCode === 'STAGE_GATE_BLOCKED') &&
+        (status === HttpStatus.CONFLICT || status === HttpStatus.BAD_REQUEST || bodyCode === 'STAGE_GATE_BLOCKED') &&
         isSafePublicDetails(resObj.details)
           ? resObj.details
           : undefined;
@@ -530,10 +530,12 @@ export function normalizeError(
           stableCode === 'INTEGRATION_UNAVAILABLE'
             ? GENERIC_503_MESSAGE
             : GENERIC_500_MESSAGE;
-      } else if (hasFieldErrors) {
+      } else if (hasFieldErrors && stableCode === 'VALIDATION_ERROR') {
         message = VALIDATION_MESSAGE;
       } else if (rawMessage !== undefined) {
         message = safeMessage(rawMessage, safeFallbackMessage(status, stableCode));
+      } else if (hasFieldErrors) {
+        message = VALIDATION_MESSAGE;
       } else if (stableCode === 'VALIDATION_ERROR') {
         message = VALIDATION_MESSAGE;
       } else if (status === HttpStatus.UNAUTHORIZED) {
@@ -688,10 +690,38 @@ function isSafePublicDetails(value: unknown): value is Record<string, unknown> {
   if (keys.every((key) => key === 'currentApplication' || key === 'currentStage' || key === 'currentVersion')) {
     return true;
   }
+  if (keys.length >= 1 && keys.every((key) => key === 'requiresConfirmation' || key === 'diff')) {
+    const r = value as { requiresConfirmation?: unknown; diff?: unknown };
+    if (r.requiresConfirmation !== true) return false;
+    if (r.diff === undefined) return true;
+    return isSafeCompensationDiff(r.diff);
+  }
   // B2R-4: CANDIDATE_EXISTS names the existing person by id + code only (no contact details).
   if (keys.length === 2 && keys.includes('candidateId') && keys.includes('candidateCode')) {
     const r = value as { candidateId?: unknown; candidateCode?: unknown };
     return typeof r.candidateId === 'string' && /^[0-9a-f-]{36}$/i.test(r.candidateId) && typeof r.candidateCode === 'string' && r.candidateCode.length <= 60;
+  }
+  // Phase 2 R4/R5/R6/R7/R8/R9 safe public workflow context (no pay figures, no candidate PII)
+  const phase2Keys = new Set([
+    'missingScorecards',
+    'missingRequirements',
+    'blockingReasons',
+    'currentLockVersion',
+    'expectedVersion',
+    'currentStatus',
+    'currentStage',
+    'affectedStageId',
+    'activeApplicationCount',
+    'invalidStages',
+    'existingLogId',
+    'applicationId',
+    'applicationCode',
+    'stage',
+    'emailCandidateId',
+    'phoneCandidateId',
+  ]);
+  if (keys.length >= 1 && keys.every((key) => phase2Keys.has(key))) {
+    return isSafePhase2Details(value as Record<string, unknown>);
   }
   if (!keys.every((key) => key === 'targetStage' || key === 'requirements')) return false;
   const record = value as { targetStage?: unknown; requirements?: unknown };
@@ -723,6 +753,131 @@ function isSafePublicDetails(value: unknown): value is Record<string, unknown> {
       (item.actionLabel === undefined || item.actionLabel === null || typeof item.actionLabel === 'string') &&
       (item.actionTab === undefined || item.actionTab === null || typeof item.actionTab === 'string');
   });
+}
+
+function isSafeCompensationLine(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  const allowed = new Set(['id', 'type', 'name', 'amount', 'currency', 'frequency', 'isTaxable']);
+  if (!Object.keys(item).every((k) => allowed.has(k))) return false;
+  return (
+    (item.id === undefined || (typeof item.id === 'string' && item.id.length <= 64)) &&
+    typeof item.type === 'string' && item.type.length <= 32 &&
+    typeof item.name === 'string' && item.name.length <= 160 && !containsUnsafeDiagnostic(item.name) &&
+    typeof item.amount === 'number' && Number.isFinite(item.amount) &&
+    typeof item.currency === 'string' && /^[A-Z]{3}$/.test(item.currency) &&
+    typeof item.frequency === 'string' && item.frequency.length <= 20 &&
+    (item.isTaxable === undefined || typeof item.isTaxable === 'boolean')
+  );
+}
+
+function isSafeCompensationTotals(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  const allowed = new Set(['monthlyRecurringTotal', 'annualRecurringTotal', 'oneTimeTotal', 'primaryCurrency']);
+  if (!Object.keys(item).every((k) => allowed.has(k))) return false;
+  return (
+    typeof item.monthlyRecurringTotal === 'number' && Number.isFinite(item.monthlyRecurringTotal) &&
+    typeof item.annualRecurringTotal === 'number' && Number.isFinite(item.annualRecurringTotal) &&
+    typeof item.oneTimeTotal === 'number' && Number.isFinite(item.oneTimeTotal) &&
+    (item.primaryCurrency === undefined || (typeof item.primaryCurrency === 'string' && /^[A-Z]{3}$/.test(item.primaryCurrency)))
+  );
+}
+
+function isSafeCompensationDiff(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const d = value as Record<string, unknown>;
+  const allowed = new Set(['hasPayChange', 'added', 'updated', 'removed', 'beforeSummary', 'afterSummary']);
+  if (!Object.keys(d).every((k) => allowed.has(k))) return false;
+  if (typeof d.hasPayChange !== 'boolean') return false;
+  if (d.added !== undefined && (!Array.isArray(d.added) || d.added.length > 50 || !d.added.every(isSafeCompensationLine))) return false;
+  if (d.removed !== undefined && (!Array.isArray(d.removed) || d.removed.length > 50 || !d.removed.every(isSafeCompensationLine))) return false;
+  if (d.updated !== undefined) {
+    if (!Array.isArray(d.updated) || d.updated.length > 50) return false;
+    const validUpdated = d.updated.every((u) => {
+      if (typeof u !== 'object' || u === null || Array.isArray(u)) return false;
+      const entry = u as Record<string, unknown>;
+      return Object.keys(entry).every((k) => k === 'before' || k === 'after' || k === 'amountDelta') &&
+        isSafeCompensationLine(entry.before) &&
+        isSafeCompensationLine(entry.after) &&
+        (entry.amountDelta === undefined || (typeof entry.amountDelta === 'number' && Number.isFinite(entry.amountDelta)));
+    });
+    if (!validUpdated) return false;
+  }
+  if (d.beforeSummary !== undefined && !isSafeCompensationTotals(d.beforeSummary)) return false;
+  if (d.afterSummary !== undefined && !isSafeCompensationTotals(d.afterSummary)) return false;
+  return true;
+}
+
+function isSafeShortString(v: unknown, maxLen = 240): v is string {
+  return typeof v === 'string' && v.length <= maxLen && !containsUnsafeDiagnostic(v);
+}
+
+function isSafePhase2Details(d: Record<string, unknown>): boolean {
+  if (d.currentLockVersion !== undefined && !Number.isInteger(d.currentLockVersion)) return false;
+  if (d.expectedVersion !== undefined && !Number.isInteger(d.expectedVersion)) return false;
+  if (d.activeApplicationCount !== undefined && (!Number.isInteger(d.activeApplicationCount) || (d.activeApplicationCount as number) < 0)) return false;
+  for (const k of ['currentStatus', 'currentStage', 'affectedStageId', 'existingLogId', 'applicationId', 'applicationCode', 'stage', 'emailCandidateId', 'phoneCandidateId']) {
+    if (d[k] !== undefined && !isSafeShortString(d[k], 120)) return false;
+  }
+  if (d.blockingReasons !== undefined) {
+    if (!Array.isArray(d.blockingReasons) || d.blockingReasons.length > 25 || !d.blockingReasons.every((r) => isSafeShortString(r, 240))) {
+      return false;
+    }
+  }
+  if (d.missingScorecards !== undefined) {
+    if (!Array.isArray(d.missingScorecards) || d.missingScorecards.length > 50) return false;
+    const valid = d.missingScorecards.every((item) => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) return false;
+      const r = item as Record<string, unknown>;
+      const allowed = new Set(['interviewId', 'interviewTitle', 'roundName', 'scheduledEnd', 'interviewerId', 'interviewerName', 'scorecardRoute']);
+      return Object.keys(r).every((k) => allowed.has(k)) &&
+        isSafeShortString(r.interviewId, 64) &&
+        isSafeShortString(r.interviewTitle, 160) &&
+        isSafeShortString(r.roundName, 100) &&
+        isSafeShortString(r.scheduledEnd, 64) &&
+        isSafeShortString(r.interviewerId, 64) &&
+        isSafeShortString(r.interviewerName, 160) &&
+        isSafeShortString(r.scorecardRoute, 200);
+    });
+    if (!valid) return false;
+  }
+  if (d.missingRequirements !== undefined) {
+    if (!Array.isArray(d.missingRequirements) || d.missingRequirements.length > 50) return false;
+    const valid = d.missingRequirements.every((item) => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) return false;
+      const r = item as Record<string, unknown>;
+      const allowed = new Set(['code', 'label', 'blockingReason', 'responsibleRole', 'resolutionAction']);
+      if (!Object.keys(r).every((k) => allowed.has(k))) return false;
+      if (!isSafeShortString(r.code, 80) || !isSafeShortString(r.label, 160)) return false;
+      if (r.blockingReason !== undefined && r.blockingReason !== null && !isSafeShortString(r.blockingReason, 240)) return false;
+      if (r.responsibleRole !== undefined && r.responsibleRole !== null && !isSafeShortString(r.responsibleRole, 80)) return false;
+      if (r.resolutionAction !== undefined && r.resolutionAction !== null) {
+        if (typeof r.resolutionAction !== 'object' || Array.isArray(r.resolutionAction)) return false;
+        const ra = r.resolutionAction as Record<string, unknown>;
+        if (!Object.keys(ra).every((k) => k === 'label' || k === 'drawer' || k === 'route')) return false;
+        if (!isSafeShortString(ra.label, 120)) return false;
+        if (ra.drawer !== undefined && ra.drawer !== null && !isSafeShortString(ra.drawer, 80)) return false;
+        if (ra.route !== undefined && ra.route !== null && !isSafeShortString(ra.route, 200)) return false;
+      }
+      return true;
+    });
+    if (!valid) return false;
+  }
+  if (d.invalidStages !== undefined) {
+    if (!Array.isArray(d.invalidStages) || d.invalidStages.length > 50) return false;
+    const valid = d.invalidStages.every((item) => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) return false;
+      const r = item as Record<string, unknown>;
+      const allowed = new Set(['stageId', 'name', 'reason']);
+      return Object.keys(r).every((k) => allowed.has(k)) &&
+        (r.stageId === undefined || isSafeShortString(r.stageId, 64)) &&
+        isSafeShortString(r.name, 120) &&
+        isSafeShortString(r.reason, 240);
+    });
+    if (!valid) return false;
+  }
+  return true;
 }
 
 /**

@@ -849,8 +849,8 @@ function FileTable({ files, taskById, owner, returnTo, showAll, onShowAll, onRea
                   <td>{f.job}</td>
                   <td>{f.stage}</td>
                   <td>{task?.title ?? '—'}</td>
-                  <td>{formatDue(f.followUpDate)}</td>
-                  <td>{task?.kind === 'gate' ? <StatusChip tone="warning" label="Needs review" /> : task?.tone ? <StatusChip tone={CHIP[task.tone].tone} label={CHIP[task.tone].label} /> : 'Open'}</td>
+                  <td>{formatDue(f.readiness?.dueAt?.slice(0, 10) ?? f.followUpDate)}</td>
+                  <td>{task?.blockerLabel ? <StatusChip tone={f.readiness?.overdue ? 'danger' : 'warning'} label={task.blockerLabel} /> : task?.kind === 'gate' ? <StatusChip tone="warning" label="Needs review" /> : task?.tone ? <StatusChip tone={CHIP[task.tone].tone} label={CHIP[task.tone].label} /> : 'Open'}</td>
                   <td>{owner}</td>
                   <td>
                     <div className="rf2-team__actions">

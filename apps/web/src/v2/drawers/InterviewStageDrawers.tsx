@@ -35,7 +35,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
   const openInterview = file.interviews.find((i) => i.id === params?.get('interview') && (i.status === 'Scheduled' || i.status === 'Rescheduled'));
   const preHireContext = !openInterview && (params?.get('context') === 'prehire' || app.stage === 'Pre-Hire');
   const current = file.workspace.stages.find(step => step.isCurrent);
-  const assessment = current?.stageType?.toLowerCase() === 'assessment' || /assessment/i.test(current?.name ?? '');
+  const assessment = current?.behaviorCode === 'Assessment' || current?.stageType?.toLowerCase() === 'assessment' || /assessment/i.test(current?.name ?? '');
   const { options: catalogInterviewTypes } = useInterviewTypeOptions({ enabled: !openInterview });
   const interviewTypeOptions = useMemo(() => {
     if ((preHireContext || assessment) && !catalogInterviewTypes.some((item) => item.name.toLowerCase() === 'assessment')) {
@@ -114,7 +114,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
           applicationId: app.id,
           title: `${type} interview: ${candidateName(app)}`,
           interviewType: type,
-          ...(preHireContext || (type === 'Assessment' && !assessment) ? { stageContext: 'Pre-Hire' as const } : {}),
+          ...(preHireContext || current?.behaviorCode === 'Pre-Hire' || (type === 'Assessment' && !assessment) ? { stageContext: 'Pre-Hire' as const } : {}),
           scheduledStart: start,
           scheduledEnd: end,
           timezone: TZ,
@@ -140,12 +140,18 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
       ...(reason.trim() ? { cancellationReason: reason.trim() } : {}),
     } as Parameters<typeof updateInterview>[1]));
   };
+  const unresolvedNoShows = file.interviews.filter((i) => i.status === 'No-show');
   return (
     <ApplicationStagePage open onClose={onClose} kicker={preHireContext ? 'Pre-hire assessment' : 'Interview'} title={`${openInterview ? 'Reschedule interview' : preHireContext ? 'Schedule assessment interview' : 'Schedule interview'} — ${candidateName(app)}`} subtitle={app.positionTitle}
       primaryAction={<ButtonV2 onClick={submit} loading={s.busy} disabled={!openInterview && ((needsMove && (gate.unknown.screening || !gate.screenNote)) || gate.unknown.interviews)}>{openInterview ? 'Reschedule' : 'Schedule interview'}</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
         {partialNotice ? <Note tone="warning">{partialNotice}</Note> : null}
+        {!openInterview && unresolvedNoShows.length > 0 ? (
+          <Note tone="warning">
+            {unresolvedNoShows.length} unresolved no-show interview{unresolvedNoShows.length === 1 ? '' : 's'} on this file. Scheduling a new interview or resolving it with a documented note on the Interviews tab clears the blocker.
+          </Note>
+        ) : null}
         {needsMove ? (
           <ul className="rf2-gates" aria-label="Gate to Interview">
             <Gate ok={gate.screenNote} unknown={gate.unknown.screening} label="Screen note saved" hint="log the screen first" />
@@ -297,6 +303,18 @@ export function ScorecardDrawer({ file, onClose, onDone, params }: DrawerProps) 
           </>
         ) : null}
         <ul className="rf2-gates" aria-label="Gate to Offer"><Gate ok={gate.scorecard} unknown={gate.unknown.scorecards || gate.unknown.interviews} label="A scorecard is submitted" hint="Offer is blocked until then" /></ul>
+        {file.workspace.readiness?.missingScorecards?.length ? (
+          <ul className="rf2-approvals" aria-label="Missing scorecards by round">
+            {file.workspace.readiness.missingScorecards.map((ms) => {
+              const targetRoute = (ms.scorecardRoute || `/interviews/${encodeURIComponent(ms.interviewId)}/scorecard`).replace(/^\/v2(?=\/|\?|$)/, '');
+              return (
+                <li key={`${ms.interviewId}-${ms.interviewerId}`}>
+                  <strong>{ms.roundName}</strong> · {ms.interviewerName} — <Link className="rf2-link" to={targetRoute}>Open scorecard</Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
         {iv ? (
           <p className="rf2-file__muted">
             <Link className="rf2-link" to={`/interviews/${encodeURIComponent(iv.id)}/scorecard`}>Open full SGH evaluation form</Link>

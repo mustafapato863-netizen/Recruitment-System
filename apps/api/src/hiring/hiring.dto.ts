@@ -47,6 +47,10 @@ export class JoiningUpdateDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }
 
 /** Meeting notes 2026-11-25 (item 4): edit only the expected joining date (no status change). */

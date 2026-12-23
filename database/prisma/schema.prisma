@@ -42,6 +42,7 @@ model Organization {
   notifications       Notification[]
   tasks               Task[]
   authTokens          AuthToken[]
+  userSessions        UserSession[]
   customRoles         Role[]
   emailOutbox         EmailOutbox[]
   emailTemplates      EmailTemplate[]
@@ -163,6 +164,7 @@ model User {
   importJobs               CandidateImportJob[]       @relation("ImportUploader")
   notifications            Notification[]
   authTokens               AuthToken[]
+  userSessions             UserSession[]
   assignedTasks            Task[]                     @relation("TaskAssignee")
   createdTasks             Task[]                     @relation("TaskCreator")
   completedTasks           Task[]                     @relation("TaskCompleter")
@@ -205,6 +207,24 @@ model AuthToken {
   @@index([userId, type, expiresAt])
   @@index([organizationId, type, expiresAt])
   @@map("auth_tokens")
+}
+
+model UserSession {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  userId         String       @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  lastActiveAt   DateTime     @default(now()) @db.Timestamptz(6)
+  expiresAt      DateTime     @db.Timestamptz(6)
+  revokedAt      DateTime?    @db.Timestamptz(6)
+  deviceLabel    String?      @db.VarChar(120)
+  refreshVersion Int          @default(0)
+
+  @@index([organizationId, userId, revokedAt, expiresAt])
+  @@index([userId, createdAt])
+  @@map("user_sessions")
 }
 
 // Transactional email outbox: rows are enqueued in the same transaction as the
@@ -595,6 +615,10 @@ model Application {
   atsKnockoutPass    Boolean?                   @default(true)
   atsScoredAt        DateTime?                  @db.Timestamptz(6)
   atsVersion         String?                    @db.VarChar(30)
+  /// R9: audited reopen tracking
+  reopenedAt             DateTime?              @db.Timestamptz(6)
+  reopenedById           String?                @db.Uuid
+  reopenEvidenceVerified Boolean                @default(false)
 
   @@unique([vacancyId, candidateId])
   @@index([organizationId, stage])
@@ -700,19 +724,25 @@ model CandidateDocument {
   deletedBy              User?                   @relation("DocumentDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
   deletionReason         String?                 @db.Text
   /// B2: file bytes removed and metadata scrubbed by candidate anonymize.
-  anonymizedAt           DateTime?               @db.Timestamptz(6)
-  uploadedById           String?                 @db.Uuid
-  uploadedBy             User?                   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
-  complianceRequirements ComplianceRequirement[]
-  createdAt              DateTime                @default(now()) @db.Timestamptz(6)
-  updatedAt              DateTime                @updatedAt @db.Timestamptz(6)
-  joiningChecks          JoiningCheck[]
+  anonymizedAt             DateTime?               @db.Timestamptz(6)
+  cleanupStatus            String                  @default("None") @db.VarChar(20)
+  cleanupAttempts          Int                     @default(0)
+  cleanupLastError         String?                 @db.Text
+  cleanedUpAt              DateTime?               @db.Timestamptz(6)
+  pendingCleanupStorageKey String?                 @db.VarChar(500)
+  uploadedById             String?                 @db.Uuid
+  uploadedBy               User?                   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  complianceRequirements   ComplianceRequirement[]
+  createdAt                DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime                @updatedAt @db.Timestamptz(6)
+  joiningChecks            JoiningCheck[]
 
   @@index([organizationId, candidateId])
   @@index([candidateId, documentType])
   @@index([organizationId, scanStatus])
   @@index([organizationId, retentionExpiresAt])
   @@index([organizationId, sha256])
+  @@index([cleanupStatus, cleanupAttempts])
   @@map("candidate_documents")
 }
 
@@ -758,12 +788,14 @@ model ScreeningLog {
   currentSalary    Decimal?     @db.Decimal(12, 2)
   salaryCurrency   String       @default("SAR") @db.VarChar(10)
   salaryPeriod     String?      @db.VarChar(20)
+  idempotencyKey   String?      @db.VarChar(100)
   method           String?      @db.VarChar(80)
   evidenceSource   String?      @map("evidence_source") @db.VarChar(500)
   nextStep         String?      @map("next_step") @db.VarChar(200)
   screenedAt       DateTime     @default(now()) @db.Timestamptz(6)
   createdAt        DateTime     @default(now()) @db.Timestamptz(6)
 
+  @@unique([organizationId, applicationId, idempotencyKey])
   @@index([organizationId, applicationId])
   @@map("screening_logs")
 }
@@ -954,6 +986,7 @@ model OfferVersion {
   submittedById       String?                @db.Uuid
   declineReason       String?                @db.VarChar(500)
   declinedAt          DateTime?              @db.Timestamptz(6)
+  lockVersion         Int                    @default(1)
 
   @@unique([offerId, versionNumber])
   @@map("offer_versions")
@@ -1225,6 +1258,7 @@ model PipelineStage {
   template          PipelineTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   name              String           @db.VarChar(100)
   stageType         String           @db.VarChar(50)
+  behaviorCode      String?          @db.VarChar(40)
   sortOrder         Int              @default(0)
   slaDays           Int?
   defaultOwner      String?          @db.VarChar(100)

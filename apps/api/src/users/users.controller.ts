@@ -1,7 +1,7 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query, UseGuards, HttpException, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { UsersService } from './users.service';
-import { CreateUserDto, UpdateUserDto, CreateInvitationDto, AdminChangeUserPasswordDto } from './users.dto';
+import { CreateUserDto, UpdateUserDto, CreateInvitationDto, AdminChangeUserPasswordDto, DeleteUserDto } from './users.dto';
 import { AuthService } from '../auth/auth.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -123,11 +123,65 @@ export class UsersController {
     return this.usersService.removeRole(user.organizationId, id, roleId);
   }
 
-  /** B9 (B2 pattern): users are never deleted. Deactivate with PATCH /users/:id { status: 'Inactive' }. */
+  /** ADM-08: list active tracked sessions for a user in the caller's organization. */
+  @Get(':id/sessions')
+  @RequireAdmin()
+  @RequirePermissions('USERS_MANAGE')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'user', param: 'id' })
+  listSessions(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.authService.listUserSessions(user.organizationId, id);
+  }
+
+  /** ADM-08: revoke a single tracked session (idempotent on already-revoked sessions). */
+  @Delete(':id/sessions/:sessionId')
+  @RequireAdmin()
+  @RequirePermissions('USERS_MANAGE')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'user', param: 'id' })
+  revokeSession(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+  ) {
+    return this.authService.revokeUserSession(user.organizationId, user.userId, id, sessionId);
+  }
+
+  /** ADM-08: revoke all active tracked sessions and increment tokenVersion (invalidating legacy cookies). */
+  @Delete(':id/sessions')
+  @RequireAdmin()
+  @RequirePermissions('USERS_MANAGE')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'user', param: 'id' })
+  revokeAllSessions(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.authService.revokeAllUserSessions(user.organizationId, user.userId, id);
+  }
+
+  /** ADM-07: read-only eligibility check using the exact same rules as DELETE /users/:id. */
+  @Get(':id/delete-eligibility')
+  @RequireAdmin()
+  @RequirePermissions('USERS_MANAGE')
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'user', param: 'id' })
+  getDeleteEligibility(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.usersService.getDeleteEligibility(user.organizationId, user.userId, id);
+  }
+
+  /**
+   * ADM-07: permanently delete an explicitly confirmed unused Invited account.
+   * Success audit is written inside the delete transaction (not via @AuditAction)
+   * so user deletion and its audit record commit or roll back together.
+   */
   @Delete(':id')
   @RequireAdmin()
   @RequirePermissions('USERS_MANAGE')
-  deleteUser() {
-    throw new HttpException({ code: 'USER_DELETE_NOT_ALLOWED', message: 'Users cannot be deleted. Deactivate the user instead (status Inactive).' }, HttpStatus.METHOD_NOT_ALLOWED);
+  @UseGuards(TenantScopedGuard)
+  @TenantResource({ resource: 'user', param: 'id' })
+  deleteUser(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: DeleteUserDto,
+  ) {
+    return this.usersService.deleteUser(user.organizationId, user.userId, id, body);
   }
 }

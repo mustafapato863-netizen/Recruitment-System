@@ -4,7 +4,7 @@ import { PrismaService } from '../database/prisma.service';
 import { RolesService } from '../roles/roles.service';
 import { UserPermissionsService } from '../common/user-permissions.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
-import type { CreateUserDto, UpdateUserDto, AdminChangeUserPasswordDto } from './users.dto';
+import type { CreateUserDto, UpdateUserDto, AdminChangeUserPasswordDto, DeleteUserDto } from './users.dto';
 import * as bcrypt from 'bcryptjs';
 import type { UserRecord } from '@recruitflow/contracts';
 import { evaluateStrongPassword } from '@recruitflow/validation';
@@ -169,15 +169,22 @@ export class UsersService {
       });
     }
     const passwordHash = await bcrypt.hash(data.password, 10);
+    const now = new Date();
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
         passwordHash,
-        passwordChangedAt: new Date(),
+        passwordChangedAt: now,
         tokenVersion: { increment: 1 },
         mustChangePassword: data.requireChangeOnNextLogin ?? true,
       },
     });
+    if (this.prisma.userSession?.updateMany) {
+      await this.prisma.userSession.updateMany({
+        where: { userId: user.id, organizationId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    }
 
     return this.getById(organizationId, user.id);
   }
@@ -210,6 +217,12 @@ export class UsersService {
           data: updateData,
         });
         if (result.count !== 1) throw new NotFoundException('User not found');
+      }
+      if (updateData.status !== undefined && updateData.status !== 'Active' && tx.userSession?.updateMany) {
+        await tx.userSession.updateMany({
+          where: { userId: id, organizationId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
       }
       if (roleIds !== null) {
         await tx.userRole.deleteMany({ where: { userId: id } });
@@ -266,6 +279,146 @@ export class UsersService {
     });
 
     return this.getById(organizationId, userId);
+  }
+
+  /**
+   * ADM-07: Read-only eligibility check for permanently deleting an unused Invited user.
+   * Uses the exact same rules as deleteUser.
+   */
+  async getDeleteEligibility(
+    organizationId: string,
+    actorUserId: string,
+    targetUserId: string,
+  ): Promise<UserDeleteEligibility> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: targetUserId, organizationId },
+      select: {
+        id: true,
+        organizationId: true,
+        status: true,
+        managerId: true,
+        branchId: true,
+        passwordHash: true,
+        emailVerifiedAt: true,
+        invitationAcceptedAt: true,
+        lastLoginAt: true,
+        passwordChangedAt: true,
+        tokenVersion: true,
+      },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    return evaluateDeleteEligibility(this.prisma, organizationId, actorUserId, targetUserId, user);
+  }
+
+  /**
+   * ADM-07: Permanently delete an explicitly confirmed unused Invited account.
+   * Locks the target user row, re-verifies all eligibility and relation checks,
+   * cleans up unconsumed Invitation tokens and invited role grants, deletes the
+   * user with a conditional guard, and writes a sanitized success AuditLog in
+   * the same transaction.
+   */
+  async deleteUser(
+    organizationId: string,
+    actorUserId: string,
+    targetUserId: string,
+    body: DeleteUserDto,
+  ): Promise<{ deleted: true; id: string }> {
+    if (!body || body.confirmUserId !== targetUserId) {
+      throw new BadRequestException({
+        code: 'USER_DELETE_CONFIRMATION_MISMATCH',
+        message: 'Confirmation user ID does not match the target user.',
+      });
+    }
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const lockedRows = await tx.$queryRaw<DeleteUserLockRow[]>`
+          SELECT "id", "organizationId", "status", "managerId", "branchId", "passwordHash", "emailVerifiedAt",
+                 "invitationAcceptedAt", "lastLoginAt", "passwordChangedAt", "tokenVersion"
+          FROM "users"
+          WHERE "id" = CAST(${targetUserId} AS uuid)
+            AND "organizationId" = CAST(${organizationId} AS uuid)
+          FOR UPDATE
+        `;
+
+        const lockedUser = lockedRows[0];
+        if (!lockedUser) {
+          throw new NotFoundException('User not found');
+        }
+
+        const eligibility = await evaluateDeleteEligibility(
+          tx,
+          organizationId,
+          actorUserId,
+          targetUserId,
+          lockedUser,
+        );
+        if (!eligibility.eligible) {
+          throw new ConflictException({
+            code: eligibility.reasonCode ?? 'USER_DELETE_NOT_ALLOWED',
+            message: eligibility.reason ?? 'This user cannot be deleted.',
+          });
+        }
+
+        // Only pending, unconsumed Invitation tokens and invited role grants are safe to clean up.
+        await tx.authToken.deleteMany({
+          where: {
+            organizationId,
+            userId: targetUserId,
+            type: 'Invitation',
+            consumedAt: null,
+          },
+        });
+        await tx.userRole.deleteMany({
+          where: { userId: targetUserId },
+        });
+
+        const deleted = await tx.user.deleteMany({
+          where: {
+            id: targetUserId,
+            organizationId,
+            status: 'Invited',
+            managerId: null,
+            branchId: null,
+            passwordHash: null,
+            emailVerifiedAt: null,
+            invitationAcceptedAt: null,
+            lastLoginAt: null,
+            passwordChangedAt: null,
+            tokenVersion: 0,
+          },
+        });
+        if (deleted.count !== 1) {
+          throw new ConflictException({
+            code: 'USER_DELETE_CONFLICT',
+            message: 'User state changed concurrently and could not be deleted.',
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            actorUserId,
+            action: 'USER_DELETE',
+            entityType: 'User',
+            entityId: targetUserId,
+            result: 'SUCCESS',
+          },
+        });
+
+        return { deleted: true as const, id: targetUserId };
+      });
+    } catch (error) {
+      if (isPrismaConflictError(error)) {
+        throw new ConflictException({
+          code: 'USER_DELETE_CONFLICT',
+          message: 'This user cannot be deleted because it is linked to existing records or changed concurrently.',
+        });
+      }
+      throw error;
+    }
   }
 
   /**
@@ -419,4 +572,274 @@ export async function countOpenOwnership(
     prisma.vacancyRequest.count({ where: { organizationId, requesterId: userId, status: { in: OPEN_REQUISITION_STATUSES } } }),
   ]);
   return { openApplicationsPrimary, openApplicationsTaskOwner, openJobsPrimary, openRequisitions };
+}
+
+export type UserDeleteReasonCode =
+  | 'CANNOT_DELETE_SELF'
+  | 'CANNOT_DELETE_ADMIN'
+  | 'USER_NOT_INVITED'
+  | 'USER_ALREADY_ACTIVATED'
+  | 'USER_HAS_AUTH_HISTORY'
+  | 'USER_HAS_LINKED_RECORDS'
+  | 'USER_HAS_HISTORY';
+
+export interface UserDeleteEligibility {
+  eligible: boolean;
+  reasonCode: UserDeleteReasonCode | null;
+  reason: string | null;
+}
+
+interface DeleteUserLockRow {
+  id: string;
+  organizationId: string;
+  status: string;
+  managerId: string | null;
+  branchId: string | null;
+  passwordHash: string | null;
+  emailVerifiedAt: Date | null;
+  invitationAcceptedAt: Date | null;
+  lastLoginAt: Date | null;
+  passwordChangedAt: Date | null;
+  tokenVersion: number;
+}
+
+type DeleteEligibilityClient = Prisma.TransactionClient | PrismaService;
+
+function ineligible(reasonCode: UserDeleteReasonCode, reason: string): UserDeleteEligibility {
+  return { eligible: false, reasonCode, reason };
+}
+
+function isPrismaConflictError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = (error as { code?: unknown }).code;
+  return code === 'P2003' || code === 'P2034' || code === 'P2025';
+}
+
+/**
+ * Shared fail-closed eligibility evaluator for ADM-07 Delete User.
+ * Checks self/admin protection, Invited-only unused state, AuthToken history,
+ * all incoming FK business relations (including SetNull, Cascade, and manager
+ * reporting links), and non-FK historical references. Allows the original
+ * USER_INVITE audit event targeting this user so real invites can be deleted.
+ */
+export async function evaluateDeleteEligibility(
+  db: DeleteEligibilityClient,
+  organizationId: string,
+  actorUserId: string,
+  targetUserId: string,
+  user: DeleteUserLockRow,
+): Promise<UserDeleteEligibility> {
+  if (actorUserId === targetUserId) {
+    return ineligible('CANNOT_DELETE_SELF', 'You cannot delete your own account.');
+  }
+
+  const adminRoleCount = await db.userRole.count({
+    where: {
+      userId: targetUserId,
+      role: { code: 'ADMINISTRATOR' },
+    },
+  });
+  if (adminRoleCount > 0) {
+    return ineligible('CANNOT_DELETE_ADMIN', 'Administrator accounts cannot be deleted.');
+  }
+
+  if (user.status !== 'Invited') {
+    return ineligible('USER_NOT_INVITED', 'Only unused invited accounts can be deleted.');
+  }
+
+  if (
+    user.passwordHash !== null
+    || user.emailVerifiedAt !== null
+    || user.invitationAcceptedAt !== null
+    || user.lastLoginAt !== null
+    || user.passwordChangedAt !== null
+    || user.tokenVersion !== 0
+  ) {
+    return ineligible(
+      'USER_ALREADY_ACTIVATED',
+      'This account has activation or login history and cannot be deleted.',
+    );
+  }
+
+  const [disallowedTokenCount, sessionCount] = await Promise.all([
+    db.authToken.count({
+      where: {
+        userId: targetUserId,
+        OR: [
+          { type: { not: 'Invitation' } },
+          { consumedAt: { not: null } },
+        ],
+      },
+    }),
+    db.userSession.count({
+      where: { userId: targetUserId },
+    }),
+  ]);
+  if (disallowedTokenCount > 0 || sessionCount > 0) {
+    return ineligible(
+      'USER_HAS_AUTH_HISTORY',
+      'This account has authentication token or session history and cannot be deleted.',
+    );
+  }
+
+  if (user.managerId !== null || user.branchId !== null) {
+    return ineligible(
+      'USER_HAS_LINKED_RECORDS',
+      'This account is linked to business or workflow records and cannot be deleted.',
+    );
+  }
+
+  const fkChecks = await Promise.all([
+    db.user.count({ where: { managerId: targetUserId } }),
+    db.vacancyRequest.count({
+      where: {
+        OR: [
+          { requesterId: targetUserId },
+          { assignedEmployeeId: targetUserId },
+          { replacedEmployeeId: targetUserId },
+        ],
+      },
+    }),
+    db.vacancyStatusHistory.count({ where: { changedById: targetUserId } }),
+    db.vacancyRequestApproval.count({ where: { assigneeUserId: targetUserId } }),
+    db.vacancyAssignment.count({ where: { userId: targetUserId } }),
+    db.vacancy.count({
+      where: {
+        OR: [
+          { primaryRecruiterId: targetUserId },
+          { blockerOwnerId: targetUserId },
+        ],
+      },
+    }),
+    db.application.count({
+      where: {
+        OR: [
+          { primaryRecruiterId: targetUserId },
+          { taskOwnerId: targetUserId },
+        ],
+      },
+    }),
+    db.applicationStatusHistory.count({ where: { changedById: targetUserId } }),
+    db.candidateDocument.count({
+      where: {
+        OR: [
+          { uploadedById: targetUserId },
+          { deletedById: targetUserId },
+        ],
+      },
+    }),
+    db.vacancyDocument.count({ where: { uploadedById: targetUserId } }),
+    db.screeningLog.count({ where: { screenerId: targetUserId } }),
+    db.screeningDraft.count({ where: { userId: targetUserId } }),
+    db.applicationNote.count({ where: { authorId: targetUserId } }),
+    db.interviewAttendee.count({ where: { userId: targetUserId } }),
+    db.interviewScorecard.count({
+      where: {
+        OR: [
+          { interviewerId: targetUserId },
+          { revisedById: targetUserId },
+        ],
+      },
+    }),
+    db.offerApproval.count({ where: { approverUserId: targetUserId } }),
+    db.hiringCase.count({ where: { ownerUserId: targetUserId } }),
+    db.complianceRequirement.count({
+      where: {
+        OR: [
+          { verifiedById: targetUserId },
+          { ownerUserId: targetUserId },
+        ],
+      },
+    }),
+    db.hiringCaseApproval.count({ where: { approverUserId: targetUserId } }),
+    db.candidateImportJob.count({ where: { uploadedById: targetUserId } }),
+    db.notification.count({ where: { recipientUserId: targetUserId } }),
+    db.task.count({
+      where: {
+        OR: [
+          { assigneeUserId: targetUserId },
+          { createdById: targetUserId },
+          { completedById: targetUserId },
+        ],
+      },
+    }),
+    db.candidate.count({ where: { createdById: targetUserId } }),
+    db.recruiterTarget.count({
+      where: {
+        OR: [
+          { recruiterId: targetUserId },
+          { setById: targetUserId },
+        ],
+      },
+    }),
+    db.employeeActivityTarget.count({
+      where: {
+        OR: [
+          { employeeId: targetUserId },
+          { setById: targetUserId },
+        ],
+      },
+    }),
+    db.employeeActivityTargetRevision.count({ where: { actorId: targetUserId } }),
+    db.offerVersionDecision.count({ where: { decidedById: targetUserId } }),
+    db.fileReassignment.count({
+      where: {
+        OR: [
+          { fromUserId: targetUserId },
+          { toUserId: targetUserId },
+          { reassignedById: targetUserId },
+        ],
+      },
+    }),
+    db.joiningCheck.count({ where: { verifiedById: targetUserId } }),
+    db.candidateSkillEvidence.count({ where: { addedById: targetUserId } }),
+    db.offerSendEvent.count({ where: { sentById: targetUserId } }),
+    db.joiningPostponement.count({ where: { postponedById: targetUserId } }),
+    db.candidateOutreach.count({ where: { invitedById: targetUserId } }),
+  ]);
+
+  if (fkChecks.some((count) => count > 0)) {
+    return ineligible(
+      'USER_HAS_LINKED_RECORDS',
+      'This account is linked to business or workflow records and cannot be deleted.',
+    );
+  }
+
+  const nonFkChecks = await Promise.all([
+    db.auditLog.count({
+      where: {
+        OR: [
+          { actorUserId: targetUserId },
+          {
+            entityType: 'User',
+            entityId: targetUserId,
+            action: { not: 'USER_INVITE' },
+          },
+        ],
+      },
+    }),
+    db.dueDateReminder.count({ where: { organizationId, recipientUserId: targetUserId } }),
+    db.vacancyRequest.count({ where: { submittedById: targetUserId } }),
+    db.application.count({ where: { reopenedById: targetUserId } }),
+    db.interviewScorecard.count({ where: { nextStepOwnerId: targetUserId } }),
+    db.offerVersion.count({
+      where: {
+        OR: [
+          { sentById: targetUserId },
+          { submittedById: targetUserId },
+        ],
+      },
+    }),
+    db.hiringCase.count({ where: { submittedById: targetUserId } }),
+    db.gradeBand.count({ where: { createdById: targetUserId } }),
+  ]);
+
+  if (nonFkChecks.some((count) => count > 0)) {
+    return ineligible(
+      'USER_HAS_HISTORY',
+      'This account has historical or audit activity and cannot be deleted.',
+    );
+  }
+
+  return { eligible: true, reasonCode: null, reason: null };
 }

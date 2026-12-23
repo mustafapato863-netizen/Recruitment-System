@@ -4,7 +4,7 @@
  * Employee seat never holds pay in state. Writes never carry pay (offer drafts
  * send components: []; screening never sends salary fields).
  */
-import type { ScreeningDraft, ScreeningOutcome, UpsertScreeningDraftInput } from '@recruitflow/contracts';
+import type { ScreeningDraft, ScreeningOutcome, UpsertScreeningDraftInput, WorkflowBehaviorCode, WorkflowReadinessSummary } from '@recruitflow/contracts';
 import { ApiError, downloadFileApi, getApi, patchApi, postApi, putApi } from '../../api/client';
 import { invalidateViewCache } from './viewCache';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
@@ -40,10 +40,24 @@ export interface FileApplication {
   source?: string | null;
   primaryRecruiterId?: string | null;
   primaryRecruiterName?: string | null;
-  candidate?: { id: string; firstName?: string; lastName?: string; fullName?: string; email?: string | null; phone?: string | null };
+  candidate?: {
+    id: string;
+    firstName?: string;
+    lastName?: string;
+    fullName?: string;
+    email?: string | null;
+    phone?: string | null;
+    isBlacklisted?: boolean;
+    isArchived?: boolean;
+    isAnonymized?: boolean;
+  };
   vacancyCode?: string;
   positionTitle?: string;
   rejectionReason?: string | null;
+  reopenedAt?: string | null;
+  reopenedById?: string | null;
+  reopenEvidenceVerified?: boolean;
+  readiness?: WorkflowReadinessSummary;
   nextFollowUpAt?: string | null;
   /** B5: the owner's follow-up date (YYYY-MM-DD, Cairo day) on list + detail. */
   followUpDate?: string | null;
@@ -53,16 +67,23 @@ export interface FileApplication {
 export interface StageRequirement { id: string; code: string; label: string; kind: string; required: boolean; complete: boolean; blocking: boolean; reason?: string | null }
 export interface Workspace {
   application: FileApplication;
-  stages: Array<{ id: string; name: string; stageKey?: string; stageType?: string; isCurrent: boolean; isCompleted: boolean; isNext: boolean; requirements: StageRequirement[] }>;
+  stages: Array<{ id: string; name: string; stageKey?: string; stageType?: string; behaviorCode?: WorkflowBehaviorCode | null; isCurrent: boolean; isCompleted: boolean; isNext: boolean; requirements: StageRequirement[] }>;
   nextStage?: string | null;
   nextStageRequirements: StageRequirement[];
   canAdvance: boolean;
+  readiness?: WorkflowReadinessSummary;
 }
 export function fileSteps(workspace: Workspace) {
-  const active = workspace.stages.filter(s => !/^(exit|withdrawn|rejected|declined)$/i.test(s.stageType ?? '') && !/^(withdrawn|rejected|declined)$/i.test(s.name));
+  const active = workspace.stages.filter(
+    s =>
+      s.behaviorCode !== 'Rejected'
+      && s.behaviorCode !== 'Withdrawn'
+      && !/^(exit|withdrawn|rejected|declined)$/i.test(s.stageType ?? '')
+      && !/^(withdrawn|rejected|declined)$/i.test(s.name),
+  );
   return active.length
-    ? active.map(s => ({ id: s.id, key: s.stageKey ?? s.name, label: s.name === 'Pre-Hire' ? 'Pre-hire' : s.name }))
-    : FILE_STAGES.map(key => ({ id: key, key, label: key === 'Pre-Hire' ? 'Pre-hire' : key }));
+    ? active.map(s => ({ id: s.id, key: s.stageKey ?? s.name, label: s.name === 'Pre-Hire' ? 'Pre-hire' : s.name, behaviorCode: s.behaviorCode ?? null }))
+    : FILE_STAGES.map(key => ({ id: key, key, label: key === 'Pre-Hire' ? 'Pre-hire' : key, behaviorCode: key as WorkflowBehaviorCode }));
 }
 
 export const isExtraStage = (stage?: string | null) =>
@@ -76,7 +97,7 @@ export interface ScreeningItem {
   evidenceSource?: string | null;
   nextStep?: string | null;
   /** Pay: only kept for the Manager seat with OFFER_PAY_VIEW (B2-23 / Figma 09); stripped for everyone else. */
-  currentSalary?: number | string | null; expectedSalary?: number | string | null; salaryCurrency?: string | null;
+  currentSalary?: number | string | null; expectedSalary?: number | string | null; salaryCurrency?: string | null; salaryPeriod?: 'Monthly' | 'Annual' | null;
 }
 export interface InterviewItem {
   id: string; interviewCode: string; applicationId: string; title: string; interviewType: string;
@@ -135,17 +156,39 @@ export type OfferStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Sent' | '
 /** OfferVersionItem minus pay (monthlyPackage, annualFixed, components). #11 adds status. */
 export interface OfferVersion {
   id: string; versionNumber: number; status?: OfferStatus | 'Changes Requested'; approvalStatus: string;
+  lockVersion?: number; updatedAt?: string;
   contractType?: string | null; probationPeriod?: string | null; offerExpiry?: string | null; proposedJoiningDate?: string | null;
   workLocation?: string | null; workingSchedule?: string | null; createdAt: string;
-  approvals?: Array<{ id: string; status: string; approverName?: string | null; roleCode?: string; decidedAt?: string | null; comment?: string | null }>;
+  approvals?: Array<{ id: string; status: string; approverId?: string | null; approverName?: string | null; roleCode?: string; decidedAt?: string | null; comment?: string | null }>;
 }
-export interface OfferItem { id: string; applicationId: string; offerCode: string; status: OfferStatus; currentVersion?: OfferVersion | null; versions?: OfferVersion[]; createdAt: string; updatedAt: string }
+export interface OfferItem {
+  id: string; applicationId: string; offerCode: string; status: OfferStatus;
+  lockVersion?: number;
+  currentVersion?: OfferVersion | null; versions?: OfferVersion[];
+  responsibleApprover?: { id: string; name: string; roleCode?: string } | null;
+  pendingSince?: string | null;
+  pendingDurationHours?: number | null;
+  nextActor?: string | null;
+  nextActorRole?: string | null;
+  decisionHistory?: Array<{ id?: string; versionNumber?: number; decision?: string; status?: string; actorName?: string | null; reason?: string | null; decidedAt?: string | null }>;
+  createdAt: string; updatedAt: string;
+}
 /** GET /applications/:id/joining-checks (B5). */
 export interface JoiningCheck { type: JoiningCheckType; label: string; verified: boolean; verifiedBy: { id: string; name: string } | null; verifiedAt: string | null; documentId: string | null; expiryDate?: string | null }
 /** GET /applications/:id/documents (B5): metadata only. */
 export interface FileDocument { id: string; type: string; name: string; uploadedAt: string; uploadedBy: { id: string; name: string } | null }
 export interface ComplianceItem { id: string; type: string; name: string; status: 'Pending' | 'Submitted' | 'Verified' | 'Rejected' | 'Not Required'; isRequired: boolean; verifiedAt?: string | null }
-export interface HiringItem { id: string; applicationId: string; offerId: string; status: string; complianceRequirements?: ComplianceItem[] }
+export interface HiringItem {
+  id: string; applicationId: string; offerId: string; status: string;
+  plannedJoiningDate?: string | null;
+  actualJoiningDate?: string | null;
+  assessmentRequired?: boolean;
+  approvedHeadcount?: number;
+  joinedHeadcount?: number;
+  complianceRequirements?: ComplianceItem[];
+  approvals?: Array<{ id: string; status: string; roleCode?: string; approverId?: string | null; approverName?: string | null; decidedAt?: string | null; comment?: string | null }>;
+  outstandingActions?: Array<{ code: string; label: string; responsibleRole?: string | null; blocking?: boolean }>;
+}
 
 export interface FileMessageAttempt {
   id: string;
@@ -677,8 +720,23 @@ export const OTHER_REASON = 'Other';
 export const OTHER_NOTE_MIN = 3;
 export const needsReasonNote = (reason: string | null | undefined) => (reason ?? '').trim().toLowerCase() === 'other';
 /** = UpdateApplicationStageDto (#21: + note, required with the "Other" rejection reason; stored as "Other: <note>"). */
-export async function moveStage(app: Pick<FileApplication, 'id' | 'stage' | 'version'>, stage: FileStage, reason?: string, note?: string) {
-  const res = await patchApi<FileApplication>(`/applications/${enc(app.id)}/stage`, { stage, expectedStage: app.stage, expectedVersion: app.version, ...(reason ? { reason } : {}), ...(note?.trim() ? { note: note.trim() } : {}) });
+export async function moveStage(
+  app: Pick<FileApplication, 'id' | 'stage' | 'version'>,
+  stage: FileStage,
+  reason?: string,
+  note?: string,
+  opts?: { reopenEvidenceVerified?: boolean; actualJoiningDate?: string; plannedJoiningDate?: string },
+) {
+  const res = await patchApi<FileApplication>(`/applications/${enc(app.id)}/stage`, {
+    stage,
+    expectedStage: app.stage,
+    expectedVersion: app.version,
+    ...(reason ? { reason } : {}),
+    ...(note?.trim() ? { note: note.trim() } : {}),
+    ...(opts?.reopenEvidenceVerified !== undefined ? { reopenEvidenceVerified: opts.reopenEvidenceVerified } : {}),
+    ...(opts?.actualJoiningDate ? { actualJoiningDate: opts.actualJoiningDate } : {}),
+    ...(opts?.plannedJoiningDate ? { plannedJoiningDate: opts.plannedJoiningDate } : {}),
+  });
   invalidateViewCache('my-work');
   invalidateViewCache('team-work');
   invalidateViewCache('open-jobs');
@@ -720,14 +778,29 @@ export interface ScreeningContext {
 export const loadScreeningContext = (applicationId: string) =>
   getApi<ScreeningContext>(`/screening/application/${enc(applicationId)}/context`);
 
-export async function fetchScreeningCatalog(category: 'screening-methods' | 'screening-outcomes' | 'screening-next-actions'): Promise<string[]> {
+export interface ScreeningCatalogOption {
+  id: string;
+  name: string;
+  code?: string | null;
+  status?: string;
+  metadata?: Record<string, unknown> | null;
+}
+
+export async function fetchScreeningCatalogItems(category: 'screening-methods' | 'screening-outcomes' | 'screening-next-actions'): Promise<ScreeningCatalogOption[]> {
   try {
-    const res = await getApi<Array<{ name?: string; status?: string }> | { data?: Array<{ name?: string; status?: string }> }>(`/master-data/catalog/${category}`);
+    const res = await getApi<ScreeningCatalogOption[] | { data?: ScreeningCatalogOption[] }>(`/master-data/catalog/${category}`);
     const items = Array.isArray(res) ? res : (res?.data ?? []);
-    return items.filter((i) => i.name?.trim() && (i.status ?? 'Active') === 'Active').map((i) => i.name!.trim());
+    return items
+      .filter((i) => i.name?.trim() && (i.status ?? 'Active') === 'Active')
+      .map((i) => ({ ...i, name: i.name!.trim() }));
   } catch {
     return [];
   }
+}
+
+export async function fetchScreeningCatalog(category: 'screening-methods' | 'screening-outcomes' | 'screening-next-actions'): Promise<string[]> {
+  const items = await fetchScreeningCatalogItems(category);
+  return items.map((i) => i.name);
 }
 
 export const requestApplicationInformation = (applicationId: string, body: { note: string; followUpDate?: string }) =>
@@ -747,6 +820,11 @@ export const logScreening = async (body: {
   salaryCurrency?: string | null;
   salaryPeriod?: 'Monthly' | 'Annual' | null;
   screenedAt?: string | null;
+  idempotencyKey?: string;
+  advanceToInterview?: boolean;
+  enforceSalaryRange?: boolean;
+  infoRequestNote?: string;
+  followUpDate?: string;
 }) => {
   const res = await postApi<ScreeningItem>('/screening', body);
   invalidateViewCache('my-work');
@@ -866,15 +944,17 @@ export const isoDate = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${
 const wireTerms = (t: OfferTerms): OfferTerms => ({ ...t, proposedJoiningDate: isoDate(t.proposedJoiningDate), offerExpiry: isoDate(t.offerExpiry) });
 export const createOfferDraft = (applicationId: string, terms: OfferTerms) => postApi<string>('/offers', { applicationId, ...wireTerms(terms), components: [] });
 /** = CreateOfferRevisionDto with components: [] → the version id. Allowed from Draft / Changes Requested / Expired (OFFER_CLOSED otherwise). */
-export const createOfferRevision = (offerId: string, terms: OfferTerms) => postApi<string>(`/offers/${enc(offerId)}/revisions`, { ...wireTerms(terms), components: [] });
+export const createOfferRevision = (offerId: string, terms: OfferTerms & { expectedLockVersion?: number; expectedUpdatedAt?: string }) =>
+  postApi<string>(`/offers/${enc(offerId)}/revisions`, { ...wireTerms(terms), components: [] });
 /** POST /offers/:id/submit: Draft or Changes Requested → Pending Approval (409 OFFER_NOT_DRAFT otherwise). */
-export const submitOffer = (offerId: string) => postApi<{ id: string; status: 'Pending Approval'; versionId: string }>(`/offers/${enc(offerId)}/submit`, {});
+export const submitOffer = (offerId: string, opts?: { expectedLockVersion?: number; expectedUpdatedAt?: string }) =>
+  postApi<{ id: string; status: 'Pending Approval'; versionId: string }>(`/offers/${enc(offerId)}/submit`, opts ?? {});
 export type SendChannel = 'email' | 'whatsapp';
 /** = SendOfferDto. Response: email → { queued }, whatsapp → { message, waLink } (manual send; already recorded as Sent). */
 export interface SendOfferResult { id: string; status: 'Sent' | 'Approved'; prepared?: boolean; channel: SendChannel; templateId: string; queued?: boolean; message?: string; waLink?: string }
 export const sendOffer = (
   offerId: string,
-  body: { channel: SendChannel; templateId: string; prepareOnly?: boolean; proposedJoiningDate?: string; resend?: boolean },
+  body: { channel: SendChannel; templateId: string; prepareOnly?: boolean; proposedJoiningDate?: string; resend?: boolean; expectedLockVersion?: number; expectedUpdatedAt?: string },
 ) => postApi<SendOfferResult>(`/offers/${enc(offerId)}/send`, body);
 /** Active templates per channel: GET /email-templates (EmailTemplateItem) and GET /whatsapp-templates/for-send (WhatsAppTemplateItem). Bodies are not shown. */
 export interface OfferTemplate { id: string; name: string; category: string; isDefault: boolean }
@@ -888,7 +968,16 @@ export async function offerTemplates(channel: SendChannel): Promise<OfferTemplat
     .sort((a, b) => Number(/offer/i.test(b.category)) - Number(/offer/i.test(a.category)) || Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
 }
 /** = UpdateOfferStatusDto. 'Sent' is no longer set here (send only via /send). Declined also rejects the file ("Declined offer"); Expired keeps it in Offer. */
-export const setOfferStatus = (offerId: string, status: 'Accepted' | 'Declined' | 'Withdrawn' | 'Expired', reason?: string) => patchApi(`/offers/${enc(offerId)}/status`, { status, ...(reason ? { reason } : {}) });
+export const setOfferStatus = (
+  offerId: string,
+  status: 'Accepted' | 'Declined' | 'Withdrawn' | 'Expired',
+  reason?: string,
+  opts?: { expectedLockVersion?: number; expectedUpdatedAt?: string },
+) => patchApi(`/offers/${enc(offerId)}/status`, { status, ...(reason ? { reason } : {}), ...(opts ?? {}) });
+export const decideOfferApproval = (
+  approvalId: string,
+  body: { decision: 'Approve' | 'RequestChanges' | 'Reject'; comment?: string; reason?: string; expectedLockVersion?: number; expectedUpdatedAt?: string },
+) => postApi(`/offers/approvals/${enc(approvalId)}/decide`, body);
 /** PATCH /applications/:id/follow-up (owner only; 403 FOLLOW_UP_NOT_OWNER). YYYY-MM-DD or null. */
 export const setFollowUp = (id: string, followUpDate: string | null) => patchApi<{ id: string; followUpDate: string | null }>(`/applications/${enc(id)}/follow-up`, { followUpDate });
 /** PUT /applications/:id/joining-checks/:type → the full list. A licence expiry is stored with the check. */
@@ -897,12 +986,34 @@ export const setJoiningCheck = (id: string, type: JoiningCheckType, body: { veri
   verified: body.verified,
   ...(body.expiryDate !== undefined ? { expiryDate: body.expiryDate ? isoDate(body.expiryDate) : null } : {}),
 });
-/** PATCH /interviews/:id. A date change reschedules; status No-show closes the slot. */
-export const updateInterview = (id: string, body: { status?: 'No-show' | 'Rescheduled' | 'Cancelled' | 'Completed'; scheduledStart?: string; scheduledEnd?: string; rescheduleReason?: string; locationUrl?: string; attendeeUserIds?: string[]; interviewType?: string }) => patchApi(`/interviews/${enc(id)}`, body);
+/** PATCH /interviews/:id. A date change reschedules; status No-show records a slot no-show. */
+export const updateInterview = (
+  id: string,
+  body: {
+    status?: 'No-show' | 'Rescheduled' | 'Cancelled' | 'Completed';
+    scheduledStart?: string;
+    scheduledEnd?: string;
+    rescheduleReason?: string;
+    cancellationReason?: string;
+    decisionNotes?: string;
+    noShowResolution?: 'Reschedule' | 'Proceed' | 'Reject';
+    locationUrl?: string;
+    attendeeUserIds?: string[];
+    interviewType?: string;
+  },
+) => patchApi(`/interviews/${enc(id)}`, body);
+export const resolveNoShow = (id: string, body: { resolution?: 'Reschedule' | 'Proceed' | 'Reject'; decisionNotes: string }) =>
+  postApi(`/interviews/${enc(id)}/no-show-resolution`, body);
 /** POST /hiring/:id/submit. Final approval is requested here. It does not record a hire. */
 export const submitHiringCase = (id: string) => postApi<{ id: string; status: string }>(`/hiring/${enc(id)}/submit`, {});
-/** POST /hiring/:id/joining. The responsible recruiter records the hire once. */
+/** POST /hiring/:id/joining. The responsible recruiter records the hire once, or postpones/marks no-show. */
 export const recordActualJoining = (id: string, actualJoiningDate: string) => postApi<{ success: boolean; alreadyJoined: boolean }>(`/hiring/${enc(id)}/joining`, { status: 'Joined', actualJoiningDate });
+export const updateHiringJoining = (
+  id: string,
+  body: { status: 'Joined' | 'Postponed' | 'No-show'; actualJoiningDate?: string; plannedJoiningDate?: string; reason?: string; notes?: string },
+) => postApi<{ success?: boolean; alreadyJoined?: boolean; status?: string }>(`/hiring/${enc(id)}/joining`, body);
+export const updatePlannedJoiningDate = (id: string, body: { plannedJoiningDate: string; reason?: string }) =>
+  patchApi<{ id: string; plannedJoiningDate: string | null }>(`/hiring/${enc(id)}/planned-joining-date`, body);
 /** = CreateHiringCaseDto (kept: the hiring case still opens at Pre-hire for the downstream steps). */
 export const createHiringCase = (offerId: string) => postApi<HiringItem>('/hiring', { offerId });
 export const rejectionReasons = () => getApi<Array<{ name: string; status?: string }>>('/master-data/catalog/rejection-reasons')
@@ -955,6 +1066,32 @@ export function gateState(f: ApplicationFile): GateState {
     hiring: unknownSection(f, 'hiring'),
     joining: unknownSection(f, 'joiningChecks'),
   };
+  const readiness = f.workspace.readiness ?? f.workspace.application.readiness;
+  if (readiness) {
+    const allReqs = [...readiness.completedRequirements, ...readiness.missingRequirements];
+    const isMet = (code: string, fallback: boolean): boolean => {
+      const req = allReqs.find((r) => r.code === code);
+      return req ? Boolean(req.complete) : fallback;
+    };
+    const screenNoteFallback = !unknown.screening && f.screening.some((s) => Boolean(s.notes?.trim()));
+    const liveInterviews = f.interviews.filter((i) => i.status !== 'Cancelled' && i.status !== 'No-show');
+    const scorecardFallback = !unknown.scorecards && !unknown.interviews && liveInterviews.some((iv) => {
+      const cards = (f.scorecards[iv.id] ?? []).filter(isScorecardSubmitted);
+      const panelIds = (iv.attendees ?? []).map((a) => a.userId).filter((id): id is string => Boolean(id));
+      if (panelIds.length === 0) return cards.length > 0;
+      const submittedIds = new Set(cards.map((c) => c.interviewerId));
+      return panelIds.every((uid) => submittedIds.has(uid));
+    });
+    const offerFallback = !unknown.offer && (f.offer?.status === 'Accepted' || Boolean(f.offer?.versions?.some((v) => v.status === 'Accepted')));
+    const joining = unknown.joining ? [] : f.joiningChecks.map((c) => ({ type: c.type, label: c.label, done: c.verified }));
+    return {
+      screenNote: !unknown.screening && isMet('GATE_SCREEN_NOTE_MISSING', screenNoteFallback),
+      scorecard: !unknown.scorecards && !unknown.interviews && isMet('GATE_SCORECARD_NOT_SUBMITTED', scorecardFallback) && readiness.missingScorecards.length === 0,
+      offerAccepted: !unknown.offer && isMet('GATE_OFFER_NOT_ACCEPTED', offerFallback),
+      joining,
+      unknown,
+    };
+  }
   const screenNote = !unknown.screening && f.screening.some((s) => Boolean(s.notes?.trim()));
   const liveInterviews = f.interviews.filter((i) => i.status !== 'Cancelled' && i.status !== 'No-show');
   const scorecard = !unknown.scorecards && !unknown.interviews && liveInterviews.some((iv) => {

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn(), patchApi: vi.fn(), postFormDataApi: vi.fn() }));
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
-import { blockingGate, cairoToday, changeJobStatus, fetchOpenJobs, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobReasons, loadJobBoard, moveCheck, type BoardApplication, type JobDetail } from '../jobs';
+import { blockingGate, cairoToday, cardFileHref, changeJobStatus, fetchOpenJobs, gateRefusesMove, isRedactedJob, isStaleStage, jobActions, jobErrorFromError, jobReasons, loadJobBoard, moveCheck, pipelineStep, type BoardApplication, type JobDetail } from '../jobs';
+import type { WorkflowReadinessSummary } from '../readiness';
 import { diffForLink, importRow, splitName, cvFileProblem, duplicateCheck } from '../cvImport';
 import { applications, closeReasons, holdReasons, jobDetail, redactedJob, workQueue, workQueueMine } from '../__fixtures__/jobs';
 
@@ -46,6 +47,33 @@ describe('E09 adapter', () => {
     const b = await loadJobBoard('r1');
     expect(b.apps).toEqual([]);
     expect(api.getApi).toHaveBeenCalledTimes(1);
+  });
+  it('uses the configured stage ID, keeps closed paths out of readiness and opens the stage form', () => {
+    const job = jobDetail() as unknown as JobDetail;
+    job.pipelineStages = [
+      { id: 'one', stageKey: 'Interview', name: 'First panel', stageType: 'Interview' },
+      { id: 'two', stageKey: 'panel_two', name: 'Second panel', stageType: 'Interview' },
+    ];
+    const readiness: WorkflowReadinessSummary = {
+      applicationId: 'a7', currentStage: { stageId: 'one', name: 'First panel', behaviorCode: 'Interview',
+        enteredAt: '2026-10-01T10:00:00Z', overdue: false, dueAt: null },
+      completedStages: [], missingRequirements: [], completedRequirements: [], missingScorecards: [],
+      blockingReasons: [], canAdvance: true, responsibleRole: 'RECRUITER', responsibleUser: null, pendingApproval: null,
+      availableNextStages: [
+        { stageId: 'r', name: 'Rejected', behaviorCode: 'Rejected', allowed: true, missingRequirements: [], blockingReasons: [] },
+        { stageId: 'two', name: 'Second panel', behaviorCode: 'Interview', allowed: true, missingRequirements: [], blockingReasons: [] },
+      ],
+      nextAction: { code: 'advance-to-interview', label: 'Move to Second panel', disabled: false, disabledReason: null,
+        route: '/v2/applications/a7', drawer: null, resolutionAction: null },
+    };
+    const app = { ...applications.data[6], readiness } as unknown as BoardApplication;
+    expect(pipelineStep(app).blocked).toBe(false);
+    expect(cardFileHref(app, job)).toBe('/applications/a7?drawer=stage');
+    expect(gateRefusesMove(app, 'panel_two', job)).toBe(false);
+    readiness.availableNextStages[1].stageId = 'outdated';
+    expect(gateRefusesMove(app, 'panel_two', job)).toBe(true);
+    readiness.availableNextStages.pop();
+    expect(pipelineStep(app).blocked).toBe(true);
   });
   it('moveCheck: allowedTransitions + one column at a time + closed/redacted jobs', () => {
     const a = applications.data[6] as unknown as BoardApplication; // Interview

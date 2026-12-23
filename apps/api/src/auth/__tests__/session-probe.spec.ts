@@ -174,7 +174,7 @@ describe('AuthController.getSession & rf_has_session cookie', () => {
     const profile = sampleProfile();
     const authService = {
       login: vi.fn().mockResolvedValue({ accessToken: 'a', refreshToken: 'r', user: profile }),
-      rotateRefreshToken: vi.fn().mockResolvedValue(2),
+      rotateRefreshToken: vi.fn().mockResolvedValue({ tokenVersion: 2, sessionId: 'session-1', refreshVersion: 0 }),
       generateAccessToken: vi.fn().mockResolvedValue('a2'),
       generateRefreshToken: vi.fn().mockResolvedValue('r2'),
       logout: vi.fn().mockResolvedValue(undefined),
@@ -198,6 +198,7 @@ describe('AuthController.getSession & rf_has_session cookie', () => {
     cookie.mockClear();
     await controller.refresh(
       { userId: 'user-1', organizationId: 'org-1', tokenVersion: 1, roleCodes: [] },
+      { headers: {} } as unknown as Request,
       response,
     );
     expect(cookie).toHaveBeenCalledWith(

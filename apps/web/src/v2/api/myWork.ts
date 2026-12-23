@@ -1,3 +1,4 @@
+import type { LightweightReadinessSummary } from '@recruitflow/contracts';
 /**
  * E1 My Work adapter for backend PR #9 (B4, branch feat/b4-my-work).
  * Types mirror apps/api/src/my-work/my-work.buckets.ts and `TargetChip` in
@@ -69,6 +70,7 @@ export interface WorkItem {
   applicationId?: string;
   candidate?: { id: string; name: string };
   stage?: string;
+  readiness?: LightweightReadinessSummary;
 }
 
 /** File = caller owns the recruiting file. Evaluation = assigned interviewer only. */
@@ -340,6 +342,13 @@ export function fileActionHref(item: WorkItem, action: MyWorkAction, ctx: HrefCo
   const appId = item.applicationId ?? (item.entity.type === 'application' ? item.entity.id : undefined);
   if (!appId) return carried(actionHref(item, action), ctx.returnTo);
   const base = `/applications/${encodeURIComponent(appId)}`;
+  if (item.readiness?.nextAction?.route && action.key === item.readiness.nextAction.code) {
+    const normalized = item.readiness.nextAction.route.replace(/^\/v2(?=\/|\?|$)/, '') || '/';
+    if (/\/interviews\/[^/]+\/scorecard/.test(normalized)) {
+      return `${normalized}${normalized.includes('?') ? '&' : '?'}returnTo=${encodeURIComponent(ctx.returnTo ?? base)}`;
+    }
+    return carried(normalized, ctx.returnTo);
+  }
   const iv = item.entity.type === 'interview' ? `&interview=${encodeURIComponent(item.entity.id)}` : '';
   if (action.key === 'open-interview') return carried(base, ctx.returnTo);
   const drawer = FILE_DRAWER[action.key];

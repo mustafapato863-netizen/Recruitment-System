@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser, ExtractedCandidate } from '@recruitflow/contracts';
 import { PrismaService } from '../database/prisma.service';
 import { AccessControlService } from '../access-control/access-control.service';
@@ -34,6 +34,9 @@ export class CandidateFillService {
     const scope = await this.access.getCandidateVisibilityWhere(user);
     const candidate = await this.prisma.candidate.findFirst({ where: { AND: [scope, { id: candidateId, organizationId: user.organizationId }] } });
     if (!candidate) throw new NotFoundException('Candidate not found.');
+    if (candidate.anonymizedAt) {
+      throw new ConflictException({ code: 'CONFLICT', message: 'This candidate has been anonymized and cannot be updated.' });
+    }
     const cv = await this.prisma.candidateDocument.findFirst({
       where: {
         organizationId: user.organizationId,

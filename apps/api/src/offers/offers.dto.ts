@@ -4,14 +4,20 @@ import {
   IsBoolean,
   IsOptional,
   IsEnum,
+  IsInt,
   ValidateNested,
   IsArray,
   IsDateString,
+  Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import type { OfferComponentType } from '@recruitflow/contracts';
 
 export class OfferComponentDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
   @IsEnum(['Salary', 'Allowance', 'Benefit'])
   type!: OfferComponentType;
 
@@ -19,7 +25,8 @@ export class OfferComponentDto {
   name!: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0)
   amount?: number | null;
 
   @IsOptional()
@@ -27,7 +34,7 @@ export class OfferComponentDto {
   currency?: string | null;
 
   @IsOptional()
-  @IsString()
+  @IsEnum(['Monthly', 'Annual', 'Once'], { message: 'Offer component frequency must be Monthly, Annual, or Once' })
   frequency?: string | null;
 
   @IsBoolean()
@@ -93,15 +100,35 @@ export class CreateOfferRevisionDto {
   @IsString()
   workingSchedule?: string;
 
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedLockVersion?: number;
+
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => OfferComponentDto)
   components!: OfferComponentDto[];
 }
 
+export class SubmitOfferDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedLockVersion?: number;
+
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+}
+
 export class OfferDecisionDto {
-  @IsEnum(['Approve', 'Reject'])
-  decision!: 'Approve' | 'Reject';
+  @IsEnum(['Approve', 'RequestChanges', 'Reject'])
+  decision!: 'Approve' | 'RequestChanges' | 'Reject';
 
   /** The approver's note (who and when are recorded on the approval). */
   @IsOptional()
@@ -112,12 +139,38 @@ export class OfferDecisionDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  /** Canonical decision reason (alias of comment/note; required for RequestChanges and HTTP Reject). */
+  @IsOptional()
+  @IsString()
+  reason?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedLockVersion?: number;
+
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
 }
 
 export class UpdateOfferStatusDto {
   @IsEnum(['Sent', 'Accepted', 'Declined', 'Withdrawn', 'Expired', 'Revised'])
   status!: 'Sent' | 'Accepted' | 'Declined' | 'Withdrawn' | 'Expired' | 'Revised';
-  @IsOptional() @IsString() reason?: string;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedLockVersion?: number;
+
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
 }
 
 export class SendOfferDto {
@@ -138,4 +191,13 @@ export class SendOfferDto {
   @IsOptional()
   @IsBoolean()
   resend?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedLockVersion?: number;
+
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
 }

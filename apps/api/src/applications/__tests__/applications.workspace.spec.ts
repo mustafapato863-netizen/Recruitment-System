@@ -336,6 +336,7 @@ describe('ApplicationsService unified workspace', () => {
       applicationStatusHistory: { create: vi.fn().mockResolvedValue({}) },
       vacancy: { findUnique: vi.fn(), update: vi.fn() },
     };
+    vi.mocked(prisma.screeningLog.findFirst).mockResolvedValue({ outcome: 'Passed', notes: 'Phone screen completed', expectedSalary: 100 } as never);
     vi.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(tx as never) as never);
 
     const updated = await service.updateStage('org-1', 'app-1', 'user-1', {

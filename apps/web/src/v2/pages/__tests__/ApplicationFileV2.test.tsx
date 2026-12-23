@@ -662,13 +662,18 @@ describe('E14 Screen', () => {
     await u.type(within(d).getByLabelText(/Screen note/), 'Pass. Laravel + HRIS.');
     await u.type(within(d).getByLabelText(/Notice period/), '30');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
+    await u.type(within(d).getByLabelText(/Expected salary/), '12000');
+    await u.selectOptions(within(d).getByLabelText(/^Currency/), 'SAR');
+    await u.selectOptions(within(d).getByLabelText(/^Salary period/), 'Monthly');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Move to interview');
     await u.click(within(d).getByRole('button', { name: 'Save and move to Interview' }));
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledTimes(2));
-    expect(api.postApi).toHaveBeenCalledWith('/screening', {
+    expect(api.postApi).toHaveBeenCalledWith('/screening', expect.objectContaining({
       applicationId: 'a1', outcome: 'Passed', notes: 'Pass. Laravel + HRIS.', noticePeriodDays: 30,
       method: 'Phone', evidenceSource: 'Screening call', nextStep: 'Move to interview',
-    });
+      expectedSalary: 12000, salaryCurrency: 'SAR', salaryPeriod: 'Monthly',
+      idempotencyKey: expect.any(String),
+    }));
     expect(api.patchApi).toHaveBeenNthCalledWith(1, '/applications/a1/stage', { stage: 'Screening', expectedStage: 'Applied', expectedVersion: 7 });
     expect(api.patchApi).toHaveBeenNthCalledWith(2, '/applications/a1/stage', { stage: 'Interview', expectedStage: 'Screening', expectedVersion: 8 });
   });
@@ -680,6 +685,9 @@ describe('E14 Screen', () => {
     const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Screen note/), 'x');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
+    await u.type(within(d).getByLabelText(/Expected salary/), '12000');
+    await u.selectOptions(within(d).getByLabelText(/^Currency/), 'SAR');
+    await u.selectOptions(within(d).getByLabelText(/^Salary period/), 'Monthly');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Move to interview');
     await u.click(within(d).getByRole('button', { name: 'Save and move to Interview' }));
     expect(await within(d).findByTestId('drawer-error')).toHaveTextContent('Interview needs a saved screen note. Missing: screen note. Log the screen with a note first.');
@@ -709,14 +717,15 @@ describe('E14 Screen', () => {
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Keep in screening');
     await u.click(within(d).getByRole('button', { name: 'Save screen' }));
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/screening', {
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/screening', expect.objectContaining({
       applicationId: 'a1',
       outcome: 'Passed',
       notes: 'Reached the candidate.',
       method: 'Phone',
       evidenceSource: 'Screening call',
       nextStep: 'Keep in screening',
-    }));
+      idempotencyKey: expect.any(String),
+    })));
     const body = api.postApi.mock.calls.find(([p]) => p === '/screening')![1] as Record<string, unknown>;
     expect(Object.keys(body).some((key) => /salary|amount|currency|package|grade/i.test(key))).toBe(false);
     expect(api.patchApi).not.toHaveBeenCalled();
@@ -766,6 +775,9 @@ describe('E14 Screen', () => {
     const d = await findStageWorkspace();
     await u.type(within(d).getByLabelText(/Screen note/), 'Strong HRIS background.');
     await u.type(within(d).getByLabelText(/Evidence source/), 'Screening call');
+    await u.type(within(d).getByLabelText(/Expected salary/), '14000');
+    await u.selectOptions(within(d).getByLabelText(/^Currency/), 'SAR');
+    await u.selectOptions(within(d).getByLabelText(/^Salary period/), 'Monthly');
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Move to interview');
     await u.click(within(d).getByRole('button', { name: 'Save and move to Interview' }));
     expect(await within(d).findByTestId('drawer-error')).toHaveTextContent('Transient stage move failure.');
@@ -898,7 +910,7 @@ describe('E14 Screen', () => {
     });
     renderFile('/applications/a1?drawer=screen');
     const d = await findStageWorkspace();
-    expect(await within(d).findByTestId('drawer-vacancy-salary-range')).toHaveTextContent('10,000 – 18,000 EGP / Monthly');
+    await waitFor(() => expect(within(d).getByTestId('drawer-vacancy-salary-range')).toHaveTextContent('10,000 – 18,000 EGP / Monthly'));
     expect(within(d).getByTestId('drawer-salary-fit-status')).toHaveTextContent('Expected salary not recorded');
 
     await u.type(within(d).getByLabelText(/Expected salary/), '14000');
@@ -909,7 +921,7 @@ describe('E14 Screen', () => {
     await u.selectOptions(within(d).getByLabelText(/^Next step/), 'Keep in screening');
     await u.click(within(d).getByRole('button', { name: 'Save screen' }));
 
-    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/screening', {
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/screening', expect.objectContaining({
       applicationId: 'a1',
       outcome: 'Passed',
       notes: 'Salary aligns with approved band.',
@@ -919,7 +931,8 @@ describe('E14 Screen', () => {
       expectedSalary: 14000,
       salaryCurrency: 'EGP',
       salaryPeriod: 'Monthly',
-    }));
+      idempotencyKey: expect.any(String),
+    })));
   });
 });
 

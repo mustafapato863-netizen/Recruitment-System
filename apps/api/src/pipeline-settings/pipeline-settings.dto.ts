@@ -31,13 +31,17 @@ export class CreatePipelineStageDto {
   @IsString()
   stageType!: string;
 
+  @IsString()
+  @IsOptional()
+  behaviorCode?: string;
+
   @IsNumber()
   @IsOptional()
   sortOrder?: number;
 
   @IsNumber()
   @IsOptional()
-  slaDays?: number;
+  slaDays?: number | null;
 
   @IsString()
   @IsOptional()
@@ -82,13 +86,21 @@ export class UpdatePipelineStageDto {
   @IsOptional()
   stageType?: string;
 
+  @IsString()
+  @IsOptional()
+  behaviorCode?: string;
+
+  @IsString()
+  @IsOptional()
+  status?: string;
+
   @IsNumber()
   @IsOptional()
   sortOrder?: number;
 
   @IsNumber()
   @IsOptional()
-  slaDays?: number;
+  slaDays?: number | null;
 
   @IsString()
   @IsOptional()

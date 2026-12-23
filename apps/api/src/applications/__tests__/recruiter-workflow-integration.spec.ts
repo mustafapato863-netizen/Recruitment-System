@@ -803,7 +803,7 @@ describe('Recruiter workflow integration (Tickets 01–08)', () => {
           proposedJoiningDate: new Date('2026-12-01T00:00:00.000Z'),
         }),
         update: offerVersionUpdate,
-        updateMany: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       emailTemplate: {
         findFirst: vi.fn().mockResolvedValue(null),

@@ -146,11 +146,12 @@ describe.skipIf(!url)('B2 no delete, deactivate, anonymize (scratch Postgres)', 
     expect(result.status).toBe('anonymized');
 
     const c = await prisma.candidate.findUniqueOrThrow({ where: { id: ids.candidate } });
-    expect(c).toMatchObject({ id: ids.candidate, candidateCode: `B2-${tag}`, firstName: 'Anonymized', lastName: 'candidate', email: null, phone: null, currentTitle: null, currentCompany: null, summary: null, location: null, metadata: null, status: 'Archived', skills: ['ICU'] });
+    expect(c).toMatchObject({ id: ids.candidate, candidateCode: `B2-${tag}`, firstName: 'Anonymized', lastName: 'candidate', email: null, emailNormalized: null, phone: null, phoneNormalized: null, currentTitle: null, currentCompany: null, summary: null, location: null, metadata: null, status: 'Archived', skills: ['ICU'] });
     expect(c.anonymizedAt).not.toBeNull();
 
     const doc = await prisma.candidateDocument.findUniqueOrThrow({ where: { id: ids.doc } });
-    expect(doc).toMatchObject({ fileName: 'anonymized-document', storageKey: 'anonymized', storageProvider: 'anonymized', extractionText: null, sha256: null, documentType: 'CV' });
+    expect(doc).toMatchObject({ fileName: 'anonymized-document', storageKey: 'anonymized', storageProvider: 'anonymized', extractionText: null, parsedProfile: null, sha256: null, documentType: 'CV', cleanupStatus: 'Completed', pendingCleanupStorageKey: null });
+    expect(doc.cleanedUpAt).not.toBeNull();
     expect(existsSync(path.join(process.env.RECRUITFLOW_DOCUMENT_STORAGE_PATH!, storageKey))).toBe(false);
 
     expect((await prisma.applicationNote.findUniqueOrThrow({ where: { id: ids.note } })).content).toBe('[Anonymized]');
@@ -161,8 +162,13 @@ describe.skipIf(!url)('B2 no delete, deactivate, anonymize (scratch Postgres)', 
 
     // ids, stages and history kept
     const app = await prisma.application.findUniqueOrThrow({ where: { id: ids.application } });
-    expect(app).toMatchObject({ id: ids.application, stage: 'Screening', candidateId: ids.candidate });
+    expect(app).toMatchObject({ id: ids.application, stage: 'Screening', candidateId: ids.candidate, atsBreakdown: null });
     expect(await prisma.applicationStatusHistory.count({ where: { applicationId: ids.application } })).toBe(before);
+    const poolLinks = await prisma.talentPoolCandidate.findMany({ where: { candidateId: ids.candidate } });
+    for (const poolLink of poolLinks) {
+      expect(poolLink.removedAt).not.toBeNull();
+      expect(poolLink.consentStatus).toBe('Withdrawn');
+    }
 
     // no PII left anywhere we touched
     const blob = JSON.stringify(await prisma.candidate.findUniqueOrThrow({ where: { id: ids.candidate }, include: { documents: true, applications: { include: { notes: true, screeningLogs: true, interviews: true } } } }));
