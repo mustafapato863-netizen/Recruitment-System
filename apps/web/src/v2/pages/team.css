@@ -1738,9 +1738,10 @@ html[data-ui='v2'][data-team-work-surface] .rf2-team__waiting .rf2-chips .rf2-ch
 }
 
 [data-ui='v2'] .rf2-team__items>li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 10px;
   min-width: 0;
   padding: 12px 0;
   border-top: 1px solid var(--rf2-divider);
@@ -1759,11 +1760,27 @@ html[data-ui='v2'][data-team-work-surface] .rf2-team__waiting .rf2-chips .rf2-ch
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-[data-ui='v2'] .rf2-team__items .rf2-chip {
-  margin-inline-start: auto;
-  flex: none;
+/* Blocker descriptions can be much longer than status names. Keep them on a
+   separate row so they cannot consume the task title's entire column. */
+[data-ui='v2'] .rf2-team__items > li > .rf2-chip {
+  grid-column: 2;
+  justify-self: start;
+  align-items: flex-start;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  white-space: normal;
+  border-radius: var(--rf2-radius-control);
+}
+
+[data-ui='v2'] .rf2-team__items > li > .rf2-chip > span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 [data-ui='v2'] .rf2-team__items .rf2-link {
