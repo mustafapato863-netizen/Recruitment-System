@@ -48,7 +48,7 @@ describe('Manager interviews', () => {
     expect(screen.queryByText(/That is an empty list/)).toBeNull();
   });
 
-  it('shows the saved interview in Africa/Cairo and does not invent a time zone', async () => {
+  it('shows the saved interview in device time, omits Download calendar, and does not invent a time zone', async () => {
     api.getApi.mockImplementation(async (path: string) => {
       if (path === '/me/interviews?scope=upcoming') return { data: [interview()] };
       if (path.startsWith('/me/interviews')) return { data: [] };
@@ -61,8 +61,7 @@ describe('Manager interviews', () => {
     expect(table).toHaveTextContent('Lina Hassan');
     expect(table).toHaveTextContent('Not recorded');
     expect(screen.getByRole('link', { name: 'Open my evaluation' })).toHaveAttribute('href', '/interviews/i1/scorecard?returnTo=%2Fteam-interviews');
-    await u.click(screen.getByRole('button', { name: 'Download calendar' }));
-    expect(calendarDownload.downloadIcs).toHaveBeenCalledWith('i1');
+    expect(screen.queryByRole('button', { name: /Download calendar/i })).toBeNull();
     await u.click(screen.getByRole('button', { name: 'Calendar' }));
     expect(screen.getByText(/Lina Hassan/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open my evaluation' })).toHaveAttribute('href', '/interviews/i1/scorecard?returnTo=%2Fteam-interviews%3Fview%3Dcalendar');
@@ -70,22 +69,6 @@ describe('Manager interviews', () => {
     await u.click(screen.getByRole('button', { name: 'Team interviews' }));
     expect(await screen.findByRole('link', { name: 'Open file' })).toHaveAttribute('href', '/applications/a9');
     expect(screen.getByText('Rana Adel')).toBeInTheDocument();
-  });
-
-  it('reports an ICS download permission failure without hiding the interview', async () => {
-    api.getApi.mockImplementation(async (path: string) => {
-      if (path === '/me/interviews?scope=upcoming') return { data: [interview()] };
-      if (path === '/me/interviews?scope=past') return { data: [] };
-      if (path === '/interviews') return { data: [] };
-      throw new ApiError(404, 'nf');
-    });
-    calendarDownload.downloadIcs.mockRejectedValue(new ApiError(403, 'Not authorized'));
-    renderAt();
-    const u = userEvent.setup();
-    await screen.findByRole('table', { name: 'Interviews' });
-    await u.click(screen.getByRole('button', { name: 'Download calendar' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent("You can't download this calendar file");
-    expect(screen.getByText('Lina Hassan')).toBeInTheDocument();
   });
 
   it('a forbidden team list is access denied, and a server error is not zero interviews', async () => {

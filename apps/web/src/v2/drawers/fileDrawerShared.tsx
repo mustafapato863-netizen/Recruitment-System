@@ -5,6 +5,7 @@ import { moveStage, type ApplicationFile, type FileStage } from '../api/applicat
 import { bannerError, fieldError, serverFormErrors, NO_SERVER_ERRORS, type ServerFormErrors } from '../forms/serverErrors';
 import { DOMAIN_ERROR_COPY, GATE_COPY, JOINING_CHECK_TYPES, domainError } from '../api/gates';
 import { openGuideAssistant } from '../assistant/openAssistant';
+import { deviceTimeZone } from '../utils/deviceTime';
 
 export type DrawerKey = 'stage' | 'screen' | 'schedule' | 'scorecard' | 'offer' | 'waiting' | 'send' | 'answer' | 'prehire' | 'reject';
 export const DRAWER_KEYS: DrawerKey[] = ['stage', 'screen', 'schedule', 'scorecard', 'offer', 'waiting', 'send', 'answer', 'prehire', 'reject'];
@@ -20,7 +21,7 @@ export function ApplicationStagePage(props: DrawerV2Props) {
   return <DrawerV2 {...props} presentation="page" closeLabel="Back to application" />;
 }
 
-export const TZ = 'Africa/Cairo';
+export const TZ = deviceTimeZone();
 
 const CHECK_LABEL: Record<string, string> = Object.fromEntries(JOINING_CHECK_TYPES.map((c) => [c.type, c.label]));
 

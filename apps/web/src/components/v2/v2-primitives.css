@@ -298,12 +298,41 @@
   [data-ui='v2'] .rf2-drawer__footer { padding-inline: var(--rf2-space-2); }
 }
 [data-ui='v2'] .rf2-workflow-page {
-  display: flex; flex-direction: column; min-width: 0;
-  background: var(--rf2-card); border: 0; box-shadow: var(--rf2-depth); border-radius: var(--rf2-radius-card);
+  display: flex; flex-direction: column; width: 100%; max-width: min(100%, 1200px); min-width: 0; margin-inline: auto;
+  background: var(--color-surface-elevated); border: 1px solid var(--rf2-hair); box-shadow: var(--rf2-card-shadow); border-radius: 16px; overflow: visible;
+}
+[data-ui='v2'] .rf2-workflow-page__hero {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 14px;
+  padding: clamp(18px, 2.5vw, 24px) clamp(18px, 2.8vw, 28px);
+  border-bottom: 0; border-radius: 15px 15px 0 0; overflow: hidden;
+  background: linear-gradient(125deg, color-mix(in srgb, var(--sgh-cyan-deep) 74%, var(--sgh-navy-dark)) 0%, var(--sgh-cyan-deep) 54%, var(--sgh-cyan-dark) 100%);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-workflow-page__wave {
+  position: absolute; inset: 0 0 0 auto; width: min(68%, 680px); height: 100%;
+  color: var(--rf2-on-action); pointer-events: none;
+}
+[data-ui='v2'] .rf2-workflow-page__hero > .rf2-drawer__heading { position: relative; z-index: 1; }
+[data-ui='v2'] .rf2-workflow-page__hero .rf2-drawer__kicker {
+  color: color-mix(in srgb, var(--rf2-on-action) 84%, transparent);
+  font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+}
+[data-ui='v2'] .rf2-workflow-page__hero .rf2-drawer__title { color: var(--rf2-on-action); font-size: clamp(1.45rem, 2.4vw, 1.9rem); line-height: 1.15; letter-spacing: -0.02em; }
+[data-ui='v2'] .rf2-workflow-page__hero .rf2-drawer__subtitle { color: color-mix(in srgb, var(--rf2-on-action) 86%, transparent); }
+[data-ui='v2'] .rf2-workflow-page__hero .rf2-drawer__title-icon {
+  background: color-mix(in srgb, var(--rf2-on-action) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 28%, transparent);
+  color: var(--rf2-on-action);
 }
 [data-ui='v2'] .rf2-workflow-page__back {
-  align-self: flex-start; margin: var(--rf2-space-2) var(--rf2-space-3) 0; min-height: 44px;
+  position: relative; z-index: 1;
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 36px; margin: 0; padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 28%, transparent); border-radius: var(--rf2-radius-pill);
+  background: color-mix(in srgb, var(--rf2-on-action) 14%, transparent); color: var(--rf2-on-action);
+  font: inherit; font-size: var(--rf2-text-label); font-weight: 600; cursor: pointer;
 }
+[data-ui='v2'] .rf2-workflow-page__back:hover { background: color-mix(in srgb, var(--rf2-on-action) 24%, transparent); }
+[data-ui='v2'] .rf2-workflow-page__back svg { width: 15px; height: 15px; }
 [data-ui='v2'] .rf2-workflow-page .rf2-drawer__title {
   font-size: var(--rf2-text-page); line-height: var(--rf2-leading-page);
   overflow-wrap: anywhere; scroll-margin-block-start: 6rem;
@@ -314,12 +343,13 @@
   border-radius: var(--rf2-radius-control); background: var(--rf2-info-tint); color: var(--rf2-info);
 }
 [data-ui='v2'] .rf2-drawer__title-icon svg { width: 24px; height: 24px; }
-[data-ui='v2'] .rf2-workflow-page .rf2-drawer__body { overflow: visible; }
+[data-ui='v2'] .rf2-workflow-page .rf2-drawer__body { overflow: visible; padding: clamp(18px, 2.4vw, 24px); }
 [data-ui='v2'] .rf2-workflow-page .rf2-drawer__footer {
-  background: transparent; border-end-start-radius: inherit; border-end-end-radius: inherit;
+  background: transparent; border-top: 1px solid var(--rf2-hair); border-end-start-radius: inherit; border-end-end-radius: inherit;
+  padding: 14px clamp(18px, 2.4vw, 24px);
 }
 @media (max-width: 639px) {
-  [data-ui='v2'] .rf2-workflow-page__back { margin-inline: var(--rf2-space-2); }
+  [data-ui='v2'] .rf2-workflow-page__back { min-height: 44px; }
   [data-ui='v2'] .rf2-workflow-page .rf2-drawer__footer > .rf2-btn { min-height: 44px; }
 }
 @keyframes rf2-slide-in { from { transform: translateX(12px); opacity: 0; } to { transform: none; opacity: 1; } }

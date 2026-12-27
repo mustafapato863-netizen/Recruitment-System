@@ -15,19 +15,14 @@ import {
   type FileStage, type InterviewItem, type Recommendation, type ScorecardItem,
 } from '../api/applicationFile';
 import {
-  ApplicationStagePage, FormError, Gate, Note, TZ, advanceTo, errorText, useSubmit,
+  ApplicationStagePage, FormError, Gate, Note, advanceTo, errorText, useSubmit,
   type DrawerProps, type StageCursor,
 } from './fileDrawerShared';
+import { computeEndTimeLabel, deviceTimeZone, deviceTimeZoneLabel, localDateTimeToIso } from '../utils/deviceTime';
 
-/* ── E15 Schedule interview (room URL only) ─────────────────────────────── */
+/* ── E15 Schedule interview (device local timezone) ────────────────────── */
 export function cairoIso(date: string, time: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  const guess = Date.UTC(y, m - 1, d, hh, mm);
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-    .formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
-  const asCairo = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
-  return new Date(guess - (asCairo - guess)).toISOString();
+  return localDateTimeToIso(date, time, 'Africa/Cairo');
 }
 
 export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
@@ -49,6 +44,8 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
   const [duration, setDuration] = useState('60');
   const typeTouchedRef = useRef(false);
   const durationTouchedRef = useRef(false);
+  const localTz = useMemo(() => deviceTimeZone(), []);
+  const localTzLabel = useMemo(() => deviceTimeZoneLabel(localTz), [localTz]);
   const [room, setRoom] = useState(openInterview?.locationUrl ?? '');
   const [reason, setReason] = useState('');
   const [people, setPeople] = useState<UserOption[]>([]);
@@ -61,6 +58,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
     () => [...new Set(['30', '45', '60', '90', duration])].sort((a, b) => Number(a) - Number(b)),
     [duration],
   );
+  const endPreview = computeEndTimeLabel(time, Number(duration));
 
   useEffect(() => {
     if (openInterview || interviewTypeOptions.length === 0 || typeTouchedRef.current) return;
@@ -99,7 +97,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
     setErrs(next);
     if (Object.keys(next).length) return;
     if (!openInterview && ((needsMove && (gate.unknown.screening || !gate.screenNote)) || gate.unknown.interviews)) return;
-    const start = cairoIso(date, time);
+    const start = localDateTimeToIso(date, time, localTz);
     const end = new Date(new Date(start).getTime() + Number(duration) * 60_000).toISOString();
     void s.run(async () => {
       if (openInterview) {
@@ -117,7 +115,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
           ...(preHireContext || current?.behaviorCode === 'Pre-Hire' || (type === 'Assessment' && !assessment) ? { stageContext: 'Pre-Hire' as const } : {}),
           scheduledStart: start,
           scheduledEnd: end,
-          timezone: TZ,
+          timezone: localTz,
           ...(room.trim() ? { locationUrl: room.trim() } : {}),
           attendeeUserIds: interviewerIds,
         });
@@ -178,7 +176,8 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
           )}
           <div className="rf2-drawer-form__row">
             <InputV2 label="Date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} error={errs.date ?? s.at('scheduledStart')} />
-            <InputV2 label="Start (Cairo)" type="time" required value={time} onChange={(e) => setTime(e.target.value)} error={errs.time ?? s.at('scheduledEnd')} />
+            <InputV2 label={`Start (${localTzLabel})`} type="time" required value={time} onChange={(e) => setTime(e.target.value)} error={errs.time ?? s.at('scheduledEnd')}
+              hint={endPreview ? `Ends at ${endPreview} · ${localTz}` : `Device timezone: ${localTz}`} />
             <SelectV2
               label="Length"
               value={duration}
@@ -271,7 +270,7 @@ export function ScorecardDrawer({ file, onClose, onDone, params }: DrawerProps) 
   };
 
   return (
-    <ApplicationStagePage open onClose={onClose} kicker="Scorecard" title={`Scorecard — ${candidateName(app)}`} subtitle={iv ? `${iv.title} · ${new Date(iv.scheduledStart).toLocaleDateString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short' })}` : 'No interview yet'}
+    <ApplicationStagePage open onClose={onClose} kicker="Scorecard" title={`Scorecard — ${candidateName(app)}`} subtitle={iv ? `${iv.title} · ${new Date(iv.scheduledStart).toLocaleDateString('en-GB', { timeZone: deviceTimeZone(), day: 'numeric', month: 'short' })}` : 'No interview yet'}
       primaryAction={scoreUnknown ? <ButtonV2 disabled>Scorecard unavailable</ButtonV2> : editable && iv ? <ButtonV2 onClick={() => send('Submitted')} loading={s.busy} disabled={!started && !revising}>{revising ? 'Submit revision' : 'Submit scorecard'}</ButtonV2>
         : !isPanelMember && iv && pendingPanel.length > 0 ? <ButtonV2 onClick={() => void remind()} loading={reminderBusy}>Remind pending interviewers</ButtonV2>
         : submitted && isPanelMember ? <ButtonV2 kind="secondary" onClick={() => setRevising(true)}>Revise with a reason</ButtonV2> : undefined}

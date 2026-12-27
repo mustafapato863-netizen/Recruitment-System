@@ -10,7 +10,7 @@ import {
   type UserPickerAdapter,
 } from '../../components/v2/UserPicker';
 import { useInterviewTypeOptions } from '../../hooks/useInterviewTypeOptions';
-import { cairoIso } from './FileDrawers';
+import { computeEndTimeLabel, deviceTimeZone, deviceTimeZoneLabel, localDateTimeToIso } from '../utils/deviceTime';
 import { scheduleInterview, updateInterview } from '../api/applicationFile';
 import { StageFormSection } from './StageFormSection';
 import '../pages/application-file.css';
@@ -84,11 +84,14 @@ export function InterviewScheduleDrawerV2({
   const [duration, setDuration] = useState(initialValues.duration || '60');
   const typeTouchedRef = useRef(false);
   const durationTouchedRef = useRef(false);
+  const localTz = useMemo(() => deviceTimeZone(), []);
+  const localTzLabel = useMemo(() => deviceTimeZoneLabel(localTz), [localTz]);
   const [room, setRoom] = useState(initialValues.roomUrl || '');
   const [people, setPeople] = useState<UserOption[]>(initialValues.interviewers || []);
   const [reason, setReason] = useState('');
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const endPreview = computeEndTimeLabel(time, Number(duration));
   const interviewerIds = [...new Set(people.map((person) => person.id))];
   const interviewTypeOptions = useMemo(() => {
     const initialType = initialValues.interviewType?.trim();
@@ -166,7 +169,7 @@ export function InterviewScheduleDrawerV2({
 
     setBusy(true);
     try {
-      const start = cairoIso(date, time);
+      const start = localDateTimeToIso(date, time, localTz);
       const end = new Date(new Date(start).getTime() + Number(duration) * 60_000).toISOString();
 
       if (mode === 'edit' && initialValues.interviewId) {
@@ -185,7 +188,7 @@ export function InterviewScheduleDrawerV2({
           interviewType: type,
           scheduledStart: start,
           scheduledEnd: end,
-          timezone: 'Africa/Cairo',
+          timezone: localTz,
           ...(room.trim() ? { locationUrl: room.trim() } : {}),
           attendeeUserIds: interviewerIds,
         });
@@ -281,12 +284,13 @@ export function InterviewScheduleDrawerV2({
               error={errs.date}
             />
             <InputV2
-              label="Start (Cairo)"
+              label={`Start (${localTzLabel})`}
               type="time"
               required
               value={time}
               onChange={(e) => setTime(e.target.value)}
               error={errs.time}
+              hint={endPreview ? `Ends at ${endPreview} · ${localTz}` : `Device timezone: ${localTz}`}
             />
             <SelectV2
               label="Length"
