@@ -131,22 +131,37 @@ export function DrawerV2({
         onKeyDown={onKeyDown}
       >
         {page ? (
-          <button ref={closeRef} type="button" className="rf2-btn rf2-btn--secondary rf2-btn--md rf2-workflow-page__back" onClick={requestClose}>
-            <ArrowLeft aria-hidden="true" /> {closeLabel}
-          </button>
-        ) : null}
-        <header className="rf2-drawer__header" role="presentation">
-          <div className="rf2-drawer__heading">
-            {kicker ? <p className="rf2-drawer__kicker">{kicker}</p> : null}
-            <Heading ref={titleRef} id={titleId} tabIndex={page ? -1 : undefined} className={titleIcon ? 'rf2-drawer__title rf2-drawer__title--icon' : 'rf2-drawer__title'}>
-              {titleIcon ? <><span className="rf2-drawer__title-icon" aria-hidden="true">{titleIcon}</span><span>{title}</span></> : title}
-            </Heading>
-            {subtitle ? <p id={descId} className="rf2-drawer__subtitle">{subtitle}</p> : null}
-          </div>
-          {!page ? <button ref={closeRef} type="button" className="rf2-drawer__close" aria-label={closeLabel} onClick={requestClose}>
-            <X aria-hidden="true" />
-          </button> : null}
-        </header>
+          <header className="rf2-drawer__header rf2-workflow-page__hero" role="presentation">
+            <svg className="rf2-workflow-page__wave" viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M40 220 C 160 120, 260 210, 390 95 C 470 25, 535 110, 620 20" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.22" />
+              <path d="M70 230 C 190 135, 290 220, 420 110 C 500 40, 560 125, 640 40" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.16" />
+              <path d="M10 210 C 140 95, 250 185, 375 75 C 455 5, 520 90, 600 5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.20" />
+            </svg>
+            <button ref={closeRef} type="button" className="rf2-workflow-page__back" onClick={requestClose}>
+              <ArrowLeft aria-hidden="true" /> {closeLabel}
+            </button>
+            <div className="rf2-drawer__heading">
+              {kicker ? <p className="rf2-drawer__kicker">{kicker}</p> : null}
+              <Heading ref={titleRef} id={titleId} tabIndex={-1} className={titleIcon ? 'rf2-drawer__title rf2-drawer__title--icon' : 'rf2-drawer__title'}>
+                {titleIcon ? <><span className="rf2-drawer__title-icon" aria-hidden="true">{titleIcon}</span><span>{title}</span></> : title}
+              </Heading>
+              {subtitle ? <p id={descId} className="rf2-drawer__subtitle">{subtitle}</p> : null}
+            </div>
+          </header>
+        ) : (
+          <header className="rf2-drawer__header" role="presentation">
+            <div className="rf2-drawer__heading">
+              {kicker ? <p className="rf2-drawer__kicker">{kicker}</p> : null}
+              <Heading ref={titleRef} id={titleId} className={titleIcon ? 'rf2-drawer__title rf2-drawer__title--icon' : 'rf2-drawer__title'}>
+                {titleIcon ? <><span className="rf2-drawer__title-icon" aria-hidden="true">{titleIcon}</span><span>{title}</span></> : title}
+              </Heading>
+              {subtitle ? <p id={descId} className="rf2-drawer__subtitle">{subtitle}</p> : null}
+            </div>
+            <button ref={closeRef} type="button" className="rf2-drawer__close" aria-label={closeLabel} onClick={requestClose}>
+              <X aria-hidden="true" />
+            </button>
+          </header>
+        )}
         <div className="rf2-drawer__body">{body}</div>
         {status === 'ready' && (primaryAction || secondaryAction) ? (
           <footer className="rf2-drawer__footer" role={page ? 'presentation' : undefined}>

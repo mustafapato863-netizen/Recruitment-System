@@ -78,7 +78,7 @@
 /* ── Ocean Blue Hero Banner + Mandatory Step Guide (Application File & Screening) ── */
 [data-ui='v2'] .rf2-screen-hero,
 [data-ui='v2'] .rf2-file__hero--ocean {
-  overflow: hidden;
+  overflow: visible;
   padding: 0 !important;
   gap: 0 !important;
   border: 1px solid var(--rf2-hair);
@@ -93,6 +93,7 @@
   flex-direction: column;
   gap: 14px;
   padding: clamp(18px, 2.5vw, 24px) clamp(18px, 2.8vw, 28px);
+  border-radius: 15px 15px 0 0;
   background: linear-gradient(125deg, color-mix(in srgb, var(--sgh-cyan-deep) 74%, var(--sgh-navy-dark)) 0%, var(--sgh-cyan-deep) 54%, var(--sgh-cyan-dark) 100%);
   color: var(--rf2-on-action);
   overflow: hidden;
@@ -229,6 +230,7 @@
 [data-ui='v2'] .rf2-screen-hero__bars > span[data-done='true'] { background: var(--sgh-emerald); }
 [data-ui='v2'] .rf2-screen-guide {
   padding: 10px clamp(14px, 2.4vw, 24px);
+  border-radius: 0 0 15px 15px;
   background: var(--color-surface-elevated);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -488,6 +490,7 @@
 [data-ui='v2'] .rf2-file__stage-note { margin: 0; color: var(--rf2-ink-2); font-size: var(--rf2-text-label); line-height: 1.5; overflow-wrap: anywhere; }
 [data-ui='v2'] .rf2-file__menu-anchor {
   position: relative;
+  z-index: 30;
   display: inline-flex;
 }
 [data-ui='v2'] .rf2-file__more-trigger {
@@ -998,6 +1001,8 @@ html[data-ui='v2'][data-file-surface] .rf2-file__next .rf2-btn--danger:focus-vis
 }
 
 [data-ui='v2'] .rf2-file__hero-next {
+  position: relative;
+  z-index: 10;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--rf2-space-3);
   align-items: center; padding-top: var(--rf2-space-3); border-top: 1px solid var(--rf2-divider);
 }

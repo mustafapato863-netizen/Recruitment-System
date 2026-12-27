@@ -7,6 +7,7 @@ import { StatusChip } from '../../components/v2/StatusChip';
 import { Modal } from '../../components/Modal';
 import { downloadDocument, loadMessageSection, requestWhatsAppLink, type FileDocument, type FileMessages, type FileWhatsAppTemplate, type SectionState } from '../api/applicationFile';
 import { canRetrySection, classifyReadError, isSectionKnown, sectionProblem } from '../api/sectionState';
+import { deviceTimeZone } from '../utils/deviceTime';
 
 type HistDoc = FileDocument & {
   hasFile?: boolean;
@@ -33,8 +34,9 @@ type PortalLinkState = {
 type HistoryPayload = { documents: HistDoc[]; requests: HistRequest[]; portalLink?: PortalLinkState };
 type MessagePayload = FileMessages;
 
-const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short', year: 'numeric' });
-const timeFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const LOCAL_TZ = deviceTimeZone();
+const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, day: 'numeric', month: 'short', year: 'numeric' });
+const timeFmt = new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
 function day(iso: string): string {
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso);
@@ -383,7 +385,7 @@ export function DocumentHistory({
           })}
         </ul>
       ) : null}
-      <p className="rf2-file__muted">Metadata-only rows stay in history without a downloadable file. Document requests are tracked on this file (Requested → Received → Verified); issue an upload link to let the candidate upload requested files.</p>
+      <p className="rf2-file__muted">Track requested files here (Requested → Received → Verified) and issue an upload link when candidates need to submit documents.</p>
       {!requestUnavailable ? (
         <>
           <form className="rf2-file__request" onSubmit={(e) => { e.preventDefault(); void ask(); }}>

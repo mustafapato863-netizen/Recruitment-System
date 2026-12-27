@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { CalendarClock, ClipboardCheck, Clock, MessageSquare, Users } from 'lucide-react';
+import { CalendarClock, ClipboardCheck, Clock, MapPin, MessageSquare, Phone, Users, Video } from 'lucide-react';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { useAuth } from '../../auth/AuthContext';
 import { useInterviewTypeOptions } from '../../hooks/useInterviewTypeOptions';
@@ -15,19 +15,16 @@ import {
   type FileStage, type InterviewItem, type Recommendation, type ScorecardItem,
 } from '../api/applicationFile';
 import {
-  ApplicationStagePage, FormError, Gate, Note, TZ, advanceTo, errorText, useSubmit,
+  ApplicationStagePage, FormError, Gate, Note, advanceTo, errorText, useSubmit,
   type DrawerProps, type StageCursor,
 } from './fileDrawerShared';
+import { computeEndTimeLabel, deviceTimeZone, deviceTimeZoneLabel, localDateTimeToIso } from '../utils/deviceTime';
 
-/* ── E15 Schedule interview (room URL only) ─────────────────────────────── */
+type InterviewMode = 'online' | 'in_person' | 'phone';
+
+/* ── E15 Schedule interview (device local timezone + optional manual details) ── */
 export function cairoIso(date: string, time: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  const guess = Date.UTC(y, m - 1, d, hh, mm);
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-    .formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
-  const asCairo = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
-  return new Date(guess - (asCairo - guess)).toISOString();
+  return localDateTimeToIso(date, time, 'Africa/Cairo');
 }
 
 export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
@@ -49,7 +46,15 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
   const [duration, setDuration] = useState('60');
   const typeTouchedRef = useRef(false);
   const durationTouchedRef = useRef(false);
+  const localTz = useMemo(() => deviceTimeZone(), []);
+  const localTzLabel = useMemo(() => deviceTimeZoneLabel(localTz), [localTz]);
+  const [mode, setMode] = useState<InterviewMode>(
+    openInterview?.locationUrl ? 'online' : openInterview?.roomName ? (/phone|call|whatsapp|\+\d/i.test(openInterview.roomName) ? 'phone' : 'in_person') : 'online',
+  );
+  const [customTitle, setCustomTitle] = useState(openInterview?.title ?? '');
   const [room, setRoom] = useState(openInterview?.locationUrl ?? '');
+  const [roomName, setRoomName] = useState(openInterview?.roomName ?? '');
+  const [interviewerTitle, setInterviewerTitle] = useState('');
   const [reason, setReason] = useState('');
   const [people, setPeople] = useState<UserOption[]>([]);
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -61,6 +66,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
     () => [...new Set(['30', '45', '60', '90', duration])].sort((a, b) => Number(a) - Number(b)),
     [duration],
   );
+  const endPreview = computeEndTimeLabel(time, Number(duration));
 
   useEffect(() => {
     if (openInterview || interviewTypeOptions.length === 0 || typeTouchedRef.current) return;
@@ -81,7 +87,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
       setDuration(String(existing.defaultDuration));
     }
   }, [openInterview, interviewTypeOptions, preHireContext, assessment, type, duration]);
-  const s = useSubmit(onDone, ['scheduledStart', 'scheduledEnd', 'locationUrl', 'attendeeUserIds', 'interviewType', 'title', 'rescheduleReason']);
+  const s = useSubmit(onDone, ['scheduledStart', 'scheduledEnd', 'locationUrl', 'roomName', 'attendeeUserIds', 'interviewType', 'title', 'interviewerJobTitle', 'rescheduleReason']);
   const gate = gateState(file);
   const needsMove = ['Applied', 'Screening'].includes(cursorRef.current.stage);
   const submit = () => {
@@ -99,11 +105,22 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
     setErrs(next);
     if (Object.keys(next).length) return;
     if (!openInterview && ((needsMove && (gate.unknown.screening || !gate.screenNote)) || gate.unknown.interviews)) return;
-    const start = cairoIso(date, time);
+    const start = localDateTimeToIso(date, time, localTz);
     const end = new Date(new Date(start).getTime() + Number(duration) * 60_000).toISOString();
+    const resolvedTitle = customTitle.trim() || `${type} interview: ${candidateName(app)}`;
+    const trimmedRoomName = roomName.trim();
+    const trimmedInterviewerTitle = interviewerTitle.trim();
     void s.run(async () => {
       if (openInterview) {
-        await updateInterview(openInterview.id, { scheduledStart: start, scheduledEnd: end, rescheduleReason: reason.trim(), ...(room.trim() ? { locationUrl: room.trim() } : {}) });
+        await updateInterview(openInterview.id, {
+          scheduledStart: start,
+          scheduledEnd: end,
+          rescheduleReason: reason.trim(),
+          ...(customTitle.trim() ? { title: customTitle.trim() } : {}),
+          ...(room.trim() ? { locationUrl: room.trim() } : {}),
+          ...(trimmedRoomName ? { roomName: trimmedRoomName } : {}),
+          ...(trimmedInterviewerTitle ? { interviewerJobTitle: trimmedInterviewerTitle } : {}),
+        });
         return;
       }
       if (['Applied', 'Screening'].includes(cursorRef.current.stage)) {
@@ -112,13 +129,15 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
       try {
         await scheduleInterview({
           applicationId: app.id,
-          title: `${type} interview: ${candidateName(app)}`,
+          title: resolvedTitle,
           interviewType: type,
           ...(preHireContext || current?.behaviorCode === 'Pre-Hire' || (type === 'Assessment' && !assessment) ? { stageContext: 'Pre-Hire' as const } : {}),
           scheduledStart: start,
           scheduledEnd: end,
-          timezone: TZ,
+          timezone: localTz,
           ...(room.trim() ? { locationUrl: room.trim() } : {}),
+          ...(trimmedRoomName ? { roomName: trimmedRoomName } : {}),
+          ...(trimmedInterviewerTitle ? { interviewerJobTitle: trimmedInterviewerTitle } : {}),
           attendeeUserIds: interviewerIds,
         });
       } catch (err) {
@@ -176,9 +195,21 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
               {interviewTypeOptions.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
             </SelectV2>
           )}
+          <div className="rf2-mode-group" role="group" aria-label="Interview format">
+            <button type="button" className="rf2-mode-btn" aria-pressed={mode === 'online'} onClick={() => setMode('online')}>
+              <Video size={15} aria-hidden="true" /> Online
+            </button>
+            <button type="button" className="rf2-mode-btn" aria-pressed={mode === 'in_person'} onClick={() => setMode('in_person')}>
+              <MapPin size={15} aria-hidden="true" /> In-person
+            </button>
+            <button type="button" className="rf2-mode-btn" aria-pressed={mode === 'phone'} onClick={() => setMode('phone')}>
+              <Phone size={15} aria-hidden="true" /> Phone / WhatsApp
+            </button>
+          </div>
           <div className="rf2-drawer-form__row">
             <InputV2 label="Date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} error={errs.date ?? s.at('scheduledStart')} />
-            <InputV2 label="Start (Cairo)" type="time" required value={time} onChange={(e) => setTime(e.target.value)} error={errs.time ?? s.at('scheduledEnd')} />
+            <InputV2 label={`Start (${localTzLabel})`} type="time" required value={time} onChange={(e) => setTime(e.target.value)} error={errs.time ?? s.at('scheduledEnd')}
+              hint={endPreview ? `Ends at ${endPreview} · ${localTz}` : `Device timezone: ${localTz}`} />
             <SelectV2
               label="Length"
               value={duration}
@@ -190,8 +221,31 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
               {durationOptions.map((m) => <option key={m} value={m}>{m} min</option>)}
             </SelectV2>
           </div>
-          <InputV2 label="Room URL (optional)" type="url" placeholder="https:// (optional)" value={room} onChange={(e) => setRoom(e.target.value)} error={errs.room ?? s.at('locationUrl')}
-            hint="Optional meeting link. When provided, it must be on an approved meeting host." />
+          {mode === 'online' ? (
+            <InputV2 label="Room URL (optional)" type="url" placeholder="https://teams.microsoft.com/..." value={room} onChange={(e) => setRoom(e.target.value)} error={errs.room ?? s.at('locationUrl')}
+              hint="Optional meeting link. When provided, it must be on an approved meeting host." />
+          ) : null}
+          <InputV2
+            label={mode === 'phone' ? 'Phone / WhatsApp details (optional)' : mode === 'in_person' ? 'Branch / room location (optional)' : 'Manual location or room note (optional)'}
+            type="text"
+            maxLength={200}
+            placeholder={mode === 'phone' ? 'e.g. Candidate WhatsApp call or extension' : mode === 'in_person' ? 'e.g. Ajman Hospital · Meeting Room 2B' : 'e.g. Backup phone or room name'}
+            value={roomName}
+            onChange={(e) => setRoomName(e.target.value)}
+            error={s.at('roomName')}
+          />
+          {mode !== 'online' ? (
+            <InputV2 label="Meeting URL (optional backup)" type="url" placeholder="https:// (optional)" value={room} onChange={(e) => setRoom(e.target.value)} error={errs.room ?? s.at('locationUrl')} />
+          ) : null}
+          <InputV2
+            label="Custom title (optional)"
+            type="text"
+            maxLength={200}
+            placeholder={`${type} interview: ${candidateName(app)}`}
+            value={customTitle}
+            onChange={(e) => setCustomTitle(e.target.value)}
+            error={s.at('title')}
+          />
         </StageFormSection>
         {openInterview ? (
           <StageFormSection headingLevel={2} title="Schedule changes" icon={Clock} tone="warning">
@@ -202,6 +256,15 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
         ) : (
           <StageFormSection headingLevel={2} title="Interview panel" icon={Users} tone="success">
             <UserPicker label="Interviewers" required={interviewerIds.length === 0} multiple adapter={adapter} value={people} onChange={setPeople} error={errs.people ?? s.at('attendeeUserIds')} />
+            <InputV2
+              label="Interviewer role / title (optional)"
+              type="text"
+              maxLength={120}
+              placeholder="e.g. Head of IT, Clinical Supervisor"
+              value={interviewerTitle}
+              onChange={(e) => setInterviewerTitle(e.target.value)}
+              error={s.at('interviewerJobTitle')}
+            />
           </StageFormSection>
         )}
         <FormError text={s.error} />
@@ -271,7 +334,7 @@ export function ScorecardDrawer({ file, onClose, onDone, params }: DrawerProps) 
   };
 
   return (
-    <ApplicationStagePage open onClose={onClose} kicker="Scorecard" title={`Scorecard — ${candidateName(app)}`} subtitle={iv ? `${iv.title} · ${new Date(iv.scheduledStart).toLocaleDateString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short' })}` : 'No interview yet'}
+    <ApplicationStagePage open onClose={onClose} kicker="Scorecard" title={`Scorecard — ${candidateName(app)}`} subtitle={iv ? `${iv.title} · ${new Date(iv.scheduledStart).toLocaleDateString('en-GB', { timeZone: deviceTimeZone(), day: 'numeric', month: 'short' })}` : 'No interview yet'}
       primaryAction={scoreUnknown ? <ButtonV2 disabled>Scorecard unavailable</ButtonV2> : editable && iv ? <ButtonV2 onClick={() => send('Submitted')} loading={s.busy} disabled={!started && !revising}>{revising ? 'Submit revision' : 'Submit scorecard'}</ButtonV2>
         : !isPanelMember && iv && pendingPanel.length > 0 ? <ButtonV2 onClick={() => void remind()} loading={reminderBusy}>Remind pending interviewers</ButtonV2>
         : submitted && isPanelMember ? <ButtonV2 kind="secondary" onClick={() => setRevising(true)}>Revise with a reason</ButtonV2> : undefined}

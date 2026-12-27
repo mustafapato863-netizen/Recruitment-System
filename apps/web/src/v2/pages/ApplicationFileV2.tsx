@@ -1,5 +1,6 @@
 import type React from 'react';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
+import { deviceTimeZone } from '../utils/deviceTime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -56,10 +57,11 @@ type Load =
 
 const STAGE_LABEL: Record<string, string> = { 'Pre-Hire': 'Pre-hire' };
 const label = (s: string) => STAGE_LABEL[s] ?? s;
+const LOCAL_TZ = deviceTimeZone();
 const fmt = (iso: string, withTime = false) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}) }).format(d);
+  return new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, day: 'numeric', month: 'short', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}) }).format(d);
 };
 
 /** Drawers that move or close a file: never open on a closed file (#21 FILE_CLOSED). */
@@ -534,11 +536,17 @@ function collectTimeline(file: ApplicationFile, messages: MessageAttempt[] = [])
       sub: v.proposedJoiningDate ? `Start ${fmt(v.proposedJoiningDate)}` : undefined,
     });
   }
+  const interviewTitles = file.interviews.map((i) => i.title.trim().toLowerCase()).filter(Boolean);
   for (const note of file.notes) {
     if (!note.createdAt) continue;
     const author = note.authorName?.trim();
     const text = note.content?.trim() ?? '';
     if (isSystemNote(note)) {
+      const lowered = text.toLowerCase();
+      // Hide duplicate system notes that simply restate an interview already recorded above.
+      if (lowered.startsWith('scheduled ') && interviewTitles.some((t) => lowered.includes(t))) {
+        continue;
+      }
       rows.push({
         at: note.createdAt,
         title: /stale/i.test(text) ? 'System activity — automated stale alert' : 'System activity',

@@ -16,6 +16,7 @@ import { savePipelineSourceSet } from '../../api/jobs';
 import { ApplicationFileV2, isSystemNote } from '../ApplicationFileV2';
 import { ScorecardPageV2, SGH_EVALUATION_CRITERIA } from '../ScorecardPageV2';
 import { cairoIso } from '../../drawers/FileDrawers';
+import { deviceTimeZone, localDateTimeToIso } from '../../utils/deviceTime';
 
 let responses: Record<string, unknown> = {};
 function serve(scenario: Scenario, extra: Record<string, unknown> = {}) {
@@ -958,9 +959,11 @@ describe('E15 Schedule', () => {
     await u.click(within(d).getByRole('combobox', { name: /Interviewers/ }));
     await u.click(await within(d).findByRole('option', { name: /Karim Hassan/ }));
     await u.click(within(d).getByRole('button', { name: 'Schedule interview' }));
+    const expectedStart = localDateTimeToIso('2026-10-13', '10:00');
+    const expectedEnd = new Date(new Date(expectedStart).getTime() + 60 * 60_000).toISOString();
     await waitFor(() => expect(api.postApi).toHaveBeenCalledWith('/interviews', {
-      applicationId: 'a1', title: 'Technical interview: Ahmed Embaby', interviewType: 'Technical', scheduledStart: '2026-10-13T07:00:00.000Z', scheduledEnd: '2026-10-13T08:00:00.000Z',
-      timezone: 'Africa/Cairo', locationUrl: 'https://teams.microsoft.com/l/x', attendeeUserIds: ['u-karim'],
+      applicationId: 'a1', title: 'Technical interview: Ahmed Embaby', interviewType: 'Technical', scheduledStart: expectedStart, scheduledEnd: expectedEnd,
+      timezone: deviceTimeZone(), locationUrl: 'https://teams.microsoft.com/l/x', attendeeUserIds: ['u-karim'],
     }));
     expect(api.getApi).toHaveBeenCalledWith('/users/interviewers');
   });

@@ -16,6 +16,7 @@ import {
 } from '../api/jobs';
 import { GATE_COPY, type GateCode } from '../api/gates';
 import { getInitials } from '../userIdentity';
+import { deviceTimeZone } from '../utils/deviceTime';
 import { readinessOverdue, workflowOwner } from '../api/readiness';
 import { JobStatusDrawer } from '../drawers/JobStatusDrawer';
 import { SuggestDrawer } from '../drawers/SuggestDrawer';
@@ -33,12 +34,13 @@ export function cardName(a: BoardApplication): string {
 }
 /** Card badge for the gate blocking the next move (B5 gates[]). */
 const GATE_BADGE: Record<string, string> = { 'screen-note': 'Screen note missing', scorecard: 'Scorecard missing', 'offer-accepted': 'Offer not accepted yet', 'joining-checks': 'Joining checks open' };
-/** "13 Oct, 10:00–11:00" in Cairo time. */
+/** "13 Oct, 10:00–11:00" in device local time. */
 export function formatSlot(startAt: string, endAt: string): string {
   const s = new Date(startAt); const e = new Date(endAt);
   if (Number.isNaN(s.getTime())) return '';
-  const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short' }).format(s);
-  const t = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  const tz = deviceTimeZone();
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short' }).format(s);
+  const t = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
   return `${day}, ${t(s)}${Number.isNaN(e.getTime()) ? '' : `–${t(e)}`}`;
 }
 function cardRole(app: BoardApplication): string | null {
@@ -271,58 +273,66 @@ export function JobPipelineV2() {
 
   const pipeline = fullMatching ? null : (
     <div className="rf2-jobs rf2-pipeline">
-      <section className="rf2-panel rf2-jobhead" aria-label="Job summary">
-        <nav aria-label="Job navigation" className="rf2-crumbs">
-          <Link to={jobsBackHref}><ArrowLeft aria-hidden="true" /> Open jobs</Link>
-        </nav>
-        <div className="rf2-jobhead__id">
-          <span className="rf2-jobhead__mark" aria-hidden="true"><BriefcaseBusiness /></span>
-          <div className="rf2-jobhead__copy">
-            <h1 className="rf2-jobhead__title">{title}</h1>
-            <div className="rf2-jobhead__meta">
-              <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} />
-              {job.status === 'On Hold' ? <HoldDurationBadge heldAt={job.heldAt} /> : null}
-              {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
-              {job.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
-              {job.departments?.length ? <span>{job.departments.join(', ')}</span> : job.department ? <span>{job.department}</span> : null}
-              {owner?.name ? <span><UserRound aria-hidden="true" />Owner · {owner.name}</span> : null}
-              {job.nationalityPreference?.length ? <span>Prefers: {job.nationalityPreference.join(', ')}</span> : null}
+      <section className="rf2-panel rf2-jobhead rf2-jobhead--ocean" aria-label="Job summary">
+        <div className="rf2-jobhead__hero">
+          <svg className="rf2-jobhead__wave" viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M40 220 C 160 120, 260 210, 390 95 C 470 25, 535 110, 620 20" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.22" />
+            <path d="M70 230 C 190 135, 290 220, 420 110 C 500 40, 560 125, 640 40" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.16" />
+            <path d="M10 210 C 140 95, 250 185, 375 75 C 455 5, 520 90, 600 5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.20" />
+          </svg>
+          <nav aria-label="Job navigation" className="rf2-crumbs">
+            <Link to={jobsBackHref}><ArrowLeft aria-hidden="true" /> Open jobs</Link>
+          </nav>
+          <div className="rf2-jobhead__id">
+            <span className="rf2-jobhead__mark" aria-hidden="true"><BriefcaseBusiness /></span>
+            <div className="rf2-jobhead__copy">
+              <p className="rf2-jobhead__eyebrow">Saudi German Health · Hiring pipeline</p>
+              <h1 className="rf2-jobhead__title">{title}</h1>
+              <div className="rf2-jobhead__meta">
+                <StatusChip tone={STATUS_TONE[job.status]} label={STATUS_LABEL[job.status]} />
+                {job.status === 'On Hold' ? <HoldDurationBadge heldAt={job.heldAt} /> : null}
+                {job.branch?.name ? <span><Building2 aria-hidden="true" />{job.branch.name}</span> : null}
+                {job.priority === 'Critical' ? <StatusChip tone="danger" label="Critical" /> : null}
+                {job.departments?.length ? <span>{job.departments.join(', ')}</span> : job.department ? <span>{job.department}</span> : null}
+                {owner?.name ? <span><UserRound aria-hidden="true" />Owner · {owner.name}</span> : null}
+                {job.nationalityPreference?.length ? <span>Prefers: {job.nationalityPreference.join(', ')}</span> : null}
+              </div>
             </div>
           </div>
-        </div>
-        <div className="rf2-jobhead__toolbar">
-          {actions.length ? (
-            <div className="rf2-jobhead__lifecycle">
-              {actions.includes('hold') || actions.includes('reopen') ? (
+          <div className="rf2-jobhead__toolbar">
+            {actions.length ? (
+              <div className="rf2-jobhead__lifecycle">
+                {actions.includes('hold') || actions.includes('reopen') ? (
+                  <ButtonV2
+                    className="rf2-jobhead__icon-button"
+                    kind="secondary"
+                    size="lg"
+                    data-operation={paused ? 'resume' : 'pause'}
+                    aria-label={toggleLabel}
+                    title={toggleLabel}
+                    aria-disabled={changingStatus || undefined}
+                    aria-busy={changingStatus || undefined}
+                    icon={changingStatus ? <LoaderCircle className="rf2-spin" /> : paused ? <Play /> : <Pause />}
+                    onClick={() => void togglePause(job)}
+                  />
+                ) : null}
                 <ButtonV2
                   className="rf2-jobhead__icon-button"
-                  kind="secondary"
+                  kind="tertiary"
                   size="lg"
-                  data-operation={paused ? 'resume' : 'pause'}
-                  aria-label={toggleLabel}
-                  title={toggleLabel}
-                  aria-disabled={changingStatus || undefined}
-                  aria-busy={changingStatus || undefined}
-                  icon={changingStatus ? <LoaderCircle className="rf2-spin" /> : paused ? <Play /> : <Pause />}
-                  onClick={() => void togglePause(job)}
+                  aria-label="Job status and history"
+                  title="Job status and history"
+                  icon={<Ellipsis />}
+                  onClick={() => setDrawer('status')}
                 />
-              ) : null}
-              <ButtonV2
-                className="rf2-jobhead__icon-button"
-                kind="tertiary"
-                size="lg"
-                aria-label="Job status and history"
-                title="Job status and history"
-                icon={<Ellipsis />}
-                onClick={() => setDrawer('status')}
-              />
+              </div>
+            ) : null}
+            {me?.isAdmin ? <p className="rf2-jobhead__admin" data-testid="admin-status-note">Change job status in the Admin workspace under Reports → Open jobs.</p> : null}
+            <div className="rf2-jobhead__actions">
+              <ButtonV2 kind="secondary" icon={<UserSearch />} onClick={() => setDrawer('suggest')}>Suggest from bank</ButtonV2>
+              <ButtonV2 icon={<Upload />} onClick={() => navigate(withReturnTo(`/vacancies/${encodeURIComponent(job.id)}/upload-cv`, pageReturn))} disabled={!accepting} aria-describedby={accepting ? undefined : 'import-why'}>Import CVs</ButtonV2>
+              {!accepting ? <span id="import-why" className="rf2-sr-only">{job.status === 'On Hold' ? 'A held job takes no new applications.' : `A ${STATUS_LABEL[job.status].toLowerCase()} job takes no new applications.`}</span> : null}
             </div>
-          ) : null}
-          {me?.isAdmin ? <p className="rf2-jobhead__admin" data-testid="admin-status-note">Change job status in the Admin workspace under Reports → Open jobs.</p> : null}
-          <div className="rf2-jobhead__actions">
-            <ButtonV2 kind="secondary" icon={<UserSearch />} onClick={() => setDrawer('suggest')}>Suggest from bank</ButtonV2>
-            <ButtonV2 icon={<Upload />} onClick={() => navigate(withReturnTo(`/vacancies/${encodeURIComponent(job.id)}/upload-cv`, pageReturn))} disabled={!accepting} aria-describedby={accepting ? undefined : 'import-why'}>Import CVs</ButtonV2>
-            {!accepting ? <span id="import-why" className="rf2-sr-only">{job.status === 'On Hold' ? 'A held job takes no new applications.' : `A ${STATUS_LABEL[job.status].toLowerCase()} job takes no new applications.`}</span> : null}
           </div>
         </div>
         <dl className="rf2-jobhead__stats">

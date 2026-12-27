@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, CircleCheck, Clock, MessageSquare, Users } from 'lucide-react';
+import { CalendarClock, CircleCheck, Clock, MapPin, MessageSquare, Phone, Users, Video } from 'lucide-react';
 import { ButtonV2 } from '../../components/v2/Button';
 import { DrawerV2 } from '../../components/v2/Drawer';
 import { InputV2, SelectV2, TextareaV2 } from '../../components/v2/Field';
@@ -10,7 +10,7 @@ import {
   type UserPickerAdapter,
 } from '../../components/v2/UserPicker';
 import { useInterviewTypeOptions } from '../../hooks/useInterviewTypeOptions';
-import { cairoIso } from './FileDrawers';
+import { computeEndTimeLabel, deviceTimeZone, deviceTimeZoneLabel, localDateTimeToIso } from '../utils/deviceTime';
 import { scheduleInterview, updateInterview } from '../api/applicationFile';
 import { StageFormSection } from './StageFormSection';
 import '../pages/application-file.css';
@@ -84,11 +84,18 @@ export function InterviewScheduleDrawerV2({
   const [duration, setDuration] = useState(initialValues.duration || '60');
   const typeTouchedRef = useRef(false);
   const durationTouchedRef = useRef(false);
+  const localTz = useMemo(() => deviceTimeZone(), []);
+  const localTzLabel = useMemo(() => deviceTimeZoneLabel(localTz), [localTz]);
+  const [modeFormat, setModeFormat] = useState<'online' | 'in_person' | 'phone'>('online');
+  const [customTitle, setCustomTitle] = useState('');
   const [room, setRoom] = useState(initialValues.roomUrl || '');
+  const [roomName, setRoomName] = useState('');
+  const [interviewerTitle, setInterviewerTitle] = useState('');
   const [people, setPeople] = useState<UserOption[]>(initialValues.interviewers || []);
   const [reason, setReason] = useState('');
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const endPreview = computeEndTimeLabel(time, Number(duration));
   const interviewerIds = [...new Set(people.map((person) => person.id))];
   const interviewTypeOptions = useMemo(() => {
     const initialType = initialValues.interviewType?.trim();
@@ -123,7 +130,11 @@ export function InterviewScheduleDrawerV2({
     setDate(initialValues.date || '');
     setTime(initialValues.time || '10:00');
     setDuration(initialValues.duration || '60');
+    setModeFormat('online');
+    setCustomTitle('');
     setRoom(initialValues.roomUrl || '');
+    setRoomName('');
+    setInterviewerTitle('');
     setPeople(initialValues.interviewers || []);
     setReason('');
     setErrs({});
@@ -166,27 +177,33 @@ export function InterviewScheduleDrawerV2({
 
     setBusy(true);
     try {
-      const start = cairoIso(date, time);
+      const start = localDateTimeToIso(date, time, localTz);
       const end = new Date(new Date(start).getTime() + Number(duration) * 60_000).toISOString();
+      const resolvedTitle = customTitle.trim() || `${type} interview: ${candidateName}`;
 
       if (mode === 'edit' && initialValues.interviewId) {
         await updateInterview(initialValues.interviewId, {
           scheduledStart: start,
           scheduledEnd: end,
           rescheduleReason: reason.trim() || 'Updated from Interviews desk',
+          ...(customTitle.trim() ? { title: customTitle.trim() } : {}),
           ...(room.trim() ? { locationUrl: room.trim() } : { locationUrl: '' }),
+          ...(roomName.trim() ? { roomName: roomName.trim() } : {}),
+          ...(interviewerTitle.trim() ? { interviewerJobTitle: interviewerTitle.trim() } : {}),
           attendeeUserIds: interviewerIds,
           interviewType: type,
         });
       } else if (selectedAppId) {
         await scheduleInterview({
           applicationId: selectedAppId,
-          title: `${type} interview: ${candidateName}`,
+          title: resolvedTitle,
           interviewType: type,
           scheduledStart: start,
           scheduledEnd: end,
-          timezone: 'Africa/Cairo',
+          timezone: localTz,
           ...(room.trim() ? { locationUrl: room.trim() } : {}),
+          ...(roomName.trim() ? { roomName: roomName.trim() } : {}),
+          ...(interviewerTitle.trim() ? { interviewerJobTitle: interviewerTitle.trim() } : {}),
           attendeeUserIds: interviewerIds,
         });
       } else {
@@ -271,6 +288,17 @@ export function InterviewScheduleDrawerV2({
             ))}
           </SelectV2>
 
+          <div className="rf2-mode-group" role="group" aria-label="Interview format">
+            <button type="button" className="rf2-mode-btn" aria-pressed={modeFormat === 'online'} onClick={() => setModeFormat('online')}>
+              <Video size={15} aria-hidden="true" /> Online
+            </button>
+            <button type="button" className="rf2-mode-btn" aria-pressed={modeFormat === 'in_person'} onClick={() => setModeFormat('in_person')}>
+              <MapPin size={15} aria-hidden="true" /> In-person
+            </button>
+            <button type="button" className="rf2-mode-btn" aria-pressed={modeFormat === 'phone'} onClick={() => setModeFormat('phone')}>
+              <Phone size={15} aria-hidden="true" /> Phone / WhatsApp
+            </button>
+          </div>
           <div className="rf2-drawer-form__row">
             <InputV2
               label="Date"
@@ -281,12 +309,13 @@ export function InterviewScheduleDrawerV2({
               error={errs.date}
             />
             <InputV2
-              label="Start (Cairo)"
+              label={`Start (${localTzLabel})`}
               type="time"
               required
               value={time}
               onChange={(e) => setTime(e.target.value)}
               error={errs.time}
+              hint={endPreview ? `Ends at ${endPreview} · ${localTz}` : `Device timezone: ${localTz}`}
             />
             <SelectV2
               label="Length"
@@ -305,13 +334,31 @@ export function InterviewScheduleDrawerV2({
           </div>
 
           <InputV2
-            label="Room URL (optional)"
+            label={modeFormat === 'phone' ? 'Phone / WhatsApp details (optional)' : modeFormat === 'in_person' ? 'Branch / room location (optional)' : 'Manual location or room note (optional)'}
+            type="text"
+            maxLength={200}
+            placeholder={modeFormat === 'phone' ? 'e.g. Candidate WhatsApp call or extension' : modeFormat === 'in_person' ? 'e.g. Ajman Hospital · Meeting Room 2B' : 'e.g. Backup phone or room name'}
+            value={roomName}
+            onChange={(e) => setRoomName(e.target.value)}
+          />
+
+          <InputV2
+            label={modeFormat === 'online' ? 'Room URL (optional)' : 'Meeting URL (optional backup)'}
             type="url"
             placeholder="https:// (leave blank for in-person or TBD)"
             value={room}
             onChange={(e) => setRoom(e.target.value)}
             error={errs.room}
             hint="Optional meeting link. When provided, it must use https:// on an approved meeting host."
+          />
+
+          <InputV2
+            label="Custom title (optional)"
+            type="text"
+            maxLength={200}
+            placeholder={`${type} interview: ${candidateName}`}
+            value={customTitle}
+            onChange={(e) => setCustomTitle(e.target.value)}
           />
         </StageFormSection>
 
@@ -324,6 +371,14 @@ export function InterviewScheduleDrawerV2({
             value={people}
             onChange={setPeople}
             error={errs.people}
+          />
+          <InputV2
+            label="Interviewer role / title (optional)"
+            type="text"
+            maxLength={120}
+            placeholder="e.g. Head of IT, Clinical Supervisor"
+            value={interviewerTitle}
+            onChange={(e) => setInterviewerTitle(e.target.value)}
           />
         </StageFormSection>
         {errs.form ? <p className="rf2-drawer-form__error" role="alert">{errs.form}</p> : null}

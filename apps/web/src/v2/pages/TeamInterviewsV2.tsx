@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Download, Info, RotateCw, Users } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Info, RotateCw, Users } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, ForbiddenStateV2, PaginationBarV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { getApi } from '../../api/client';
-import { downloadErrorMessage, downloadIcs, type MyInterview } from '../../api/myInterviews';
+import { type MyInterview } from '../../api/myInterviews';
 import {
   extractReadinessSummary,
   listMyInterviewsWithReadiness,
@@ -17,6 +17,7 @@ import { useCachedResource } from '../api/useCachedResource';
 import { usePaginatedView } from '../api/usePaginatedView';
 import { withInterviewReturnTo } from '../returnTarget';
 import { getInitials } from '../userIdentity';
+import { deviceTimeZone } from '../utils/deviceTime';
 import './jobs.css';
 import './team.css';
 
@@ -38,19 +39,19 @@ interface Row {
   readiness?: AnyReadiness | null;
 }
 
-const CAIRO = 'Africa/Cairo';
-const clock = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+const LOCAL_TZ = deviceTimeZone();
+const clock = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 const statusTone = (status: string): 'danger' | 'success' | 'info' => (status === 'Cancelled' || status === 'No-show' ? 'danger' : status === 'Completed' ? 'success' : 'info');
-const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: CAIRO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
-const dayLabel = (key: string) => new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${key}T12:00:00Z`));
-const dayFullLabel = (key: string) => new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${key}T12:00:00Z`));
-const monthLabel = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO, month: 'long', year: 'numeric' }).format(d);
+const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: LOCAL_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+const dayLabel = (key: string) => new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${key}T12:00:00Z`));
+const dayFullLabel = (key: string) => new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${key}T12:00:00Z`));
+const monthLabel = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, month: 'long', year: 'numeric' }).format(d);
 const weekRangeLabel = (days: Date[]) => {
   if (!days.length) return '';
   const first = days[0];
   const last = days[days.length - 1];
-  const startFmt = new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO, day: 'numeric', month: 'short' }).format(first);
-  const endFmt = new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO, day: 'numeric', month: 'short', year: 'numeric' }).format(last);
+  const startFmt = new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, day: 'numeric', month: 'short' }).format(first);
+  const endFmt = new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, day: 'numeric', month: 'short', year: 'numeric' }).format(last);
   return `${startFmt} – ${endFmt}`;
 };
 
@@ -175,31 +176,12 @@ function InterviewLinks({ row }: { row: Row }) {
   const evaluationHref = withInterviewReturnTo(
     `/interviews/${encodeURIComponent(row.id)}/scorecard`, pathname + search,
   );
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-
-  const exportCalendar = async () => {
-    setDownloading(true);
-    setDownloadError(null);
-    try {
-      // Reuse the V1 server-authorized ICS download: no new candidate data or permissions.
-      await downloadIcs(row.id);
-    } catch (error) {
-      setDownloadError(downloadErrorMessage(error, 'calendar file'));
-    } finally {
-      setDownloading(false);
-    }
-  };
 
   return (
     <>
       {row.mine ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={evaluationHref}>Open my evaluation</Link> : null}
       {!row.mine ? <Link className="rf2-btn rf2-btn--tertiary rf2-btn--sm" to={evaluationHref}>Review SGH evaluation</Link> : null}
       {row.applicationId ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={`/applications/${encodeURIComponent(row.applicationId)}`}>Open file</Link> : null}
-      <ButtonV2 kind="secondary" size="sm" icon={<Download aria-hidden="true" />} disabled={downloading} onClick={() => void exportCalendar()}>
-        {downloading ? 'Downloading…' : 'Download calendar'}
-      </ButtonV2>
-      {downloadError ? <span role="alert">{downloadError}</span> : null}
     </>
   );
 }
@@ -209,7 +191,7 @@ const list = (value: unknown): Record<string, unknown>[] => {
   return rows.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object');
 };
 
-/** Manager Interviews: list by default, calendar as a view of the same records. Time is shown in Africa/Cairo. */
+/** Manager Interviews: list by default, calendar as a view of the same records. Time is shown in the device timezone. */
 export function TeamInterviewsV2() {
   const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
@@ -333,7 +315,7 @@ export function TeamInterviewsV2() {
         eyebrow="Saudi German Health · Interview desk"
         title="Interviews"
         icon={<CalendarDays />}
-        description="Schedule interviews and review scorecards. Times are shown in Africa/Cairo."
+        description={`Schedule interviews and review scorecards. Times are shown in your local time (${LOCAL_TZ}).`}
         heroAside={
           <div className="rf2-hero-stats">
             <div className="rf2-hero-stats__top">
@@ -587,7 +569,7 @@ export function TeamInterviewsV2() {
                           const isToday = key === todayKey;
                           const isSelected = key === effectiveSelectedDate;
                           const dayNum = d.getDate();
-                          const dayName = new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO, weekday: 'short' }).format(d);
+                          const dayName = new Intl.DateTimeFormat('en-GB', { timeZone: LOCAL_TZ, weekday: 'short' }).format(d);
                           return (
                             <div
                               key={key}
@@ -735,7 +717,7 @@ export function TeamInterviewsV2() {
             <>
               <div className="rf2-jscroll">
                 <table className="rf2-jtable" aria-label="Interviews">
-                  <thead><tr><th scope="col">When (Africa/Cairo)</th><th scope="col">Candidate</th><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Time zone</th><th scope="col">Action</th></tr></thead>
+                  <thead><tr><th scope="col">When ({LOCAL_TZ})</th><th scope="col">Candidate</th><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Time zone</th><th scope="col">Action</th></tr></thead>
                   <tbody>
                     {pager.pageRows.map((row) => {
                       const blocker = readinessFirstBlocker(row.readiness);
