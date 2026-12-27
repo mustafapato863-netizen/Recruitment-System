@@ -341,9 +341,14 @@ describe('header', () => {
     expect(screen.queryByRole('button', { name: /Notifications/ })).not.toBeInTheDocument();
   });
 
-  it('renders global search on the Users directory consistent with other roles', () => {
+  it('omits header search and keeps the AI Guide trigger available across seats', () => {
+    const { unmount } = renderShell('employee');
+    expect(screen.queryByRole('combobox', { name: /Search/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Guide Assistant' })).toBeInTheDocument();
+    unmount();
     renderShell('admin', user(ALL, ['ADMINISTRATOR']), '/users');
-    expect(screen.getByRole('combobox', { name: 'Search users and settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Search/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Guide Assistant' })).toBeInTheDocument();
   });
 
   it('user menu shows name and seat, navigates with keys and signs out', async () => {

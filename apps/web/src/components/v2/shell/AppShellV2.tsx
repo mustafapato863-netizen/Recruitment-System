@@ -16,7 +16,6 @@ import { GlobalSelectEnhancer } from '../../ui/GlobalSelectEnhancer';
 import { SghHeartIcon } from '../../../design-system/brand/sgh-logo';
 import '../v2-primitives.css';
 import './v2-shell.css';
-import { HeaderSearch } from '../../../v2/search/HeaderSearch';
 import { NotificationsBell, NOTIFICATIONS_CHANGED } from '../../../v2/search/NotificationsBell';
 import '../../../v2/search/search.css';
 import { formatPersonName, getInitials } from '../../../v2/userIdentity';
@@ -257,23 +256,20 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
     return scheduleIdleRoutePreload(sidebarPathsKey.split('|'));
   }, [sidebarPathsKey]);
   const headerTools = (
-    <>
-      <HeaderSearch placeholder={config.searchPlaceholder} meId={user.id} />
-      <div className="rf2-shell__actions">
-        <button
-          type="button"
-          className="rf2-icon-button rf2-icon-button--ai-guide"
-          aria-label="Open Guide Assistant"
-          aria-expanded={assistantOpen}
-          title="RecruitFlow AI Guide"
-          onClick={onOpenAssistant}
-        >
-          <Bot aria-hidden="true" />
-        </button>
-        {canSeeNotifications ? <NotificationsBell unread={unread} /> : null}
-        <UserMenu user={user} seat={seat} availableSeats={availableSeats} onSignOut={onSignOut} onWorkspaceChange={onWorkspaceChange} />
-      </div>
-    </>
+    <div className="rf2-shell__actions">
+      <button
+        type="button"
+        className="rf2-icon-button rf2-icon-button--ai-guide"
+        aria-label="Open Guide Assistant"
+        aria-expanded={assistantOpen}
+        title="RecruitFlow AI Guide"
+        onClick={onOpenAssistant}
+      >
+        <Bot aria-hidden="true" />
+      </button>
+      {canSeeNotifications ? <NotificationsBell unread={unread} /> : null}
+      <UserMenu user={user} seat={seat} availableSeats={availableSeats} onSignOut={onSignOut} onWorkspaceChange={onWorkspaceChange} />
+    </div>
   );
   const navLinks = (
     <ul className={topNav ? 'rf2-shell__links' : 'rf2-nav-list'}>
