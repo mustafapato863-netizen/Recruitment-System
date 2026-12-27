@@ -1,5 +1,5 @@
 /* E2 application file (E13) + drawer forms (E14–E22). Scoped, tokens only. */
-[data-ui='v2'] .rf2-file { display: flex; flex-direction: column; gap: var(--rf2-space-2); width: 100%; max-width: min(100%, 1440px); min-width: 0; margin-inline: auto; align-self: center; box-sizing: border-box; padding: var(--rf2-space-4); overflow-x: clip; font-family: var(--rf2-font); color: var(--rf2-ink); }
+[data-ui='v2'] .rf2-file { display: flex; flex-direction: column; gap: var(--rf2-space-2); width: 100%; max-width: min(100%, 1200px); min-width: 0; margin-inline: auto; align-self: center; box-sizing: border-box; padding: 20px clamp(16px, 2vw, 24px) 32px; overflow-x: clip; font-family: var(--rf2-font); color: var(--rf2-ink); }
 [data-ui='v2'] .rf2-file > .rf2-card { gap: var(--rf2-space-1); }
 [data-ui='v2'] .rf2-file__chatter .rf2-timeline__row { padding-block: var(--rf2-space-0-5); }
 /* The shared tab row is nowrap and fit-content. On a narrow file that clips the last label. Wrap whole tabs inside this page, and scroll the row only if a label is still wider than the file. */
@@ -73,7 +73,206 @@
 [data-ui='v2'] .rf2-file__section p { margin: 0; }
 [data-ui='v2'] .rf2-gate svg { width: 16px; height: 16px; flex: none; }
 [data-ui='v2'] .rf2-gate__hint { color: var(--rf2-muted); }
-[data-ui='v2'] :is(.rf2-file, .rf2-screen__layout) .rf2-card { display: flex; flex-direction: column; gap: var(--rf2-space-1-5); padding: var(--rf2-space-2); border: 0; border-radius: var(--rf2-radius-card); background: var(--rf2-card); box-shadow: none; }
+[data-ui='v2'] :is(.rf2-file, .rf2-screen__layout) .rf2-card { display: flex; flex-direction: column; gap: var(--rf2-space-1-5); padding: 20px; border: 1px solid var(--rf2-hair); border-radius: 16px; background: var(--color-surface-elevated); box-shadow: var(--rf2-card-shadow); }
+
+/* ── Ocean Blue Hero Banner + Mandatory Step Guide (Application File & Screening) ── */
+[data-ui='v2'] .rf2-screen-hero,
+[data-ui='v2'] .rf2-file__hero--ocean {
+  overflow: hidden;
+  padding: 0 !important;
+  gap: 0 !important;
+  border: 1px solid var(--rf2-hair);
+  border-radius: 16px;
+  background: var(--color-surface-elevated);
+  box-shadow: var(--rf2-card-shadow);
+}
+[data-ui='v2'] .rf2-screen-hero__banner,
+[data-ui='v2'] .rf2-file__hero-banner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: clamp(18px, 2.5vw, 24px) clamp(18px, 2.8vw, 28px);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--sgh-cyan-deep) 74%, var(--sgh-navy-dark)) 0%, var(--sgh-cyan-deep) 54%, var(--sgh-cyan-dark) 100%);
+  color: var(--rf2-on-action);
+  overflow: hidden;
+}
+[data-ui='v2'] .rf2-screen-hero__wave {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(68%, 680px);
+  height: 100%;
+  color: var(--rf2-on-action);
+  pointer-events: none;
+}
+[data-ui='v2'] .rf2-screen-hero__top,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__navline,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__identity-row {
+  position: relative;
+  z-index: 1;
+}
+[data-ui='v2'] .rf2-screen-hero__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+[data-ui='v2'] .rf2-screen-hero__back,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__back,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__crumbs a,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__crumbs [aria-current='page'],
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__crumbs ol,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__seq .rf2-link,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--rf2-on-action) 88%, transparent);
+  font: inherit;
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  cursor: pointer;
+}
+[data-ui='v2'] .rf2-screen-hero__back:hover,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__back:hover,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__crumbs a:hover {
+  color: var(--rf2-on-action);
+  background: transparent;
+}
+[data-ui='v2'] .rf2-screen-hero__banner .rf2-chip {
+  background: color-mix(in srgb, var(--rf2-on-action) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 34%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-screen-hero__back svg { width: 15px; height: 15px; }
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__avatar {
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 28%, transparent);
+  background: color-mix(in srgb, var(--rf2-on-action) 18%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__name,
+[data-ui='v2'] .rf2-screen-hero__title {
+  margin: 0;
+  color: var(--rf2-on-action);
+  font-size: clamp(1.45rem, 2.4vw, 1.9rem);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__meta,
+[data-ui='v2'] .rf2-screen-hero__meta {
+  margin: 0;
+  color: color-mix(in srgb, var(--rf2-on-action) 86%, transparent);
+  font-size: var(--rf2-text-label);
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__code-pill {
+  background: color-mix(in srgb, var(--rf2-on-action) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 28%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill {
+  background: var(--rf2-on-action);
+  color: var(--sgh-cyan-deep);
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__wa-pill {
+  background: var(--sgh-emerald);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-file__hero--ocean > .rf2-file__stage {
+  padding: 14px clamp(16px, 2.6vw, 24px);
+  border-bottom: 1px solid var(--rf2-hair);
+}
+[data-ui='v2'] .rf2-file__hero--ocean > .rf2-file__hero-next {
+  padding: 16px clamp(16px, 2.6vw, 24px);
+}
+[data-ui='v2'] .rf2-screen-hero__row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+[data-ui='v2'] .rf2-screen-hero__main { display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; min-width: 0; }
+[data-ui='v2'] .rf2-screen-hero__eyebrow {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--rf2-on-action) 84%, transparent);
+}
+[data-ui='v2'] .rf2-screen-hero__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: min(100%, 240px);
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 24%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--sgh-navy-dark) 22%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+[data-ui='v2'] .rf2-screen-hero__progress-label { font-size: 11px; font-weight: 600; color: color-mix(in srgb, var(--rf2-on-action) 80%, transparent); }
+[data-ui='v2'] .rf2-screen-hero__progress-val { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+[data-ui='v2'] .rf2-screen-hero__progress-val strong { font-size: 22px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--rf2-on-action); }
+[data-ui='v2'] .rf2-screen-hero__progress-val span { font-size: 12px; color: color-mix(in srgb, var(--rf2-on-action) 84%, transparent); }
+[data-ui='v2'] .rf2-screen-hero__bars { display: flex; gap: 4px; }
+[data-ui='v2'] .rf2-screen-hero__bars > span { flex: 1; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--rf2-on-action) 26%, transparent); }
+[data-ui='v2'] .rf2-screen-hero__bars > span[data-done='true'] { background: var(--sgh-emerald); }
+[data-ui='v2'] .rf2-screen-guide {
+  padding: 10px clamp(14px, 2.4vw, 24px);
+  background: var(--color-surface-elevated);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+[data-ui='v2'] .rf2-screen-guide ol {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: max-content;
+}
+[data-ui='v2'] .rf2-screen-guide__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--rf2-radius-pill);
+  color: var(--rf2-ink-2);
+  font-size: var(--rf2-text-label);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+[data-ui='v2'] .rf2-screen-guide__step:hover { background: var(--rf2-neutral-tint); color: var(--rf2-ink); }
+[data-ui='v2'] .rf2-screen-guide__num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+  font-size: 11px;
+  font-weight: 700;
+}
+[data-ui='v2'] .rf2-screen-guide__step[data-done='true'] { color: var(--rf2-success); }
+[data-ui='v2'] .rf2-screen-guide__step[data-done='true'] .rf2-screen-guide__num {
+  background: var(--rf2-success-tint);
+  color: var(--rf2-success);
+}
 [data-ui='v2'] .rf2-card__title { margin: 0; font-size: var(--rf2-text-section); line-height: var(--rf2-leading-section); font-weight: var(--rf2-weight-section); }
 [data-ui='v2'] .rf2-card p { margin: 0; font-size: var(--rf2-text-body); }
 [data-ui='v2'] .rf2-timeline, [data-ui='v2'] .rf2-notes { margin: 0; padding: 0; list-style: none; }
@@ -160,15 +359,15 @@
 
 /* After the base stack rules so the wide layout wins. Tablet uses the content width; desktop keeps chatter beside the record. */
 @media (min-width: 768px) and (max-width: 1279px) {
-  [data-ui='v2'] .rf2-file { max-width: min(100%, 1440px); padding: var(--rf2-space-3); }
+  [data-ui='v2'] .rf2-file { max-width: min(100%, 1200px); padding: 20px clamp(16px, 2vw, 24px) 32px; }
   [data-ui='v2'] .rf2-file__stage, [data-ui='v2'] .rf2-smart { align-items: flex-start; }
   [data-ui='v2'] .rf2-timeline__row { grid-template-columns: 88px minmax(0, 1fr); }
   [data-ui='v2'] .rf2-timeline__actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
 @media (min-width: 1280px) {
-  [data-ui='v2'] .rf2-file { max-width: min(100%, 1440px); }
-  [data-ui='v2'] .rf2-file__stack { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 420px); align-items: start; }
-  [data-ui='v2'] .rf2-file__chatter { grid-column: 2; grid-row: 1 / span 12; position: sticky; top: 80px; align-self: start; max-height: calc(100vh - 104px); max-height: calc(100dvh - 104px); overflow-y: auto; scrollbar-gutter: stable; }
+  [data-ui='v2'] .rf2-file { max-width: min(100%, 1200px); }
+  [data-ui='v2'] .rf2-file__stack { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 380px); align-items: start; }
+  [data-ui='v2'] .rf2-file__chatter { grid-column: 2; grid-row: 1 / span 12; position: sticky; top: 120px; align-self: start; max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow-y: auto; scrollbar-gutter: stable; }
 }
 @media (max-width: 767px) {
   [data-ui='v2'] .rf2-file { max-width: 100%; padding: var(--rf2-space-2); }
@@ -783,6 +982,20 @@ html[data-ui='v2'][data-file-surface] .rf2-file__next .rf2-btn--danger:focus-vis
 [data-ui='v2'] .rf2-file__stage-pill[data-tone='attention'] { background: var(--rf2-warning-tint); color: var(--rf2-warning); }
 [data-ui='v2'] .rf2-file__stage-pill[data-tone='closed'] { background: var(--rf2-neutral-tint); color: var(--rf2-ink-2); }
 [data-ui='v2'] .rf2-file__stage-step { padding-left: 8px; border-left: 1px solid var(--rf2-border); font-weight: 500; opacity: 0.8; }
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill[data-tone='attention'],
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill[data-tone='closed'] {
+  background: color-mix(in srgb, var(--rf2-on-action) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 34%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill[data-tone='attention']::before {
+  background: color-mix(in srgb, var(--rf2-warning) 35%, var(--rf2-on-action));
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-step {
+  border-left-color: color-mix(in srgb, var(--rf2-on-action) 34%, transparent);
+  opacity: 0.92;
+}
 
 [data-ui='v2'] .rf2-file__hero-next {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--rf2-space-3);

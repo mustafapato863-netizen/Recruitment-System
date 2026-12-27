@@ -1,12 +1,16 @@
 /* Native V2 Candidate Profile workspace styles. Uses strictly --rf2-* tokens. */
 
+[data-ui='v2'] .rf2-jobs.rf2-cp,
 [data-ui='v2'] .rf2-cp {
   display: flex;
   flex-direction: column;
-  gap: var(--rf2-space-3);
-  max-width: 1600px;
+  gap: 18px;
+  max-width: min(100%, 1200px);
   width: 100%;
-  margin: 0 auto;
+  margin-inline: auto;
+  align-self: center;
+  padding: 20px clamp(16px, 2vw, 24px) 32px;
+  box-sizing: border-box;
 }
 
 [data-ui='v2'] .rf2-cp__back {
@@ -25,34 +29,60 @@
 }
 
 [data-ui='v2'] .rf2-cp__hero {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--rf2-space-2);
-  padding: var(--rf2-space-2-5, var(--rf2-space-3));
-  border-radius: var(--rf2-radius-card);
-  background: var(--rf2-glass);
-  border: 1px solid var(--rf2-border);
+  gap: 18px 24px;
+  padding: clamp(20px, 2.8vw, 28px) clamp(20px, 3vw, 32px);
+  border-radius: 16px;
+  background: linear-gradient(125deg, color-mix(in srgb, var(--sgh-cyan-deep) 74%, var(--sgh-navy-dark)) 0%, var(--sgh-cyan-deep) 54%, var(--sgh-cyan-dark) 100%);
+  border: 1px solid var(--rf2-hair);
+  color: var(--rf2-on-action);
   box-shadow: var(--rf2-card-shadow);
+  overflow: hidden;
+}
+
+[data-ui='v2'] .rf2-cp__hero-wave {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(68%, 680px);
+  height: 100%;
+  color: var(--rf2-on-action);
+  pointer-events: none;
+}
+
+[data-ui='v2'] .rf2-cp__eyebrow {
+  margin: 0 0 4px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--rf2-on-action) 84%, transparent);
 }
 
 [data-ui='v2'] .rf2-cp__identity {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
-  gap: var(--rf2-space-2);
+  gap: 16px;
   min-width: 0;
+  flex: 1 1 280px;
 }
 
 [data-ui='v2'] .rf2-cp__avatar {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: var(--rf2-radius-kpi);
-  background: var(--rf2-btn-primary-bg);
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 28%, transparent);
+  background: color-mix(in srgb, var(--rf2-on-action) 18%, transparent);
   color: var(--rf2-on-action);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 800;
   flex: none;
 }
@@ -61,28 +91,68 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--rf2-space-1);
+  gap: 10px;
 }
 
 [data-ui='v2'] .rf2-cp__name {
   margin: 0;
-  font-size: var(--rf2-text-section);
-  line-height: var(--rf2-leading-section);
-  font-weight: 800;
-  color: var(--rf2-ink);
+  font-size: clamp(1.5rem, 2.4vw, 1.9rem);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--rf2-on-action);
 }
 
 [data-ui='v2'] .rf2-cp__sub {
-  margin: 4px 0 0;
+  margin: 5px 0 0;
   font-size: var(--rf2-text-label);
-  color: var(--rf2-ink-2);
+  color: color-mix(in srgb, var(--rf2-on-action) 86%, transparent);
 }
 
 [data-ui='v2'] .rf2-cp__actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--rf2-space-1);
+  gap: 8px;
+}
+
+[data-ui='v2'] .rf2-cp__hero .rf2-chip {
+  background: color-mix(in srgb, var(--rf2-on-action) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 34%, transparent);
+  color: var(--rf2-on-action);
+}
+
+[data-ui='v2'] .rf2-cp__hero .rf2-btn--primary {
+  background: var(--rf2-on-action);
+  color: var(--sgh-cyan-deep);
+  border-color: transparent;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--sgh-navy-dark) 22%, transparent);
+}
+[data-ui='v2'] .rf2-cp__hero .rf2-btn--primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--rf2-on-action) 92%, var(--sgh-cyan-light));
+  color: var(--sgh-navy-dark);
+}
+[data-ui='v2'] .rf2-cp__hero .rf2-btn--secondary {
+  background: color-mix(in srgb, var(--rf2-on-action) 16%, transparent);
+  color: var(--rf2-on-action);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 30%, transparent);
+  box-shadow: none;
+}
+[data-ui='v2'] .rf2-cp__hero .rf2-btn--secondary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--rf2-on-action) 26%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-cp__hero .rf2-btn--danger-outline {
+  background: color-mix(in srgb, var(--rf2-danger) 28%, transparent);
+  color: var(--rf2-on-action);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 34%, transparent);
+  box-shadow: none;
+}
+[data-ui='v2'] .rf2-cp__hero .rf2-btn--danger-outline:not(:disabled):hover {
+  background: var(--rf2-danger);
+  color: var(--rf2-on-action);
 }
 
 /* ── Main 2-column executive layout ───────────────────────────────────────────────── */

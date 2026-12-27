@@ -4,7 +4,7 @@
   flex-direction: column;
   gap: 18px;
   width: 100%;
-  max-width: min(100%, 1440px);
+  max-width: min(100%, 1200px);
   min-width: 0;
   margin-inline: auto;
   align-self: center;
@@ -670,7 +670,25 @@ html[data-ui='v2'][data-my-work-surface] .rf2-mywork__hero-aside .rf2-mywork__qu
 
 [data-ui='v2'] .rf2-mywork__chips {
   display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-mywork__chips .rf2-chip {
+  max-width: 100%;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  border-radius: 10px;
+}
+
+[data-ui='v2'] .rf2-mywork__surface .rf2-task-row__chip {
+  max-width: 100%;
+  min-width: 0;
+  justify-self: start;
 }
 
 [data-ui='v2'] .rf2-visually-hidden {

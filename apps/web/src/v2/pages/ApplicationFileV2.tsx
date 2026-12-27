@@ -1012,53 +1012,60 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
 
   return (
     <div className="rf2-file">
-      <section className="rf2-card rf2-file__head rf2-file__hero" aria-labelledby="file-name">
-        <div className="rf2-file__navline">
-          <Link className="rf2-file__back" to={back.href}><ArrowLeft aria-hidden="true" /> {back.label}</Link>
-          <nav className="rf2-file__crumbs" aria-label="Breadcrumb">
-            <ol>
-              {crumbs.map((item, index) => (
-                <li key={`${item.label}-${index}`}>
-                  {index > 0 ? <span aria-hidden="true">/</span> : null}
-                  {item.to && index < crumbs.length - 1 ? <Link to={item.to}>{item.label}</Link> : <span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>{item.label}</span>}
-                </li>
-              ))}
-            </ol>
-          </nav>
-          {validSet ? (
-            <nav className="rf2-file__seq" aria-label="Candidate sequence">
-              {prevAppId ? (
-                <Link className="rf2-link" to={withReturnTo(`/applications/${encodeURIComponent(prevAppId)}`, back.href)} aria-label="Previous candidate">
-                  <ArrowLeft aria-hidden="true" /> Previous
-                </Link>
-              ) : (
-                <span className="rf2-file__muted" aria-disabled="true">Previous</span>
-              )}
-              <span className="rf2-file__muted" aria-live="polite">{seqIndex + 1} of {validSet.applicationIds.length}</span>
-              {nextAppId ? (
-                <Link className="rf2-link" to={withReturnTo(`/applications/${encodeURIComponent(nextAppId)}`, back.href)} aria-label="Next candidate">
-                  Next <ArrowRight aria-hidden="true" />
-                </Link>
-              ) : (
-                <span className="rf2-file__muted" aria-disabled="true">Next</span>
-              )}
+      <section className="rf2-card rf2-file__head rf2-file__hero rf2-file__hero--ocean" aria-labelledby="file-name">
+        <div className="rf2-file__hero-banner">
+          <svg className="rf2-screen-hero__wave" viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M40 220 C 160 120, 260 210, 390 95 C 470 25, 535 110, 620 20" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.22" />
+            <path d="M70 230 C 190 135, 290 220, 420 110 C 500 40, 560 125, 640 40" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.16" />
+            <path d="M10 210 C 140 95, 250 185, 375 75 C 455 5, 520 90, 600 5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.20" />
+          </svg>
+          <div className="rf2-file__navline">
+            <Link className="rf2-file__back" to={back.href}><ArrowLeft aria-hidden="true" /> {back.label}</Link>
+            <nav className="rf2-file__crumbs" aria-label="Breadcrumb">
+              <ol>
+                {crumbs.map((item, index) => (
+                  <li key={`${item.label}-${index}`}>
+                    {index > 0 ? <span aria-hidden="true">/</span> : null}
+                    {item.to && index < crumbs.length - 1 ? <Link to={item.to}>{item.label}</Link> : <span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>{item.label}</span>}
+                  </li>
+                ))}
+              </ol>
             </nav>
-          ) : null}
-        </div>
-        <div className="rf2-file__identity-row">
-          <span className="rf2-file__avatar" aria-hidden="true">{initials}</span>
-          <div className="rf2-file__intro">
-            <h2 ref={fileHeadingRef} id="file-name" tabIndex={-1} className="rf2-file__name">{name}</h2>
-            <p className="rf2-file__meta rf2-file__sub">{[app.positionTitle, app.vacancyBranchName ?? app.vacancyLocation].filter(Boolean).join(' · ')}</p>
+            {validSet ? (
+              <nav className="rf2-file__seq" aria-label="Candidate sequence">
+                {prevAppId ? (
+                  <Link className="rf2-link" to={withReturnTo(`/applications/${encodeURIComponent(prevAppId)}`, back.href)} aria-label="Previous candidate">
+                    <ArrowLeft aria-hidden="true" /> Previous
+                  </Link>
+                ) : (
+                  <span className="rf2-file__muted" aria-disabled="true">Previous</span>
+                )}
+                <span className="rf2-file__muted" aria-live="polite">{seqIndex + 1} of {validSet.applicationIds.length}</span>
+                {nextAppId ? (
+                  <Link className="rf2-link" to={withReturnTo(`/applications/${encodeURIComponent(nextAppId)}`, back.href)} aria-label="Next candidate">
+                    Next <ArrowRight aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <span className="rf2-file__muted" aria-disabled="true">Next</span>
+                )}
+              </nav>
+            ) : null}
           </div>
-          <div className="rf2-file__identity-meta">
-            <span className="rf2-file__stage-pill" data-tone={statusTone}>
-              {stageAt >= 0 ? steps[stageAt].label : label(app.stage)}
-              {stageAt >= 0 && steps.length > 1 ? <span className="rf2-file__stage-step">step {stageAt + 1} of {steps.length}</span> : null}
-            </span>
-            <span className="rf2-file__code-pill">{app.applicationCode}</span>
-            {app.reopenedAt ? <StatusChip tone="info" label={`Reopened${app.reopenEvidenceVerified ? ' · evidence verified' : ''}`} /> : null}
-            {!manager && ((app.candidate?.phone && !/^\*+$/.test(app.candidate.phone.trim())) || (messages.status === 'ready' && messages.data.whatsappReady)) ? <a href="#msgs-h" className="rf2-file__wa-pill">WhatsApp candidate</a> : null}
+          <div className="rf2-file__identity-row">
+            <span className="rf2-file__avatar" aria-hidden="true">{initials}</span>
+            <div className="rf2-file__intro">
+              <h2 ref={fileHeadingRef} id="file-name" tabIndex={-1} className="rf2-file__name">{name}</h2>
+              <p className="rf2-file__meta rf2-file__sub">{[app.positionTitle, app.vacancyBranchName ?? app.vacancyLocation].filter(Boolean).join(' · ')}</p>
+            </div>
+            <div className="rf2-file__identity-meta">
+              <span className="rf2-file__stage-pill" data-tone={statusTone}>
+                {stageAt >= 0 ? steps[stageAt].label : label(app.stage)}
+                {stageAt >= 0 && steps.length > 1 ? <span className="rf2-file__stage-step">step {stageAt + 1} of {steps.length}</span> : null}
+              </span>
+              <span className="rf2-file__code-pill">{app.applicationCode}</span>
+              {app.reopenedAt ? <StatusChip tone="info" label={`Reopened${app.reopenEvidenceVerified ? ' · evidence verified' : ''}`} /> : null}
+              {!manager && ((app.candidate?.phone && !/^\*+$/.test(app.candidate.phone.trim())) || (messages.status === 'ready' && messages.data.whatsappReady)) ? <a href="#msgs-h" className="rf2-file__wa-pill">WhatsApp candidate</a> : null}
+            </div>
           </div>
         </div>
         <div className="rf2-file__stage">
@@ -1216,13 +1223,14 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                     kind="secondary"
                     size="md"
                     className="rf2-file__more-trigger"
+                    icon={<ChevronDown className="rf2-file__more-chevron" aria-hidden="true" />}
+                    iconPosition="end"
                     aria-expanded={moreOpen}
                     aria-haspopup="true"
                     aria-controls={moreOpen ? 'file-more-actions' : undefined}
                     onClick={() => setMoreOpen((open) => !open)}
                   >
                     More actions
-                    <ChevronDown className="rf2-file__more-chevron" aria-hidden="true" />
                   </ButtonV2>
                   {moreOpen ? (
                     <div

@@ -352,7 +352,7 @@ function NextActions({ data, day, filter, onFilter, f, ctx, onReload }: {
                       const due = dueText(item, bucket, day, f);
                       const sla = data.reminderWorkerHealthy ? slaChip(item, bucket, day) : null;
                       const waitingLabel = item.waitingOn ? WAITING_LABEL[item.waitingOn] : null;
-                      const blockerText = item.readiness?.blockingReasons?.[0] ?? null;
+                      const isBlocked = Boolean(item.readiness?.blockingReasons?.[0]);
                       const waitingChip = bucket === 'waitingOnOthers' || waitingLabel
                         ? <StatusChip tone="neutral" label={waitingLabel ?? 'Waiting'} />
                         : null;
@@ -364,7 +364,7 @@ function NextActions({ data, day, filter, onFilter, f, ctx, onReload }: {
                             iconTone={bucket === 'overdue' ? 'danger' : bucket === 'waitingOnOthers' ? 'warning' : 'info'}
                             title={rowTitle(item, bucket)}
                             meta={<ItemMeta item={item} />}
-                            chip={<span className="rf2-mywork__chips">{waitingChip ?? typeChip}{blockerText ? <StatusChip tone="warning" label={blockerText} /> : null}{sla ? <span data-testid="sla">{sla}</span> : null}</span>}
+                            chip={<span className="rf2-mywork__chips">{waitingChip ?? typeChip}{isBlocked && bucket !== 'waitingOnOthers' ? <StatusChip tone="warning" label="Action needed" /> : null}{sla ? <span data-testid="sla">{sla}</span> : null}</span>}
                             due={due ? <span data-testid="due">{due}</span> : undefined}
                             dueTone={bucket === 'overdue' ? 'danger' : 'default'}
                             action={item.type === 'task' && item.nextAction.code === 'complete-task' ? (
