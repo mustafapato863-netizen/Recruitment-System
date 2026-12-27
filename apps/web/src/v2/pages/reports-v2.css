@@ -8,12 +8,12 @@
   flex-direction: column;
   gap: 18px;
   width: 100%;
-  max-width: min(100%, 1560px);
+  max-width: min(100%, 1440px);
   min-width: 0;
   margin-inline: auto;
   align-self: center;
   box-sizing: border-box;
-  padding: 24px 28px 32px;
+  padding: 20px clamp(16px, 2vw, 24px) 32px;
   font-family: var(--rf2-font, 'Inter', -apple-system, BlinkMacSystemFont, sans-serif);
   color: var(--rf2-ink, #0f172a);
 }

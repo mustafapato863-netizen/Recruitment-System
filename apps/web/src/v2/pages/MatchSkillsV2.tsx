@@ -614,6 +614,8 @@ export function TalentPoolPage() {
   return (
     <div className="rf2-ms">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Sourcing & matching"
         title="Match Skills"
         icon={<Tags />}
         description="Compare candidates against job requirements and save them to talent pools."

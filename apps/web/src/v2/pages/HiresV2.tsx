@@ -109,6 +109,8 @@ export function HiresV2() {
   return (
     <div className="rf2-jobs rf2-team">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Hiring cases"
         title="Hiring cases"
         icon={<ClipboardCheck />}
         description="Check compliance, final approvals, and confirmed start dates."

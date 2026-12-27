@@ -244,7 +244,7 @@ export function ProfilePage() {
   if (settingsRes.kind === 'loading') {
     return (
       <div className="rf2-jobs rf2-prof">
-        <WorkspaceHeaderV2 title="Account & System Settings" icon={<User />} description="Checking your account and saved preferences." />
+        <WorkspaceHeaderV2 variant="hero" eyebrow="Saudi German Health · Account settings" title="Account & System Settings" icon={<User />} description="Checking your account and saved preferences." />
         <SkeletonV2 lines={6} label="Loading settings…" />
       </div>
     );
@@ -256,7 +256,7 @@ export function ProfilePage() {
       : 'Unable to load your profile settings.';
     return (
       <div className="rf2-jobs rf2-prof">
-        <WorkspaceHeaderV2 title="Account & System Settings" icon={<User />} />
+        <WorkspaceHeaderV2 variant="hero" eyebrow="Saudi German Health · Account settings" title="Account & System Settings" icon={<User />} />
         <div role="alert">
           <EmptyStateV2
             title="Profile settings unavailable"
@@ -279,6 +279,8 @@ export function ProfilePage() {
   return (
     <div className="rf2-jobs rf2-prof">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Account settings"
         title="Account & System Settings"
         icon={<User />}
         description="Manage your workspace identity, regional format, password, notifications, and motion settings."

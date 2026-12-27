@@ -117,6 +117,8 @@ export function OffersV2() {
   return (
     <div className="rf2-jobs rf2-offers">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Offers"
         title="Offers"
         icon={<FileSignature />}
         description="Track approvals, offers to send, and candidate responses."

@@ -222,6 +222,8 @@ export function JobAnalyticsPage() {
     return (
       <div className="rf2-jobs rf2-ja">
         <WorkspaceHeaderV2
+          variant="hero"
+          eyebrow="Saudi German Health · Job analytics"
           title="Job Analytics"
           icon={<BarChart3 />}
           description="Fetching vacancy performance and funnel telemetry."
@@ -295,6 +297,8 @@ export function JobAnalyticsPage() {
   return (
     <div className="rf2-jobs rf2-ja">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Job analytics"
         title={jobTitle}
         icon={<BarChart3 />}
         description={`Pipeline telemetry and conversion metrics · ${statusLabel}`}

@@ -336,6 +336,8 @@ export function MyResultV2() {
   return (
     <div className="rf2-jobs">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · My results"
         title="My result"
         icon={<BarChart3 />}
         description={`${monthLabel(month)} · ${scope}`}

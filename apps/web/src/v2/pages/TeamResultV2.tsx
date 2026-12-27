@@ -895,6 +895,8 @@ export function TeamResultV2() {
     <div className="rf2-jobs rf2-tres">
       {showDrill ? null : (
         <WorkspaceHeaderV2
+          variant="hero"
+          eyebrow="Saudi German Health · Performance & results"
           title="Team results"
           description={<span data-testid="team-results-context">{contextParts.join(' · ')}</span>}
         >

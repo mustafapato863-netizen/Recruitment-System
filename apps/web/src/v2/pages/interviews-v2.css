@@ -7,11 +7,11 @@
 .rf2-intv {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 1560px;
+  gap: 18px;
+  max-width: min(100%, 1440px);
   margin: 0 auto;
   width: 100%;
-  padding: 20px 24px 40px;
+  padding: 20px clamp(16px, 2vw, 24px) 32px;
   box-sizing: border-box;
 }
 

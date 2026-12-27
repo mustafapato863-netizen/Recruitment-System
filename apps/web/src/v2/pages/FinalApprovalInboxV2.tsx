@@ -104,6 +104,8 @@ export function FinalApprovalInboxV2() {
   return (
     <div className="rf2-jobs rf2-team">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Final approvals"
         title="Final hiring approvals"
         icon={<ClipboardCheck />}
         description="Check compliance and decide which hiring cases can proceed."

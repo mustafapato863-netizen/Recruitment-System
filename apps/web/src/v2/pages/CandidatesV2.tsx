@@ -347,6 +347,8 @@ export function CandidatesV2() {
   return (
     <div className="rf2-jobs rf2-cand">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow={isManagerSeat ? 'Saudi German Health · Team candidates' : 'Saudi German Health · Candidate directory'}
         title="Candidates"
         icon={<Users />}
         description={isManagerSeat ? 'Review applications on your team’s jobs.' : 'Review applications on your jobs.'}

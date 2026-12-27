@@ -190,9 +190,32 @@ export function JoiningV2() {
   return (
     <div className="rf2-jobs rf2-team rf2-joining">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Joining & onboarding"
         title="Joining & Onboarding"
         icon={<Calendar />}
         description="Check start dates, pre-boarding tasks, and who has joined."
+        heroAside={
+          <div className="rf2-hero-stats">
+            <div className="rf2-hero-stats__top">
+              <span className="rf2-hero-stats__label">Onboarding snapshot</span>
+            </div>
+            <dl className="rf2-hero-stats__grid" aria-label="Onboarding snapshot">
+              <div className="rf2-hero-stats__item">
+                <dt>Awaiting</dt>
+                <dd>{awaitingCount}</dd>
+              </div>
+              <div className="rf2-hero-stats__item">
+                <dt>Joined</dt>
+                <dd>{joinedCount}</dd>
+              </div>
+              <div className="rf2-hero-stats__item">
+                <dt>Total</dt>
+                <dd>{totalCount}</dd>
+              </div>
+            </dl>
+          </div>
+        }
       />
 
       <ul className="rf2-team__summary-cards rf2-team__summary-cards--5" aria-label="Joining summary">
