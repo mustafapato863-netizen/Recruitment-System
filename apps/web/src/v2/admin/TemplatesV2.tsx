@@ -118,8 +118,12 @@ export function TemplatesV2() {
         <AdminWorkspaceHeader group="Recruitment Setup" title="WhatsApp templates"
           subtitle="Configure message templates and approved placeholders for candidate outreach." />
       ) : (
-        <WorkspaceHeaderV2 title="WhatsApp templates"
-          description="Preview templates used for candidate messages. You can edit the message when contacting a candidate." />
+        <WorkspaceHeaderV2
+          variant="hero"
+          eyebrow="Saudi German Health · Outreach templates"
+          title="WhatsApp templates"
+          description="Preview templates used for candidate messages. You can edit the message when contacting a candidate."
+        />
       )}
       {note ? <p className="rf2-inline-note" data-tone="success" role="status"><CircleCheck aria-hidden="true" /> {note}</p> : null}
       {!items && !error ? <SkeletonV2 lines={6} label="Loading templates…" /> : null}

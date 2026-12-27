@@ -262,15 +262,84 @@ html.dark[data-ui='v2'] .rf2-workspace-head--hero {
   color: var(--rf2-on-action);
 }
 
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__back {
+  position: relative;
+  z-index: 1;
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__back :is(a, button) {
+  color: color-mix(in srgb, var(--rf2-on-action) 90%, transparent);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__back :is(a, button):hover {
+  color: var(--rf2-on-action);
+  background: color-mix(in srgb, var(--rf2-on-action) 16%, transparent);
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__back :is(a, button):focus-visible {
+  outline: 2px solid var(--rf2-on-action);
+  outline-offset: 2px;
+}
+
 [data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions {
   position: relative;
   z-index: 1;
 }
 
+/* High-contrast glass controls inside the Ocean Blue hero banner */
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions .rf2-btn--primary,
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__aside .rf2-btn--primary {
+  background: var(--rf2-on-action);
+  color: var(--sgh-cyan-deep);
+  border-color: transparent;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--sgh-navy-dark) 22%, transparent);
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions .rf2-btn--primary:not(:disabled):hover,
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__aside .rf2-btn--primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--rf2-on-action) 92%, var(--sgh-cyan-light));
+  color: var(--sgh-navy-dark);
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions .rf2-btn--secondary,
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__aside .rf2-btn--secondary {
+  background: color-mix(in srgb, var(--rf2-on-action) 16%, transparent);
+  color: var(--rf2-on-action);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 30%, transparent);
+  box-shadow: none;
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions .rf2-btn--secondary:not(:disabled):hover,
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__aside .rf2-btn--secondary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--rf2-on-action) 26%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions .rf2-btn--secondary[aria-pressed='true'],
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__aside .rf2-btn--secondary[aria-pressed='true'] {
+  background: var(--rf2-on-action);
+  color: var(--sgh-cyan-deep);
+  border-color: transparent;
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions .rf2-btn--tertiary {
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions .rf2-btn--tertiary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--rf2-on-action) 18%, transparent);
+  color: var(--rf2-on-action);
+  box-shadow: none;
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions :is(a, button):focus-visible,
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__aside :is(a, button):focus-visible {
+  outline: 2px solid var(--rf2-on-action);
+  outline-offset: 2px;
+}
 [data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__bar {
   padding: 0 clamp(16px, 2.6vw, 28px);
   border-block-start: 1px solid var(--rf2-hair);
   background: var(--color-surface-elevated);
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__bar:has(> :not(.rf2-tabs)) {
+  padding-block: 10px;
+}
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__bar:has(> .rf2-tabs:only-child) {
+  padding-block: 0;
 }
 
 [data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-tabs.rf2-tabs {

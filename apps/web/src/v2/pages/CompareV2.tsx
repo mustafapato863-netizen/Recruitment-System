@@ -843,6 +843,8 @@ function CompareCandidatesStudio() {
   return (
     <div className="rf2-jobs rf2-cstudio" ref={controlsRef}>
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Candidate comparison"
         title="Compare candidates"
         icon={<Scale />}
         description="Review overall ratings, perspective scores, strengths, gaps, and hiring feedback side by side."

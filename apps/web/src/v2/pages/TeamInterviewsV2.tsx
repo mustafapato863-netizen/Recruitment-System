@@ -329,13 +329,34 @@ export function TeamInterviewsV2() {
   return (
     <div className="rf2-jobs rf2-team rf2-intv-mgr">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Interview desk"
         title="Interviews"
         icon={<CalendarDays />}
         description="Schedule interviews and review scorecards. Times are shown in Africa/Cairo."
-        actions={
-          <div className="rf2-team__actions" role="group" aria-label="Interview scope">
-            <ButtonV2 kind={scope === 'mine' ? 'primary' : 'secondary'} size="sm" aria-pressed={scope === 'mine'} onClick={() => set({ scope: null })}>My interviews</ButtonV2>
-            <ButtonV2 kind={scope === 'team' ? 'primary' : 'secondary'} size="sm" aria-pressed={scope === 'team'} onClick={() => set({ scope: 'team' })}>Team interviews</ButtonV2>
+        heroAside={
+          <div className="rf2-hero-stats">
+            <div className="rf2-hero-stats__top">
+              <span className="rf2-hero-stats__label">Scope</span>
+              <div className="rf2-team__actions" role="group" aria-label="Interview scope">
+                <ButtonV2 kind={scope === 'mine' ? 'primary' : 'secondary'} size="sm" aria-pressed={scope === 'mine'} onClick={() => set({ scope: null })}>My interviews</ButtonV2>
+                <ButtonV2 kind={scope === 'team' ? 'primary' : 'secondary'} size="sm" aria-pressed={scope === 'team'} onClick={() => set({ scope: 'team' })}>Team interviews</ButtonV2>
+              </div>
+            </div>
+            <dl className="rf2-hero-stats__grid" aria-label="Interview pulse">
+              <div className="rf2-hero-stats__item">
+                <dt>Upcoming</dt>
+                <dd>{upcomingCount}</dd>
+              </div>
+              <div className="rf2-hero-stats__item">
+                <dt>Feedback</dt>
+                <dd>{feedbackCount}</dd>
+              </div>
+              <div className="rf2-hero-stats__item">
+                <dt>Completed</dt>
+                <dd>{completedCount}</dd>
+              </div>
+            </dl>
           </div>
         }
       />

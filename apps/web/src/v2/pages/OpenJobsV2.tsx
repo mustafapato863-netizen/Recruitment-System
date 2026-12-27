@@ -225,9 +225,32 @@ export function OpenJobsV2() {
   return (
     <div className="rf2-jobs rf2-open">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Open jobs"
         title="Open jobs"
         icon={<Briefcase />}
         description="Totals cover your open jobs. Other recruiters’ jobs are listed separately."
+        heroAside={state.kind === 'ready' ? (
+          <div className="rf2-hero-stats">
+            <div className="rf2-hero-stats__top">
+              <span className="rf2-hero-stats__label">Pipeline snapshot</span>
+            </div>
+            <dl className="rf2-hero-stats__grid" aria-label="Pipeline snapshot">
+              <div className="rf2-hero-stats__item">
+                <dt>Open jobs</dt>
+                <dd>{totalOpenJobs}</dd>
+              </div>
+              <div className="rf2-hero-stats__item">
+                <dt>Applicants</dt>
+                <dd>{pipelineTotals.applicants}</dd>
+              </div>
+              <div className="rf2-hero-stats__item">
+                <dt>In interview</dt>
+                <dd>{pipelineTotals.interviews}</dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
       />
       {state.kind === 'loading' ? <SkeletonV2 lines={6} label="Loading your jobs…" /> : null}
       {state.kind === 'forbidden' ? <ForbiddenStateV2 body="Your role does not include jobs." /> : null}

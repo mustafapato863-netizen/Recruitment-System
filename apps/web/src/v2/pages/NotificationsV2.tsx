@@ -215,6 +215,8 @@ export function NotificationsPage() {
   return (
     <div className="rf2-notify">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Activity inbox"
         title="Notifications"
         actions={
           <>

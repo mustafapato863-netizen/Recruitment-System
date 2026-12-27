@@ -123,6 +123,8 @@ export function UploadCvPageV2() {
       </nav>
 
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · CV intake"
         title={job ? `Upload CVs — ${title}` : 'CV Intake & Profile Extraction'}
         icon={<FileUp />}
         description={job

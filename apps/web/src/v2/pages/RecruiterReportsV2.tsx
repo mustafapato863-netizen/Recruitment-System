@@ -423,6 +423,8 @@ export function RecruiterReportsV2() {
   return (
     <div className="rf2-rep-page">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Recruitment reports"
         title="Reports"
         icon={<BarChart3 />}
         description="Review hiring activity and see which applications reached each stage."

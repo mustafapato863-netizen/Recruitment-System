@@ -704,6 +704,8 @@ export function CVBankPage() {
       />
 
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Talent archive"
         title="CV Bank"
         icon={<Database />}
         description="Find saved CVs and review extraction status."

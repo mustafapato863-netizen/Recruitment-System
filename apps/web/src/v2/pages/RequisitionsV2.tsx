@@ -453,6 +453,8 @@ export function RequisitionsV2() {
   return (
     <div className="rf2-jobs rf2-reqs">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Hiring requests"
         title="Requisitions"
         icon={<ClipboardList />}
         description="Create hiring requests and follow their approval status."

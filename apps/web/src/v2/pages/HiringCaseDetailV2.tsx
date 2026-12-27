@@ -365,7 +365,7 @@ export function HiringCasePage() {
   if (caseRes.kind === 'loading') {
     return (
       <div className="rf2-jobs rf2-hc">
-        <WorkspaceHeaderV2 title="Hiring Case" icon={<ClipboardCheck />} description="Fetching pre-hire readiness checklist." />
+        <WorkspaceHeaderV2 variant="hero" eyebrow="Saudi German Health · Hiring case" title="Hiring Case" icon={<ClipboardCheck />} description="Fetching pre-hire readiness checklist." />
         <SkeletonV2 lines={8} label="Loading hiring case…" />
       </div>
     );
@@ -518,6 +518,8 @@ export function HiringCasePage() {
   return (
     <div className="rf2-jobs rf2-hc">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · Hiring case"
         title={hiringCase.candidateName ?? 'Hire'}
         icon={<ClipboardCheck />}
         description={`${hiringCase.positionTitle ?? 'Role'} · ${hiringCase.branchName ?? '—'} · ${hiringCase.status}`}
