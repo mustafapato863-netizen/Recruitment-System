@@ -171,3 +171,217 @@
     line-height: var(--rf2-leading-section);
   }
 }
+
+/* SGH Ocean Blue hero header variant — matches the Figma reference & ScorecardPageV2. */
+[data-ui='v2'] .rf2-workspace-head--hero {
+  --wh-hero-start: color-mix(in srgb, var(--sgh-cyan-deep) 74%, var(--sgh-navy-dark));
+  --wh-hero-mid: var(--sgh-cyan-deep);
+  --wh-hero-end: var(--sgh-cyan-dark);
+  overflow: hidden;
+  border: 1px solid var(--rf2-hair);
+  border-radius: 16px;
+  background: var(--color-surface-elevated);
+  box-shadow: var(--rf2-card-shadow);
+}
+
+html[data-ui='v2'][data-theme='dark'] .rf2-workspace-head--hero,
+html.dark[data-ui='v2'] .rf2-workspace-head--hero {
+  --wh-hero-start: color-mix(in srgb, var(--sgh-navy-dark) 86%, var(--sgh-cyan-deep));
+  --wh-hero-mid: color-mix(in srgb, var(--sgh-cyan-deep) 72%, var(--sgh-navy-dark));
+  --wh-hero-end: var(--sgh-cyan-deep);
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__body {
+  position: relative;
+  padding: clamp(20px, 2.8vw, 28px) clamp(20px, 3vw, 32px);
+  background: linear-gradient(125deg, var(--wh-hero-start) 0%, var(--wh-hero-mid) 54%, var(--wh-hero-end) 100%);
+  color: var(--rf2-on-action);
+  overflow: hidden;
+}
+
+[data-ui='v2'] .rf2-workspace-head__wave {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(68%, 680px);
+  height: 100%;
+  color: var(--rf2-on-action);
+  pointer-events: none;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__row {
+  position: relative;
+  z-index: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 28px;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__copy p.rf2-workspace-head__eyebrow {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--rf2-on-action) 84%, transparent);
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__copy h1 {
+  color: var(--rf2-on-action);
+  font-size: clamp(1.55rem, 2.6vw, 2rem);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__copy p:not(.rf2-workspace-head__eyebrow) {
+  margin: 0;
+  color: color-mix(in srgb, var(--rf2-on-action) 88%, transparent);
+  font-size: var(--rf2-text-body);
+  line-height: 1.45;
+}
+
+[data-ui='v2'] .rf2-workspace-head__aside {
+  position: relative;
+  z-index: 1;
+  flex: 0 1 auto;
+  min-width: min(100%, 260px);
+  max-width: 100%;
+  padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 24%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--sgh-navy-dark) 22%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--rf2-on-action);
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__actions {
+  position: relative;
+  z-index: 1;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__bar {
+  padding: 0 clamp(16px, 2.6vw, 28px);
+  border-block-start: 1px solid var(--rf2-hair);
+  background: var(--color-surface-elevated);
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-tabs.rf2-tabs {
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-tabs.rf2-tabs .rf2-tab {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--rf2-ink-2);
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-tabs.rf2-tabs .rf2-tab:not(:disabled):hover {
+  background: var(--rf2-neutral-tint);
+  color: var(--rf2-ink);
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-tabs.rf2-tabs .rf2-tab[aria-selected='true'],
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-tabs.rf2-tabs .rf2-tab[aria-selected='true']:hover {
+  background: transparent;
+  color: var(--rf2-action);
+  border-bottom-color: var(--rf2-action);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-tabs.rf2-tabs .rf2-tab:focus-visible {
+  outline: 2px solid var(--rf2-focus-color);
+  outline-offset: -3px;
+}
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-tabs .rf2-tab__icon {
+  color: currentColor;
+}
+
+/* Reusable hero glass readout stats */
+[data-ui='v2'] .rf2-hero-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-ui='v2'] .rf2-hero-stats__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+[data-ui='v2'] .rf2-hero-stats__label {
+  font-size: 11.5px;
+  line-height: 16px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--rf2-on-action) 84%, transparent);
+}
+
+[data-ui='v2'] .rf2-hero-stats__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--rf2-on-action) 20%, transparent);
+}
+
+[data-ui='v2'] .rf2-hero-stats__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-hero-stats__item dt {
+  margin: 0;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--rf2-on-action) 78%, transparent);
+}
+
+[data-ui='v2'] .rf2-hero-stats__item dd {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.15;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--rf2-on-action);
+}
+
+@media (max-width: 767px) {
+  [data-ui='v2'] .rf2-workspace-head__aside {
+    width: 100%;
+    min-width: 0;
+  }
+
+  [data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__body {
+    padding: 18px 16px;
+  }
+
+  [data-ui='v2'] .rf2-workspace-head--hero .rf2-workspace-head__bar {
+    padding-inline: 8px;
+  }
+}

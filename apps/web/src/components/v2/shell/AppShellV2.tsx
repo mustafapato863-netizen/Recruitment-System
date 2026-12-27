@@ -2,7 +2,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useI
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowUp, BarChart3, Bot, BriefcaseBusiness, CalendarCheck, CalendarClock, CheckCircle2, ClipboardList, Columns3, Database, FileText, History,
-  KeyRound, ListChecks, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plug, Shield, Target, User, UserCheck, UserRound, Users, X,
+  KeyRound, ListChecks, LogOut, PanelLeftClose, PanelLeftOpen, Plug, Shield, Target, User, UserCheck, UserRound, Users,
   Archive } from 'lucide-react';
 import type { UserProfile } from '@recruitflow/contracts';
 import { getApi } from '../../../api/client';
@@ -12,7 +12,6 @@ import { canOpenRoute, canUseRequisitions, isInterviewerOnly, routeActor, specia
 import { NavItem } from '../NavItem';
 import { canUseMyInterviews } from '../../../auth/interviewer';
 import { ADMIN_GROUP_ROUTES, SEAT_NAV, activeNavKey, permittedNavItems, type NavIconName } from './navConfig';
-import { useMediaQuery } from '../../ui/useMediaQuery';
 import { GlobalSelectEnhancer } from '../../ui/GlobalSelectEnhancer';
 import { SghHeartIcon } from '../../../design-system/brand/sgh-logo';
 import '../v2-primitives.css';
@@ -232,15 +231,10 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
   const breadcrumbTitle = activeItem?.group ?? adminGroup ?? title;
   const headingId = useId();
   const sidebarId = useId();
-  const menuId = useId();
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const menuPanelRef = useRef<HTMLElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const subnavRef = useRef<HTMLElement>(null);
   const [storedCollapsed, toggleCollapsed] = useSidebarCollapsed();
   const narrow = useNarrowViewport();
-  const menuViewport = useMediaQuery(TOPNAV_MENU_QUERY);
-  const topNav = false;
-  const compactNav = topNav && menuViewport;
+  const topNav = seat === 'employee' || seat === 'manager';
   const collapsed = !topNav && (storedCollapsed || narrow);
   const homeTo = sidebarItems[0]?.to ?? '/my-work';
   const pageTitle = (
@@ -252,33 +246,16 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
     </nav>
   );
 
-  useEffect(() => { setMenuOpen(false); }, [location.pathname, location.hash]);
+  useEffect(() => {
+    if (!topNav || !activeKey || !subnavRef.current) return;
+    const current = subnavRef.current.querySelector<HTMLElement>('[aria-current="page"]');
+    current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [topNav, activeKey]);
   const sidebarPathsKey = sidebarItems.map((item) => item.to).join('|');
   useEffect(() => {
     if (!sidebarPathsKey) return undefined;
     return scheduleIdleRoutePreload(sidebarPathsKey.split('|'));
   }, [sidebarPathsKey]);
-  useEffect(() => { if (!compactNav) setMenuOpen(false); }, [compactNav]);
-  useEffect(() => {
-    if (!menuOpen) return undefined;
-    const onPointer = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (menuButtonRef.current?.contains(target) || menuPanelRef.current?.contains(target)) return;
-      setMenuOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setMenuOpen(false);
-      menuButtonRef.current?.focus();
-    };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [menuOpen]);
   const headerTools = (
     <>
       <HeaderSearch placeholder={config.searchPlaceholder} meId={user.id} />
@@ -313,7 +290,7 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
   );
 
   return (
-    <div className={`rf2-shell${collapsed ? ' rf2-shell--collapsed' : ''}${topNav ? ' rf2-shell--topnav' : ''}${compactNav ? ' rf2-shell--menu' : ''}`} data-seat={seat}>
+    <div className={`rf2-shell${collapsed ? ' rf2-shell--collapsed' : ''}${topNav ? ' rf2-shell--topnav' : ''}`} data-seat={seat}>
       <a className="rf2-skip-link" href="#rf2-main">Skip to main content</a>
       {topNav ? null : (
       <aside className="rf2-shell__sidebar" id={sidebarId}>
@@ -339,49 +316,34 @@ function ShellFrame({ user, seat, onSignOut, children, availableSeats, approvalC
       </aside>
       )}
       <div className="rf2-shell__main">
-        <header className="rf2-shell__header">
+        <header className={`rf2-shell__header${topNav ? ' rf2-shell__header--topnav' : ''}`}>
           {topNav ? (
             <>
-              <div className="rf2-shell__lead">
-                <Link to={homeTo} className="rf2-brand rf2-brand--bar" aria-label={`RecruitFlow, ${user.organizationName || 'Saudi German Health'}`}>
-                  <span className="rf2-brand__mark" aria-hidden="true"><SghHeartIcon size={28} /></span>
-                  <span className="rf2-brand__text">
-                    <span className="rf2-brand__name">RecruitFlow</span>
-                    <span className="rf2-brand__sub">{user.organizationName || 'Saudi German Health'}</span>
-                  </span>
-                </Link>
-                {compactNav ? (
-                  <button
-                    ref={menuButtonRef}
-                    type="button"
-                    className="rf2-icon-button rf2-shell__menu-button"
-                    aria-expanded={menuOpen}
-                    aria-controls={menuOpen ? menuId : undefined}
-                    aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-                    onClick={() => setMenuOpen((open) => !open)}
-                  >
-                    {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
-                  </button>
-                ) : null}
+              <div className="rf2-shell__topbar">
+                <div className="rf2-shell__topbar-inner">
+                  <div className="rf2-shell__lead">
+                    <Link to={homeTo} className="rf2-brand rf2-brand--bar" aria-label={`RecruitFlow, ${user.organizationName || 'Saudi German Health'}`}>
+                      <span className="rf2-brand__mark" aria-hidden="true"><SghHeartIcon size={28} /></span>
+                      <span className="rf2-brand__text">
+                        <span className="rf2-brand__name">RecruitFlow</span>
+                        <span className="rf2-brand__sub">{user.organizationName || 'Saudi German Health'}</span>
+                      </span>
+                    </Link>
+                    {pageTitle}
+                  </div>
+                  <div className="rf2-shell__end">
+                    {headerTools}
+                  </div>
+                </div>
               </div>
-              {compactNav ? (menuOpen ? (
+              <div className="rf2-shell__subnav">
                 <nav
-                  ref={menuPanelRef}
-                  id={menuId}
+                  ref={subnavRef}
                   aria-label={config.heading}
-                  className="rf2-shell__nav rf2-shell__nav--sheet"
-                  onClick={(event) => { if (event.target instanceof Element && event.target.closest('a')) setMenuOpen(false); }}
+                  className="rf2-shell__nav rf2-shell__nav--bar"
                 >
                   {navLinks}
                 </nav>
-              ) : null) : (
-                <nav aria-label={config.heading} className="rf2-shell__nav rf2-shell__nav--bar">
-                  {navLinks}
-                </nav>
-              )}
-              <div className="rf2-shell__end">
-                {pageTitle}
-                {headerTools}
               </div>
             </>
           ) : (
