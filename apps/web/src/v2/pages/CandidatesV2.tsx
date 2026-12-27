@@ -457,26 +457,30 @@ export function CandidatesV2() {
                     const years = [row.experienceYears != null ? `${row.experienceYears} yrs` : null, row.title].filter(Boolean).join(' · ');
                     return (
                       <article key={row.applicationId} className="rf2-cand__card" data-selected={picked.includes(row.applicationId) || undefined}>
-                        <div className="rf2-cand__card-head">
+                        <div className="rf2-cand__card-top">
                           <label className="rf2-cand__card-check">
                             <input type="checkbox" aria-label={`Select ${row.name} (${row.job})`} checked={picked.includes(row.applicationId)} onChange={() => toggle(row.applicationId)} />
                             <span className="rf2-kcard__avatar" aria-hidden="true">{getInitials(row.name)}</span>
                           </label>
-                          <div className="rf2-cand__card-who">
-                            <Link className="rf2-kcard__name" to={href}>{row.name}</Link>
-                            {years ? <p className="rf2-jtable__sub">{years}</p> : null}
-                          </div>
                           <StatusChip tone={STAGE_TONE[row.stage] ?? 'info'} label={STAGE_LABEL[row.stage] ?? row.stage} />
+                        </div>
+                        <div className="rf2-cand__card-who">
+                          <Link className="rf2-kcard__name" to={href}>{row.name}</Link>
+                          {years ? <p className="rf2-jtable__sub">{years}</p> : null}
                         </div>
                         <div className="rf2-cand__card-meta">
                           <span className="rf2-cand__job-pill">{row.job}</span>
-                          <span>Source: {row.source ?? '—'}</span>
-                          <span>Owner: {row.owner ?? '—'}</span>
+                          <div className="rf2-cand__card-kv">
+                            <span><strong>Source:</strong> {row.source ?? '—'}</span>
+                            <span><strong>Owner:</strong> {row.owner ?? '—'}</span>
+                          </div>
                         </div>
-                        <div className="rf2-cand__card-foot">
+                        <div className="rf2-cand__card-status">
                           <span className="rf2-cand__next">
                             <CandidateNext row={row} />
                           </span>
+                        </div>
+                        <div className="rf2-cand__card-foot rf2-cand__card-foot--end">
                           <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to={href} aria-label={`Open ${row.name}`}>Open</Link>
                         </div>
                       </article>
