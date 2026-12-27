@@ -406,6 +406,12 @@ export function ScorecardPageV2() {
     clickLockRef.current = Date.now() + 700;
     const target = document.getElementById(sectionId);
     if (!target) return;
+    // The two-row workspace navigation is taller than the previous sidebar header.
+    // Measure it at the point of navigation so responsive wrapping cannot hide the heading.
+    const headerHeight = document.querySelector('.rf2-shell__header')?.getBoundingClientRect().height ?? 0;
+    if (headerHeight > 0) {
+      target.style.scrollMarginTop = `${Math.ceil(headerHeight) + 12}px`;
+    }
     const prefersReduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (typeof target.scrollIntoView === 'function') {
       target.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });

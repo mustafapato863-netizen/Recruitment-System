@@ -165,6 +165,7 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
 
     const view = render(
       <MemoryRouter initialEntries={['/interviews/iv-9/scorecard']}>
+        <header className="rf2-shell__header" data-testid="scorecard-shell-header" />
         <Routes>
           <Route path="/interviews/:id/scorecard" element={<ScorecardPageV2 />} />
         </Routes>
@@ -174,6 +175,9 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
     expect(await screen.findByRole('heading', { name: 'Ahmed Embaby' })).toBeInTheDocument();
     expect(screen.getByText('Pre-hire assessment')).toBeInTheDocument();
     expect(screen.getAllByText('Karim Hassan').length).toBeGreaterThan(0);
+    vi.spyOn(screen.getByTestId('scorecard-shell-header'), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 106));
+    await user.click(screen.getByRole('link', { name: /Final decision/i }));
+    expect(view.container.querySelector<HTMLElement>('#final-decision')?.style.scrollMarginTop).toBe('118px');
     // Responsive action bar height drives the floating Back-to-top position.
     const actionBar = view.container.querySelector<HTMLElement>('.rf2-scorecard__actions');
     if (!actionBar) throw new Error('Scorecard action bar missing.');
