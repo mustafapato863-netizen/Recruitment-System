@@ -655,10 +655,17 @@ export function CandidateDetailPage() {
         <span>Back</span>
       </Link>
 
-      <header className="rf2-cp__hero">
+      <header className="rf2-cp__hero rf2-cp__hero--ocean">
+        <svg className="rf2-cp__hero-wave" viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M40 220 C 160 120, 260 210, 390 95 C 470 25, 535 110, 620 20" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.22" />
+          <path d="M70 230 C 190 135, 290 220, 420 110 C 500 40, 560 125, 640 40" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.16" />
+          <path d="M100 240 C 220 150, 315 230, 445 125 C 520 55, 580 140, 650 55" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.12" />
+          <path d="M10 210 C 140 95, 250 185, 375 75 C 455 5, 520 90, 600 5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.20" />
+        </svg>
         <div className="rf2-cp__identity">
           <span className="rf2-cp__avatar" aria-hidden="true">{avatarInitials}</span>
           <div style={{ minWidth: 0 }}>
+            <p className="rf2-cp__eyebrow">Saudi German Health · Candidate profile</p>
             <div className="rf2-cp__title-row">
               <h1 className="rf2-cp__name">{fullName}</h1>
               <StatusChip tone={statusTone(candidate.status)} label={candidate.status} />

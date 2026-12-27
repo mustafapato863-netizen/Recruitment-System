@@ -185,7 +185,7 @@
 }
 [data-ui='v2'] .rf2-shell__topbar-inner {
   display: flex; align-items: center; justify-content: space-between; gap: var(--rf2-space-2);
-  width: 100%; max-width: 1440px; min-height: 60px; margin-inline: auto;
+  width: 100%; max-width: 1200px; min-height: 60px; margin-inline: auto;
   padding: 0 clamp(16px, 2vw, 24px); box-sizing: border-box;
 }
 [data-ui='v2'] .rf2-shell__lead {
@@ -216,7 +216,7 @@
   width: 100%; background: var(--color-surface-elevated);
 }
 [data-ui='v2'] .rf2-shell__nav--bar {
-  width: 100%; max-width: 1440px; margin-inline: auto;
+  width: 100%; max-width: 1200px; margin-inline: auto;
   padding: 0 clamp(16px, 2vw, 24px); box-sizing: border-box;
   overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;

@@ -408,28 +408,81 @@ export function ScreeningPageV2() {
     );
   }
 
+  const stepOutcomeDone = Boolean(method.trim() && evidenceSource.trim());
+  const stepNotesDone = Boolean(notes.trim());
+  const salaryNum = expectedSalary.trim() === '' ? null : Number(expectedSalary);
+  const stepSalaryDone = !willMoveToInterview
+    ? (salaryNum === null || (Number.isFinite(salaryNum) && salaryNum > 0 && Boolean(salaryCurrency.trim()) && Boolean(salaryPeriod)))
+    : Boolean(salaryNum !== null && Number.isFinite(salaryNum) && salaryNum > 0 && salaryCurrency.trim() && salaryPeriod);
+  const stepDecisionDone = Boolean(
+    nextStep.trim()
+    && (!willMoveToInterview || isPassedOutcome)
+    && (!willRequestInfo || infoNote.trim().length >= OTHER_NOTE_MIN)
+    && (!willReject || (rejectReason && (!otherReject || rejectNote.trim().length >= OTHER_NOTE_MIN))),
+  );
+  const guideSteps = [
+    { num: '01', label: 'Outcome & evidence', href: '#screen-details-h', done: stepOutcomeDone, required: true },
+    { num: '02', label: 'Screen note', href: '#screen-details-h', done: stepNotesDone, required: true },
+    { num: '03', label: willMoveToInterview ? 'Expected salary' : 'Salary (optional)', href: '#salary-fit-h', done: stepSalaryDone, required: willMoveToInterview },
+    { num: '04', label: 'Decision & next step', href: '#next-step-h', done: stepDecisionDone, required: true },
+  ];
+  const requiredSteps = guideSteps.filter((s) => s.required);
+  const doneRequiredCount = requiredSteps.filter((s) => s.done).length;
+
   return (
     <div className="rf2-file">
-      <section className="rf2-file__head rf2-file__header" aria-labelledby="screening-page-title">
-        <div className="rf2-file__navline">
-          <button type="button" className="rf2-screen__back" onClick={handleBack}>
-            <ArrowLeft aria-hidden="true" /> Back to application file
-          </button>
-        </div>
-        <div className="rf2-file__identity-row">
-          <div className="rf2-file__intro">
-            <h1 id="screening-page-title" className="rf2-file__name">Screening — {context.candidateName}</h1>
-            <p className="rf2-file__meta rf2-file__sub">
-              {context.positionTitle} · Stage: {context.stage}
-            </p>
+      <section className="rf2-screen-hero" aria-labelledby="screening-page-title">
+        <div className="rf2-screen-hero__banner">
+          <svg className="rf2-screen-hero__wave" viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M40 220 C 160 120, 260 210, 390 95 C 470 25, 535 110, 620 20" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.22" />
+            <path d="M70 230 C 190 135, 290 220, 420 110 C 500 40, 560 125, 640 40" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.16" />
+            <path d="M10 210 C 140 95, 250 185, 375 75 C 455 5, 520 90, 600 5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.20" />
+          </svg>
+          <div className="rf2-screen-hero__top">
+            <button type="button" className="rf2-screen-hero__back" onClick={handleBack}>
+              <ArrowLeft aria-hidden="true" /> Back to application file
+            </button>
+            <div className="rf2-file__identity-meta">
+              {queueIds.length > 1 && queueIndex >= 0 ? (
+                <StatusChip tone="info" label={`Screening queue ${queueIndex + 1} of ${queueIds.length}`} />
+              ) : null}
+              <StatusChip tone={fitBadge.tone} label={fitBadge.label} />
+            </div>
           </div>
-          <div className="rf2-file__identity-meta">
-            {queueIds.length > 1 && queueIndex >= 0 ? (
-              <StatusChip tone="info" label={`Screening queue ${queueIndex + 1} of ${queueIds.length}`} />
-            ) : null}
-            <StatusChip tone={fitBadge.tone} label={fitBadge.label} />
+          <div className="rf2-screen-hero__row">
+            <div className="rf2-screen-hero__main">
+              <p className="rf2-screen-hero__eyebrow">Saudi German Health · Screening guide</p>
+              <h1 id="screening-page-title" className="rf2-screen-hero__title">Screening — {context.candidateName}</h1>
+              <p className="rf2-screen-hero__meta">
+                {context.positionTitle} · Stage: {context.stage}
+              </p>
+            </div>
+            <div className="rf2-screen-hero__progress" aria-label="Screening checklist progress">
+              <span className="rf2-screen-hero__progress-label">Required steps complete</span>
+              <div className="rf2-screen-hero__progress-val">
+                <strong>{doneRequiredCount} / {requiredSteps.length}</strong>
+                <span>{doneRequiredCount === requiredSteps.length ? 'Ready to submit' : 'Finish highlighted steps'}</span>
+              </div>
+              <div className="rf2-screen-hero__bars" aria-hidden="true">
+                {requiredSteps.map((s) => (
+                  <span key={s.num} data-done={s.done ? 'true' : undefined} />
+                ))}
+              </div>
+            </div>
           </div>
         </div>
+        <nav className="rf2-screen-guide" aria-label="Screening steps">
+          <ol>
+            {guideSteps.map((step) => (
+              <li key={step.num}>
+                <a className="rf2-screen-guide__step" href={step.href} data-done={step.done ? 'true' : undefined}>
+                  <span className="rf2-screen-guide__num">{step.done ? '✓' : step.num}</span>
+                  <span>{step.label}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
       </section>
 
       <form className="rf2-screen__layout" onSubmit={(e) => void handleSubmit(e)} noValidate>

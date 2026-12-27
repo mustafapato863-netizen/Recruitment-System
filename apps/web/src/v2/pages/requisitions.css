@@ -216,7 +216,7 @@
   [data-ui='v2'] .rf2-req__foot .rf2-btn { flex: 1 1 100%; min-height: 44px; }
   [data-ui='v2'] .rf2-req__row { grid-template-columns: minmax(0, 1fr); }
 }
-[data-ui='v2'] .rf2-jobs.rf2-reqs { min-width: 0; max-width: min(100%, 1440px); }
+[data-ui='v2'] .rf2-jobs.rf2-reqs { min-width: 0; max-width: min(100%, 1200px); }
 [data-ui='v2'] .rf2-reqs > .rf2-row-between { flex-wrap: wrap; align-items: flex-start; gap: var(--rf2-space-2); }
 [data-ui='v2'] .rf2-reqs__cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin: 0; padding: 0; }
 [data-ui='v2'] .rf2-reqs__card {

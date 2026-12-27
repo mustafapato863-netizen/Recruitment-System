@@ -253,7 +253,7 @@ html[data-ui='v2'] .rf2-drawer:has(.rf2-sugg-content) { background: var(--color-
 /* Comfort desks share My Work's width and padding. The shared jobs rule stays for the other pages. */
 [data-ui='v2'] .rf2-jobs.rf2-open,
 [data-ui='v2'] .rf2-jobs.rf2-pipeline {
-  max-width: min(100%, 1440px); min-width: 0; gap: var(--rf2-space-2); padding: var(--rf2-space-4);
+  max-width: min(100%, 1200px); min-width: 0; gap: var(--rf2-space-2); padding: var(--rf2-space-4);
 }
 [data-ui='v2'] .rf2-open__kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; }
 [data-ui='v2'] .rf2-open__kpi { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 56px; padding: 10px 16px; border: 1px solid var(--rf2-divider); border-left-width: 4px; border-radius: var(--rf2-radius-card); background: var(--rf2-card); }
@@ -297,7 +297,7 @@ html[data-ui='v2'] .rf2-drawer:has(.rf2-sugg-content) { background: var(--color-
 [data-ui='v2'] .rf2-pipeline .rf2-state { flex: 0 0 auto; min-height: 0; width: 100%; }
 @media (min-width: 768px) and (max-width: 1279px) {
   [data-ui='v2'] .rf2-jobs.rf2-open,
-  [data-ui='v2'] .rf2-jobs.rf2-pipeline { max-width: min(100%, 1440px); padding: var(--rf2-space-3); }
+  [data-ui='v2'] .rf2-jobs.rf2-pipeline { max-width: min(100%, 1200px); padding: var(--rf2-space-3); }
 }
 @media (max-width: 767px) {
   [data-ui='v2'] .rf2-jobs.rf2-open,

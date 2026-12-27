@@ -17,8 +17,8 @@
   --sc-card-radius: 16px;
   --sc-inner-radius: 12px;
 
-  width: min(100%, 1260px);
-  max-width: 1260px;
+  width: min(100%, 1200px);
+  max-width: 1200px;
   gap: 16px;
   padding: clamp(14px, 2.2vw, 24px);
 }
