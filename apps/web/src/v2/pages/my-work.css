@@ -2,16 +2,88 @@
 [data-ui='v2'] .rf2-mywork {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 18px;
   width: 100%;
   max-width: min(100%, 1440px);
   min-width: 0;
   margin-inline: auto;
   align-self: center;
   box-sizing: border-box;
-  padding: 16px 20px 24px;
+  padding: 20px clamp(16px, 2vw, 24px) 32px;
   font-family: var(--rf2-font);
   color: var(--rf2-ink);
+}
+
+/* Glass controls inside the Ocean Blue hero aside */
+[data-ui='v2'] .rf2-mywork__hero-aside {
+  min-width: min(100%, 300px);
+}
+[data-ui='v2'] .rf2-mywork__hero-aside .rf2-mywork__date-pill {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 26%, transparent);
+  background: color-mix(in srgb, var(--rf2-on-action) 14%, transparent);
+  color: var(--rf2-on-action);
+  box-shadow: none;
+}
+[data-ui='v2'] .rf2-mywork__hero-aside .rf2-mywork__date-pill svg,
+[data-ui='v2'] .rf2-mywork__hero-aside .rf2-mywork__today {
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-mywork__hero-aside .rf2-mywork__quiet-day {
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 24%, transparent);
+  background: color-mix(in srgb, var(--sgh-navy-dark) 26%, transparent);
+  border-radius: var(--rf2-radius-pill);
+}
+html[data-ui='v2'][data-my-work-surface] .rf2-mywork__hero-aside .rf2-mywork__quiet-day .rf2-btn {
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--rf2-on-action) 86%, transparent);
+  box-shadow: none;
+}
+html[data-ui='v2'][data-my-work-surface] .rf2-mywork__hero-aside .rf2-mywork__quiet-day .rf2-btn:hover {
+  color: var(--rf2-on-action);
+  background: color-mix(in srgb, var(--rf2-on-action) 14%, transparent);
+}
+html[data-ui='v2'][data-my-work-surface] .rf2-mywork__hero-aside .rf2-mywork__quiet-day .rf2-btn[aria-pressed='true'] {
+  background: var(--rf2-on-action);
+  color: var(--sgh-cyan-deep);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--sgh-navy-dark) 20%, transparent);
+}
+[data-ui='v2'] .rf2-mywork__hero-cta {
+  align-self: flex-start;
+  background: color-mix(in srgb, var(--rf2-on-action) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 30%, transparent);
+  color: var(--rf2-on-action);
+  box-shadow: none;
+}
+[data-ui='v2'] .rf2-mywork__hero-cta:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--rf2-on-action) 28%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-mywork__hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--rf2-on-action) 20%, transparent);
+}
+[data-ui='v2'] .rf2-mywork__hero-pulse {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--rf2-on-action) 90%, transparent);
+}
+[data-ui='v2'] .rf2-mywork__hero-pulse svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
 [data-ui='v2'] .rf2-mywork__day {
@@ -289,11 +361,11 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--rf2-divider);
-  border-radius: 14px;
-  background: var(--rf2-card);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+  padding: 18px 20px;
+  border: 1px solid var(--rf2-hair);
+  border-radius: 16px;
+  background: var(--color-surface-elevated);
+  box-shadow: var(--rf2-card-shadow);
   box-sizing: border-box;
   min-width: 0;
 }
@@ -801,6 +873,23 @@
   }
 }
 
+@media (max-width: 520px) {
+  [data-ui='v2'] .rf2-mywork__filter {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 10px;
+  }
+  [data-ui='v2'] .rf2-mywork__filter-value {
+    order: 1;
+  }
+  [data-ui='v2'] .rf2-mywork__filter-label {
+    order: 2;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-ui='v2'] .rf2-task-row,
   [data-ui='v2'] .rf2-mywork__filter,
@@ -861,7 +950,17 @@ html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) :is(.rf2-
 html[data-ui='v2'][data-my-work-surface] .rf2-mywork :is(.rf2-btn, button) { box-sizing: border-box; min-height: 36px; }
 html[data-ui='v2'][data-my-work-surface] .rf2-mywork .rf2-btn { padding: 6px 14px; font-size: 13px; line-height: 18px; }
 html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) :is(.rf2-btn, button):disabled { box-shadow: none; }
-html[data-ui='v2'][data-my-work-surface] .rf2-mywork .rf2-tab[aria-selected='true'] { background: var(--color-surface-elevated); border-radius: var(--rf2-radius-pill); font-weight: 600; }
+html[data-ui='v2'][data-my-work-surface] .rf2-mywork .rf2-tab[aria-selected='true'] {
+  background: transparent;
+  color: var(--rf2-action);
+  border-radius: 0;
+  border-bottom: 2px solid var(--rf2-action);
+  font-weight: 600;
+}
+html[data-ui='v2'][data-my-work-surface] .rf2-mywork .rf2-tab[aria-selected='true'] .rf2-tab__icon {
+  background: var(--rf2-info-tint);
+  color: var(--rf2-action);
+}
 html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) a:not(.rf2-btn):focus-visible { background: color-mix(in srgb, var(--rf2-info-tint) 86%, var(--rf2-ink) 14%); }
 html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) .rf2-field__box:focus-within { background: var(--color-surface-elevated); }
 html[data-ui='v2'][data-my-work-surface] :is(.rf2-mywork, .rf2-drawer) .rf2-field:focus-within > label { color: var(--rf2-action); font-weight: 700; }

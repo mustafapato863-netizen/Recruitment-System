@@ -295,11 +295,55 @@ export function TeamWorkV2() {
           ) : (
           <>
           <WorkspaceHeaderV2
+            variant="hero"
+            eyebrow={approvalsPage ? 'Saudi German Health · Approval queue' : 'Saudi German Health · Manager workspace'}
             title={approvalsPage ? 'Approvals' : 'Team work'}
             icon={approvalsPage ? <ClipboardCheck /> : <Users />}
             description={approvalsPage
               ? 'Review offers, requisitions, and scorecards awaiting a decision.'
               : 'See who owns your team’s jobs and where work is waiting.'}
+            heroAside={
+              <div className="rf2-hero-stats">
+                <div className="rf2-hero-stats__top">
+                  <span className="rf2-hero-stats__label">
+                    {approvalsPage ? 'Pending decisions' : 'Team pulse'}
+                  </span>
+                </div>
+                <dl className="rf2-hero-stats__grid" aria-label={approvalsPage ? 'Decision overview' : 'Team overview'}>
+                  {approvalsPage ? (
+                    <>
+                      <div className="rf2-hero-stats__item">
+                        <dt>Offers</dt>
+                        <dd>{waiting.length}</dd>
+                      </div>
+                      <div className="rf2-hero-stats__item">
+                        <dt>Requisitions</dt>
+                        <dd>{reqBox.pending.length}</dd>
+                      </div>
+                      <div className="rf2-hero-stats__item">
+                        <dt>Scorecards</dt>
+                        <dd>{cards.length}</dd>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="rf2-hero-stats__item">
+                        <dt>Members</dt>
+                        <dd>{reports ? reports.length : '—'}</dd>
+                      </div>
+                      <div className="rf2-hero-stats__item">
+                        <dt>Overdue</dt>
+                        <dd>{overdueTotal}</dd>
+                      </div>
+                      <div className="rf2-hero-stats__item">
+                        <dt>Waiting</dt>
+                        <dd>{waitingCount}</dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
+              </div>
+            }
           />
           <WorkflowShortcutsV2 seat="manager" />
           {approvalsPage && tab === 'waiting' ? (

@@ -644,24 +644,37 @@ export function MyWorkV2({ load = getMyWork }: { load?: typeof getMyWork } = {})
   return (
     <div ref={rootRef} className="rf2-mywork">
       <WorkspaceHeaderV2
+        variant="hero"
+        eyebrow="Saudi German Health · My workspace"
         title={welcomeLine(user?.displayName)}
         icon={<ClipboardCheck />}
         description="Review what’s due and see your upcoming interviews."
-        actions={data ? (
-          <div className="rf2-mywork__day">
-            <div className="rf2-mywork__head-actions">
-              {!noWork && openJobs.length < 2 && tab === 'actions' ? <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm" to="/vacancies"><span>View open jobs</span></Link> : null}
+        heroAside={data ? (
+          <div className="rf2-hero-stats rf2-mywork__hero-aside">
+            <div className="rf2-hero-stats__top">
+              {!noWork && openJobs.length < 2 && tab === 'actions' ? (
+                <Link className="rf2-btn rf2-btn--secondary rf2-btn--sm rf2-mywork__hero-cta" to="/vacancies">
+                  <span>View open jobs</span>
+                  <ChevronRight aria-hidden="true" />
+                </Link>
+              ) : null}
               <div className="rf2-mywork__quiet-day" role="group" aria-label="Day">
                 <ButtonV2 kind="secondary" size="sm" selected={day === 'today'} aria-label="Show today" onClick={() => setDay('today')}>Today</ButtonV2>
                 <ButtonV2 kind="secondary" size="sm" selected={day === 'tomorrow'} aria-label="Show tomorrow" onClick={() => setDay('tomorrow')}>Tomorrow</ButtonV2>
               </div>
             </div>
-            <div className="rf2-mywork__day-badges">
+            <div className="rf2-mywork__hero-meta">
               {data.date ? (
                 <div className="rf2-mywork__date-pill">
                   <Calendar aria-hidden="true" />
                   <p className="rf2-mywork__today">{day === 'tomorrow' ? 'Tomorrow' : 'Today'} · {f.full(data.date)}</p>
                 </div>
+              ) : null}
+              {data.upcomingInterviews ? (
+                <span className="rf2-mywork__hero-pulse">
+                  <CalendarClock aria-hidden="true" />
+                  {data.upcomingInterviews.length} {data.upcomingInterviews.length === 1 ? 'interview' : 'interviews'} scheduled
+                </span>
               ) : null}
             </div>
           </div>

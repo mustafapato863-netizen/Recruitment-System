@@ -341,9 +341,14 @@ describe('header', () => {
     expect(screen.queryByRole('button', { name: /Notifications/ })).not.toBeInTheDocument();
   });
 
-  it('renders global search on the Users directory consistent with other roles', () => {
+  it('omits header search and keeps the AI Guide trigger available across seats', () => {
+    const { unmount } = renderShell('employee');
+    expect(screen.queryByRole('combobox', { name: /Search/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Guide Assistant' })).toBeInTheDocument();
+    unmount();
     renderShell('admin', user(ALL, ['ADMINISTRATOR']), '/users');
-    expect(screen.getByRole('combobox', { name: 'Search users and settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Search/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Guide Assistant' })).toBeInTheDocument();
   });
 
   it('user menu shows name and seat, navigates with keys and signs out', async () => {
@@ -457,22 +462,39 @@ describe('F4 follow-ups', () => {
 
 });
 
-describe('matrix fix: narrow viewports', () => {
+describe('top navigation and narrow viewports', () => {
   const realMatchMedia = window.matchMedia;
   afterEach(() => { window.matchMedia = realMatchMedia; });
   const match = (q: string) => q === TOPNAV_MENU_QUERY || q.includes('1023px');
 
-  it('keeps daily links in the sidebar on a wide screen', () => {
+  it('renders employee links in the two-row top navigation bar with no sidebar', () => {
     const { container } = renderShell('employee');
-    expect(container.querySelector('.rf2-shell__sidebar')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+    expect(container.querySelector('.rf2-shell')).toHaveClass('rf2-shell--topnav');
+    expect(container.querySelector('.rf2-shell__sidebar')).toBeNull();
+    expect(container.querySelector('.rf2-shell__topbar')).not.toBeNull();
+    expect(container.querySelector('.rf2-shell__subnav')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Collapse sidebar' })).toBeNull();
     expect(screen.getByRole('navigation', { name: SEAT_NAV.employee.heading })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeInTheDocument();
   });
 
-  it('keeps the employee sidebar below 1024px as the icon rail', () => {
+  it('renders manager links in the two-row top navigation bar with no sidebar', () => {
+    const { container } = renderShell('manager', user(ALL, ['HIRING_MANAGER']), '/team-work');
+    expect(container.querySelector('.rf2-shell')).toHaveClass('rf2-shell--topnav');
+    expect(container.querySelector('.rf2-shell__sidebar')).toBeNull();
+    expect(container.querySelector('.rf2-shell__topbar')).not.toBeNull();
+    expect(container.querySelector('.rf2-shell__subnav')).not.toBeNull();
+    expect(screen.getByRole('navigation', { name: SEAT_NAV.manager.heading })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeInTheDocument();
+  });
+
+  it('keeps the employee horizontal top-nav strip below 1024px with no sidebar or hamburger', () => {
     window.matchMedia = ((q: string) => ({ matches: match(q), media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
     const { container } = renderShell('employee');
-    expect(container.querySelector('.rf2-shell')).toHaveClass('rf2-shell--collapsed');
+    expect(container.querySelector('.rf2-shell')).toHaveClass('rf2-shell--topnav');
+    expect(container.querySelector('.rf2-shell')).not.toHaveClass('rf2-shell--collapsed');
+    expect(container.querySelector('.rf2-shell__sidebar')).toBeNull();
+    expect(container.querySelector('.rf2-shell__subnav')).not.toBeNull();
     expect(screen.queryByRole('button', { name: /sidebar/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open menu' })).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeInTheDocument();
