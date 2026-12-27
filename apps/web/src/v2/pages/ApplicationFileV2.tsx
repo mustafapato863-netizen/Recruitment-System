@@ -1223,13 +1223,14 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                     kind="secondary"
                     size="md"
                     className="rf2-file__more-trigger"
+                    icon={<ChevronDown className="rf2-file__more-chevron" aria-hidden="true" />}
+                    iconPosition="end"
                     aria-expanded={moreOpen}
                     aria-haspopup="true"
                     aria-controls={moreOpen ? 'file-more-actions' : undefined}
                     onClick={() => setMoreOpen((open) => !open)}
                   >
                     More actions
-                    <ChevronDown className="rf2-file__more-chevron" aria-hidden="true" />
                   </ButtonV2>
                   {moreOpen ? (
                     <div

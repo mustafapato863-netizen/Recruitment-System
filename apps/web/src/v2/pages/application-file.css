@@ -143,6 +143,11 @@
   color: var(--rf2-on-action);
   background: transparent;
 }
+[data-ui='v2'] .rf2-screen-hero__banner .rf2-chip {
+  background: color-mix(in srgb, var(--rf2-on-action) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 34%, transparent);
+  color: var(--rf2-on-action);
+}
 [data-ui='v2'] .rf2-screen-hero__back svg { width: 15px; height: 15px; }
 [data-ui='v2'] .rf2-file__hero-banner .rf2-file__avatar {
   border: 1px solid color-mix(in srgb, var(--rf2-on-action) 28%, transparent);
@@ -977,6 +982,20 @@ html[data-ui='v2'][data-file-surface] .rf2-file__next .rf2-btn--danger:focus-vis
 [data-ui='v2'] .rf2-file__stage-pill[data-tone='attention'] { background: var(--rf2-warning-tint); color: var(--rf2-warning); }
 [data-ui='v2'] .rf2-file__stage-pill[data-tone='closed'] { background: var(--rf2-neutral-tint); color: var(--rf2-ink-2); }
 [data-ui='v2'] .rf2-file__stage-step { padding-left: 8px; border-left: 1px solid var(--rf2-border); font-weight: 500; opacity: 0.8; }
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill,
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill[data-tone='attention'],
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill[data-tone='closed'] {
+  background: color-mix(in srgb, var(--rf2-on-action) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 34%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-pill[data-tone='attention']::before {
+  background: color-mix(in srgb, var(--rf2-warning) 35%, var(--rf2-on-action));
+}
+[data-ui='v2'] .rf2-file__hero-banner .rf2-file__stage-step {
+  border-left-color: color-mix(in srgb, var(--rf2-on-action) 34%, transparent);
+  opacity: 0.92;
+}
 
 [data-ui='v2'] .rf2-file__hero-next {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--rf2-space-3);
