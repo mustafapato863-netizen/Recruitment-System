@@ -268,6 +268,7 @@ export function ScorecardPageV2() {
 
   const [activeStep, setActiveStep] = useState<string>(STEP_SECTIONS[0].id);
   const clickLockRef = useRef<number>(0);
+  const actionBarRef = useRef<HTMLDivElement>(null);
 
   const [dirty, setDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -357,6 +358,27 @@ export function ScorecardPageV2() {
   const isPanelMember = Boolean(mine) || attendees.some((a) => a.userId && a.userId === user?.id);
   const started = interview ? interview.status === 'Completed' || new Date(interview.scheduledStart).getTime() <= Date.now() : false;
   const editable = isPanelMember && (!mySubmitted || revising);
+
+  // The shell floating button is outside this page; measure the actual responsive
+  // action bar rather than assuming a fixed height when its controls wrap.
+  useEffect(() => {
+    const bar = actionBarRef.current;
+    if (!bar) return undefined;
+    const documentRoot = document.documentElement;
+    const variable = '--rf2-scorecard-footer-height';
+    const update = () => {
+      documentRoot.style.setProperty(variable, `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    };
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(bar);
+    window.addEventListener('resize', update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+      documentRoot.style.removeProperty(variable);
+    };
+  }, [loading, isPanelMember, revising]);
 
   const summary = useMemo(() => averageObservedRating(criteria), [criteria]);
   const criteriaDefs = useMemo(() => buildCriteriaDefs(interview?.jdTechnicalCriteria), [interview?.jdTechnicalCriteria]);
@@ -1147,7 +1169,7 @@ export function ScorecardPageV2() {
             {statusNotice ? <p className="rf2-inline-note" role="status">{statusNotice}</p> : null}
             {formError ? <p className="rf2-drawer-form__error" role="alert">{formError}</p> : null}
 
-            <div className="rf2-scorecard__actions">
+            <div ref={actionBarRef} className="rf2-scorecard__actions">
               <div className="rf2-scorecard__actions-left">
                 <button type="button" className="rf2-file__back rf2-scorecard__back" onClick={handleBack}>
                   <ArrowLeft size={15} aria-hidden="true" />

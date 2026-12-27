@@ -38,7 +38,7 @@ html.dark[data-ui='v2'] .rf2-file.rf2-scorecard {
 
 /* Keep the shell's floating Back-to-top button clear of the sticky Submit bar. */
 html[data-ui='v2']:has(.rf2-scorecard__actions) .rf2-back-to-top {
-  bottom: 84px;
+  bottom: calc(var(--rf2-scorecard-footer-height, 64px) + 22px);
 }
 
 /* Back link */
@@ -1038,9 +1038,16 @@ html[data-ui='v2']:has(.rf2-scorecard__actions) .rf2-back-to-top {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-scorecard__actions-left .rf2-scorecard__back {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 [data-ui='v2'] .rf2-scorecard__actions-count {
+  min-width: 0;
   color: var(--rf2-muted);
   font-size: var(--rf2-text-label);
   font-weight: 500;
@@ -1081,10 +1088,6 @@ html[data-ui='v2']:has(.rf2-scorecard__actions) .rf2-back-to-top {
 }
 
 @media (max-width: 680px) {
-  html[data-ui='v2']:has(.rf2-scorecard__actions) .rf2-back-to-top {
-    bottom: 124px;
-  }
-
   [data-ui='v2'] .rf2-scorecard__hero-meta > .rf2-scorecard__meta-sep {
     display: none;
   }

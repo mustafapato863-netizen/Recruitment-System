@@ -163,7 +163,7 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
     });
     api.postApi.mockResolvedValue({ id: 'sc-9' });
 
-    render(
+    const view = render(
       <MemoryRouter initialEntries={['/interviews/iv-9/scorecard']}>
         <Routes>
           <Route path="/interviews/:id/scorecard" element={<ScorecardPageV2 />} />
@@ -174,6 +174,15 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
     expect(await screen.findByRole('heading', { name: 'Ahmed Embaby' })).toBeInTheDocument();
     expect(screen.getByText('Pre-hire assessment')).toBeInTheDocument();
     expect(screen.getAllByText('Karim Hassan').length).toBeGreaterThan(0);
+    // Responsive action bar height drives the floating Back-to-top position.
+    const actionBar = view.container.querySelector<HTMLElement>('.rf2-scorecard__actions');
+    if (!actionBar) throw new Error('Scorecard action bar missing.');
+    const measured = vi.spyOn(actionBar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 220, 175));
+    window.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.style.getPropertyValue('--rf2-scorecard-footer-height')).toBe('175px');
+    measured.mockReturnValue(new DOMRect(0, 0, 1100, 64));
+    window.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.style.getPropertyValue('--rf2-scorecard-footer-height')).toBe('64px');
 
     // Verify averageObservedRating excludes Not observed items
     const calc = averageObservedRating({
@@ -213,5 +222,8 @@ describe('Phase 2 Frontend Workflows (Tickets 08, 11, 12, 13, 04)', () => {
         expect.objectContaining({ criterionKey: 'sgh_hr_empathy', notObserved: true, rating: null }),
       ]),
     })));
-  });
+
+    view.unmount();
+    expect(document.documentElement.style.getPropertyValue('--rf2-scorecard-footer-height')).toBe('');
+  }, 60000);
 });
