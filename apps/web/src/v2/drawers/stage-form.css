@@ -20,13 +20,7 @@ html[data-ui='v2'] :is(.rf2-drawer, .rf2-workflow-page) .rf2-stage-form .rf2-sta
 html[data-ui='v2'] :is(.rf2-drawer, .rf2-workflow-page) .rf2-stage-form .rf2-stage-section .rf2-field[data-state='error'] > label { color: var(--rf2-danger); }
 html[data-ui='v2'] .rf2-stage-form :is(.rf2-checklist__item, .rf2-choice, .rf2-rating) { border: 0; outline: none; box-shadow: none; border-radius: 8px; background: var(--rf2-card); }
 html[data-ui='v2'] .rf2-stage-form .rf2-checklist__item:focus-within { background: var(--rf2-neutral-tint); }
-html[data-ui='v2'] .rf2-mode-group { display: inline-flex; flex-wrap: wrap; gap: 6px; padding: 4px; border-radius: 12px; background: var(--rf2-card); border: 1px solid var(--rf2-hair); align-self: flex-start; max-width: 100%; }
-html[data-ui='v2'] .rf2-mode-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--rf2-ink-2); font: inherit; font-size: var(--rf2-text-label); font-weight: 600; cursor: pointer; white-space: nowrap; transition: background 140ms ease, color 140ms ease; }
-html[data-ui='v2'] .rf2-mode-btn:hover { background: var(--rf2-neutral-tint); color: var(--rf2-ink); }
-html[data-ui='v2'] .rf2-mode-btn[aria-pressed='true'] { background: var(--rf2-action); color: var(--rf2-on-action); box-shadow: var(--rf2-neo-raise-sm); }
-html[data-ui='v2'] .rf2-mode-btn:focus-visible { outline: none; box-shadow: var(--rf2-focus-ring); }
 @media (max-width: 767px) {
   html[data-ui='v2'] .rf2-stage-section { padding: 12px; }
   html[data-ui='v2'] .rf2-stage-form .rf2-drawer-form__row { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
-  html[data-ui='v2'] .rf2-mode-btn { min-height: 44px; }
 }

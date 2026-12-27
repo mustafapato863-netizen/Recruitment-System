@@ -904,7 +904,6 @@ export interface ScheduleBody {
   timezone: string;
   locationUrl?: string | null;
   roomName?: string | null;
-  interviewerJobTitle?: string | null;
   attendeeUserIds: string[];
 }
 export const scheduleInterview = (body: ScheduleBody) => postApi<InterviewItem>('/interviews', body);
@@ -999,9 +998,6 @@ export const updateInterview = (
     decisionNotes?: string;
     noShowResolution?: 'Reschedule' | 'Proceed' | 'Reject';
     locationUrl?: string;
-    roomName?: string | null;
-    title?: string;
-    interviewerJobTitle?: string | null;
     attendeeUserIds?: string[];
     interviewType?: string;
   },

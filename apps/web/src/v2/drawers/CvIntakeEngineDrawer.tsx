@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, CircleAlert, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, CircleAlert, Upload, UserPlus } from 'lucide-react';
 import type { ImportJobSummary, PaginatedResult, Vacancy } from '@recruitflow/contracts';
 import {
   detectClinicalDomain,
@@ -683,7 +683,7 @@ export function CvIntakeEngineCore({
       {step === 0 && !initialCandidateId && (
         <div className="rf2-intake__page-foot">
           <span>No CV yet? Enter the candidate’s details and attach a CV later.</span>
-          <ButtonV2 type="button" kind="secondary" disabled={parsing} onClick={startManual}>Add manually</ButtonV2>
+          <ButtonV2 type="button" kind="secondary" icon={<UserPlus aria-hidden="true" />} disabled={parsing} onClick={startManual}>Add manually</ButtonV2>
         </div>
       )}
       {step === 0 ? (
