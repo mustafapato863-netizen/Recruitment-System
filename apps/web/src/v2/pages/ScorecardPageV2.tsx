@@ -1,6 +1,18 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, RotateCw } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Lock,
+  MapPin,
+  RotateCw,
+  Send,
+  Star,
+} from 'lucide-react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { ButtonV2 } from '../../components/v2/Button';
@@ -12,6 +24,7 @@ import { sendScorecardReminder } from '../../api/myInterviews';
 import { errorText } from '../drawers/FileDrawers';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { interviewReturnTo } from '../returnTarget';
+import { getInitials } from '../userIdentity';
 import {
   extractReadinessSummary,
   readinessFirstBlocker,
@@ -67,12 +80,36 @@ const RATING_SCALE = [
   { value: 5, label: 'Significantly exceeds' },
 ] as const;
 
+const STEP_SECTIONS = [
+  { id: 'candidate-summary', num: '01', label: 'Candidate & role' },
+  { id: 'hr-evaluation', num: '02', label: 'HR assessment' },
+  { id: 'technical-evaluation', num: '03', label: 'Technical assessment' },
+  { id: 'technical-notes', num: '04', label: 'Assessment notes' },
+  { id: 'interview-summary', num: '05', label: 'Interview summary' },
+  { id: 'final-decision', num: '06', label: 'Final decision' },
+  { id: 'sign-off', num: '07', label: 'Sign-off' },
+] as const;
+
 function RatingScale() {
   return (
     <ol className="rf2-scorecard__scale" aria-label="Rating scale">
-      {RATING_SCALE.map(({ value, label }) => <li key={value}><strong>{value}</strong><span>{label}</span></li>)}
+      {RATING_SCALE.map(({ value, label }) => (
+        <li key={value}>
+          <strong>{value}</strong>
+          <span>{label}</span>
+        </li>
+      ))}
     </ol>
   );
+}
+
+function recommendationTone(value: string): 'success' | 'info' | 'warning' | 'danger' | 'neutral' {
+  if (!value) return 'neutral';
+  if (value === 'Recommend' || value === 'Select') return 'success';
+  if (value === 'Recommend with reservations' || value === 'Select with conditions') return 'info';
+  if (value === 'Hold' || value === 'On hold') return 'warning';
+  if (value === 'Do not recommend' || value === 'Reject') return 'danger';
+  return 'neutral';
 }
 
 function legacyRecommendationToDecision(value?: Recommendation | null): string {
@@ -131,6 +168,67 @@ export function averageObservedRating(criteria: Record<string, CriterionState>):
   return { avg: Math.round((total / rated.length) * 10) / 10, observedCount: rated.length, notObservedCount };
 }
 
+function StarRatingGroup({
+  name,
+  value,
+  disabled,
+  size = 'md',
+  groupAriaLabel,
+  describedBy,
+  labelMode = 'detailed',
+  onChange,
+}: {
+  name: string;
+  value: number | null;
+  disabled: boolean;
+  size?: 'md' | 'lg';
+  groupAriaLabel?: string;
+  describedBy?: string;
+  labelMode?: 'detailed' | 'numeric';
+  onChange: (next: number) => void;
+}) {
+  const [hoverValue, setHoverValue] = useState<number | null>(null);
+  const activeValue = hoverValue ?? value ?? 0;
+
+  return (
+    <div
+      className={`rf2-scorecard__stars rf2-scorecard__stars--${size}`}
+      role={groupAriaLabel ? 'radiogroup' : undefined}
+      aria-label={groupAriaLabel}
+      aria-describedby={describedBy}
+      onMouseLeave={() => setHoverValue(null)}
+    >
+      {RATING_SCALE.map((scale) => {
+        const filled = activeValue >= scale.value;
+        const checked = value === scale.value;
+        const iconSize = size === 'lg' ? 24 : 20;
+        return (
+          <label
+            key={scale.value}
+            className="rf2-scorecard__star-option"
+            data-filled={filled}
+            data-checked={checked}
+            title={`${scale.value} — ${scale.label}`}
+            onMouseEnter={() => { if (!disabled) setHoverValue(scale.value); }}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={scale.value}
+              aria-label={labelMode === 'numeric' ? String(scale.value) : `${scale.value} — ${scale.label}`}
+              disabled={disabled}
+              checked={checked}
+              onChange={() => onChange(scale.value)}
+            />
+            <Star size={iconSize} strokeWidth={1.75} aria-hidden="true" />
+            <span className="rf2-visually-hidden">{scale.value}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ScorecardPageV2() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -167,6 +265,9 @@ export function ScorecardPageV2() {
   const [followUpAt, setFollowUpAt] = useState('');
   const [revisionReason, setRevisionReason] = useState('');
   const [revising, setRevising] = useState(false);
+
+  const [activeStep, setActiveStep] = useState<string>(STEP_SECTIONS[0].id);
+  const clickLockRef = useRef<number>(0);
 
   const [dirty, setDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -221,6 +322,30 @@ export function ScorecardPageV2() {
     return () => { alive = false; };
   }, [id, attempt, user?.id]);
 
+  // Keep 01-07 step tab bar synced with the section visible in the viewport.
+  useEffect(() => {
+    if (loading || !interview || typeof IntersectionObserver === 'undefined') return undefined;
+    const elements = STEP_SECTIONS
+      .map((s) => document.getElementById(s.id))
+      .filter((el): el is HTMLElement => Boolean(el));
+    if (elements.length === 0) return undefined;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (Date.now() < clickLockRef.current) return;
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        const topId = visible[0]?.target.id;
+        if (topId) setActiveStep(topId);
+      },
+      { rootMargin: '-18% 0px -65% 0px', threshold: [0, 0.25] },
+    );
+
+    for (const el of elements) observer.observe(el);
+    return () => observer.disconnect();
+  }, [loading, interview]);
+
   const mine = useMemo(
     () => scorecards.filter((c) => c.interviewerId === user?.id).sort((a, b) => (b.revision ?? 1) - (a.revision ?? 1))[0],
     [scorecards, user?.id],
@@ -235,6 +360,8 @@ export function ScorecardPageV2() {
 
   const summary = useMemo(() => averageObservedRating(criteria), [criteria]);
   const criteriaDefs = useMemo(() => buildCriteriaDefs(interview?.jdTechnicalCriteria), [interview?.jdTechnicalCriteria]);
+  const hrDefs = useMemo(() => criteriaDefs.filter((c) => c.section === 'HR'), [criteriaDefs]);
+  const techDefs = useMemo(() => criteriaDefs.filter((c) => c.section === 'TECHNICAL'), [criteriaDefs]);
   const legacyRatings = useMemo(() => (mine?.ratings ?? []).filter((rating) => !criteriaDefs.some((def) => def.key === rating.criterionKey)), [criteriaDefs, mine?.ratings]);
 
   const requestedReturn = new URLSearchParams(location.search).get('returnTo');
@@ -242,7 +369,7 @@ export function ScorecardPageV2() {
   const backHref = safeReturn ?? (interview?.applicationId
     ? `/applications/${encodeURIComponent(interview.applicationId)}`
     : '/my-interviews');
-  const backLabel = safeReturn ? 'Back to previous page' : interview?.applicationId ? 'Back to application' : 'Back to My interviews';
+  const backLabel = safeReturn ? 'Back to previous page' : interview?.applicationId ? 'Back to application' : 'Back to interviews';
 
   const handleBack = () => {
     if (dirty) {
@@ -250,6 +377,17 @@ export function ScorecardPageV2() {
       return;
     }
     navigate(backHref);
+  };
+
+  const handleStepClick = (sectionId: string) => {
+    setActiveStep(sectionId);
+    clickLockRef.current = Date.now() + 700;
+    const target = document.getElementById(sectionId);
+    if (!target) return;
+    const prefersReduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
+    }
   };
 
   const remindPendingPanel = async () => {
@@ -410,20 +548,50 @@ export function ScorecardPageV2() {
   const profile = interview.candidateProfile ?? {};
   const hrInterviewers = attendees.filter((att) => /hr|human resources/i.test(`${att.role ?? ''} ${att.jobTitle ?? ''}`));
   const hiringManagers = attendees.filter((att) => /hiring manager|manager/i.test(`${att.role ?? ''} ${att.jobTitle ?? ''}`));
-  const completedCriteria = criteriaDefs.filter((def) => criteria[def.key]?.notObserved || criteria[def.key]?.rating).length;
+  const isCriterionComplete = (key: string) => Boolean(criteria[key]?.notObserved || criteria[key]?.rating);
+  const hrCompleted = hrDefs.filter((c) => isCriterionComplete(c.key)).length;
+  const techCompleted = techDefs.filter((c) => isCriterionComplete(c.key)).length;
+  const completedCriteria = hrCompleted + techCompleted;
+  const totalCriteria = criteriaDefs.length;
   const scorecardStatus = mySubmitted ? 'Submitted' : mine ? 'Draft saved' : 'Not started';
-  const hrSummary = averageObservedRating(Object.fromEntries(criteriaDefs.filter((def) => def.section === 'HR').map((def) => [def.key, criteria[def.key] ?? { rating: null, notObserved: false, comment: '' }])));
-  const technicalSummary = averageObservedRating(Object.fromEntries(criteriaDefs.filter((def) => def.section === 'TECHNICAL').map((def) => [def.key, criteria[def.key] ?? { rating: null, notObserved: false, comment: '' }])));
+  const hrSummary = averageObservedRating(Object.fromEntries(hrDefs.map((def) => [def.key, criteria[def.key] ?? { rating: null, notObserved: false, comment: '' }])));
+  const technicalSummary = averageObservedRating(Object.fromEntries(techDefs.map((def) => [def.key, criteria[def.key] ?? { rating: null, notObserved: false, comment: '' }])));
+  const formattedInterviewDate = new Date(interview.scheduledStart).toLocaleString('en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: interview.timezone || undefined,
+  });
+
+  const stepDoneMap: Record<string, boolean> = {
+    'hr-evaluation': hrDefs.length > 0 && hrCompleted === hrDefs.length,
+    'technical-evaluation': techDefs.length > 0 && techCompleted === techDefs.length,
+    'technical-notes': Boolean(technicalNotes.trim()),
+    'final-decision': Boolean(overallRating >= 1 && finalDecision && decisionSummary.trim()),
+    'sign-off': mySubmitted,
+  };
+
+  const visibleSteps = isPanelMember
+    ? STEP_SECTIONS
+    : STEP_SECTIONS.filter((s) => s.id === 'candidate-summary' || s.id === 'sign-off');
 
   const renderCriterionRow = (def: SghCriterionDef) => {
     const row = criteria[def.key] ?? { rating: null, notObserved: false, comment: '' };
     return (
-      <div key={def.key} className="rf2-scorecard__criterion">
-        <div className="rf2-scorecard__criterion-head">
-          <div>
-            <h3>{def.name}</h3>
-            {def.description ? <p>{def.description}</p> : null}
-          </div>
+      <div key={def.key} className="rf2-scorecard__row">
+        <div className="rf2-scorecard__row-info">
+          <h3>{def.name}</h3>
+          {def.description ? <p>{def.description}</p> : null}
+        </div>
+        <div className="rf2-scorecard__row-rating">
+          <StarRatingGroup
+            name={`crit-${def.key}`}
+            value={row.notObserved ? null : row.rating}
+            disabled={!editable || row.notObserved}
+            groupAriaLabel={def.name}
+            describedBy={errs.criteria ? 'scorecard-criteria-error' : undefined}
+            onChange={(val) => updateCriterion(def.key, { rating: val, notObserved: false })}
+          />
+          <span className="rf2-scorecard__rating-divider" aria-hidden="true" />
           <label className="rf2-scorecard__not-observed">
             <input
               type="checkbox"
@@ -431,279 +599,604 @@ export function ScorecardPageV2() {
               disabled={!editable}
               onChange={(e) => updateCriterion(def.key, { notObserved: e.target.checked, rating: e.target.checked ? null : row.rating })}
             />
-            Not observed
+            <span>Not observed</span>
           </label>
         </div>
-        <fieldset className="rf2-scorecard__rating-field" aria-describedby={errs.criteria ? 'scorecard-criteria-error' : undefined}>
-          <legend>Rating</legend>
-          <div className="rf2-scorecard__rating-options" role="radiogroup" aria-label={def.name}>
-            {RATING_SCALE.map((scale) => (
-              <label key={scale.value} className="rf2-scorecard__rating-option" title={scale.label}>
-                <input
-                  type="radio"
-                  name={`crit-${def.key}`}
-                  value={scale.value}
-                  aria-label={`${scale.value} — ${scale.label}`}
-                  disabled={!editable || row.notObserved}
-                  checked={!row.notObserved && row.rating === scale.value}
-                  onChange={() => updateCriterion(def.key, { rating: scale.value, notObserved: false })}
-                />
-                <span>{scale.value}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <TextareaV2
-          label={`Evidence / comments for ${def.name} (optional)`}
-          rows={2}
-          value={row.comment}
-          disabled={!editable}
-          onChange={(e) => updateCriterion(def.key, { comment: e.target.value })}
-        />
+        <div className="rf2-scorecard__row-comment">
+          <input
+            type="text"
+            className="rf2-scorecard__comment-input"
+            aria-label={`Evidence / comments for ${def.name} (optional)`}
+            placeholder="Add an observation or example..."
+            value={row.comment}
+            disabled={!editable}
+            onChange={(e) => updateCriterion(def.key, { comment: e.target.value })}
+          />
+        </div>
       </div>
     );
   };
 
+  const infoEntries: Array<{ label: string; value: string | null | undefined; restricted?: boolean }> = [
+    { label: 'Candidate name', value: interview.candidateName },
+    { label: 'Position', value: interview.positionTitle },
+    { label: 'Department / specialty', value: interview.departmentName },
+    { label: 'Company / location', value: interview.branchName },
+    { label: 'Interview date', value: formattedInterviewDate },
+    { label: 'Job level / assessment stage', value: interview.stageContext ?? interview.interviewType },
+    { label: 'HR interviewer', value: hrInterviewers.map((att) => att.displayName ?? att.userName ?? att.name).filter(Boolean).join(', ') || 'Not assigned by role' },
+    { label: 'Hiring manager', value: hiringManagers.map((att) => att.displayName ?? att.userName ?? att.name).filter(Boolean).join(', ') || 'Not assigned by role' },
+    { label: 'Current location', value: profile.location },
+    { label: 'Total experience', value: profile.totalExperienceYears == null ? null : `${profile.totalExperienceYears} years` },
+    { label: 'Relevant experience', value: profile.relevantExperience },
+    { label: 'Nationality', value: profile.nationality },
+    { label: 'Current / last employer', value: profile.currentEmployer },
+    { label: 'Current / last job title', value: profile.currentJobTitle },
+    { label: 'Educational qualification', value: profile.education },
+    { label: 'Professional certification / license', value: profile.certifications?.join(', ') },
+    { label: 'Systems & software used', value: profile.systemsAndSoftware?.join(', ') },
+    { label: 'Languages', value: profile.languages?.join(', ') },
+    { label: 'Availability to join', value: profile.availability },
+    { label: 'Notice period', value: profile.noticePeriodDays == null ? null : `${profile.noticePeriodDays} days` },
+    { label: 'Current / last salary', value: 'Restricted to authorized recruiting roles', restricted: true },
+    { label: 'Expected salary', value: 'Restricted to authorized recruiting roles', restricted: true },
+  ];
+
   return (
     <div className="rf2-file rf2-scorecard">
-      <header className="rf2-scorecard__header">
-        <button type="button" className="rf2-file__back rf2-link-btn" onClick={handleBack}>
-          <ArrowLeft aria-hidden="true" /> {backLabel}
-        </button>
+      <button type="button" className="rf2-file__back rf2-scorecard__back" onClick={handleBack}>
+        <ArrowLeft size={16} aria-hidden="true" />
+        <span>{backLabel}</span>
+      </button>
+
+      <header className="rf2-scorecard__hero-card">
         <div className="rf2-scorecard__hero">
-          <div>
-            <p className="rf2-scorecard__eyebrow">Saudi German Health · Interview evaluation</p>
-            <h1 id="scorecard-page-title">{interview.candidateName ?? 'Candidate evaluation'}</h1>
-            <p>{interview.positionTitle ?? 'Position not recorded'} · {interview.title}</p>
+          <svg
+            className="rf2-scorecard__hero-wave"
+            viewBox="0 0 600 220"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path d="M40 220 C 160 120, 260 210, 390 95 C 470 25, 535 110, 620 20" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.22" />
+            <path d="M70 230 C 190 135, 290 220, 420 110 C 500 40, 560 125, 640 40" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.16" />
+            <path d="M100 240 C 220 150, 315 230, 445 125 C 520 55, 580 140, 650 55" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.12" />
+            <path d="M10 210 C 140 95, 250 185, 375 75 C 455 5, 520 90, 600 5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.20" />
+            <path d="M-20 205 C 120 80, 240 175, 360 65 C 445 -10, 515 80, 610 -5" fill="none" stroke="currentColor" strokeWidth="0.9" opacity="0.12" />
+          </svg>
+
+          <div className="rf2-scorecard__hero-main">
+            <p className="rf2-scorecard__eyebrow">
+              Saudi German Health / Interview evaluation
+            </p>
+            <div className="rf2-scorecard__title-row">
+              <h1 id="scorecard-page-title">{interview.candidateName ?? 'Candidate evaluation'}</h1>
+              {isPreHireAssessment ? (
+                <span className="rf2-scorecard__hero-pill" data-tone="info">
+                  <FileText size={13} aria-hidden="true" />
+                  <span>Pre-hire assessment</span>
+                </span>
+              ) : null}
+              <span
+                className="rf2-scorecard__hero-pill"
+                data-tone={mySubmitted ? 'success' : mine ? 'info' : 'neutral'}
+              >
+                {mySubmitted ? <CheckCircle2 size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}
+                <span>{scorecardStatus}</span>
+              </span>
+              {readinessIsOverdue ? (
+                <span className="rf2-scorecard__hero-pill" data-tone="danger">
+                  <AlertTriangle size={13} aria-hidden="true" />
+                  <span>Overdue</span>
+                </span>
+              ) : null}
+            </div>
+            <p className="rf2-scorecard__hero-role">{interview.positionTitle ?? 'Position not recorded'}</p>
+            <div className="rf2-scorecard__hero-meta">
+              <span>
+                <FileText size={14} aria-hidden="true" />
+                {interview.title || interview.stageContext || interview.interviewType || 'Interview'}
+              </span>
+              <span className="rf2-scorecard__meta-sep" aria-hidden="true">|</span>
+              <span>
+                <Calendar size={14} aria-hidden="true" />
+                {formattedInterviewDate}
+              </span>
+              {interview.branchName ? (
+                <>
+                  <span className="rf2-scorecard__meta-sep" aria-hidden="true">|</span>
+                  <span>
+                    <MapPin size={14} aria-hidden="true" />
+                    {interview.branchName}
+                  </span>
+                </>
+              ) : null}
+            </div>
           </div>
-          <div className="rf2-scorecard__hero-status">
-            <StatusChip tone={isPreHireAssessment ? 'info' : 'neutral'} label={isPreHireAssessment ? 'Pre-hire assessment' : 'Interview evaluation'} />
-            <StatusChip tone={mySubmitted ? 'success' : mine ? 'info' : 'neutral'} label={scorecardStatus} />
-            {readinessIsOverdue ? <StatusChip tone="danger" label="Overdue" /> : null}
+
+          <div className="rf2-scorecard__progress-card" aria-label="Evaluation progress">
+            <p className="rf2-scorecard__progress-label">Evaluation progress</p>
+            <p className="rf2-scorecard__progress-count">
+              <strong>{completedCriteria} / {totalCriteria}</strong>
+              <span>criteria complete</span>
+            </p>
+            <div
+              className="rf2-scorecard__progress-segments"
+              role="progressbar"
+              aria-valuenow={completedCriteria}
+              aria-valuemin={0}
+              aria-valuemax={totalCriteria}
+              aria-label={`${completedCriteria} of ${totalCriteria} criteria complete`}
+            >
+              {criteriaDefs.map((def) => (
+                <span
+                  key={def.key}
+                  className="rf2-scorecard__progress-seg"
+                  data-done={isCriterionComplete(def.key)}
+                />
+              ))}
+            </div>
+            <div className="rf2-scorecard__progress-breakdown">
+              <div>
+                <span>HR assessment</span>
+                <strong>{hrCompleted} / {hrDefs.length}</strong>
+              </div>
+              <div>
+                <span>Technical assessment</span>
+                <strong>{techCompleted} / {techDefs.length}</strong>
+              </div>
+            </div>
           </div>
         </div>
-        <nav className="rf2-scorecard__jump-nav" aria-label="Evaluation sections">
-          <a href="#candidate-summary">Candidate & role</a>
-          <a href="#hr-evaluation">HR assessment</a>
-          <a href="#technical-evaluation">Technical assessment</a>
-          <a href="#technical-notes">Assessment notes</a>
-          <a href="#interview-summary">Interview summary</a>
-          <a href="#final-decision">Final decision</a>
-          <a href="#sign-off">Sign-off</a>
+
+        <nav className="rf2-scorecard__step-nav" aria-label="Evaluation sections">
+          {visibleSteps.map((step) => {
+            const isActive = activeStep === step.id;
+            const isDone = Boolean(stepDoneMap[step.id]);
+            return (
+              <a
+                key={step.id}
+                href={`#${step.id}`}
+                className="rf2-scorecard__step-link"
+                aria-current={isActive ? 'step' : undefined}
+                data-active={isActive}
+                data-done={isDone}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleStepClick(step.id);
+                }}
+              >
+                <span className="rf2-scorecard__step-num">{step.num}</span>
+                <span>{step.label}</span>
+              </a>
+            );
+          })}
         </nav>
       </header>
 
       <div className="rf2-scorecard__gate" role="status" data-submitted={mySubmitted}>
-        <strong>{mySubmitted ? 'Your scorecard is submitted' : 'Scorecard required'}</strong>
-        <span>
-          {readinessBlocker
-            ? readinessBlocker
-            : readinessNext
-              ? `Next action: ${readinessNext}`
-              : mySubmitted
-                ? 'Offer readiness also checks that all required panel evaluations are submitted.'
-                : 'A submitted evaluation is required before the offer can move forward.'}
-        </span>
+        {mySubmitted ? <CheckCircle2 size={18} aria-hidden="true" /> : <AlertTriangle size={18} aria-hidden="true" />}
+        <div>
+          <strong>{mySubmitted ? 'Your scorecard is submitted' : 'Scorecard required'}</strong>
+          <span>
+            {readinessBlocker
+              ? readinessBlocker
+              : readinessNext
+                ? `Next action: ${readinessNext}`
+                : mySubmitted
+                  ? 'Offer readiness also checks that all required panel evaluations are submitted.'
+                  : 'A submitted evaluation is required before the offer can move forward.'}
+          </span>
+        </div>
       </div>
 
       <div className="rf2-scorecard__stack">
-        <section id="candidate-summary" className="rf2-card rf2-scorecard__section" aria-labelledby="candidate-summary-heading">
+        <section id="candidate-summary" className="rf2-scorecard__section" aria-labelledby="candidate-summary-heading">
           <div className="rf2-scorecard__section-heading">
-            <span className="rf2-scorecard__section-number">A</span>
-            <div><h2 id="candidate-summary-heading">Candidate & position information</h2><p>Profile details available to the interview panel.</p></div>
+            <span className="rf2-scorecard__section-number" aria-hidden="true">01</span>
+            <div>
+              <h2 id="candidate-summary-heading">Candidate & position information</h2>
+              <p>Profile details available to the interview panel.</p>
+            </div>
           </div>
           <dl className="rf2-scorecard__profile-grid">
-            {[
-              ['Candidate name', interview.candidateName],
-              ['Position', interview.positionTitle],
-              ['Department / specialty', interview.departmentName],
-              ['Company / location', interview.branchName],
-              ['Interview date', new Date(interview.scheduledStart).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: interview.timezone || undefined })],
-              ['Job level / assessment stage', interview.stageContext ?? interview.interviewType],
-              ['HR interviewer', hrInterviewers.map((att) => att.displayName ?? att.userName ?? att.name).filter(Boolean).join(', ') || 'Not assigned by role'],
-              ['Hiring manager', hiringManagers.map((att) => att.displayName ?? att.userName ?? att.name).filter(Boolean).join(', ') || 'Not assigned by role'],
-              ['Nationality', profile.nationality],
-              ['Current location', profile.location],
-              ['Total experience', profile.totalExperienceYears == null ? null : `${profile.totalExperienceYears} years`],
-              ['Relevant experience', profile.relevantExperience],
-              ['Current / last employer', profile.currentEmployer],
-              ['Current / last job title', profile.currentJobTitle],
-              ['Educational qualification', profile.education],
-              ['Professional certification / license', profile.certifications?.join(', ')],
-              ['Systems & software used', profile.systemsAndSoftware?.join(', ')],
-              ['Languages', profile.languages?.join(', ')],
-              ['Availability to join', profile.availability],
-              ['Notice period', profile.noticePeriodDays == null ? null : `${profile.noticePeriodDays} days`],
-              ['Current / last salary', 'Restricted to authorized recruiting roles'],
-              ['Expected salary', 'Restricted to authorized recruiting roles'],
-            ].map(([label, value]) => (
-              <div key={label}>
+            {infoEntries.map(({ label, value, restricted }) => (
+              <div key={label} className={restricted ? 'rf2-scorecard__profile-item--restricted' : undefined}>
                 <dt>{label}</dt>
-                <dd>{value || <span className="rf2-scorecard__missing">Not recorded</span>}</dd>
+                <dd>
+                  {restricted ? (
+                    <span className="rf2-scorecard__restricted">
+                      <Lock size={13} aria-hidden="true" />
+                      <span>{value}</span>
+                    </span>
+                  ) : value ? (
+                    value
+                  ) : (
+                    <span className="rf2-scorecard__missing">Not recorded</span>
+                  )}
+                </dd>
               </div>
             ))}
           </dl>
-          <p className="rf2-scorecard__privacy-note">Salary and contact details remain restricted by the recruiting data access policy. Candidate information shows “Not recorded” when the profile or screening record has no value.</p>
+          <p className="rf2-scorecard__info-bar">
+            <Lock size={14} aria-hidden="true" />
+            <span>Salary and contact details are restricted by recruiting data access policy. &ldquo;Not recorded&rdquo; means the profile or screening record has no value.</span>
+          </p>
         </section>
 
         {!isPanelMember ? (
-          <section className="rf2-card rf2-scorecard__section" role="status">
-            <p>Only assigned interviewers can submit or revise this evaluation. You can review the submitted panel assessments below.</p>
+          <section className="rf2-scorecard__section" role="status">
+            <p className="rf2-scorecard__readonly-copy">Only assigned interviewers can submit or revise this evaluation. You can review the submitted panel assessments below.</p>
           </section>
         ) : (
           <form className="rf2-scorecard__stack" onSubmit={(e) => void handleSave('Submitted', e)} noValidate>
-            <section id="hr-evaluation" className="rf2-card rf2-scorecard__section" aria-labelledby="hr-eval-h">
+            <section id="hr-evaluation" className="rf2-scorecard__section" aria-labelledby="hr-eval-h">
               <div className="rf2-scorecard__section-heading">
-                <span className="rf2-scorecard__section-number">B</span>
-                <div><h2 id="hr-eval-h">HR interview — core competencies</h2><p>Rate the observed behavior and add examples from the interview.</p></div>
-                <StatusChip tone="info" label={`${criteriaDefs.filter((c) => c.section === 'HR' && (criteria[c.key]?.rating || criteria[c.key]?.notObserved)).length}/7 complete`} />
+                <span className="rf2-scorecard__section-number" aria-hidden="true">02</span>
+                <div>
+                  <h2 id="hr-eval-h">HR interview — core competencies</h2>
+                  <p>Rate observed behaviors and support your ratings with interview examples.</p>
+                </div>
+                <span className="rf2-scorecard__count-pill" data-done={hrCompleted === hrDefs.length && hrDefs.length > 0}>
+                  {hrCompleted} / {hrDefs.length} complete
+                </span>
               </div>
               <RatingScale />
-              <div className="rf2-scorecard__criteria-list">
-                {criteriaDefs.filter((c) => c.section === 'HR').map(renderCriterionRow)}
+              <div className="rf2-scorecard__table">
+                <div className="rf2-scorecard__table-head" aria-hidden="true">
+                  <span>Core competency</span>
+                  <span>Rating</span>
+                  <span>Evidence / comments (optional)</span>
+                </div>
+                {hrDefs.map(renderCriterionRow)}
               </div>
-              <div className="rf2-scorecard__fields">
-                <TextareaV2 label="HR evidence / examples" required rows={3} value={hrEvidence} disabled={!editable} onChange={(e) => { setHrEvidence(e.target.value); setDirty(true); }} error={errs.hrEvidence} />
-                <TextareaV2 label="HR comments / key concerns" rows={3} value={hrComments} disabled={!editable} onChange={(e) => { setHrComments(e.target.value); setDirty(true); }} error={errs.hrComments} />
-                <SelectV2 label="HR recommendation" required value={hrRecommendation} disabled={!editable} onChange={(e) => { setHrRecommendation(e.target.value); setDirty(true); }} error={errs.hrRecommendation}>
+              <div className="rf2-scorecard__fields rf2-scorecard__fields--3">
+                <TextareaV2
+                  label="HR evidence / examples"
+                  placeholder="Capture examples that support your ratings."
+                  required
+                  rows={3}
+                  value={hrEvidence}
+                  disabled={!editable}
+                  onChange={(e) => { setHrEvidence(e.target.value); setDirty(true); }}
+                  error={errs.hrEvidence}
+                />
+                <TextareaV2
+                  label="HR comments / key concerns"
+                  placeholder="Add context or concerns for the panel."
+                  rows={3}
+                  value={hrComments}
+                  disabled={!editable}
+                  onChange={(e) => { setHrComments(e.target.value); setDirty(true); }}
+                  error={errs.hrComments}
+                />
+                <SelectV2
+                  label="HR recommendation"
+                  required
+                  value={hrRecommendation}
+                  disabled={!editable}
+                  onChange={(e) => { setHrRecommendation(e.target.value); setDirty(true); }}
+                  error={errs.hrRecommendation}
+                >
                   <option value="">Choose HR recommendation</option>
                   {HR_RECOMMENDATIONS.map((value) => <option key={value} value={value}>{value}</option>)}
                 </SelectV2>
               </div>
             </section>
 
-            <section id="technical-evaluation" className="rf2-card rf2-scorecard__section" aria-labelledby="tech-eval-h">
+            <section id="technical-evaluation" className="rf2-scorecard__section" aria-labelledby="tech-eval-h">
               <div className="rf2-scorecard__section-heading">
-                <span className="rf2-scorecard__section-number">C</span>
-                <div><h2 id="tech-eval-h">Technical / functional evaluation</h2><p>Assess role-specific knowledge, work samples, and practical capability.</p></div>
-                <StatusChip tone="info" label={`${criteriaDefs.filter((c) => c.section === 'TECHNICAL' && (criteria[c.key]?.rating || criteria[c.key]?.notObserved)).length}/${criteriaDefs.length - 7} complete`} />
+                <span className="rf2-scorecard__section-number" aria-hidden="true">03</span>
+                <div>
+                  <h2 id="tech-eval-h">Technical / functional evaluation</h2>
+                  <p>Assess role-specific knowledge, work samples, and practical capability.</p>
+                </div>
+                <span className="rf2-scorecard__count-pill" data-done={techCompleted === techDefs.length && techDefs.length > 0}>
+                  {techCompleted} / {techDefs.length} complete
+                </span>
               </div>
               <RatingScale />
-              <div className="rf2-scorecard__criteria-list">
-                {criteriaDefs.filter((c) => c.section === 'TECHNICAL').map(renderCriterionRow)}
+              <div className="rf2-scorecard__table">
+                <div className="rf2-scorecard__table-head" aria-hidden="true">
+                  <span>Technical competency</span>
+                  <span>Rating</span>
+                  <span>Evidence / comments (optional)</span>
+                </div>
+                {techDefs.map(renderCriterionRow)}
               </div>
-              <p className="rf2-scorecard__average" data-testid="observed-average">
-                Overall observed rating average: {summary.avg === null ? 'Not rated' : `${summary.avg} / 5`} · {summary.observedCount} rated · {summary.notObservedCount} marked Not observed
-              </p>
-              <div className="rf2-scorecard__fields">
-                <SelectV2 label="Technical / hiring manager recommendation" required value={technicalRecommendation} disabled={!editable} onChange={(e) => { setTechnicalRecommendation(e.target.value); setDirty(true); }} error={errs.technicalRecommendation}>
+              <div className="rf2-scorecard__average" data-testid="observed-average">
+                <strong>Observed rating average</strong>
+                <span>
+                  {summary.avg === null ? 'Not rated' : `${summary.avg} / 5`} · {summary.observedCount} rated · {summary.notObservedCount} marked Not observed
+                </span>
+              </div>
+              <div className="rf2-scorecard__fields rf2-scorecard__fields--1">
+                <SelectV2
+                  label="Technical / hiring manager recommendation"
+                  required
+                  value={technicalRecommendation}
+                  disabled={!editable}
+                  onChange={(e) => { setTechnicalRecommendation(e.target.value); setDirty(true); }}
+                  error={errs.technicalRecommendation}
+                >
                   <option value="">Choose assessment recommendation</option>
                   {HR_RECOMMENDATIONS.map((value) => <option key={value} value={value}>{value}</option>)}
                 </SelectV2>
               </div>
             </section>
 
-            <section id="technical-notes" className="rf2-card rf2-scorecard__section" aria-labelledby="technical-notes-h">
+            <section id="technical-notes" className="rf2-scorecard__section" aria-labelledby="technical-notes-h">
               <div className="rf2-scorecard__section-heading">
-                <span className="rf2-scorecard__section-number">D</span>
-                <div><h2 id="technical-notes-h">Technical assessment notes</h2><p>Summarize the practical assessment, strengths, and development needs.</p></div>
+                <span className="rf2-scorecard__section-number" aria-hidden="true">04</span>
+                <div>
+                  <h2 id="technical-notes-h">Technical assessment notes</h2>
+                  <p>Summarize the practical assessment, strengths, and development needs.</p>
+                </div>
               </div>
-              <div className="rf2-scorecard__fields">
-                <TextareaV2 label="Technical strengths / case outcome" rows={3} value={technicalStrengths} disabled={!editable} onChange={(e) => { setTechnicalStrengths(e.target.value); setDirty(true); }} />
-                <TextareaV2 label="Development areas / gaps" rows={3} value={developmentAreas} disabled={!editable} onChange={(e) => { setDevelopmentAreas(e.target.value); setDirty(true); }} />
-                <TextareaV2 label="Technical assessment notes" required rows={3} value={technicalNotes} disabled={!editable} onChange={(e) => { setTechnicalNotes(e.target.value); setDirty(true); }} error={errs.technicalNotes} />
+              <div className="rf2-scorecard__fields rf2-scorecard__fields--3">
+                <TextareaV2
+                  label="Technical strengths / case outcome"
+                  placeholder="Describe strengths and the practical assessment outcome."
+                  rows={3}
+                  value={technicalStrengths}
+                  disabled={!editable}
+                  onChange={(e) => { setTechnicalStrengths(e.target.value); setDirty(true); }}
+                />
+                <TextareaV2
+                  label="Development areas / gaps"
+                  placeholder="Note skills or knowledge that need development."
+                  rows={3}
+                  value={developmentAreas}
+                  disabled={!editable}
+                  onChange={(e) => { setDevelopmentAreas(e.target.value); setDirty(true); }}
+                />
+                <TextareaV2
+                  label="Technical assessment notes"
+                  placeholder="Summarize your technical assessment for the panel."
+                  required
+                  rows={3}
+                  value={technicalNotes}
+                  disabled={!editable}
+                  onChange={(e) => { setTechnicalNotes(e.target.value); setDirty(true); }}
+                  error={errs.technicalNotes}
+                />
               </div>
             </section>
 
-            <section id="interview-summary" className="rf2-card rf2-scorecard__section" aria-labelledby="interview-summary-h">
+            <section id="interview-summary" className="rf2-scorecard__section" aria-labelledby="interview-summary-h">
               <div className="rf2-scorecard__section-heading">
-                <span className="rf2-scorecard__section-number">E</span>
-                <div><h2 id="interview-summary-h">Interview summary</h2><p>A concise HR and technical view for the final hiring decision.</p></div>
+                <span className="rf2-scorecard__section-number" aria-hidden="true">05</span>
+                <div>
+                  <h2 id="interview-summary-h">Interview summary</h2>
+                  <p>A concise HR and technical view for the final hiring decision.</p>
+                </div>
               </div>
               <div className="rf2-scorecard__summary-grid">
-                <article>
+                <article className="rf2-scorecard__summary-card">
                   <h3>HR assessment</h3>
-                  <p><strong>{hrRecommendation || 'Recommendation not selected'}</strong></p>
-                  <p>{hrSummary.avg === null ? 'No HR criteria rated' : `Average ${hrSummary.avg} / 5 · ${hrSummary.observedCount} rated · ${hrSummary.notObservedCount} not observed`}</p>
-                  <p>{hrEvidence.trim() || 'HR evidence has not been added yet.'}</p>
+                  <StatusChip
+                    tone={recommendationTone(hrRecommendation)}
+                    label={hrRecommendation || 'Recommendation not selected'}
+                  />
+                  <p className="rf2-scorecard__summary-metric">
+                    {hrSummary.avg === null ? 'No HR criteria rated' : `Average ${hrSummary.avg} / 5 · ${hrSummary.observedCount} rated · ${hrSummary.notObservedCount} not observed`}
+                  </p>
+                  <p className={hrEvidence.trim() ? undefined : 'rf2-scorecard__summary-muted'}>
+                    {hrEvidence.trim() || 'HR evidence has not been added yet.'}
+                  </p>
                   {hrComments.trim() ? <p className="rf2-scorecard__summary-muted">Key concerns: {hrComments}</p> : null}
                 </article>
-                <article>
+                <article className="rf2-scorecard__summary-card">
                   <h3>Technical / hiring manager assessment</h3>
-                  <p><strong>{technicalRecommendation || 'Recommendation not selected'}</strong></p>
-                  <p>{technicalSummary.avg === null ? 'No technical criteria rated' : `Average ${technicalSummary.avg} / 5 · ${technicalSummary.observedCount} rated · ${technicalSummary.notObservedCount} not observed`}</p>
-                  <p>{technicalNotes.trim() || 'Technical assessment notes have not been added yet.'}</p>
+                  <StatusChip
+                    tone={recommendationTone(technicalRecommendation)}
+                    label={technicalRecommendation || 'Recommendation not selected'}
+                  />
+                  <p className="rf2-scorecard__summary-metric">
+                    {technicalSummary.avg === null ? 'No technical criteria rated' : `Average ${technicalSummary.avg} / 5 · ${technicalSummary.observedCount} rated · ${technicalSummary.notObservedCount} not observed`}
+                  </p>
+                  <p className={technicalNotes.trim() ? undefined : 'rf2-scorecard__summary-muted'}>
+                    {technicalNotes.trim() || 'Technical assessment notes have not been added yet.'}
+                  </p>
                 </article>
               </div>
             </section>
 
-            <section id="final-decision" className="rf2-card rf2-scorecard__section" aria-labelledby="final-decision-h">
+            <section id="final-decision" className="rf2-scorecard__section" aria-labelledby="final-decision-h">
               <div className="rf2-scorecard__section-heading">
-                <span className="rf2-scorecard__section-number">F</span>
-                <div><h2 id="final-decision-h">Overall decision & next action</h2><p>Record the decision, rationale, validation needed, and accountable owner.</p></div>
+                <span className="rf2-scorecard__section-number" aria-hidden="true">06</span>
+                <div>
+                  <h2 id="final-decision-h">Overall decision & next action</h2>
+                  <p>Record the decision, rationale, further validation, and accountable owner.</p>
+                </div>
               </div>
-              <div className="rf2-scorecard__fields">
-                <div className="rf2-scorecard__overall-scale"><RatingScale /></div>
+              <RatingScale />
+              <div className="rf2-scorecard__fields rf2-scorecard__fields--2">
                 <fieldset className="rf2-scorecard__overall-rating" aria-describedby={errs.overallRating ? 'sgh-rating-err' : undefined}>
-                  <legend>Overall rating <span aria-hidden="true">*</span></legend>
-                  <div className="rf2-scorecard__rating-options">
-                    {RATING_SCALE.map((scale) => <label key={scale.value} className="rf2-scorecard__rating-option" title={scale.label}>
-                      <input type="radio" name="overall-rating" value={scale.value} disabled={!editable} checked={overallRating === scale.value} onChange={() => { setOverallRating(scale.value); setDirty(true); }} />
-                      <span>{scale.value}</span>
-                    </label>)}
-                  </div>
+                  <legend>Overall rating <span className="rf2-scorecard__req" aria-hidden="true">*</span></legend>
+                  <StarRatingGroup
+                    name="overall-rating"
+                    value={overallRating > 0 ? overallRating : null}
+                    disabled={!editable}
+                    size="lg"
+                    labelMode="numeric"
+                    onChange={(val) => { setOverallRating(val); setDirty(true); }}
+                  />
                   {errs.overallRating ? <p id="sgh-rating-err" className="rf2-field__msg rf2-field__msg--error" role="alert">{errs.overallRating}</p> : null}
                 </fieldset>
-                <SelectV2 label="Final recommendation" required value={finalDecision} disabled={!editable} onChange={(e) => { setFinalDecision(e.target.value); setDirty(true); }} error={errs.finalDecision}>
+                <SelectV2
+                  label="Final recommendation"
+                  required
+                  value={finalDecision}
+                  disabled={!editable}
+                  onChange={(e) => { setFinalDecision(e.target.value); setDirty(true); }}
+                  error={errs.finalDecision}
+                >
                   <option value="">Choose final decision</option>
                   {FINAL_DECISIONS.map((value) => <option key={value} value={value}>{value}</option>)}
                 </SelectV2>
-                <TextareaV2 label="Decision rationale" required rows={3} value={decisionSummary} disabled={!editable} onChange={(e) => { setDecisionSummary(e.target.value); setDirty(true); }} error={errs.decisionSummary} />
               </div>
+              <TextareaV2
+                label="Decision rationale"
+                placeholder="Explain your recommendation and cite the key evidence."
+                required
+                rows={3}
+                value={decisionSummary}
+                disabled={!editable}
+                onChange={(e) => { setDecisionSummary(e.target.value); setDirty(true); }}
+                error={errs.decisionSummary}
+              />
               <fieldset className="rf2-scorecard__validation" aria-describedby={errs.furtherValidation ? 'validation-error' : undefined}>
                 <legend>Further validation</legend>
                 <div className="rf2-scorecard__validation-options">
-                  {VALIDATION_OPTIONS.map((option) => <label key={option}>
-                    <input type="checkbox" disabled={!editable} checked={furtherValidation.includes(option)} onChange={(e) => {
-                      setFurtherValidation((prev) => option === 'None'
-                        ? e.target.checked ? ['None'] : []
-                        : e.target.checked ? [...prev.filter((item) => item !== 'None'), option] : prev.filter((item) => item !== option));
-                      setDirty(true);
-                    }} />
-                    {option}
-                  </label>)}
+                  {VALIDATION_OPTIONS.map((option) => (
+                    <label key={option}>
+                      <input
+                        type="checkbox"
+                        disabled={!editable}
+                        checked={furtherValidation.includes(option)}
+                        onChange={(e) => {
+                          setFurtherValidation((prev) => option === 'None'
+                            ? e.target.checked ? ['None'] : []
+                            : e.target.checked ? [...prev.filter((item) => item !== 'None'), option] : prev.filter((item) => item !== option));
+                          setDirty(true);
+                        }}
+                      />
+                      <span>{option}</span>
+                    </label>
+                  ))}
                 </div>
-                {furtherValidation.includes('Other') ? <InputV2 label="Other validation details" required value={furtherValidationOther} disabled={!editable} onChange={(e) => { setFurtherValidationOther(e.target.value); setDirty(true); }} error={errs.furtherValidationOther} /> : null}
+                {furtherValidation.includes('Other') ? (
+                  <InputV2
+                    label="Other validation details"
+                    required
+                    value={furtherValidationOther}
+                    disabled={!editable}
+                    onChange={(e) => { setFurtherValidationOther(e.target.value); setDirty(true); }}
+                    error={errs.furtherValidationOther}
+                  />
+                ) : null}
                 {errs.furtherValidation ? <p id="validation-error" className="rf2-field__msg rf2-field__msg--error" role="alert">{errs.furtherValidation}</p> : null}
               </fieldset>
-              <div className="rf2-scorecard__fields rf2-scorecard__next-action">
-                <InputV2 label="Next action" placeholder="e.g. Complete reference check" value={nextStep} disabled={!editable} onChange={(e) => { setNextStep(e.target.value); setDirty(true); }} error={errs.nextStep} />
-                <SelectV2 label="Action owner" value={nextStepOwnerId} disabled={!editable} onChange={(e) => { setNextStepOwnerId(e.target.value); setDirty(true); }} error={errs.nextStepOwnerId}>
+              <div className="rf2-scorecard__fields rf2-scorecard__fields--3 rf2-scorecard__next-action">
+                <InputV2
+                  label="Next action"
+                  placeholder="e.g. Complete reference check"
+                  value={nextStep}
+                  disabled={!editable}
+                  onChange={(e) => { setNextStep(e.target.value); setDirty(true); }}
+                  error={errs.nextStep}
+                />
+                <SelectV2
+                  label="Action owner"
+                  value={nextStepOwnerId}
+                  disabled={!editable}
+                  onChange={(e) => { setNextStepOwnerId(e.target.value); setDirty(true); }}
+                  error={errs.nextStepOwnerId}
+                >
                   <option value="">Select an owner</option>
-                  {attendees.filter((att) => att.userId).map((att) => <option key={att.userId} value={att.userId!}>{att.displayName ?? att.userName ?? att.name ?? 'Interviewer'}{att.role ? ` · ${att.role}` : ''}</option>)}
+                  {attendees.filter((att) => att.userId).map((att) => (
+                    <option key={att.userId} value={att.userId!}>
+                      {att.displayName ?? att.userName ?? att.name ?? 'Interviewer'}{att.role ? ` · ${att.role}` : ''}
+                    </option>
+                  ))}
                 </SelectV2>
-                <InputV2 label="Target date" type="date" value={followUpAt} disabled={!editable} onChange={(e) => { setFollowUpAt(e.target.value); setDirty(true); }} error={errs.followUpAt} />
+                <InputV2
+                  label="Target date"
+                  type="date"
+                  value={followUpAt}
+                  disabled={!editable}
+                  onChange={(e) => { setFollowUpAt(e.target.value); setDirty(true); }}
+                  error={errs.followUpAt}
+                />
               </div>
             </section>
 
-            {revising ? <section className="rf2-card rf2-scorecard__section"><TextareaV2 label="Reason for revising" required rows={2} value={revisionReason} onChange={(e) => { setRevisionReason(e.target.value); setDirty(true); }} error={errs.revisionReason} /></section> : null}
-            {legacyRatings.length > 0 ? <section className="rf2-card rf2-scorecard__section" aria-labelledby="legacy-rating-heading">
-              <h2 id="legacy-rating-heading">Earlier scorecard criteria</h2><p>These ratings were saved on an earlier form and are preserved for reference.</p>
-              <ul>{legacyRatings.map((rating) => <li key={rating.criterionKey}>{rating.criterionName}: {rating.notObserved ? 'Not observed' : `${rating.rating ?? 'No rating'} / 5`}{rating.comment ? ` · ${rating.comment}` : ''}</li>)}</ul>
-            </section> : null}
+            {revising ? (
+              <section className="rf2-scorecard__section">
+                <TextareaV2
+                  label="Reason for revising"
+                  required
+                  rows={2}
+                  value={revisionReason}
+                  onChange={(e) => { setRevisionReason(e.target.value); setDirty(true); }}
+                  error={errs.revisionReason}
+                />
+              </section>
+            ) : null}
+
+            {legacyRatings.length > 0 ? (
+              <section className="rf2-scorecard__section" aria-labelledby="legacy-rating-heading">
+                <div className="rf2-scorecard__section-heading">
+                  <div>
+                    <h2 id="legacy-rating-heading">Earlier scorecard criteria</h2>
+                    <p>These ratings were saved on an earlier form and are preserved for reference.</p>
+                  </div>
+                </div>
+                <ul className="rf2-scorecard__legacy-list">
+                  {legacyRatings.map((rating) => (
+                    <li key={rating.criterionKey}>
+                      <strong>{rating.criterionName}:</strong> {rating.notObserved ? 'Not observed' : `${rating.rating ?? 'No rating'} / 5`}{rating.comment ? ` · ${rating.comment}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
 
             {errs.criteria ? <p id="scorecard-criteria-error" className="rf2-field__msg rf2-field__msg--error" role="alert">{errs.criteria}</p> : null}
             {!started && !mySubmitted ? <p className="rf2-scorecard__notice">This interview has not started. You can save a draft now and submit after it begins.</p> : null}
             {statusNotice ? <p className="rf2-inline-note" role="status">{statusNotice}</p> : null}
             {formError ? <p className="rf2-drawer-form__error" role="alert">{formError}</p> : null}
+
             <div className="rf2-scorecard__actions">
-              {editable ? <>
-                {!revising ? <ButtonV2 type="button" kind="secondary" disabled={busy} onClick={() => void handleSave('Draft')}>Save draft</ButtonV2> : null}
-                <ButtonV2 type="submit" loading={busy} disabled={!started && !revising}>{revising ? 'Submit revision' : 'Submit evaluation'}</ButtonV2>
-              </> : mySubmitted ? <ButtonV2 type="button" kind="secondary" onClick={() => setRevising(true)}>Revise with a reason</ButtonV2> : null}
-              <ButtonV2 type="button" kind="tertiary" onClick={handleBack}>Back</ButtonV2>
-              <span>{completedCriteria} / {criteriaDefs.length} criteria complete</span>
+              <div className="rf2-scorecard__actions-left">
+                <button type="button" className="rf2-file__back rf2-scorecard__back" onClick={handleBack}>
+                  <ArrowLeft size={15} aria-hidden="true" />
+                  <span>Back</span>
+                </button>
+                <span className="rf2-scorecard__actions-count">{completedCriteria} / {totalCriteria} criteria complete</span>
+              </div>
+              <div className="rf2-scorecard__actions-right">
+                {editable ? (
+                  <>
+                    {!revising ? (
+                      <ButtonV2 type="button" kind="secondary" disabled={busy} onClick={() => void handleSave('Draft')}>
+                        Save draft
+                      </ButtonV2>
+                    ) : null}
+                    <ButtonV2 type="submit" loading={busy} disabled={!started && !revising} icon={<Send size={15} aria-hidden="true" />}>
+                      {revising ? 'Submit revision' : 'Submit evaluation'}
+                    </ButtonV2>
+                  </>
+                ) : mySubmitted ? (
+                  <ButtonV2 type="button" kind="secondary" onClick={() => setRevising(true)}>
+                    Revise with a reason
+                  </ButtonV2>
+                ) : null}
+              </div>
             </div>
           </form>
         )}
 
         {scorecards.filter((c) => c.id !== mine?.id).length > 0 ? (
-          <section className="rf2-card rf2-scorecard__section" aria-labelledby="other-cards-h">
-            <div className="rf2-scorecard__section-heading"><div><h2 id="other-cards-h">Other panel assessments</h2><p>Compare each reviewer’s submitted recommendation and evidence.</p></div></div>
+          <section className="rf2-scorecard__section" aria-labelledby="other-cards-h">
+            <div className="rf2-scorecard__section-heading">
+              <div>
+                <h2 id="other-cards-h">Other panel assessments</h2>
+                <p>Compare each reviewer’s submitted recommendation and evidence.</p>
+              </div>
+            </div>
             <div className="rf2-scorecard__panel-grid">
               {scorecards.filter((c) => c.id !== mine?.id).map((card) => (
                 <article key={card.id} className="rf2-scorecard__panel-card">
-                  <header><strong>{card.interviewerName ?? 'Interviewer'}</strong><StatusChip tone={isScorecardSubmitted(card) ? 'success' : 'neutral'} label={isScorecardSubmitted(card) ? 'Submitted' : 'Draft'} /></header>
+                  <header>
+                    <div className="rf2-scorecard__person">
+                      <span className="rf2-scorecard__avatar" aria-hidden="true">
+                        {getInitials(card.interviewerName ?? 'Interviewer')}
+                      </span>
+                      <strong>{card.interviewerName ?? 'Interviewer'}</strong>
+                    </div>
+                    <StatusChip tone={isScorecardSubmitted(card) ? 'success' : 'neutral'} label={isScorecardSubmitted(card) ? 'Submitted' : 'Draft'} />
+                  </header>
                   <p>{card.overallRating > 0 ? `${card.overallRating} / 5` : 'Overall rating pending'} · {card.finalDecision ?? (card.evaluationTemplate === 'SGH_V2' ? 'Decision pending' : card.recommendation)}</p>
                   {card.hrRecommendation ? <p>HR assessment: {card.hrRecommendation}</p> : null}
                   {card.technicalRecommendation ? <p>Technical assessment: {card.technicalRecommendation}</p> : null}
@@ -715,30 +1208,58 @@ export function ScorecardPageV2() {
           </section>
         ) : null}
 
-        <section id="sign-off" className="rf2-card rf2-scorecard__section" aria-labelledby="panel-progress-h">
+        <section id="sign-off" className="rf2-scorecard__section" aria-labelledby="panel-progress-h">
           <div className="rf2-scorecard__section-heading">
-            <span className="rf2-scorecard__section-number">G</span>
-            <div><h2 id="panel-progress-h">Sign-off & panel progress</h2><p>Each submitted scorecard is electronically signed by the reviewer account and timestamp.</p></div>
-            {!isPanelMember && attendees.some((att) => att.userId && !submittedByUser.has(att.userId))
-              ? <ButtonV2 kind="secondary" disabled={reminderBusy} onClick={() => void remindPendingPanel()}>{reminderBusy ? 'Sending reminder…' : 'Remind pending interviewers'}</ButtonV2>
-              : null}
+            <span className="rf2-scorecard__section-number" aria-hidden="true">07</span>
+            <div>
+              <h2 id="panel-progress-h">Sign-off & panel progress</h2>
+              <p>Each submitted scorecard is electronically signed by the reviewer account and timestamp.</p>
+            </div>
+            {!isPanelMember && attendees.some((att) => att.userId && !submittedByUser.has(att.userId)) ? (
+              <ButtonV2 kind="secondary" disabled={reminderBusy} onClick={() => void remindPendingPanel()}>
+                {reminderBusy ? 'Sending reminder…' : 'Remind pending interviewers'}
+              </ButtonV2>
+            ) : null}
           </div>
           {reminderNote ? <p className="rf2-inline-note" role="status">{reminderNote}</p> : null}
           {reminderError ? <p className="rf2-drawer-form__error" role="alert">{reminderError}</p> : null}
           <ul className="rf2-scorecard__signoff-list" aria-label="Panel sign-off status">
-            {attendees.length === 0 ? <li>No assigned interviewers are recorded.</li> : attendees.map((att, idx) => {
+            {attendees.length === 0 ? (
+              <li className="rf2-scorecard__signoff-empty">No assigned interviewers are recorded.</li>
+            ) : attendees.map((att, idx) => {
               const name = att.displayName ?? att.userName ?? att.name ?? 'Interviewer';
               const uid = att.userId ?? '';
               const statusLabel = uid && submittedByUser.has(uid) ? 'Submitted' : uid && draftByUser.has(uid) ? 'Draft saved' : 'Pending';
               const card = scorecards.filter((item) => item.interviewerId === uid).sort((a, b) => (b.revision ?? 1) - (a.revision ?? 1))[0];
-              return <li key={uid || idx}>
-                <div><strong>{name}</strong><span>{att.role ?? att.jobTitle ?? 'Interviewer'}</span></div>
-                <StatusChip tone={statusLabel === 'Submitted' ? 'success' : statusLabel === 'Draft saved' ? 'info' : 'neutral'} label={statusLabel} />
-                {card?.submittedAt && isScorecardSubmitted(card) ? <time dateTime={card.submittedAt}>{new Date(card.submittedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</time> : null}
-              </li>;
+              return (
+                <li key={uid || idx}>
+                  <div className="rf2-scorecard__person">
+                    <span className="rf2-scorecard__avatar" aria-hidden="true">{getInitials(name)}</span>
+                    <div>
+                      <strong>{name}</strong>
+                      <span>{att.role ?? att.jobTitle ?? 'Interviewer'}</span>
+                    </div>
+                  </div>
+                  <div className="rf2-scorecard__signoff-status">
+                    {card?.submittedAt && isScorecardSubmitted(card) ? (
+                      <time dateTime={card.submittedAt}>
+                        {new Date(card.submittedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
+                      </time>
+                    ) : null}
+                    <StatusChip
+                      tone={statusLabel === 'Submitted' ? 'success' : statusLabel === 'Draft saved' ? 'info' : 'neutral'}
+                      icon={statusLabel === 'Submitted' ? <CheckCircle2 size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}
+                      label={statusLabel}
+                    />
+                  </div>
+                </li>
+              );
             })}
           </ul>
-          <p className="rf2-scorecard__privacy-note">A digital submission record is used in place of a handwritten signature. An approver is listed here only when assigned to the interview panel.</p>
+          <p className="rf2-scorecard__signoff-note">
+            <CheckCircle2 size={15} aria-hidden="true" />
+            <span>A digital submission record replaces a handwritten signature. Approvers appear here only when assigned to the interview panel.</span>
+          </p>
         </section>
       </div>
 
