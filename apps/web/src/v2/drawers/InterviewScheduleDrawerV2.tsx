@@ -91,7 +91,7 @@ export function InterviewScheduleDrawerV2({
   const [reason, setReason] = useState('');
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const endPreview = computeEndTimeLabel(time, Number(duration));
+  const endPreview = computeEndTimeLabel(date, time, Number(duration), localTz);
   const interviewerIds = [...new Set(people.map((person) => person.id))];
   const interviewTypeOptions = useMemo(() => {
     const initialType = initialValues.interviewType?.trim();
@@ -167,9 +167,16 @@ export function InterviewScheduleDrawerV2({
     setErrs(next);
     if (Object.keys(next).length > 0) return;
 
+    let start: string;
+    try {
+      start = localDateTimeToIso(date, time, localTz);
+    } catch (error) {
+      setErrs({ time: error instanceof Error ? error.message : 'Pick a valid start time.' });
+      return;
+    }
+
     setBusy(true);
     try {
-      const start = localDateTimeToIso(date, time, localTz);
       const end = new Date(new Date(start).getTime() + Number(duration) * 60_000).toISOString();
 
       if (mode === 'edit' && initialValues.interviewId) {

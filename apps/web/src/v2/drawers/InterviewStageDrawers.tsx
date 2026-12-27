@@ -58,7 +58,7 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
     () => [...new Set(['30', '45', '60', '90', duration])].sort((a, b) => Number(a) - Number(b)),
     [duration],
   );
-  const endPreview = computeEndTimeLabel(time, Number(duration));
+  const endPreview = computeEndTimeLabel(date, time, Number(duration), localTz);
 
   useEffect(() => {
     if (openInterview || interviewTypeOptions.length === 0 || typeTouchedRef.current) return;
@@ -97,7 +97,13 @@ export function ScheduleDrawer({ file, onClose, onDone, params }: DrawerProps) {
     setErrs(next);
     if (Object.keys(next).length) return;
     if (!openInterview && ((needsMove && (gate.unknown.screening || !gate.screenNote)) || gate.unknown.interviews)) return;
-    const start = localDateTimeToIso(date, time, localTz);
+    let start: string;
+    try {
+      start = localDateTimeToIso(date, time, localTz);
+    } catch (error) {
+      setErrs({ time: error instanceof Error ? error.message : 'Pick a valid start time.' });
+      return;
+    }
     const end = new Date(new Date(start).getTime() + Number(duration) * 60_000).toISOString();
     void s.run(async () => {
       if (openInterview) {
