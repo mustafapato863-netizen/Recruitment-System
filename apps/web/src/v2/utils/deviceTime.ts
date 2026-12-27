@@ -24,40 +24,79 @@ export function deviceTimeZoneLabel(timeZone: string = deviceTimeZone()): string
 }
 
 /**
- * Convert a wall-clock YYYY-MM-DD + HH:mm pair in the given timezone (defaults to the
- * user's device timezone) into a UTC ISO-8601 string.
+ * Resolve an exact wall clock in the requested IANA timezone.
+ *
+ * A UTC guess can fall on the opposite side of a DST transition from the actual
+ * instant. Check the possible offsets on both sides, then require an exact
+ * round trip. Reject skipped and repeated wall times instead of silently
+ * scheduling an interview at a different or ambiguous instant.
  */
 export function localDateTimeToIso(
   date: string,
   time: string,
   timeZone: string = deviceTimeZone(),
 ): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
+    throw new Error('Pick a valid date and start time.');
+  }
   const [y, m, d] = date.split('-').map(Number);
   const [hh, mm] = time.split(':').map(Number);
   const guess = Date.UTC(y, m - 1, d, hh, mm);
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-      .formatToParts(new Date(guess))
-      .map((p) => [p.type, p.value]),
-  );
-  const asZone = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
-  return new Date(guess - (asZone - guess)).toISOString();
+  const checkDate = new Date(guess);
+  if (checkDate.getUTCFullYear() !== y || checkDate.getUTCMonth() !== m - 1 ||
+      checkDate.getUTCDate() !== d || checkDate.getUTCHours() !== hh ||
+      checkDate.getUTCMinutes() !== mm) {
+    throw new Error('Pick a valid date and start time.');
+  }
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const wallTime = (instant: number): number => {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map((p) => [p.type, p.value]));
+    return Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
+  };
+
+  const offsets = new Set<number>();
+  // All current IANA UTC offsets lie within this window. Sample both sides
+  // (including half-hour shifts) so the requested wall time determines which
+  // offset is valid, rather than the offset at the original UTC guess.
+  for (const hours of [-36, -24, -12, 0, 12, 24, 36]) {
+    const instant = guess + hours * 3_600_000;
+    offsets.add(wallTime(instant) - instant);
+  }
+  const matches = [...offsets]
+    .map((offset) => guess - offset)
+    .filter((instant) => wallTime(instant) === guess);
+  if (matches.length === 0) {
+    throw new Error('This start time does not exist in your device timezone because the clocks change. Choose another time.');
+  }
+  if (matches.length > 1) {
+    throw new Error('This start time occurs twice in your device timezone because the clocks change. Choose another time.');
+  }
+  return new Date(matches[0]).toISOString();
 }
 
-/** Compute an HH:mm end time preview from start HH:mm + duration minutes. */
-export function computeEndTimeLabel(startTime: string, durationMinutes: number): string | null {
-  const match = /^(\d{2}):(\d{2})$/.exec(startTime.trim());
-  if (!match || !Number.isFinite(durationMinutes) || durationMinutes <= 0) return null;
-  const total = (Number(match[1]) * 60 + Number(match[2]) + durationMinutes) % (24 * 60);
-  const hh = String(Math.floor(total / 60)).padStart(2, '0');
-  const mm = String(total % 60).padStart(2, '0');
-  return `${hh}:${mm}`;
+/** Show the actual local end time after the elapsed interview duration, even across a clock change. */
+export function computeEndTimeLabel(
+  date: string,
+  startTime: string,
+  durationMinutes: number,
+  timeZone: string = deviceTimeZone(),
+): string | null {
+  if (!date || !Number.isFinite(durationMinutes) || durationMinutes <= 0) return null;
+  try {
+    const start = localDateTimeToIso(date, startTime.trim(), timeZone);
+    const end = new Date(new Date(start).getTime() + durationMinutes * 60_000);
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+    }).format(end);
+  } catch {
+    return null;
+  }
 }

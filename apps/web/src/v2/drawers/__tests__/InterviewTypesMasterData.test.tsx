@@ -29,6 +29,7 @@ vi.mock('../../../auth/AuthContext', () => ({
   }),
 }));
 
+import * as deviceTime from '../../utils/deviceTime';
 import { ScheduleDrawer } from '../InterviewStageDrawers';
 import { InterviewScheduleDrawerV2 } from '../InterviewScheduleDrawerV2';
 import { ScreenDrawer } from '../ScreenStageDrawer';
@@ -57,6 +58,7 @@ describe('Master Data reflection across Interview Types, Screening, and CV Intak
   });
 
   it('ScheduleDrawer reads active interview-types from Master Data, adapts defaults when Technical is inactive, and uses defaultDuration', async () => {
+    vi.spyOn(deviceTime, 'deviceTimeZone').mockReturnValue('Africa/Cairo');
     const user = userEvent.setup();
     api.getApi.mockImplementation(async (path: string) => {
       if (path === '/master-data/catalog/interview-types') {
@@ -161,6 +163,55 @@ describe('Master Data reflection across Interview Types, Screening, and CV Intak
         expect.objectContaining({ interviewType: 'Legacy Screen' }),
       ),
     );
+  });
+
+  it('blocks skipped device-local time before scheduling and accepts a valid time after the change', async () => {
+    vi.spyOn(deviceTime, 'deviceTimeZone').mockReturnValue('Europe/Berlin');
+    const user = userEvent.setup();
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path === '/master-data/catalog/interview-types') return [
+        { id: 'it-1', code: null, name: 'Technical', status: 'Active', metadata: { defaultDuration: 60 } },
+      ];
+      if (path === '/users/interviewers') return [{ id: 'u-karim', displayName: 'Karim Hassan', email: 'k@sgh.test', jobTitle: 'Lead', roles: [] }];
+      return [];
+    });
+    api.postApi.mockResolvedValue({ id: 'iv-new' });
+    render(<MemoryRouter><ScheduleDrawer file={makeFile('interview')} onClose={vi.fn()} onDone={vi.fn()} /></MemoryRouter>);
+    await user.type(screen.getByLabelText(/^Date/), '2027-03-28');
+    const start = screen.getByLabelText(/Start \(Berlin\)/);
+    await user.clear(start);
+    await user.type(start, '02:30');
+    await user.click(screen.getByRole('combobox', { name: /Interviewers/ }));
+    await user.click(await screen.findByRole('option', { name: /Karim Hassan/ }));
+    await user.click(screen.getByRole('button', { name: 'Schedule interview' }));
+    expect(await screen.findByText(/start time does not exist/)).toBeInTheDocument();
+    expect(api.postApi).not.toHaveBeenCalled();
+    expect(api.patchApi).not.toHaveBeenCalled();
+
+    await user.clear(start);
+    await user.type(start, '03:30');
+    await user.click(screen.getByRole('button', { name: 'Schedule interview' }));
+    await waitFor(() => expect(api.postApi).toHaveBeenCalledWith(
+      '/interviews',
+      expect.objectContaining({ scheduledStart: '2027-03-28T01:30:00.000Z', scheduledEnd: '2027-03-28T02:30:00.000Z', timezone: 'Europe/Berlin' }),
+    ));
+  });
+
+  it('blocks an ambiguous device-local edit without changing the saved interview', async () => {
+    vi.spyOn(deviceTime, 'deviceTimeZone').mockReturnValue('Europe/Berlin');
+    const user = userEvent.setup();
+    api.getApi.mockResolvedValue([]);
+    const onSaved = vi.fn();
+    render(<MemoryRouter><InterviewScheduleDrawerV2
+      open mode="edit"
+      initialValues={{ interviewId: 'iv-1', applicationId: 'a1', candidateName: 'Example Candidate', positionTitle: 'Example Role',
+        date: '2027-10-31', time: '02:30', duration: '30', interviewers: [{ id: 'u-karim', name: 'Karim Hassan' }] }}
+      onClose={vi.fn()} onSaved={onSaved}
+    /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/start time occurs twice/)).toBeInTheDocument();
+    expect(api.patchApi).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('ScreenDrawer and loadApplicationFile support custom Master Data screening outcomes and sync deactivated defaults', async () => {
