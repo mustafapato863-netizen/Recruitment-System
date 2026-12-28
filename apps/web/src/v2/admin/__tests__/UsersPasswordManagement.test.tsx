@@ -85,7 +85,7 @@ describe('UsersV2 password management', () => {
     const u = userEvent.setup();
     await openDirectory();
     await u.click(screen.getByRole('button', { name: 'Create user' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Create user' });
+    const dialog = await screen.findByRole('region', { name: 'Create user' });
     expect(within(dialog).getByRole('checkbox', { name: 'Require password change on first sign-in' })).toBeChecked();
 
     await u.click(within(dialog).getByRole('button', { name: 'Create user' }));
@@ -122,7 +122,7 @@ describe('UsersV2 password management', () => {
     const u = userEvent.setup();
     await openDirectory();
     await u.click(screen.getByRole('button', { name: 'Edit Omar Khalil' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Omar Khalil' });
+    const dialog = await screen.findByRole('region', { name: 'Edit Omar Khalil' });
     expect(within(dialog).getByLabelText(/^Display name/)).toHaveValue('Omar Khalil');
     expect(within(dialog).getByLabelText('Job title')).toHaveValue('HR Systems');
     expect(await within(dialog).findByRole('checkbox', { name: /Admin · Administrator/ })).toBeChecked();

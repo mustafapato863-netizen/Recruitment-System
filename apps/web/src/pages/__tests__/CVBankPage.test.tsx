@@ -129,6 +129,19 @@ describe('CVBankPage uploader and intake recovery', () => {
     expect(screen.queryByRole('button', { name: 'Bulk upload' })).not.toBeInTheDocument();
   });
 
+  it('opens CV intake as a full workspace and returns to the same bank query', async () => {
+    const u = userEvent.setup();
+    renderCvBank('/cv-bank?search=Mariam&job=job-rad-1');
+    await u.click(await screen.findByRole('button', { name: 'Upload CVs' }));
+    const page = await screen.findByRole('region', { name: 'Upload & Parse Candidate CV' });
+    expect(screen.queryByRole('heading', { name: 'CV Bank' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await u.click(within(page).getByRole('button', { name: 'Back to CV Bank' }));
+    expect(await screen.findByRole('heading', { name: 'CV Bank' })).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/cv-bank?search=Mariam&job=job-rad-1');
+    expect(api.postApi).not.toHaveBeenCalled();
+  });
+
   it('archives a CV only after an editor supplies an audit reason and confirms', async () => {
     const user = userEvent.setup();
     api.postApi.mockImplementation(async (path: string) => {
@@ -418,7 +431,7 @@ describe('CV Bank truthful records', () => {
     renderCvBank();
     await user.click(await screen.findByRole('button', { name: 'View CV' }));
 
-    const dialog = await screen.findByRole('dialog', { name: /CV review — Mariam Essam/ });
+    const dialog = await screen.findByRole('region', { name: /CV review — Mariam Essam/ });
     expect(await within(dialog).findByTitle('CV preview for Mariam Essam')).toHaveAttribute('src', 'https://files.example/cv.pdf');
     expect(within(dialog).getByRole('link', { name: 'Open / Download CV file' })).toHaveAttribute('href', 'https://files.example/cv.pdf');
     expect(api.getApi).toHaveBeenCalledWith('/documents/doc-mariam/download');
@@ -461,7 +474,7 @@ describe('CV Bank truthful records', () => {
     mockBank([], [person({ id: 'cand-6', firstName: 'Sara', lastName: 'Nasser', nationality: 'Legacy value' })]);
     renderCvBank();
     await user.click(await screen.findByRole('button', { name: 'View CV' }));
-    const dialog = await screen.findByRole('dialog', { name: /CV review/ });
+    const dialog = await screen.findByRole('region', { name: /CV review/ });
     const nationality = within(dialog).getByRole('combobox', { name: 'Nationality' });
     const save = within(dialog).getByRole('button', { name: 'Save reviewed details' });
     expect(nationality).toHaveValue('Legacy value');
@@ -596,6 +609,150 @@ describe('CV Bank truthful records', () => {
     expect(within(report).getByText('Senior ICU Nurse')).toBeInTheDocument();
     expect(within(report).getByText('92% Match')).toBeInTheDocument();
     expect(within(report).getByText('Matched main keywords: ICU, ACLS')).toBeInTheDocument();
+  });
+
+  it('guards unsaved CV review edits on Back, Escape, and Open full candidate profile while preserving bank query and filters', async () => {
+    const user = userEvent.setup();
+    permissionState.permissions = ['CANDIDATE_VIEW', 'CANDIDATE_CREATE', 'CANDIDATE_EDIT', 'DOWNLOAD_DOCUMENTS'];
+    mockBank(
+      [doc({ id: 'doc-mariam', candidateId: 'cand-1', candidateName: 'Mariam Essam', fileName: 'mariam.pdf', scanStatus: 'Clean' })],
+      [person({ id: 'cand-1', firstName: 'Mariam', lastName: 'Essam', currentTitle: 'Nurse', skills: ['ICU'], email: 'mariam@sgh.test', phone: '+971500000001', location: 'Dubai' })],
+    );
+    renderCvBank('/cv-bank?search=Mariam&job=job-rad-1');
+    await screen.findByRole('link', { name: 'Mariam Essam' });
+    await user.selectOptions(screen.getByLabelText('Filter by status'), 'Parsed');
+
+    await user.click(screen.getByRole('button', { name: 'View CV' }));
+    const region = await screen.findByRole('region', { name: /CV review — Mariam Essam/ });
+    const title = within(region).getByLabelText('Current title');
+    await user.clear(title);
+    await user.type(title, 'ICU Charge Nurse');
+
+    await user.click(within(region).getByRole('button', { name: 'Back to CV Bank' }));
+    const discard = await screen.findByRole('alertdialog');
+    expect(within(discard).getByText('Discard CV review edits?')).toBeInTheDocument();
+    await user.click(within(discard).getByRole('button', { name: 'Keep editing' }));
+    expect(within(region).getByLabelText('Current title')).toHaveValue('ICU Charge Nurse');
+
+    await user.click(within(region).getByRole('button', { name: 'Open full candidate profile' }));
+    const discardProfile = await screen.findByRole('alertdialog');
+    expect(within(discardProfile).getByText('Discard CV review edits?')).toBeInTheDocument();
+    await user.click(within(discardProfile).getByRole('button', { name: 'Keep editing' }));
+    expect(within(region).getByLabelText('Current title')).toHaveValue('ICU Charge Nurse');
+
+    await user.keyboard('{Escape}');
+    const discardAgain = await screen.findByRole('alertdialog');
+    await user.click(within(discardAgain).getByRole('button', { name: 'Discard changes' }));
+
+    expect(await screen.findByRole('heading', { name: 'CV Bank' })).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/cv-bank?search=Mariam&job=job-rad-1');
+    expect(screen.getByLabelText('Filter by status')).toHaveValue('Parsed');
+    expect(api.patchApi).not.toHaveBeenCalled();
+
+    // Confirm discarding on "Open full candidate profile" actually navigates away.
+    await user.click(screen.getByRole('button', { name: 'View CV' }));
+    const reopened = await screen.findByRole('region', { name: /CV review — Mariam Essam/ });
+    await user.type(within(reopened).getByLabelText('Current title'), ' Lead');
+    await user.click(within(reopened).getByRole('button', { name: 'Open full candidate profile' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByText('Candidate profile')).toBeInTheDocument();
+    expect(api.patchApi).not.toHaveBeenCalled();
+  });
+
+  it('enforces read-only CV review and matches server permissions for suggestions and downloads', async () => {
+    const user = userEvent.setup();
+    permissionState.permissions = ['CANDIDATE_VIEW'];
+    mockBank(
+      [doc({ id: 'doc-mariam', candidateId: 'cand-1', candidateName: 'Mariam Essam', fileName: 'mariam.pdf', scanStatus: 'Clean' })],
+      [person({ id: 'cand-1', firstName: 'Mariam', lastName: 'Essam', currentTitle: 'Nurse', skills: ['ICU'], nationality: 'Saudi' })],
+    );
+    renderCvBank();
+    await screen.findByRole('link', { name: 'Mariam Essam' });
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Mariam Essam' }));
+    const menu = screen.getByRole('menu', { name: 'Actions for Mariam Essam' });
+    // GET /candidates/:id/job-recommendations only requires CANDIDATE_VIEW.
+    expect(within(menu).getByRole('menuitem', { name: 'Find matching roles' })).toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Review parsed details' }));
+
+    const region = await screen.findByRole('region', { name: /CV review — Mariam Essam/ });
+    expect(within(region).getByText(/Read-only view/i)).toBeInTheDocument();
+    expect(within(region).queryByRole('button', { name: 'Save reviewed details' })).not.toBeInTheDocument();
+    expect(within(region).queryByRole('button', { name: 'Retry extraction' })).not.toBeInTheDocument();
+    expect(within(region).queryByRole('button', { name: /Suggest & apply to roles/i })).not.toBeInTheDocument();
+    expect(within(region).getByRole('button', { name: 'Find matching roles' })).toBeInTheDocument();
+    expect(within(region).getByLabelText('Current title')).toHaveAttribute('readonly');
+    expect(within(region).getByLabelText('Nationality')).toHaveAttribute('readonly');
+    expect(within(region).getByText(/do not have permission to preview or download/i)).toBeInTheDocument();
+    expect(api.getApi).not.toHaveBeenCalledWith(expect.stringContaining('/download'));
+  });
+
+  it('handles ?intake=1 deep link for authorized and view-only users while preserving other query params', async () => {
+    const user = userEvent.setup();
+    permissionState.permissions = ['CANDIDATE_VIEW'];
+    mockBank([], []);
+    const first = renderCvBank('/cv-bank?intake=1&search=Mariam&job=job-rad-1');
+    expect(await screen.findByRole('heading', { name: 'CV Bank' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Upload & Parse Candidate CV' })).not.toBeInTheDocument();
+    first.unmount();
+
+    permissionState.permissions = ['CANDIDATE_VIEW', 'CANDIDATE_CREATE', 'CANDIDATE_EDIT', 'DOWNLOAD_DOCUMENTS'];
+    renderCvBank('/cv-bank?intake=1&search=Mariam&job=job-rad-1');
+    const page = await screen.findByRole('region', { name: 'Upload & Parse Candidate CV' });
+    await user.click(within(page).getByRole('button', { name: 'Back to CV Bank' }));
+    expect(await screen.findByRole('heading', { name: 'CV Bank' })).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/cv-bank?search=Mariam&job=job-rad-1');
+  });
+
+  it('surfaces recommendation load failures with retry instead of claiming no matches and renders long titles', async () => {
+    const user = userEvent.setup();
+    permissionState.permissions = ['CANDIDATE_VIEW', 'CANDIDATE_CREATE', 'CANDIDATE_EDIT', 'DOWNLOAD_DOCUMENTS'];
+    let recAttempt = 0;
+    const longTitle = 'Senior Consultant Intensivist – Adult Critical Care & Extracorporeal Membrane Oxygenation Program Director';
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/candidates/cand-1/job-recommendations')) {
+        recAttempt += 1;
+        if (recAttempt === 1) throw new Error('Matching engine temporarily unavailable');
+        return [{
+          vacancyId: 'vac-long',
+          vacancyCode: 'VAC-ECMO-99',
+          title: longTitle,
+          department: 'Critical Care',
+          branchName: 'SGH Riyadh',
+          atsScore: 88,
+          mustHaveMatched: true,
+          matchedSkillsCount: 2,
+          totalRequiredSkillsCount: 2,
+          alreadyApplied: false,
+          matchedKeywords: ['ICU', 'ECMO'],
+          missingKeywords: [],
+          fitReasons: ['Matched main keywords: ICU, ECMO'],
+        }];
+      }
+      if (path.startsWith('/documents/cv-bank/backup-status')) {
+        return { totalDocuments: 1, storedFiles: 1, pendingFiles: 0, metadataOnly: 0 };
+      }
+      if (path.includes('/download')) return { downloadUrl: 'https://files.example/cv.pdf' };
+      if (path.startsWith('/documents/cv-bank')) {
+        return { data: [doc({ id: 'doc-mariam', candidateId: 'cand-1', candidateName: 'Mariam Essam', fileName: 'mariam.pdf', scanStatus: 'Clean' })], total: 1, page: 1, pageSize: 100 };
+      }
+      if (path.startsWith('/candidates')) {
+        return { data: [person({ id: 'cand-1', firstName: 'Mariam', lastName: 'Essam', currentTitle: 'Intensivist', skills: ['ICU', 'ECMO'] })], total: 1, page: 1, pageSize: 100 };
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    renderCvBank();
+    await user.click(await screen.findByRole('button', { name: 'View CV' }));
+    const region = await screen.findByRole('region', { name: /CV review — Mariam Essam/ });
+
+    const errBanner = await within(region).findByRole('alert');
+    expect(errBanner).toHaveTextContent(/Matching engine temporarily unavailable/i);
+    expect(within(region).queryByText(/No active open positions currently match/i)).not.toBeInTheDocument();
+
+    await user.click(within(errBanner).getByRole('button', { name: 'Retry' }));
+    expect(await within(region).findByText(longTitle)).toBeInTheDocument();
+    expect(within(region).getByText('88% Match')).toBeInTheDocument();
   });
 });
 

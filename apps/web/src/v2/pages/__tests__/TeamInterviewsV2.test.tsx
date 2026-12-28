@@ -23,6 +23,31 @@ const renderAt = (path = '/team-interviews') => {
 
 beforeEach(() => { vi.clearAllMocks(); calendarDownload.downloadIcs.mockResolvedValue('interview.ics'); });
 
+describe('Recruiter interview calendar', () => {
+  it('opens the calendar path in month view and preserves filters across explicit list and calendar views', async () => {
+    function CurrentLocation() {
+      const { pathname, search } = useLocation();
+      return <output>{pathname + search}</output>;
+    }
+    const u = userEvent.setup();
+    api.getApi.mockResolvedValue({ data: [] });
+    render(
+      <MemoryRouter initialEntries={['/interviews/calendar?scope=team&bucket=feedback']}>
+        <TeamInterviewsV2 />
+        <CurrentLocation />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('grid', { name: 'Month view' })).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'List' }));
+    expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('grid', { name: 'Month view' })).toBeNull();
+    expect(screen.getByText('/interviews/calendar?scope=team&bucket=feedback&view=list')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Calendar' }));
+    expect(screen.getByRole('grid', { name: 'Month view' })).toBeInTheDocument();
+    expect(screen.getByText('/interviews/calendar?scope=team&bucket=feedback')).toBeInTheDocument();
+  });
+});
+
 describe('Manager interviews', () => {
   it('redirects a legacy My Interviews scorecard link to the evaluation and keeps the list filters', async () => {
     function EvaluationRoute() {

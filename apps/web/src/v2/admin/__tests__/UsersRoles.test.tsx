@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { axeViolations } from '../../../components/v2/__tests__/axe';
@@ -11,15 +11,14 @@ const api = vi.hoisted(() => ({ getApi: vi.fn(), patchApi: vi.fn(), postApi: vi.
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
 const shell = vi.hoisted(() => ({ value: { seat: 'admin' } as null | { seat: string } }));
 vi.mock('../../../components/v2/shell/AppShellV2', () => ({ useV2Shell: () => shell.value }));
-const mockAuth = {
-  user: {
-    id: 'admin-1',
-    displayName: 'Admin User',
-    email: 'admin@sgh.com',
-    roles: [{ id: 'r1', name: 'Administrator', code: 'ADMINISTRATOR' }],
-    permissions: ['USERS_VIEW', 'USERS_MANAGE'],
-  },
+const DEFAULT_ADMIN_USER = {
+  id: 'admin-1',
+  displayName: 'Admin User',
+  email: 'admin@sgh.com',
+  roles: [{ id: 'r1', name: 'Administrator', code: 'ADMINISTRATOR' }],
+  permissions: ['USERS_VIEW', 'USERS_MANAGE'],
 };
+const mockAuth = { user: DEFAULT_ADMIN_USER };
 vi.mock('../../../auth/AuthContext', () => ({
   useAuth: () => mockAuth,
   useOptionalAuth: () => mockAuth,
@@ -33,12 +32,21 @@ const serve = (extra: Record<string, unknown> = {}) => {
   paths = { '/users?directory=1&page=1&pageSize=100': fx.users, '/roles': fx.roles, '/roles/permissions': fx.perms, ...extra };
   api.getApi.mockImplementation(async (p: string) => { const v = paths[p]; if (v instanceof Error) throw v; if (v === undefined) throw new ApiError(404, `no ${p}`); return v; });
 };
-const Loc = () => <div data-testid="loc">{useLocation().search}</div>;
+const Loc = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <div data-testid="loc">{location.search}</div>
+      <button type="button" onClick={() => navigate(-1)}>Browser back</button>
+    </>
+  );
+};
 const renderAt = (path = '/users') => {
   document.documentElement.setAttribute('data-ui', 'v2');
   return render(<MemoryRouter initialEntries={[path]}><Suspense fallback="…"><Routes><Route path="/users" element={<><UsersV2 /><Loc /></>} /><Route path="/roles" element={<RolesRoute />} /></Routes></Suspense></MemoryRouter>);
 };
-beforeEach(() => { vi.clearAllMocks(); shell.value = { seat: 'admin' }; serve(); });
+beforeEach(() => { vi.clearAllMocks(); mockAuth.user = DEFAULT_ADMIN_USER; shell.value = { seat: 'admin' }; serve(); });
 
 describe('A02 Users', () => {
   it('lists users with seat, reports-to and status; inactive last; search + role filter; axe', async () => {
@@ -129,7 +137,7 @@ describe('A02 Users', () => {
     renderAt();
     const table = await screen.findByRole('table', { name: 'Users' });
     await u.click(within(within(table).getByRole('row', { name: /Ahmed Fathy/ })).getByRole('button', { name: 'Edit Ahmed Fathy' }));
-    const d = await screen.findByRole('dialog', { name: 'Edit Ahmed Fathy' });
+    const d = await screen.findByRole('region', { name: 'Edit Ahmed Fathy' });
     const recruiter = await within(d).findByRole('checkbox', { name: /Employee · Recruiter/ });
     const hiringManager = within(d).getByRole('checkbox', { name: /Manager · Hiring Manager/ });
     expect(recruiter).toBeChecked();
@@ -156,7 +164,7 @@ describe('A02 Users', () => {
     renderAt();
     const table = await screen.findByRole('table', { name: 'Users' });
     await u.click(within(within(table).getByRole('row', { name: /Ahmed Fathy/ })).getByRole('button', { name: 'Edit Ahmed Fathy' }));
-    const d = await screen.findByRole('dialog', { name: 'Edit Ahmed Fathy' });
+    const d = await screen.findByRole('region', { name: 'Edit Ahmed Fathy' });
     const recruiter = await within(d).findByRole('checkbox', { name: /Employee · Recruiter/ });
     await u.click(recruiter);
     await u.click(within(d).getByRole('checkbox', { name: /Manager · Hiring Manager/ }));
@@ -168,7 +176,8 @@ describe('A02 Users', () => {
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/users/u-ahmed', {
       managerId: 'u-karim', branchId: 'b-cairo', status: 'Inactive', roleIds: ['r-hm'],
     }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Ahmed Fathy updated.');
+    expect(await screen.findByText('Ahmed Fathy updated.')).toHaveAttribute('role', 'status');
+    expect(await screen.findByRole('table', { name: 'Users' })).toBeInTheDocument();
   });
   it('guards closing the edit drawer when changes are unsaved using in-app DiscardChangesDialog', async () => {
     const u = userEvent.setup();
@@ -176,13 +185,13 @@ describe('A02 Users', () => {
     renderAt();
     const table = await screen.findByRole('table', { name: 'Users' });
     await u.click(within(within(table).getByRole('row', { name: /Ahmed Fathy/ })).getByRole('button', { name: 'Edit Ahmed Fathy' }));
-    const d = await screen.findByRole('dialog', { name: 'Edit Ahmed Fathy' });
+    const d = await screen.findByRole('region', { name: 'Edit Ahmed Fathy' });
     await u.click(await within(d).findByRole('checkbox', { name: /Manager · Hiring Manager/ }));
     await u.click(within(d).getByRole('button', { name: 'Cancel' }));
     expect(confirm).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Keep editing' }));
-    expect(screen.getByRole('dialog', { name: 'Edit Ahmed Fathy' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Edit Ahmed Fathy' })).toBeInTheDocument();
     await u.click(within(d).getByRole('button', { name: 'Cancel' }));
     await u.click(await screen.findByRole('button', { name: 'Discard changes' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -466,5 +475,215 @@ describe('B2-22: list calls stay within pageSize 100', () => {
     const out = await fetchAllPages<{ id: string }>('/users');
     expect(out).toHaveLength(130);
     expect(api.getApi.mock.calls.map((c) => c[0])).toEqual(['/users?page=1&pageSize=100', '/users?page=2&pageSize=100']);
+  });
+});
+
+describe('MR19 Users full-page workflow regressions', () => {
+  const makeDirectory = () => [...Array.from({ length: 12 }, (_, index) => ({
+    ...fx.users[6],
+    id: `u-dir-${index + 1}`,
+    displayName: `Directory Member ${String(index + 1).padStart(2, '0')}`,
+    email: `member${index + 1}@recruitflow.app`,
+    status: 'Active',
+    branchId: 'b-cairo',
+    branchName: 'Cairo',
+    managerId: 'u-hala',
+  })),
+    { ...fx.users[0], id: 'u-hala', displayName: 'Hala Lead', email: 'hala@recruitflow.app', status: 'Active', branchId: 'b-cairo', branchName: 'Cairo', managerId: null },
+  ];
+
+  const serveFilteredPage2 = (extra: Record<string, unknown> = {}) => {
+    serve({
+      '/users?directory=1&page=1&pageSize=100': makeDirectory(),
+      '/master-data/catalog/branches': [{ id: 'b-cairo', name: 'Cairo', status: 'Active' }],
+      ...extra,
+    });
+  };
+
+  it('preserves filtered page 2 state across explicit Back, Cancel, and browser Back for Edit', async () => {
+    const u = userEvent.setup();
+    serveFilteredPage2();
+    renderAt('/users');
+
+    const table = await screen.findByRole('table', { name: 'Users' });
+    await waitFor(() => expect(screen.getByLabelText('Branch filter')).not.toBeDisabled());
+    await u.type(screen.getByLabelText('Search users'), 'Directory');
+    await u.selectOptions(screen.getByLabelText('Role filter'), 'employee');
+    await u.selectOptions(screen.getByLabelText('Branch filter'), 'b-cairo');
+    await u.selectOptions(screen.getByLabelText('Status filter'), 'Active');
+    await u.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(screen.getByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+    expect(within(table).getByRole('row', { name: /Directory Member 11/ })).toBeInTheDocument();
+    const expectedListSearch = screen.getByTestId('loc').textContent ?? '';
+    expect(expectedListSearch).toContain('q=Directory');
+    expect(expectedListSearch).toContain('seat=employee');
+    expect(expectedListSearch).toContain('branch=b-cairo');
+    expect(expectedListSearch).toContain('status=Active');
+    expect(expectedListSearch).toContain('page=2');
+
+    // Edit -> explicit Back
+    await u.click(screen.getByRole('button', { name: 'Edit Directory Member 11' }));
+    const editBackRegion = await screen.findByRole('region', { name: 'Edit Directory Member 11' });
+    await u.click(within(editBackRegion).getByRole('button', { name: 'Back to users' }));
+    expect(await screen.findByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent(expectedListSearch);
+
+    // Edit -> Cancel
+    await u.click(screen.getByRole('button', { name: 'Edit Directory Member 11' }));
+    const editCancelRegion = await screen.findByRole('region', { name: 'Edit Directory Member 11' });
+    await u.click(within(editCancelRegion).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent(expectedListSearch);
+
+    // Edit -> browser Back
+    await u.click(screen.getByRole('button', { name: 'Edit Directory Member 11' }));
+    await screen.findByRole('region', { name: 'Edit Directory Member 11' });
+    await u.click(screen.getByRole('button', { name: 'Browser back' }));
+    expect(await screen.findByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent(expectedListSearch);
+  });
+
+  it('preserves filtered page 2 state across explicit Back, Cancel, and browser Back for Create', async () => {
+    const u = userEvent.setup();
+    serveFilteredPage2();
+    const expectedListSearch = '?q=Directory&seat=employee&branch=b-cairo&status=Active&page=2';
+    renderAt(`/users${expectedListSearch}`);
+
+    expect(await screen.findByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+
+    // Create -> explicit Back
+    await u.click(screen.getByRole('button', { name: 'Create user' }));
+    const createBack = await screen.findByRole('region', { name: 'Create user' });
+    await u.click(within(createBack).getByRole('button', { name: 'Back to users' }));
+    expect(await screen.findByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent(expectedListSearch);
+
+    // Create -> Cancel
+    await u.click(screen.getByRole('button', { name: 'Create user' }));
+    const createCancel = await screen.findByRole('region', { name: 'Create user' });
+    await u.click(within(createCancel).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent(expectedListSearch);
+
+    // Create -> browser Back
+    await u.click(screen.getByRole('button', { name: 'Create user' }));
+    await screen.findByRole('region', { name: 'Create user' });
+    await u.click(screen.getByRole('button', { name: 'Browser back' }));
+    expect(await screen.findByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent(expectedListSearch);
+  });
+
+  it('guards Create user dirty edits on Back and Cancel with in-app Stay/Discard dialog', async () => {
+    const u = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    serveFilteredPage2();
+    renderAt('/users?q=Directory&page=2&drawer=create');
+
+    const region = await screen.findByRole('region', { name: 'Create user' });
+    await u.type(within(region).getByLabelText(/^Name/), 'Draft Person');
+
+    // Back triggers DiscardChangesDialog -> Keep editing preserves draft
+    await u.click(within(region).getByRole('button', { name: 'Back to users' }));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    await u.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(within(region).getByLabelText(/^Name/)).toHaveValue('Draft Person');
+
+    // Cancel triggers DiscardChangesDialog -> Discard returns to filtered page 2
+    await u.click(within(region).getByRole('button', { name: 'Cancel' }));
+    await u.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByText('Showing 11–12 of 12 users')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('q=Directory&page=2');
+    confirmSpy.mockRestore();
+  });
+
+  it('prevents duplicate saves and blocks close while Edit save is in flight', async () => {
+    const u = userEvent.setup();
+    let resolvePatch!: () => void;
+    api.patchApi.mockImplementationOnce(() => new Promise((resolve) => { resolvePatch = () => resolve({}); }));
+    serveFilteredPage2();
+    renderAt('/users?user=u-dir-11&drawer=edit&page=2');
+
+    const region = await screen.findByRole('region', { name: 'Edit Directory Member 11' });
+    await waitFor(() => expect(within(region).getByLabelText('Branch')).not.toBeDisabled());
+    const nameInput = within(region).getByLabelText(/^Display name/);
+    await u.clear(nameInput);
+    await u.type(nameInput, 'Updated Member 11');
+    const saveBtn = within(region).getByRole('button', { name: 'Save changes' });
+
+    await u.dblClick(saveBtn);
+    expect(api.patchApi).toHaveBeenCalledTimes(1);
+    expect(within(region).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await u.click(within(region).getByRole('button', { name: 'Back to users' }));
+    expect(screen.getByRole('region', { name: 'Edit Directory Member 11' })).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    resolvePatch();
+    expect(await screen.findByText('Updated Member 11 updated.')).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('page=2');
+  });
+
+  it.each([{ permissions: ['USERS_VIEW'] }, { permissions: ['USERS_VIEW', 'USERS_MANAGE'] }])('hides write actions without Administrator ($permissions)', async ({ permissions }) => {
+    mockAuth.user = {
+      id: 'viewer-1',
+      displayName: 'Read Only User',
+      email: 'viewer@sgh.com',
+      roles: [{ id: 'r-view', name: 'Viewer', code: 'VIEWER' }],
+      permissions,
+    };
+    serveFilteredPage2();
+    renderAt('/users?page=2');
+
+    const table = await screen.findByRole('table', { name: 'Users' });
+    expect(within(table).queryByRole('button', { name: /Edit / })).toBeNull();
+    expect(within(table).queryByRole('button', { name: /Change password/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create user' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Invite user' })).toBeNull();
+  });
+
+  it('blocks direct create deep links for USERS_VIEW-only accounts and preserves page 2 on Back', async () => {
+    mockAuth.user = {
+      id: 'viewer-1',
+      displayName: 'Read Only User',
+      email: 'viewer@sgh.com',
+      roles: [{ id: 'r-view', name: 'Viewer', code: 'VIEWER' }],
+      permissions: ['USERS_VIEW'],
+    };
+    const u = userEvent.setup();
+    serveFilteredPage2();
+    renderAt('/users?page=2&drawer=create');
+
+    const forbidden = await screen.findByRole('region', { name: 'Create user' });
+    expect(within(forbidden).getByText(/access|permission/i)).toBeInTheDocument();
+    await u.click(within(forbidden).getByRole('button', { name: 'Back to users' }));
+    expect(await screen.findByRole('table', { name: 'Users' })).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('page=2');
+  });
+
+  it('shows retryable role error instead of endless loading in Create user and exposes aria-pressed on password toggle', async () => {
+    const u = userEvent.setup();
+    serveFilteredPage2({ '/roles': new ApiError(500, 'Roles offline') });
+    renderAt('/users?drawer=create');
+
+    const region = await screen.findByRole('region', { name: 'Create user' });
+    expect(await within(region).findByRole('alert')).toHaveTextContent('Could not load roles.');
+    expect(within(region).queryByText('Loading roles…')).toBeNull();
+
+    const showToggle = within(region).getByRole('button', { name: 'Show' });
+    expect(showToggle).toHaveAttribute('aria-pressed', 'false');
+    await u.click(showToggle);
+    expect(within(region).getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-pressed', 'true');
+
+    serveFilteredPage2();
+    await u.click(within(region).getByRole('button', { name: 'Retry roles' }));
+    expect(await within(region).findByRole('checkbox', { name: /Employee · Recruiter/ })).toBeInTheDocument();
+  });
+
+  it('keeps the full-page Create user form accessible', async () => {
+    serveFilteredPage2();
+    const { container } = renderAt('/users?drawer=create');
+    const region = await screen.findByRole('region', { name: 'Create user' });
+    await within(region).findByRole('checkbox', { name: /Employee · Recruiter/ });
+    expect(await axeViolations(container)).toEqual([]);
   });
 });

@@ -1118,8 +1118,8 @@ describe('Jobs and requisitions desk', () => {
     await u.click(within(drawer).getByRole('button', { name: 'Add skill' }));
     expect(within(drawer).getByText('Oracle HR')).toBeInTheDocument();
 
-    // Fill required Due date
-    await u.type(within(drawer).getByLabelText(/^Due date/), '2026-12-15');
+    // Use a future date, following the other create-requisition fixtures.
+    await u.type(within(drawer).getByLabelText(/^Due date/), '2099-11-20');
 
     await u.click(within(drawer).getByRole('checkbox', { name: 'Add skills to the shared catalog' }));
     await u.click(within(drawer).getByRole('button', { name: 'Save draft' }));
@@ -1129,7 +1129,7 @@ describe('Jobs and requisitions desk', () => {
         expect.objectContaining({
           positionId: 'p-hris',
           branchId: 'b-riyadh',
-          dueDate: '2026-12-15',
+          dueDate: '2099-11-20',
           justification: null,
           qualifications: "Bachelor's degree in Computer Science or IT",
           reviewedRequirements: {

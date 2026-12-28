@@ -942,12 +942,12 @@ html[data-ui='v2'][data-file-surface] .rf2-file__next .rf2-btn--danger:focus-vis
   flex: 1 1 200px;
 }
 
-[data-ui='v2'] .rf2-file .rf2-card.rf2-file__next:has(.rf2-file__menu-panel) {
+[data-ui='v2'] .rf2-file .rf2-card.rf2-file__hero:has(.rf2-file__menu-panel) {
   position: relative;
   z-index: 25;
 }
 @media (max-width: 767px) {
-  [data-ui='v2'] .rf2-file__next .rf2-file__actions {
+  [data-ui='v2'] .rf2-file__hero-next .rf2-file__actions {
     position: relative;
   }
   [data-ui='v2'] .rf2-file__menu-anchor {

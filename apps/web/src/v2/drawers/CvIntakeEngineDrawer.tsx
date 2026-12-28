@@ -10,6 +10,7 @@ import {
   type LanguageRating,
 } from '@recruitflow/validation';
 import { ButtonV2, DrawerV2 } from '../../components/v2';
+import { DiscardChangesDialog } from '../../components/v2/DiscardChangesDialog';
 import { ApiError, getApi } from '../../api/client';
 import { fetchVacancyList } from '../../utils/vacancyAccess';
 import {
@@ -50,6 +51,7 @@ import './cv-intake-drawer.css';
 export interface CvIntakeEngineCoreProps {
   active?: boolean;
   mode?: 'drawer' | 'page';
+  presentation?: 'drawer' | 'page';
   initialVacancyId?: string | null;
   initialCandidateId?: string | null;
   onClose: () => void;
@@ -58,6 +60,7 @@ export interface CvIntakeEngineCoreProps {
 
 export interface CvIntakeEngineDrawerProps {
   open: boolean;
+  presentation?: 'drawer' | 'page';
   initialVacancyId?: string | null;
   initialCandidateId?: string | null;
   onClose: () => void;
@@ -67,6 +70,7 @@ export interface CvIntakeEngineDrawerProps {
 export function CvIntakeEngineCore({
   active = true,
   mode = 'drawer',
+  presentation = 'drawer',
   initialVacancyId,
   initialCandidateId,
   onClose,
@@ -85,6 +89,7 @@ export function CvIntakeEngineCore({
   // Parsed & editable candidate state
   const [profile, setProfile] = useState<ExtractedCv | null>(null);
   const [initialProfile, setInitialProfile] = useState<ExtractedCv | null>(null);
+  const [profileDirty, setProfileDirty] = useState(false);
   const [newSkill, setNewSkill] = useState('');
   const [newCert, setNewCert] = useState('');
   const [newLanguage, setNewLanguage] = useState('');
@@ -125,6 +130,7 @@ export function CvIntakeEngineCore({
   const [saving, setSaving] = useState(false);
   const [savedResult, setSavedResult] = useState<ValidatedCvIntakeResult | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<(() => void) | null>(null);
 
   // Fetch active open vacancies whenever engine becomes active
   useEffect(() => {
@@ -249,6 +255,7 @@ export function CvIntakeEngineCore({
     setError(null);
     setProfile(null);
     setInitialProfile(null);
+    setProfileDirty(false);
     setNewSkill('');
     setNewCert('');
     setNewLanguage('');
@@ -320,6 +327,7 @@ export function CvIntakeEngineCore({
       };
       setProfile(hydrated);
       setInitialProfile(JSON.parse(JSON.stringify(hydrated)) as ExtractedCv);
+      setProfileDirty(false);
       setStep(1);
     } catch (err) {
       const unreadable = err instanceof ApiError && err.code === 'FILE_INVALID';
@@ -334,6 +342,7 @@ export function CvIntakeEngineCore({
   };
 
   const updateProfile = (patch: Partial<ExtractedCv>) => {
+    setProfileDirty(true);
     setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
   };
 
@@ -418,6 +427,7 @@ export function CvIntakeEngineCore({
     };
     next.summary = generateAISummary(next);
     setProfile(next);
+    setProfileDirty(true);
     setSummaryFeedback('AI clinical domain & summary refreshed from your edited fields.');
     window.setTimeout(() => setSummaryFeedback(null), 4000);
   };
@@ -633,11 +643,36 @@ export function CvIntakeEngineCore({
     );
   })();
 
+  const hasStep1Edits = Boolean(
+    profileDirty
+    || nationality.trim()
+    || referrerName.trim()
+    || newSkill.trim()
+    || newCert.trim()
+    || newLanguage.trim(),
+  );
+  const intakeDirty = !savedResult && (
+    step === 2
+    || (step === 1 && (Boolean(file) || hasStep1Edits))
+  );
+  const closeEngine = () => {
+    resetAll();
+    onClose();
+  };
+  const requestDiscard = (action: () => void) => {
+    if (parsing || saving) return;
+    if (intakeDirty) {
+      setPendingDiscardAction(() => action);
+      return;
+    }
+    action();
+  };
+
   const secondaryAction = (() => {
-    if (step === 0) return <ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>;
+    if (step === 0) return <ButtonV2 kind="secondary" disabled={parsing} onClick={() => requestDiscard(closeEngine)}>Cancel</ButtonV2>;
     if (step === 1) {
       return (
-        <ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => { setError(null); setStep(0); }}>
+        <ButtonV2 kind="secondary" icon={<ArrowLeft />} onClick={() => requestDiscard(resetAll)}>
           {file ? 'Upload another file' : 'Back to intake options'}
         </ButtonV2>
       );
@@ -726,6 +761,7 @@ export function CvIntakeEngineCore({
           onResetToParsed={() => {
             if (!initialProfile) return;
             setProfile(JSON.parse(JSON.stringify(initialProfile)) as ExtractedCv);
+            setProfileDirty(false);
             setError(null);
           }}
           onProceedToMatch={() => void proceedToMatchStep()}
@@ -814,39 +850,64 @@ export function CvIntakeEngineCore({
     </div>
   );
 
+  const discardDialog = (
+    <DiscardChangesDialog
+      open={pendingDiscardAction !== null}
+      title="Discard CV intake progress?"
+      body="Your uploaded file and unsaved candidate edits will be lost."
+      onKeepEditing={() => setPendingDiscardAction(null)}
+      onDiscard={() => {
+        const action = pendingDiscardAction;
+        setPendingDiscardAction(null);
+        action?.();
+      }}
+    />
+  );
+
   if (isPage) {
-    return body;
+    return (
+      <>
+        {body}
+        {discardDialog}
+      </>
+    );
   }
 
   return (
-    <DrawerV2
-      open={active}
-      onClose={() => {
-        resetAll();
-        onClose();
-      }}
-      kicker="CV Intake & Job Fit Engine"
-      title={
-        step === 0
-          ? 'Upload & Parse Candidate CV'
-          : step === 1
-            ? 'Validate & Edit Detected Data'
-            : step === 2
-              ? 'Duplicate Check & Open-Job Recommendations'
-              : 'Candidate Saved & Assigned'
-      }
-      subtitle="Extract candidate details, validate fields, check duplicates, and match against open jobs by skills."
-      confirmClose={() => (parsing || saving ? false : true)}
-      primaryAction={primaryAction}
-      secondaryAction={secondaryAction}
-    >
-      {body}
-    </DrawerV2>
+    <>
+      <DrawerV2
+        open={active}
+        presentation={presentation}
+        closeLabel={presentation === 'page' ? 'Back to CV Bank' : undefined}
+        onClose={closeEngine}
+        kicker="CV Intake & Job Fit Engine"
+        title={
+          step === 0
+            ? 'Upload & Parse Candidate CV'
+            : step === 1
+              ? 'Validate & Edit Detected Data'
+              : step === 2
+                ? 'Duplicate Check & Open-Job Recommendations'
+                : 'Candidate Saved & Assigned'
+        }
+        subtitle="Extract candidate details, validate fields, check duplicates, and match against open jobs by skills."
+        confirmClose={() => {
+          requestDiscard(closeEngine);
+          return false;
+        }}
+        primaryAction={primaryAction}
+        secondaryAction={secondaryAction}
+      >
+        {body}
+      </DrawerV2>
+      {discardDialog}
+    </>
   );
 }
 
 export function CvIntakeEngineDrawer({
   open,
+  presentation = 'drawer',
   initialVacancyId,
   initialCandidateId,
   onClose,
@@ -857,6 +918,7 @@ export function CvIntakeEngineDrawer({
     <CvIntakeEngineCore
       active={open}
       mode="drawer"
+      presentation={presentation}
       initialVacancyId={initialVacancyId}
       initialCandidateId={initialCandidateId}
       onClose={onClose}

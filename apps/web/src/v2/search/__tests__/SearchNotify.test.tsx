@@ -1,6 +1,7 @@
+import { useEffect } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { axeViolations } from '../../../components/v2/__tests__/axe';
@@ -9,7 +10,15 @@ import * as sfx from '../../api/__fixtures__/searchNotify';
 
 const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn(), patchApi: vi.fn() }));
 vi.mock('../../../api/client', async () => ({ ...(await vi.importActual<object>('../../../api/client')), ...api }));
-vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: jfx.ME, displayName: 'Mariam Farag' } }) }));
+const auth = vi.hoisted(() => ({
+  user: { id: 'u-me', displayName: 'Mariam Farag' } as {
+    id: string;
+    displayName: string;
+    roles?: Array<{ code: string }>;
+    permissions?: string[];
+  },
+}));
+vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: auth.user }) }));
 const shell = vi.hoisted(() => ({ value: { seat: 'employee' } as null | { seat: string } }));
 vi.mock('../../../components/v2/shell/AppShellV2', () => ({ useV2Shell: () => shell.value }));
 import { HeaderSearch } from '../HeaderSearch';
@@ -32,8 +41,18 @@ const renderUI = (path = '/my-work', unread = 2) => {
   return render(<MemoryRouter initialEntries={[path]}><HeaderSearch placeholder="Search candidates and jobs" meId={jfx.ME} /><NotificationsBell unread={unread} />
     <Routes><Route path="/search" element={<SearchV2 />} /><Route path="*" element={null} /></Routes><Loc /></MemoryRouter>);
 };
+const renderSearchOnly = (path = '/search') => {
+  document.documentElement.setAttribute('data-ui', 'v2');
+  return render(<MemoryRouter initialEntries={[path]}>
+    <Routes><Route path="/search" element={<SearchV2 />} /><Route path="*" element={null} /></Routes><Loc /></MemoryRouter>);
+};
 const LEAK_IN_RESULTS = /@mail\.test|Staff Nurse NICU|APP-2026-0200|42,000|EGP/;
-beforeEach(() => { Object.values(api).forEach((f) => f.mockReset()); serve(); shell.value = { seat: 'employee' }; });
+beforeEach(() => {
+  Object.values(api).forEach((f) => f.mockReset());
+  serve();
+  shell.value = { seat: 'employee' };
+  auth.user = { id: jfx.ME, displayName: 'Mariam Farag' };
+});
 
 describe('scopedSearch (client mitigation of an unscoped /search)', () => {
   it('keeps my files/jobs, redacts team jobs, drops out-of-scope jobs/files/offers, strips candidate email', async () => {
@@ -99,6 +118,257 @@ describe('scopedSearch (client mitigation of an unscoped /search)', () => {
     const multiRes = await scopedSearch('Ahmed');
     const multiFiles = multiRes.groups.flatMap((g) => g.items).filter((i) => i.title === 'Ahmed Embaby');
     expect(multiFiles.map((i) => i.href)).toEqual(['/applications/a7-1', '/applications/a7-2']);
+  });
+});
+
+describe('E07 standalone search workspace', () => {
+  it('can start a scoped query directly from the bare route, and clear its old results', async () => {
+    const u = userEvent.setup();
+    const { container } = renderSearchOnly('/search');
+    expect(screen.getByRole('heading', { name: 'Search your workspace' })).toBeInTheDocument();
+    const box = screen.getByRole('searchbox', { name: 'Search workspace' });
+    await u.type(box, 'Ahmed');
+    await u.keyboard('{Enter}');
+    expect(await screen.findByRole('link', { name: 'Ahmed Embaby' })).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search?q=Ahmed');
+    expect(await axeViolations(container)).toEqual([]);
+    await u.clear(box);
+    await u.keyboard('{Enter}');
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/outside your scope and not shown/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search');
+  });
+
+  it('clears query, URL, and stale results via Clear button and Escape while keeping focus', async () => {
+    const u = userEvent.setup();
+    renderSearchOnly('/search?q=Ahmed');
+    const box = screen.getByRole('searchbox', { name: 'Search workspace' });
+    expect(await screen.findByRole('link', { name: 'Ahmed Embaby' })).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(box).toHaveValue('');
+    expect(box).toHaveFocus();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search');
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/outside your scope and not shown/)).not.toBeInTheDocument();
+
+    await u.type(box, 'Ahmed{Enter}');
+    expect(await screen.findByRole('link', { name: 'Ahmed Embaby' })).toBeInTheDocument();
+    await u.click(box);
+    await u.keyboard('{Escape}');
+    expect(box).toHaveValue('');
+    expect(box).toHaveFocus();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search');
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+  });
+
+  it('guards deep links, trims whitespace, rejects nested returnTo, and handles 1-char queries', async () => {
+    const u = userEvent.setup();
+    renderSearchOnly('/search?q=%20Ahmed%20&returnTo=%2Fmy-work&junk=1');
+    const box = screen.getByRole('searchbox', { name: 'Search workspace' });
+    expect(box).toHaveValue('Ahmed');
+    expect(await screen.findByRole('link', { name: 'Ahmed Embaby' })).toHaveAttribute(
+      'href',
+      `/applications/a7?returnTo=${encodeURIComponent('/search?q=Ahmed')}`,
+    );
+
+    await u.clear(box);
+    await u.type(box, 'a{Enter}');
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search?returnTo=%2Fmy-work&junk=1&q=a');
+    expect(screen.getByText('Type at least 2 characters to search.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+  });
+
+  it('retires the prior live result count on a one-character submission without clearing first', async () => {
+    const u = userEvent.setup();
+    renderSearchOnly('/search?q=Ahmed');
+    const box = screen.getByRole('searchbox', { name: 'Search workspace' });
+    expect(await screen.findByText(/results shown for Ahmed/)).toBeInTheDocument();
+    await u.click(box);
+    await u.keyboard('{Control>}a{/Control}x{Enter}');
+    expect(screen.getByText('Type at least 2 characters to search.')).toHaveAttribute('role', 'status');
+    expect(screen.queryByText(/results shown for Ahmed/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+  });
+
+  it('drops stale async responses when a newer query completes first', async () => {
+    const u = userEvent.setup();
+    let resolveAhmed!: (v: unknown) => void;
+    let resolveLina!: (v: unknown) => void;
+    const ahmedPromise = new Promise((r) => { resolveAhmed = r; });
+    const linaPromise = new Promise((r) => { resolveLina = r; });
+
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/search?q=Ahmed')) return ahmedPromise;
+      if (path.startsWith('/search?q=Lina')) return linaPromise;
+      const p = path.startsWith('/vacancies/work-queue?mine=true') ? 'mine' : path.split('?')[0];
+      if (p in responses) return structuredClone(responses[p]);
+      throw new ApiError(404, 'nf');
+    });
+
+    renderSearchOnly('/search?q=Ahmed');
+    const box = screen.getByRole('searchbox', { name: 'Search workspace' });
+    expect(screen.getByRole('status', { name: 'Searching…' })).toBeInTheDocument();
+
+    await u.clear(box);
+    await u.type(box, 'Lina{Enter}');
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search?q=Lina');
+
+    resolveLina({
+      query: 'Lina',
+      total: 1,
+      groups: [{ entityType: 'task', label: 'Tasks', items: [{ entityType: 'task', entityId: 't-lina', title: 'Call Lina Hassan', subtitle: 'High', status: 'Open' }] }],
+    });
+    expect(await screen.findByRole('link', { name: 'Call Lina Hassan' })).toBeInTheDocument();
+
+    resolveAhmed(sfx.search);
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Call Lina Hassan' })).toBeInTheDocument();
+    });
+  });
+
+  it('recovers from search errors with Try again and handles 403 forbidden clearly', async () => {
+    const u = userEvent.setup();
+    serve({ '/search': new ApiError(500, 'Upstream unavailable') });
+    renderSearchOnly('/search?q=Ahmed');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Search failed.*Upstream unavailable/);
+
+    serve();
+    await u.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'Ahmed Embaby' })).toBeInTheDocument();
+
+    serve({ '/search': new ApiError(403, 'Access denied') });
+    await u.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your role does not include search.');
+  });
+
+  it('shows partial-data warning when supporting lookups fail and disables unauthorized result links', async () => {
+    serve({ '/applications': new ApiError(503, 'Unavailable') });
+    const { unmount } = renderSearchOnly('/search?q=Ahmed');
+    expect((await screen.findAllByRole('link', { name: 'Ahmed Embaby' })).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Some supporting records could not be checked/)).toBeInTheDocument();
+    unmount();
+
+    serve();
+    auth.user = {
+      id: 'u-int',
+      displayName: 'Dr. Tarek',
+      roles: [{ code: 'INTERVIEWER' }],
+      permissions: ['VACANCY_VIEW', 'TASK_VIEW'],
+    };
+    renderSearchOnly('/search?q=Ahmed');
+    expect(await screen.findByRole('link', { name: 'Call Ahmed Embaby' })).toHaveAttribute('href', '/my-work');
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ahmed Fathy' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'HRIS Developer' })).not.toBeInTheDocument();
+    expect(screen.getByText('Ahmed Embaby')).toBeInTheDocument();
+    expect(screen.getAllByText(/Not available for your role/).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('clears previous user results synchronously when the signed-in user changes', async () => {
+    const view = renderSearchOnly('/search?q=Ahmed');
+    expect(await screen.findByRole('link', { name: 'Ahmed Embaby' })).toBeInTheDocument();
+
+    let resolveNext!: (v: unknown) => void;
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/search?q=Ahmed')) return new Promise((r) => { resolveNext = r; });
+      const p = path.startsWith('/vacancies/work-queue?mine=true') ? 'mine' : path.split('?')[0];
+      if (p in responses) return structuredClone(responses[p]);
+      throw new ApiError(404, 'nf');
+    });
+
+    auth.user = { id: 'u-other', displayName: 'Omar Nabil' };
+    view.rerender(
+      <MemoryRouter initialEntries={['/search?q=Ahmed']}>
+        <Routes><Route path="/search" element={<SearchV2 />} /><Route path="*" element={null} /></Routes>
+        <Loc />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Searching…' })).toBeInTheDocument();
+
+    expect(screen.queryByText(/results shown for Ahmed/)).not.toBeInTheDocument();
+    resolveNext({ query: 'Ahmed', total: 0, groups: [] });
+    expect(await screen.findByRole('heading', { name: 'No matches in your work' })).toBeInTheDocument();
+  });
+
+  it('clears results and URL promptly on empty input change without Enter, preserves unrelated params and focus, avoids spurious history, and ignores late responses', async () => {
+    const u = userEvent.setup();
+    const navEvents: Array<{ path: string; navType: string; key: string }> = [];
+    function NavSpy() {
+      const location = useLocation();
+      const navType = useNavigationType();
+      useEffect(() => {
+        navEvents.push({ path: location.pathname + location.search, navType, key: location.key });
+      }, [location.pathname, location.search, location.key, navType]);
+      return null;
+    }
+
+    document.documentElement.setAttribute('data-ui', 'v2');
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/search?q=Ahmed&keep=1']}>
+        <Routes><Route path="/search" element={<SearchV2 />} /><Route path="*" element={null} /></Routes>
+        <Loc />
+        <NavSpy />
+      </MemoryRouter>,
+    );
+
+    const box = screen.getByRole('searchbox', { name: 'Search workspace' });
+    expect(await screen.findByRole('link', { name: 'Ahmed Embaby' })).toBeInTheDocument();
+    expect(navEvents).toHaveLength(1);
+
+    await u.clear(box);
+    expect(box).toHaveValue('');
+    expect(box).toHaveFocus();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search?keep=1');
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/outside your scope and not shown/)).not.toBeInTheDocument();
+    expect(navEvents).toHaveLength(2);
+    expect(navEvents[1]).toMatchObject({ path: '/search?keep=1', navType: 'REPLACE' });
+
+    await u.type(box, 'a');
+    await u.clear(box);
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search?keep=1');
+    expect(navEvents).toHaveLength(2);
+    unmount();
+
+    let resolveLate!: (v: unknown) => void;
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path.startsWith('/search?q=Ahmed')) return new Promise((r) => { resolveLate = r; });
+      const p = path.startsWith('/vacancies/work-queue?mine=true') ? 'mine' : path.split('?')[0];
+      if (p in responses) return structuredClone(responses[p]);
+      throw new ApiError(404, 'nf');
+    });
+
+    renderSearchOnly('/search?q=Ahmed&keep=1');
+    const pendingBox = screen.getByRole('searchbox', { name: 'Search workspace' });
+    expect(screen.getByRole('status', { name: 'Searching…' })).toBeInTheDocument();
+
+    await u.clear(pendingBox);
+    expect(pendingBox).toHaveFocus();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search?keep=1');
+    expect(screen.getByRole('heading', { name: 'Search your workspace' })).toBeInTheDocument();
+
+    resolveLate(sfx.search);
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Search your workspace' })).toBeInTheDocument();
+    });
+  });
+
+  it('uses valid unique group heading IDs when labels contain spaces', async () => {
+    serve({
+      '/search': {
+        query: 'Ahmed',
+        total: 1,
+        groups: [{ entityType: 'task', label: 'My tasks', items: [{ entityType: 'task', entityId: 't1', title: 'Call Ahmed', subtitle: 'High', status: 'Open' }] }],
+      },
+    });
+    renderSearchOnly('/search?q=Ahmed');
+    const heading = await screen.findByRole('heading', { name: /Tasks/ });
+    expect(heading.id).toMatch(/^[\w:-]+$/);
+    expect(heading.id).not.toMatch(/\s/);
   });
 });
 

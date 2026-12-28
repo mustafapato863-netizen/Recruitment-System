@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CalendarClock, CircleCheck, ClipboardCheck, Clock, FileSignature, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { isScorecardSubmitted } from '../../utils/scorecardStatus';
 import { useAuth } from '../../auth/AuthContext';
+import { DrawerV2 } from '../../components/v2/Drawer';
 import { ButtonV2 } from '../../components/v2/Button';
 import { InputV2, SelectV2, TextareaV2 } from '../../components/v2/Field';
 import { StageFormSection } from './StageFormSection';
@@ -312,12 +313,12 @@ export function RejectDrawer({ file, onClose, onDone }: DrawerProps) {
   };
   const noteErr = errs.note ?? s.at('note') ?? (s.server.code === 'REASON_REQUIRED' ? s.server.message ?? undefined : undefined);
   return (
-    <ApplicationStagePage open onClose={onClose} kicker="Reject" title={`Reject — ${candidateName(app)}`} subtitle={`${app.positionTitle ?? ''} · ${app.stage}`}
+    <DrawerV2 open onClose={onClose} confirmClose={() => !s.busy} kicker="Reject" title={`Reject — ${candidateName(app)}`} subtitle={`${app.positionTitle ?? ''} · ${app.stage}`}
       primaryAction={<ButtonV2 kind="danger" onClick={submit} loading={s.busy}>Reject</ButtonV2>}
-      secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
+      secondaryAction={<ButtonV2 kind="secondary" onClick={onClose} disabled={s.busy}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form rf2-stage-form">
         {partialNotice ? <Note tone="warning">{partialNotice}</Note> : null}
-        <StageFormSection headingLevel={2} title="Rejection details" icon={TriangleAlert} tone="danger">
+        <StageFormSection title="Rejection details" icon={TriangleAlert} tone="danger">
           <SelectV2 label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Choose a reason" error={errs.reason ?? s.at('reason')}>
             {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
           </SelectV2>
@@ -331,6 +332,6 @@ export function RejectDrawer({ file, onClose, onDone }: DrawerProps) {
         </Note>
         <FormError text={s.server.code === 'REASON_REQUIRED' && noteErr ? null : s.error} />
       </div>
-    </ApplicationStagePage>
+    </DrawerV2>
   );
 }

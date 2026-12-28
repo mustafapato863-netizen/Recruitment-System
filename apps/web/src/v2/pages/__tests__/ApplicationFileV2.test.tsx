@@ -227,9 +227,10 @@ describe('E13 application file', () => {
       expect(within(moreMenu).getByRole('button', { name: (value) => value === name })).toBeInTheDocument();
     }
     await u.click(within(moreMenu).getByRole('button', { name: 'Reject' }));
-    expect(await screen.findByRole('region', { name: /Reject —/ })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /Reject —/ })).toBeInTheDocument();
     await u.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(bar).getByRole('button', { name: 'More actions' })).toHaveFocus();
     const stage = screen.getByText('Scorecard required').parentElement;
     expect(stage).toHaveTextContent('Interview');
     expect(stage).toHaveTextContent('Scorecard required');
@@ -445,7 +446,7 @@ describe('E13 application file', () => {
 
   it.each([
     ['screen', /Log screen/], ['schedule', /Schedule interview/], ['scorecard', /Ahmed Embaby/], ['offer', /Offer overview/], ['waiting', /Waiting on approval/],
-    ['send', /Send offer/], ['answer', /Record answer/], ['prehire', /Pre-hire checklist/], ['reject', /Reject/],
+    ['send', /Send offer/], ['answer', /Record answer/], ['prehire', /Pre-hire checklist/],
   ])('deep link ?drawer=%s opens a full page with no axe violations', async (key, title) => {
     serve('offer-sent');
     renderFile(`/applications/a1?drawer=${key}`);
@@ -455,6 +456,24 @@ describe('E13 application file', () => {
       await waitFor(() => expect(within(d).getByRole('heading', { level: 1, name: title })).toHaveFocus());
     }
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('opens rejection over the file, keeps keyboard focus inside and preserves return context', async () => {
+    const u = userEvent.setup();
+    serve('screened');
+    renderFile('/applications/a1?drawer=reject&returnTo=%2Fmy-work');
+    const dialog = await screen.findByRole('dialog', { name: /Reject —/ });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByRole('heading', { name: 'Ahmed Embaby', level: 2 })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveFocus();
+    await u.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus();
+    await u.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Reject' })).toHaveFocus();
+    expect(await axeViolations(document.body)).toEqual([]);
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/applications/a1?returnTo=%2Fmy-work'));
+    expect(api.patchApi).not.toHaveBeenCalled();
   });
 
   it('page has no axe violations', async () => {
@@ -1405,7 +1424,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const u = userEvent.setup();
     serve('screened');
     renderFile('/applications/a1?drawer=reject');
-    const d = await findStageWorkspace();
+    const d = await screen.findByRole('dialog', { name: /^Reject —/ });
     await u.click(within(d).getByRole('button', { name: 'Reject' }));
     expect(within(d).getByText(/Pick a reason/)).toBeInTheDocument();
     await within(d).findByRole('option', { name: 'Not enough experience' });
@@ -1421,7 +1440,7 @@ describe('E21 Pre-hire / E22 Reject', () => {
     const msg = '"Too far" is not in the rejection reasons list.';
     api.patchApi.mockRejectedValue(new ApiError(409, msg, { statusCode: 409, code: 'GATE_REJECT_REASON_REQUIRED', gate: 'reject-reason', missing: ['reason'], message: msg }, { code: 'GATE_REJECT_REASON_REQUIRED' }));
     renderFile('/applications/a1?drawer=reject');
-    const d = await findStageWorkspace();
+    const d = await screen.findByRole('dialog', { name: /^Reject —/ });
     await within(d).findByRole('option', { name: 'Not enough experience' });
     await u.selectOptions(within(d).getByLabelText(/Reason/), 'Not enough experience');
     expect(within(d).getByText(/counts as a completed CV screening/i)).toBeInTheDocument();

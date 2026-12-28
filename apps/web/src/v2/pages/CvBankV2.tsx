@@ -20,7 +20,8 @@ import { Alert } from '../../components/ui/Alert';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Button } from '../../components/ui/Button';
 import { WorkspaceHeaderV2 } from '../../components/v2/WorkspaceHeader';
-import { Drawer } from '../../components/ui/Drawer';
+import { DiscardChangesDialog } from '../../components/v2/DiscardChangesDialog';
+import { DrawerV2 } from '../../components/v2/Drawer';
 import { PageState } from '../../components/ui/PageState';
 import { TableSkeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/ToastContext';
@@ -210,6 +211,9 @@ export function CVBankPage() {
   const [archiving, setArchiving] = useState(false);
   const [viewingKey, setViewingKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<ReviewDraft>(EMPTY_DRAFT);
+  const [reviewBaseline, setReviewBaseline] = useState<ReviewDraft>(EMPTY_DRAFT);
+  const [pendingExtractionSync, setPendingExtractionSync] = useState(false);
+  const [pendingReviewAction, setPendingReviewAction] = useState<(() => void) | null>(null);
   // Meeting notes 2026-11-25 (item 2): nationality catalog for the review form.
   const [nationalities, setNationalities] = useState<string[]>([]);
   const [docUrl, setDocUrl] = useState<string | null>(null);
@@ -223,9 +227,11 @@ export function CVBankPage() {
   const [appliedRecMap, setAppliedRecMap] = useState<Record<string, string>>({});
   const [latestExtractions, setLatestExtractions] = useState<Array<BankCvImportResult & { recommendations: CandidateJobRecommendation[] }>>([]);
   const [suggestCandidate, setSuggestCandidate] = useState<{ id: string; name: string } | null>(null);
-  const [reviewRecs, setReviewRecs] = useState<{ candidateId: string; loading: boolean; items: CandidateJobRecommendation[] }>({
+  const [recsRefreshKey, setRecsRefreshKey] = useState(0);
+  const [reviewRecs, setReviewRecs] = useState<{ candidateId: string; loading: boolean; error: string; items: CandidateJobRecommendation[] }>({
     candidateId: '',
     loading: false,
+    error: '',
     items: [],
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -236,6 +242,10 @@ export function CVBankPage() {
   const isAdministrator = Boolean(user?.roles?.some((role) => role.code === 'ADMINISTRATOR'));
   const canEditDocuments = isAdministrator || Boolean(user?.permissions?.includes('CANDIDATE_EDIT'));
   const canCreateCandidates = isAdministrator || Boolean(user?.permissions?.includes('CANDIDATE_CREATE'));
+  const canCreateApplications = isAdministrator || Boolean(user?.permissions?.includes('APPLICATION_CREATE'));
+  const canOpenApplication = isAdministrator || user?.permissions?.some((permission) =>
+    ['APPLICATION_VIEW', 'FINAL_HIRING_APPROVAL', 'LICENSE_CHECK'].includes(permission),
+  );
   const canUploadCv = canEditDocuments && (Boolean(contextCandidateId) || canCreateCandidates);
 
   useEffect(() => {
@@ -349,12 +359,37 @@ export function CVBankPage() {
     [allRows, viewingKey],
   );
 
+  const reviewDirty = Boolean(
+    viewingRow
+    && canEditDocuments
+    && (
+      draft.firstName !== reviewBaseline.firstName
+      || draft.lastName !== reviewBaseline.lastName
+      || draft.email !== reviewBaseline.email
+      || draft.phone !== reviewBaseline.phone
+      || draft.currentTitle !== reviewBaseline.currentTitle
+      || draft.location !== reviewBaseline.location
+      || draft.nationality !== reviewBaseline.nationality
+      || draft.skills !== reviewBaseline.skills
+    ),
+  );
+
+  useEffect(() => {
+    if (!pendingExtractionSync || !viewingRow) return;
+    setPendingExtractionSync(false);
+    if (!reviewDirty) {
+      const next = draftFromRow(viewingRow);
+      setDraft(next);
+      setReviewBaseline(next);
+    }
+  }, [pendingExtractionSync, viewingRow, reviewDirty]);
+
   useEffect(() => {
     const documentId = viewingRow?.documentId;
     let cancelled = false;
     let localBlob: string | null = null;
 
-    if (!documentId || documentId.startsWith('cand-only-')) {
+    if (!documentId || documentId.startsWith('cand-only-') || !canDownload) {
       setDocUrl(null);
       setDocUrlError('');
       setDocUrlLoading(false);
@@ -399,27 +434,34 @@ export function CVBankPage() {
       cancelled = true;
       if (localBlob) URL.revokeObjectURL(localBlob);
     };
-  }, [viewingRow?.documentId]);
+  }, [viewingRow?.documentId, canDownload]);
 
   useEffect(() => {
     const candidateId = viewingRow?.candidateId;
     if (!candidateId) {
-      setReviewRecs({ candidateId: '', loading: false, items: [] });
+      setReviewRecs({ candidateId: '', loading: false, error: '', items: [] });
       return undefined;
     }
     let alive = true;
-    setReviewRecs({ candidateId, loading: true, items: [] });
+    setReviewRecs({ candidateId, loading: true, error: '', items: [] });
     void fetchCandidateJobRecommendations(candidateId)
       .then((items) => {
-        if (alive) setReviewRecs({ candidateId, loading: false, items: Array.isArray(items) ? items : [] });
+        if (alive) setReviewRecs({ candidateId, loading: false, error: '', items: Array.isArray(items) ? items : [] });
       })
-      .catch(() => {
-        if (alive) setReviewRecs({ candidateId, loading: false, items: [] });
+      .catch((reason: unknown) => {
+        if (alive) {
+          setReviewRecs({
+            candidateId,
+            loading: false,
+            error: reason instanceof Error ? reason.message : 'Unable to load job recommendations.',
+            items: [],
+          });
+        }
       });
     return () => {
       alive = false;
     };
-  }, [viewingRow?.candidateId]);
+  }, [viewingRow?.candidateId, recsRefreshKey]);
 
   const downloadFile = async (record: CandidateDocument) => {
     if (
@@ -485,8 +527,11 @@ export function CVBankPage() {
   };
 
   const openReview = (row: CVRow) => {
+    const next = draftFromRow(row);
     setViewingKey(row.key);
-    setDraft(draftFromRow(row));
+    setDraft(next);
+    setReviewBaseline(next);
+    setPendingExtractionSync(false);
     setOpenMenuId(null);
   };
 
@@ -589,7 +634,7 @@ export function CVBankPage() {
 
   const applyFromRecommendationCard = async (candidateId: string, rec: CandidateJobRecommendation) => {
     const key = `${candidateId}:${rec.vacancyId}`;
-    if (applyingRecKey) return;
+    if (!canCreateApplications || applyingRecKey) return;
     setApplyingRecKey(key);
     try {
       const created = await postApi<{ id: string }>('/applications', {
@@ -616,7 +661,7 @@ export function CVBankPage() {
   };
 
   const saveReview = async () => {
-    if (!viewingRow) return;
+    if (!viewingRow || !canEditDocuments) return;
     const firstName = draft.firstName.trim();
     const lastName = draft.lastName.trim();
     const email = draft.email.trim() || null;
@@ -642,6 +687,8 @@ export function CVBankPage() {
         ...(!savedNationality || nationality !== savedNationality ? { nationality } : {}),
         skills,
       });
+      setReviewBaseline({ ...draft });
+      setRecsRefreshKey((n) => n + 1);
       show({
         tone: 'success',
         title: 'Reviewed details saved',
@@ -660,7 +707,7 @@ export function CVBankPage() {
   };
 
   const retryExtraction = async () => {
-    if (!viewingRow) return;
+    if (!viewingRow || !canEditDocuments) return;
     setRetryingExtraction(true);
     try {
       await postApi(`/candidates/${encodeURIComponent(viewingRow.candidateId)}/skills/derive-evidence`, {});
@@ -670,6 +717,8 @@ export function CVBankPage() {
         message: 'Skill extraction was run again from the stored CV text.',
       });
       await loadData({ silent: true });
+      setPendingExtractionSync(true);
+      setRecsRefreshKey((n) => n + 1);
     } catch (reason) {
       show({
         tone: 'error',
@@ -687,6 +736,320 @@ export function CVBankPage() {
     else next.set('page', String(nextPage));
     setParams(next);
   };
+
+  const suggestionPanel = suggestCandidate ? (
+        <SuggestJobsDrawer
+          isOpen
+          candidateId={suggestCandidate.id}
+          candidateName={suggestCandidate.name}
+          onClose={() => setSuggestCandidate(null)}
+          onApplied={() => {
+            setRecsRefreshKey((n) => n + 1);
+            void loadData({ silent: true });
+          }}
+        />
+      ) : null;
+
+  const requestReviewLeave = (action: () => void) => {
+    if (savingReview || retryingExtraction) return;
+    if (reviewDirty) {
+      setPendingReviewAction(() => action);
+      return;
+    }
+    action();
+  };
+
+  if (viewingRow) {
+    const activeRecs = reviewRecs.candidateId === viewingRow.candidateId
+      ? reviewRecs
+      : { candidateId: viewingRow.candidateId, loading: true, error: '', items: [] as CandidateJobRecommendation[] };
+    const closeReview = () => {
+      setViewingKey(null);
+      setPendingExtractionSync(false);
+    };
+    return (
+      <div className="rf2-cvb rf2-cvb--workflow">
+        <DrawerV2
+          open
+          presentation="page"
+          closeLabel="Back to CV Bank"
+          onClose={closeReview}
+          confirmClose={() => {
+            requestReviewLeave(closeReview);
+            return false;
+          }}
+          title={`CV review — ${viewingRow.candidateName}`}
+          subtitle={`Parse: ${viewingRow.parseStatus}. File: ${viewingRow.fileStatus}.`}
+          primaryAction={(
+            <div className="rf2-cvb__review-actions">
+              {canEditDocuments ? (
+                <>
+                  <button
+                    type="button"
+                    className="rf2-cvb__btn rf2-cvb__btn--primary"
+                    disabled={savingReview}
+                    onClick={() => void saveReview()}
+                  >
+                    {savingReview ? 'Saving…' : 'Save reviewed details'}
+                  </button>
+                  <button
+                    type="button"
+                    className="rf2-cvb__btn"
+                    disabled={retryingExtraction}
+                    onClick={() => void retryExtraction()}
+                  >
+                    {retryingExtraction ? 'Retrying…' : 'Retry extraction'}
+                  </button>
+                </>
+              ) : null}
+              <button
+                type="button"
+                className="rf2-cvb__btn"
+                onClick={() => requestReviewLeave(() => navigate(withReturnTo(`/candidates/${encodeURIComponent(viewingRow.candidateId)}`, returnTo)))}
+              >
+                Open full candidate profile
+              </button>
+            </div>
+          )}
+        >
+          <div className="rf2-cvb__review">
+            {!canEditDocuments ? (
+              <p className="rf2-cvb__review-note" role="note">
+                Read-only view: you do not have permission to edit candidate details or retry extraction.
+              </p>
+            ) : null}
+            {viewingRow.parseStatus === 'Failed' ? (
+              <p className="rf2-cvb__review-note">
+                The security scan or extraction failed. Review the fields below, or retry extraction when a CV file is stored.
+              </p>
+            ) : null}
+            {viewingRow.parseStatus === 'Needs review' ? (
+              <p className="rf2-cvb__review-note">
+                This record is missing a current title or extracted skills. Review the fields before using this CV.
+              </p>
+            ) : null}
+            {viewingRow.parseStatus === 'Pending' ? (
+              <p className="rf2-cvb__review-note">Scanning or extraction is still in progress.</p>
+            ) : null}
+
+            <section className="rf2-cvb__review-file rf2-cvb__review-section space-y-2" aria-label="ATS job fit recommendations">
+              <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+                <h3 className="m-0 flex min-w-0 items-center gap-1.5">
+                  <Target className="w-4 h-4 shrink-0 text-[var(--rf2-action)]" aria-hidden="true" />
+                  <span className="break-words">Best-fit open positions (ATS keywords)</span>
+                </h3>
+                <button
+                  type="button"
+                  className="rf2-cvb__btn shrink-0"
+                  onClick={() => setSuggestCandidate({ id: viewingRow.candidateId, name: viewingRow.candidateName })}
+                >
+                  {canCreateApplications ? 'Suggest & apply to roles' : 'Find matching roles'}
+                </button>
+              </div>
+              {activeRecs.loading ? (
+                <p role="status" className="text-xs text-[var(--rf2-muted)] m-0">Checking open positions…</p>
+              ) : activeRecs.error ? (
+                <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200" role="alert">
+                  <span className="min-w-0 break-words">Could not load job recommendations: {activeRecs.error}</span>
+                  <button
+                    type="button"
+                    className="rf2-cvb__btn shrink-0"
+                    onClick={() => setRecsRefreshKey((n) => n + 1)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : activeRecs.items.length === 0 ? (
+                <p className="text-xs text-[var(--rf2-muted)] m-0">No active open positions currently match extracted skills.</p>
+              ) : (
+                <ul className="w-full min-w-0 space-y-2 list-none p-0 m-0">
+                  {activeRecs.items.slice(0, 4).map((rec) => (
+                    <li key={rec.vacancyId} className="w-full min-w-0 rounded-lg border border-[var(--rf2-divider)] bg-[var(--rf2-well)]/40 p-2.5 space-y-1">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <strong className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs text-[var(--rf2-ink)]">
+                          {rec.title} <span className="font-normal text-[var(--rf2-muted)]">({rec.vacancyCode})</span>
+                        </strong>
+                        <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--rf2-action-soft)] text-[var(--rf2-action)]">
+                          {rec.atsScore}% Match
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--rf2-muted)] break-words [overflow-wrap:anywhere]">
+                        {rec.matchedSkillsCount}/{rec.totalRequiredSkillsCount} required keywords
+                        {rec.matchedKeywords?.length ? ` · Matched: ${rec.matchedKeywords.join(', ')}` : ''}
+                      </div>
+                      {rec.missingKeywords?.length ? (
+                        <div className="text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-1">
+                          <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">Missing: {rec.missingKeywords.join(', ')}</span>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="rf2-cvb__review-file" aria-label="Document preview">
+              <h3>Document preview</h3>
+              {viewingRow.documentId.startsWith('cand-only-') ? (
+                <p>No CV file is stored for this candidate.</p>
+              ) : !canDownload ? (
+                <p className="rf2-cvb__review-note" role="note">
+                  You do not have permission to preview or download this CV file.
+                </p>
+              ) : (
+                <>
+                  {docUrl ? (
+                    <a className="rf2-cvb__btn" href={docUrl} target="_blank" rel="noopener noreferrer">
+                      Open / Download CV file
+                    </a>
+                  ) : (
+                    <button type="button" className="rf2-cvb__btn" disabled>
+                      Open / Download CV file
+                    </button>
+                  )}
+                  {docUrlLoading ? <p role="status">Loading CV preview…</p> : null}
+                  {docUrlError ? <p className="rf2-cvb__review-error" role="alert">{docUrlError}</p> : null}
+                  {docUrl ? (
+                    <iframe
+                      src={docUrl}
+                      title={`CV preview for ${viewingRow.candidateName}`}
+                      className="rf-cvb__preview-frame"
+                    />
+                  ) : null}
+                </>
+              )}
+            </section>
+
+            <form
+              className="rf2-cvb__review-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canEditDocuments) void saveReview();
+              }}
+            >
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-first-name">First name</label>
+                <input
+                  id="rf2-cvb-first-name"
+                  value={draft.firstName}
+                  readOnly={!canEditDocuments}
+                  onChange={(event) => setDraft((current) => ({ ...current, firstName: event.target.value }))}
+                  autoComplete="given-name"
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-last-name">Last name</label>
+                <input
+                  id="rf2-cvb-last-name"
+                  value={draft.lastName}
+                  readOnly={!canEditDocuments}
+                  onChange={(event) => setDraft((current) => ({ ...current, lastName: event.target.value }))}
+                  autoComplete="family-name"
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-email">Email</label>
+                <input
+                  id="rf2-cvb-email"
+                  type="email"
+                  value={draft.email}
+                  readOnly={!canEditDocuments}
+                  onChange={(event) => setDraft((current) => ({ ...current, email: event.target.value }))}
+                  autoComplete="email"
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-phone">Phone</label>
+                <input
+                  id="rf2-cvb-phone"
+                  type="tel"
+                  value={draft.phone}
+                  readOnly={!canEditDocuments}
+                  onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))}
+                  autoComplete="tel"
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-title">Current title</label>
+                <input
+                  id="rf2-cvb-title"
+                  value={draft.currentTitle}
+                  readOnly={!canEditDocuments}
+                  onChange={(event) => setDraft((current) => ({ ...current, currentTitle: event.target.value }))}
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-location">Location</label>
+                <input
+                  id="rf2-cvb-location"
+                  value={draft.location}
+                  readOnly={!canEditDocuments}
+                  onChange={(event) => setDraft((current) => ({ ...current, location: event.target.value }))}
+                />
+              </div>
+              {canEditDocuments ? (
+                <NationalitySelect label="Nationality" value={draft.nationality}
+                  onChange={(nationality) => setDraft((current) => ({ ...current, nationality }))}
+                  configured={nationalities} emptyLabel="Not recorded" />
+              ) : (
+                <div className="rf2-cvb__field">
+                  <label htmlFor="rf2-cvb-nationality">Nationality</label>
+                  <input id="rf2-cvb-nationality" value={draft.nationality || 'Not recorded'} readOnly />
+                </div>
+              )}
+              <div className="rf2-cvb__field rf2-cvb__field--wide">
+                <label htmlFor="rf2-cvb-skills">Skills</label>
+                <input
+                  id="rf2-cvb-skills"
+                  value={draft.skills}
+                  readOnly={!canEditDocuments}
+                  onChange={(event) => setDraft((current) => ({ ...current, skills: event.target.value }))}
+                  aria-describedby="rf2-cvb-skills-hint"
+                />
+                <p id="rf2-cvb-skills-hint" className="rf2-cvb__field-hint">Separate skills with commas.</p>
+              </div>
+            </form>
+          </div>
+        </DrawerV2>
+        <DiscardChangesDialog
+          open={pendingReviewAction !== null}
+          title="Discard CV review edits?"
+          body="Your unsaved changes to this candidate's details will be lost."
+          onKeepEditing={() => setPendingReviewAction(null)}
+          onDiscard={() => {
+            const action = pendingReviewAction;
+            setPendingReviewAction(null);
+            action?.();
+          }}
+        />
+        {suggestionPanel}
+      </div>
+    );
+  }
+  if (intakeOpen && canUploadCv) {
+    return (
+      <div className="rf2-cvb rf2-cvb--workflow">
+        <CvIntakeEngineDrawer
+          open={intakeOpen}
+          presentation="page"
+          initialVacancyId={contextJobId || null}
+          initialCandidateId={contextCandidateId || null}
+          onClose={() => {
+            setIntakeOpen(false);
+            if (params.get('intake')) {
+              const next = new URLSearchParams(params);
+              next.delete('intake');
+              setParams(next, { replace: true });
+            }
+          }}
+          onCompleted={(result) => {
+            void handleIntakeCompleted(result);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="rf2-cvb">
@@ -849,9 +1212,9 @@ export function CVBankPage() {
                   className="rounded-xl border border-[var(--rf2-divider)] bg-[var(--rf2-surface)] p-4 space-y-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
+                    <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <strong className="text-sm text-[var(--rf2-ink)]">{`${extractedName} · ${item.fileName}`}</strong>
+                        <strong className="text-sm text-[var(--rf2-ink)] break-words [overflow-wrap:anywhere]">{`${extractedName} · ${item.fileName}`}</strong>
                         {item.cv.parsingQuality ? (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--rf2-well)] text-[var(--rf2-ink)] border border-[var(--rf2-divider)]">
                             {item.cv.parsingQuality} quality{item.cv.parserSource ? ` · ${parserSourceLabel(item.cv.parserSource, true)}` : ''}
@@ -951,9 +1314,9 @@ export function CVBankPage() {
                             className="rounded-lg border border-[var(--rf2-divider)] bg-[var(--rf2-well)]/50 p-2.5 space-y-1.5"
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="text-xs font-bold text-[var(--rf2-ink)] truncate">{rec.title}</div>
-                                <div className="text-[11px] text-[var(--rf2-muted)] truncate">
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-bold text-[var(--rf2-ink)] break-words [overflow-wrap:anywhere]">{rec.title}</div>
+                                <div className="text-[11px] text-[var(--rf2-muted)] break-words [overflow-wrap:anywhere]">
                                   {rec.vacancyCode} · {rec.branchName || rec.department || 'Open role'}
                                 </div>
                               </div>
@@ -979,23 +1342,33 @@ export function CVBankPage() {
                               </p>
                             ) : null}
                             <div className="pt-1">
-                              {rec.alreadyApplied || appliedRecMap[`${item.candidateId}:${rec.vacancyId}`] ? (
-                                <Link
-                                  to={`/applications/${encodeURIComponent(appliedRecMap[`${item.candidateId}:${rec.vacancyId}`] || rec.existingApplicationId || '')}`}
-                                  className="rf2-cvb__btn"
-                                >
-                                  Open application
-                                </Link>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="rf2-cvb__btn"
-                                  disabled={applyingRecKey === `${item.candidateId}:${rec.vacancyId}`}
-                                  onClick={() => void applyFromRecommendationCard(item.candidateId, rec)}
-                                >
-                                  {applyingRecKey === `${item.candidateId}:${rec.vacancyId}` ? 'Applying…' : 'Apply to job'}
-                                </button>
-                              )}
+                              {(() => {
+                                const recKey = `${item.candidateId}:${rec.vacancyId}`;
+                                const appId = appliedRecMap[recKey] || rec.existingApplicationId || '';
+                                if (rec.alreadyApplied || appliedRecMap[recKey]) {
+                                  return appId && canOpenApplication ? (
+                                    <Link
+                                      to={`/applications/${encodeURIComponent(appId)}`}
+                                      className="rf2-cvb__btn"
+                                    >
+                                      Open application
+                                    </Link>
+                                  ) : (
+                                    <span className="text-xs font-semibold text-[var(--rf2-muted)]">Applied</span>
+                                  );
+                                }
+                                if (!canCreateApplications) return null;
+                                return (
+                                  <button
+                                    type="button"
+                                    className="rf2-cvb__btn"
+                                    disabled={applyingRecKey === recKey}
+                                    onClick={() => void applyFromRecommendationCard(item.candidateId, rec)}
+                                  >
+                                    {applyingRecKey === recKey ? 'Applying…' : 'Apply to job'}
+                                  </button>
+                                );
+                              })()}
                             </div>
                           </div>
                         ))}
@@ -1061,7 +1434,10 @@ export function CVBankPage() {
             <select
               aria-label="Filter by date"
               value={dateFilter}
-              onChange={(event) => setDateFilter(event.target.value)}
+              onChange={(event) => {
+                setDateFilter(event.target.value);
+                goToPage(1);
+              }}
               className="rf2-cvb__select"
             >
               <option value="">All dates</option>
@@ -1070,7 +1446,16 @@ export function CVBankPage() {
               <option value="90d">Last 90 days</option>
             </select>
 
-            <NationalitySelect label="Filter by nationality" value={nationalityFilter} onChange={setNationalityFilter} configured={nationalities} emptyLabel="All nationalities" />
+            <NationalitySelect
+              label="Filter by nationality"
+              value={nationalityFilter}
+              onChange={(value) => {
+                setNationalityFilter(value);
+                goToPage(1);
+              }}
+              configured={nationalities}
+              emptyLabel="All nationalities"
+            />
           </div>
 
           <span className="rf2-cvb__count">{filteredRows.length} results</span>
@@ -1154,7 +1539,7 @@ export function CVBankPage() {
                           </Link>
                         </td>
                         <td className="rf2-cvb__td-file" data-label="CV file">
-                          <span className="rf2-cvb__file-name">{row.fileName}</span>
+                          <span className="rf2-cvb__file-name" title={row.fileName}>{row.fileName}</span>
                         </td>
                         <td className="rf2-cvb__td-parse" data-label="Parse status">
                           <span className="rf2-cvb__parse-badge" data-tone={parseTone(row.parseStatus)}>
@@ -1283,208 +1668,6 @@ export function CVBankPage() {
         )}
       </section>
 
-      {viewingRow ? (
-        <Drawer
-          isOpen
-          onClose={() => setViewingKey(null)}
-          width="evidence"
-          title={`CV review — ${viewingRow.candidateName}`}
-          subtitle={`Parse: ${viewingRow.parseStatus}. File: ${viewingRow.fileStatus}.`}
-          footer={(
-            <div className="rf2-cvb__review-actions">
-              <button
-                type="button"
-                className="rf2-cvb__btn rf2-cvb__btn--primary"
-                disabled={savingReview}
-                onClick={() => void saveReview()}
-              >
-                {savingReview ? 'Saving…' : 'Save reviewed details'}
-              </button>
-              <button
-                type="button"
-                className="rf2-cvb__btn"
-                disabled={retryingExtraction}
-                onClick={() => void retryExtraction()}
-              >
-                {retryingExtraction ? 'Retrying…' : 'Retry extraction'}
-              </button>
-              <button
-                type="button"
-                className="rf2-cvb__btn"
-                onClick={() => navigate(withReturnTo(`/candidates/${encodeURIComponent(viewingRow.candidateId)}`, returnTo))}
-              >
-                Open full candidate profile
-              </button>
-            </div>
-          )}
-        >
-          <div className="rf2-cvb__review">
-            {viewingRow.parseStatus === 'Failed' ? (
-              <p className="rf2-cvb__review-note">
-                The security scan or extraction failed. Review the fields below, or retry extraction when a CV file is stored.
-              </p>
-            ) : null}
-            {viewingRow.parseStatus === 'Needs review' ? (
-              <p className="rf2-cvb__review-note">
-                This record is missing a current title or extracted skills. Review the fields before using this CV.
-              </p>
-            ) : null}
-            {viewingRow.parseStatus === 'Pending' ? (
-              <p className="rf2-cvb__review-note">Scanning or extraction is still in progress.</p>
-            ) : null}
-
-            <section className="rf2-cvb__review-file space-y-2" aria-label="ATS job fit recommendations">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="m-0 flex items-center gap-1.5">
-                  <Target className="w-4 h-4 text-[var(--rf2-action)]" aria-hidden="true" />
-                  <span>Best-fit open positions (ATS keywords)</span>
-                </h3>
-                <button
-                  type="button"
-                  className="rf2-cvb__btn"
-                  onClick={() => setSuggestCandidate({ id: viewingRow.candidateId, name: viewingRow.candidateName })}
-                >
-                  Suggest &amp; apply to roles
-                </button>
-              </div>
-              {reviewRecs.loading ? (
-                <p role="status" className="text-xs text-[var(--rf2-muted)] m-0">Checking open positions…</p>
-              ) : reviewRecs.items.length === 0 ? (
-                <p className="text-xs text-[var(--rf2-muted)] m-0">No active open positions currently match extracted skills.</p>
-              ) : (
-                <ul className="space-y-2 list-none p-0 m-0">
-                  {reviewRecs.items.slice(0, 4).map((rec) => (
-                    <li key={rec.vacancyId} className="rounded-lg border border-[var(--rf2-divider)] bg-[var(--rf2-well)]/40 p-2.5 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <strong className="text-xs text-[var(--rf2-ink)]">
-                          {rec.title} <span className="font-normal text-[var(--rf2-muted)]">({rec.vacancyCode})</span>
-                        </strong>
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--rf2-action-soft)] text-[var(--rf2-action)]">
-                          {rec.atsScore}% Match
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[var(--rf2-muted)]">
-                        {rec.matchedSkillsCount}/{rec.totalRequiredSkillsCount} required keywords
-                        {rec.matchedKeywords?.length ? ` · Matched: ${rec.matchedKeywords.join(', ')}` : ''}
-                      </div>
-                      {rec.missingKeywords?.length ? (
-                        <div className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1">
-                          <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>Missing: {rec.missingKeywords.join(', ')}</span>
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="rf2-cvb__review-file" aria-label="Document preview">
-              <h3>Document preview</h3>
-              {viewingRow.documentId.startsWith('cand-only-') ? (
-                <p>No CV file is stored for this candidate.</p>
-              ) : (
-                <>
-                  {docUrl ? (
-                    <a className="rf2-cvb__btn" href={docUrl} target="_blank" rel="noopener noreferrer">
-                      Open / Download CV file
-                    </a>
-                  ) : (
-                    <button type="button" className="rf2-cvb__btn" disabled>
-                      Open / Download CV file
-                    </button>
-                  )}
-                  {docUrlLoading ? <p role="status">Loading CV preview…</p> : null}
-                  {docUrlError ? <p className="rf2-cvb__review-error" role="alert">{docUrlError}</p> : null}
-                  {docUrl ? (
-                    <iframe
-                      src={docUrl}
-                      title={`CV preview for ${viewingRow.candidateName}`}
-                      className="rf-cvb__preview-frame"
-                    />
-                  ) : null}
-                </>
-              )}
-            </section>
-
-            <form
-              className="rf2-cvb__review-grid"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void saveReview();
-              }}
-            >
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-first-name">First name</label>
-                <input
-                  id="rf2-cvb-first-name"
-                  value={draft.firstName}
-                  onChange={(event) => setDraft((current) => ({ ...current, firstName: event.target.value }))}
-                  autoComplete="given-name"
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-last-name">Last name</label>
-                <input
-                  id="rf2-cvb-last-name"
-                  value={draft.lastName}
-                  onChange={(event) => setDraft((current) => ({ ...current, lastName: event.target.value }))}
-                  autoComplete="family-name"
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-email">Email</label>
-                <input
-                  id="rf2-cvb-email"
-                  type="email"
-                  value={draft.email}
-                  onChange={(event) => setDraft((current) => ({ ...current, email: event.target.value }))}
-                  autoComplete="email"
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-phone">Phone</label>
-                <input
-                  id="rf2-cvb-phone"
-                  type="tel"
-                  value={draft.phone}
-                  onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))}
-                  autoComplete="tel"
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-title">Current title</label>
-                <input
-                  id="rf2-cvb-title"
-                  value={draft.currentTitle}
-                  onChange={(event) => setDraft((current) => ({ ...current, currentTitle: event.target.value }))}
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-location">Location</label>
-                <input
-                  id="rf2-cvb-location"
-                  value={draft.location}
-                  onChange={(event) => setDraft((current) => ({ ...current, location: event.target.value }))}
-                />
-              </div>
-              <NationalitySelect label="Nationality" value={draft.nationality}
-                onChange={(nationality) => setDraft((current) => ({ ...current, nationality }))}
-                configured={nationalities} emptyLabel="Not recorded" />
-              <div className="rf2-cvb__field rf2-cvb__field--wide">
-                <label htmlFor="rf2-cvb-skills">Skills</label>
-                <input
-                  id="rf2-cvb-skills"
-                  value={draft.skills}
-                  onChange={(event) => setDraft((current) => ({ ...current, skills: event.target.value }))}
-                  aria-describedby="rf2-cvb-skills-hint"
-                />
-                <p id="rf2-cvb-skills-hint" className="rf2-cvb__field-hint">Separate skills with commas.</p>
-              </div>
-            </form>
-          </div>
-        </Drawer>
-      ) : null}
       <ConfirmDialog
         isOpen={archiveTarget !== null}
         onClose={() => { if (!archiving) setArchiveTarget(null); }}
@@ -1499,33 +1682,7 @@ export function CVBankPage() {
         commentRequired
         isLoading={archiving}
       />
-      {suggestCandidate ? (
-        <SuggestJobsDrawer
-          isOpen
-          candidateId={suggestCandidate.id}
-          candidateName={suggestCandidate.name}
-          onClose={() => setSuggestCandidate(null)}
-          onApplied={() => void loadData({ silent: true })}
-        />
-      ) : null}
-      {intakeOpen && canUploadCv ? (
-        <CvIntakeEngineDrawer
-          open={intakeOpen}
-          initialVacancyId={contextJobId || null}
-          initialCandidateId={contextCandidateId || null}
-          onClose={() => {
-            setIntakeOpen(false);
-            if (params.get('intake')) {
-              const next = new URLSearchParams(params);
-              next.delete('intake');
-              setParams(next, { replace: true });
-            }
-          }}
-          onCompleted={(result) => {
-            void handleIntakeCompleted(result);
-          }}
-        />
-      ) : null}
+      {suggestionPanel}
     </div>
   );
 }

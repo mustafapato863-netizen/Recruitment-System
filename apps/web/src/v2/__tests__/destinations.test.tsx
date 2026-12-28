@@ -316,8 +316,9 @@ describe('PR33-3: seeded licence specialist (Omar) and final approver (Aya)', ()
     const { permittedClassicItems, permittedNavItems } = await import('../../components/v2/shell/navConfig');
     expect(permittedClassicItems(OMAR.permissions)).toEqual([]);
     const recruiter = ['VACANCY_VIEW', 'CANDIDATE_VIEW', 'APPLICATION_VIEW'];
-    expect(permittedNavItems('employee', recruiter, false, true, false).map((item) => item.label)).toEqual(['My Work', 'Open jobs', 'Candidates', 'Match Skills', 'Interviews', 'Reports']);
-    expect(permittedNavItems('manager', ['VACANCY_REQUEST_VIEW', 'APPLICATION_VIEW'], false, false, false).map((item) => item.label)).toEqual(['Team work', 'My Work', 'Requisitions', 'Approvals', 'Joining', 'Team result']);
+    expect(permittedNavItems('employee', recruiter, false, true, false).map((item) => item.label)).toEqual(['My Work', 'Open jobs', 'Candidates', 'Match Skills', 'Interviews', 'WhatsApp templates', 'Reports']);
+    expect(canOpenRoute('/whatsapp-templates', recruiter)).toBe(true);
+    expect(permittedNavItems('manager', ['VACANCY_REQUEST_VIEW', 'APPLICATION_VIEW'], false, false, false).map((item) => item.label)).toEqual(['Team work', 'My Work', 'Requisitions', 'Approvals', 'Joining', 'WhatsApp templates', 'Team result']);
     expect(permittedNavItems('admin', [], true, false, false).map((item) => item.label)).toEqual(['Users & Access', 'Pipeline template', 'Master data', 'WhatsApp templates', 'Reports', 'Audit', 'Integrations']);
   });
   it.each(['/applications/a1', '/applications/a1?drawer=prehire'])('Omar: the shell mounts the application file at %s', async (path) => {

@@ -103,7 +103,7 @@ export function Modal({
         ref={dialogRef}
         role="dialog"
       >
-        <div className="sticky top-0 z-[1] flex shrink-0 items-start justify-between gap-3 border-b border-rf-border-subtle bg-rf-surface px-4 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] sm:static sm:px-6 sm:pt-4">
+        <div className="rf-modal-header sticky top-0 z-[1] flex shrink-0 items-start justify-between gap-3 border-b border-rf-border-subtle bg-rf-surface px-4 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] sm:static sm:px-6 sm:pt-4">
           <div className="flex min-w-0 items-center gap-3">
             {leadingIcon ? <div className="rf-modal-lead-icon shrink-0">{leadingIcon}</div> : null}
             <div className="min-w-0">

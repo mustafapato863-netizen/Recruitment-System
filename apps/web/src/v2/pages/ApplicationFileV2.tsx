@@ -885,7 +885,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   useSetBreadcrumbTitle(headerName);
 
   const fileHeadingRef = useRef<HTMLHeadingElement>(null);
-  const drawerWasOpenRef = useRef(false);
+  const previousDrawerRef = useRef<DrawerKey | null>(null);
   const openDrawer = useCallback((key: DrawerKey, extra?: Record<string, string>) => {
     setParams((p) => {
       const n = new URLSearchParams(p); n.set('drawer', key); n.delete('step');
@@ -906,10 +906,11 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   }, [drawer, params]);
   useEffect(() => {
     const open = drawer != null && DRAWER_KEYS.includes(drawer);
-    if (drawerWasOpenRef.current && !open) {
-      fileHeadingRef.current?.focus();
+    if (previousDrawerRef.current && !open) {
+      const trigger = previousDrawerRef.current === 'reject' ? moreButtonRef.current : null;
+      (trigger ?? fileHeadingRef.current)?.focus();
     }
-    drawerWasOpenRef.current = open;
+    previousDrawerRef.current = open ? drawer : null;
   }, [drawer]);
 
   if (currentState.kind === 'loading') return <div className="rf2-file"><SkeletonV2 lines={8} label="Loading the application file…" /></div>;
@@ -931,7 +932,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
   // #21 (B2-4): Joined/Rejected/Withdrawn files are closed (409 FILE_CLOSED): no move, no reject, and no drawer that moves the file.
   const closed = isClosedStage(app.stage);
   const Drawer = drawer && DRAWER_KEYS.includes(drawer) && (licence ? drawer === 'prehire' : !manager && !(closed && MOVING_DRAWERS.includes(drawer))) ? DRAWERS[drawer] : null;
-  if (Drawer) {
+  if (Drawer && drawer !== 'reject') {
     return (
       <div className="rf2-file">
         <Drawer file={file} onClose={closeDrawer} onDone={done} params={params} />
@@ -1331,7 +1332,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
                           <button
                             type="button"
                             className="rf2-file__menu-item rf2-file__menu-item--danger"
-                            onClick={() => openDrawer('reject')}
+                            onClick={() => { setMoreOpen(false); openDrawer('reject'); }}
                           >
                             <XCircle aria-hidden="true" />
                             <span>Reject</span>
@@ -1568,6 +1569,7 @@ export function ApplicationFileV2({ load = loadApplicationFile, mode = 'owner' }
           {manager ? null : <Notes file={file} signal={noteSignal} onAdded={() => setAttempt((n) => n + 1)} />}
         </div>
       </TabPanelV2>
+      {Drawer && drawer === 'reject' ? <Drawer file={file} onClose={closeDrawer} onDone={done} params={params} /> : null}
       {decideId ? (
         <OfferDecisionDrawer offerId={decideId} ownerName={app.primaryRecruiterName ?? null} showPay={showPay} onClose={closeDrawer}
           onDone={(m) => { setToast(m); done(); }} />

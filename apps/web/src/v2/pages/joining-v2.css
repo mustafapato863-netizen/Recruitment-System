@@ -121,3 +121,298 @@
 [data-ui='v2'] .rf2-joining__progress-fill[data-done='true'] {
   background: var(--rf2-success);
 }
+
+[data-ui='v2'] .rf2-joining__status-cell {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-joining__status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-ui='v2'] .rf2-joining__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--rf2-space-1);
+}
+
+/* ---------- Full-page Onboarding Checklist & Day-One Form ---------- */
+[data-ui='v2'] .rf2-onboarding {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rf2-space-2);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__error,
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__blockers {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--rf2-radius-card);
+  font-size: var(--rf2-text-body);
+  line-height: var(--rf2-leading-body);
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--rf2-danger-tint);
+  color: var(--rf2-danger);
+  border: 1px solid color-mix(in srgb, var(--rf2-danger) 28%, transparent);
+  font-weight: 600;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__error svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 2px;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__blockers {
+  background: var(--rf2-warning-tint);
+  color: var(--rf2-ink);
+  border: 1px solid color-mix(in srgb, var(--rf2-warning) 35%, transparent);
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__blocker-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--rf2-text-label);
+  font-weight: 700;
+  color: var(--rf2-warning-ink, var(--rf2-warning));
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__blocker-title svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__blockers ul {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--rf2-text-label);
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__hint,
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__empty {
+  margin: 0;
+  font-size: var(--rf2-text-label);
+  line-height: var(--rf2-leading-body);
+  color: var(--rf2-ink-2);
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__checklist {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__check-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: var(--rf2-radius-control);
+  background: var(--rf2-card);
+  box-shadow: var(--rf2-depth-nested);
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__check-label {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__check-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--rf2-text-body);
+  font-weight: 600;
+  color: var(--rf2-ink);
+  overflow-wrap: anywhere;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__check-name svg {
+  flex: none;
+  color: var(--rf2-action);
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__check-expiry {
+  font-size: var(--rf2-text-caption);
+  color: var(--rf2-muted);
+  padding-inline-start: 23px;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rf2-space-2);
+  align-items: end;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__row--date-save {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__row--date-save > .rf2-btn {
+  min-height: 44px;
+}
+
+[data-ui='v2'] .rf2-onboarding .rf2-stage-form__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--rf2-space-1-5);
+  padding-top: var(--rf2-space-2);
+  border-top: 1px solid var(--rf2-hair);
+}
+
+@media (max-width: 767px) {
+  [data-ui='v2'] .rf2-onboarding .rf2-stage-form__row,
+  [data-ui='v2'] .rf2-onboarding .rf2-stage-form__row--date-save {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-ui='v2'] .rf2-onboarding .rf2-stage-form__check-actions {
+    width: 100%;
+    justify-content: space-between;
+    margin-inline-start: 0;
+  }
+
+  [data-ui='v2'] .rf2-onboarding .rf2-stage-form__check-actions > .rf2-btn,
+  [data-ui='v2'] .rf2-onboarding .rf2-stage-form__footer > .rf2-btn {
+    min-height: 44px;
+  }
+
+  [data-ui='v2'] .rf2-onboarding .rf2-stage-form__footer {
+    justify-content: stretch;
+  }
+
+  [data-ui='v2'] .rf2-onboarding .rf2-stage-form__footer > .rf2-btn {
+    flex: 1 1 100%;
+  }
+}
+
+[data-ui='v2'] .rf2-joining__cases .rf2-intv-mgr__cand .rf2-jtable__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-ui='v2'] .rf2-joining__status-chips,
+[data-ui='v2'] .rf2-joining__status-chips .rf2-chip {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1023px) {
+  [data-ui='v2'] .rf2-joining .rf2-team__summary-cards { display: none; }
+
+  [data-ui='v2'] .rf2-joining__context {
+    margin-bottom: var(--rf2-space-1);
+    padding-inline: var(--rf2-space-1-5);
+    border-radius: var(--rf2-radius-control);
+    background: var(--rf2-glass);
+  }
+
+  [data-ui='v2'] .rf2-joining__context > summary {
+    padding-block: 12px;
+    min-height: 44px;
+    font-size: var(--rf2-text-body);
+    font-weight: 600;
+    color: var(--rf2-ink);
+    cursor: pointer;
+  }
+
+  [data-ui='v2'] .rf2-joining__context > summary:focus-visible {
+    outline: var(--rf2-focus-width) solid var(--rf2-focus-color);
+  }
+
+  [data-ui='v2'] .rf2-joining .rf2-team__toolbar { padding: var(--rf2-space-1); }
+  [data-ui='v2'] .rf2-joining .rf2-team__toolbar .rf2-tabs {
+    gap: 4px;
+    border-radius: var(--rf2-radius-control);
+    box-shadow: none;
+  }
+
+  [data-ui='v2'] .rf2-joining .rf2-tabs .rf2-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    gap: 4px;
+    padding-inline: var(--rf2-space-1);
+    border-radius: var(--rf2-radius-control);
+    font-size: var(--rf2-text-label);
+  }
+
+  [data-ui='v2'] .rf2-joining .rf2-jscroll .rf2-joining__cases,
+  [data-ui='v2'] .rf2-joining__cases tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  [data-ui='v2'] .rf2-joining__cases thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  [data-ui='v2'] .rf2-joining__cases tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--rf2-space-1-5);
+    padding: var(--rf2-space-2);
+    border-bottom: 1px solid var(--rf2-divider);
+  }
+
+  [data-ui='v2'] .rf2-team .rf2-joining__cases tbody td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  [data-ui='v2'] .rf2-joining__cases td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--rf2-muted);
+    font-size: var(--rf2-text-caption);
+  }
+
+  [data-ui='v2'] .rf2-joining__cases td:not([data-label]) { grid-column: 1 / -1; }
+  [data-ui='v2'] .rf2-joining__cases .rf2-btn { width: 100%; min-height: 44px; }
+}

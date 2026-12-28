@@ -30,6 +30,7 @@
 [data-ui='v2'] .rf2-docs__form > p { margin: 0 0 8px; color: var(--rf2-ink-2); font-size: 13px; }
 [data-ui='v2'] .rf2-docs__form > label { margin-top: 8px; font-size: 13px; font-weight: 600; }
 [data-ui='v2'] .rf2-docs__form > input, [data-ui='v2'] .rf2-docs__form > select, [data-ui='v2'] .rf2-docs__form > textarea { border: 1px solid var(--rf2-divider); border-radius: 8px; color: var(--rf2-ink); background: var(--rf2-card); padding: 10px; width: 100%; }
+[data-ui='v2'] .rf2-docs__form > :is(input, select, textarea):focus-visible { outline: var(--rf2-focus-width, 2px) solid var(--rf2-focus-color, var(--rf2-action)); outline-offset: 2px; }
 [data-ui='v2'] .rf2-docs__form small { color: var(--rf2-muted); }
 [data-ui='v2'] .rf2-docs__form .rf2-docs__selected { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; color: var(--rf2-ink); }
 [data-ui='v2'] .rf2-docs__selected svg { width: 16px; }
@@ -39,4 +40,5 @@
   [data-ui='v2'] .rf2-docs__summary { grid-template-columns: 1fr; }
   [data-ui='v2'] .rf2-docs__head { align-items: stretch; }
   [data-ui='v2'] .rf2-docs__row-actions { flex-wrap: wrap; }
+  [data-ui='v2'] .rf2-docs__form > :is(input, select) { min-height: 44px; }
 }

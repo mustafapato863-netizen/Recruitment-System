@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Calendar, Clock, AlertTriangle, Users, RotateCw, CheckCircle2, ClipboardCheck, FileSignature, Search, ShieldCheck, UserX } from 'lucide-react';
 import { ButtonV2, EmptyStateV2, PaginationBarV2, SkeletonV2, StatusChip, WorkspaceHeaderV2 } from '../../components/v2';
 import { InputV2 } from '../../components/v2/Field';
 import { getApi, ApiError } from '../../api/client';
+import { useMediaQuery } from '../../components/ui/useMediaQuery';
+import { useOptionalAuth } from '../../auth/AuthContext';
 import { useCachedResource } from '../api/useCachedResource';
 import { usePaginatedView } from '../api/usePaginatedView';
 import {
@@ -16,7 +18,7 @@ import {
 import {
   requirementCleared,
 } from '../../components/candidate/JoiningChecklist';
-import { OnboardingChecklistDrawer, type OnboardingCase } from '../drawers/OnboardingChecklistDrawer';
+import { OnboardingChecklistDrawer, type OnboardingCase, type OnboardingCasePatch } from '../drawers/OnboardingChecklistDrawer';
 import { getInitials } from '../userIdentity';
 import './jobs.css';
 import './team.css';
@@ -84,12 +86,52 @@ function forecastMonthLabel(month: string): string {
   return Number.isNaN(date.getTime()) ? month : forecastMonthFormatter.format(date);
 }
 
+function formatPlannedDate(value: string | null | undefined): string {
+  if (!value) return 'Not set';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not set' : date.toLocaleDateString('en-GB', { timeZone: 'UTC' });
+}
+
+function withChecklistProgress(item: JoiningCase): JoiningCase {
+  const reqs = item.complianceRequirements ?? [];
+  const completed = reqs.filter((req) => req && requirementCleared(req)).length;
+  const total = reqs.length;
+  const checklistProgress = total > 0 ? Math.round((completed / total) * 100) : 0;
+  return {
+    ...item,
+    checklistProgress,
+    completedItems: completed,
+    totalItems: total,
+  };
+}
+
+// Network, rate limit and server-side errors can be retried. Permission or
+// missing-record errors must not keep previously scoped content visible.
+function retainJoiningOnRefreshError(error: unknown): boolean {
+  return error instanceof TypeError || (error instanceof ApiError && (error.statusCode === 429 || error.statusCode >= 500));
+}
+
+function JoiningContext({ compact, title, children }: { compact: boolean; title: string; children: ReactNode }) {
+  if (!compact) return <>{children}</>;
+  return (
+    <details className="rf2-joining__context">
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
 export function JoiningV2() {
+  const compact = useMediaQuery('(max-width: 1023px)');
+  const canRecord = useOptionalAuth()?.user?.permissions?.includes('RECORD_ACTUAL_JOINING');
   const [params, setParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
   const [forecastBucket, setForecastBucket] = useState<'thisMonth' | 'nextMonth' | null>(null);
   const [page, setPage] = useState(1);
   const [forecastPage, setForecastPage] = useState(1);
+  const lastOpenedCaseIdRef = useRef<string | null>(null);
+  const shouldRestoreFocusRef = useRef(false);
+  const joiningSearchRef = useRef<HTMLInputElement>(null);
 
   const statusFilter = params.get('status') || '';
   const searchFilter = params.get('search') || '';
@@ -114,19 +156,9 @@ export function JoiningV2() {
   const joiningRes = useCachedResource<JoiningCase[]>({
     key: 'joining',
     attempt,
+    retainOnRefreshError: retainJoiningOnRefreshError,
     fetcher: () => getApi<JoiningCase[]>('/hiring').then((data) =>
-      (Array.isArray(data) ? data : []).map((item) => {
-        const reqs = item.complianceRequirements ?? [];
-        const completed = reqs.filter((req) => req && requirementCleared(req)).length;
-        const total = reqs.length;
-        const checklistProgress = total > 0 ? Math.round((completed / total) * 100) : 0;
-        return {
-          ...item,
-          checklistProgress,
-          completedItems: completed,
-          totalItems: total,
-        };
-      }),
+      (Array.isArray(data) ? data : []).map(withChecklistProgress),
     ),
   });
 
@@ -152,6 +184,12 @@ export function JoiningV2() {
 
   const items = joiningRes.kind === 'ready' ? joiningRes.data : [];
   const loading = joiningRes.kind === 'loading';
+  const refreshWarning = joiningRes.kind === 'ready' && joiningRes.refreshError ? (
+    <div className="rf2-panel" role="alert">
+      <p className="rf2-inline-note" data-tone="warning"><AlertTriangle aria-hidden="true" /> Could not refresh joining records. Your last saved changes and open draft are still here.</p>
+      <ButtonV2 kind="secondary" icon={<RotateCw />} loading={joiningRes.isRefreshing} onClick={() => setAttempt((n) => n + 1)}>Retry refresh</ButtonV2>
+    </div>
+  ) : null;
   const error = joiningRes.kind === 'error'
     ? (joiningRes.error instanceof ApiError ? joiningRes.error.message : 'Could not load joining records.')
     : null;
@@ -186,6 +224,83 @@ export function JoiningV2() {
   });
 
   const activeCase = items.find((i) => i.id === activeCaseId);
+  const isChecklistRoute = drawerMode === 'checklist' && Boolean(activeCaseId);
+
+  useEffect(() => {
+    if (isChecklistRoute || loading || !shouldRestoreFocusRef.current) return;
+    shouldRestoreFocusRef.current = false;
+    const targetId = lastOpenedCaseIdRef.current;
+    const btn = targetId ? Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-case-id]'))
+      .find((el) => el.dataset.caseId === targetId) : undefined;
+    (btn ?? joiningSearchRef.current)?.focus();
+  }, [isChecklistRoute, loading]);
+
+  const handleCloseChecklist = () => {
+    shouldRestoreFocusRef.current = true;
+    updateParams({ caseId: null, drawer: null });
+  };
+
+  const handleChecklistUpdated = (caseId: string, patch?: OnboardingCasePatch) => {
+    if (patch && joiningRes.kind === 'ready') {
+      const nextItems = joiningRes.data.map((item) => (
+        item.id === caseId
+          ? withChecklistProgress({
+              ...item,
+              ...(patch.plannedJoiningDate !== undefined ? { plannedJoiningDate: patch.plannedJoiningDate } : {}),
+              ...(patch.complianceRequirements !== undefined ? { complianceRequirements: patch.complianceRequirements } : {}),
+            })
+          : item
+      ));
+      joiningRes.setData(nextItems);
+    }
+    setAttempt((n) => n + 1);
+  };
+
+  if (isChecklistRoute) {
+    if (activeCase) {
+      return (
+        <div className="rf2-jobs rf2-team rf2-joining">
+          {refreshWarning}
+          <OnboardingChecklistDrawer
+            hiringCase={activeCase}
+            onClose={handleCloseChecklist}
+            onUpdated={(patch) => handleChecklistUpdated(activeCase.id, patch)}
+          />
+        </div>
+      );
+    }
+    if (loading) {
+      return (
+        <div className="rf2-jobs rf2-team rf2-joining">
+          <section className="rf2-panel">
+            <SkeletonV2 lines={6} label="Loading onboarding checklist…" />
+          </section>
+        </div>
+      );
+    }
+    return (
+      <div className="rf2-jobs rf2-team rf2-joining">
+        <section className="rf2-panel">
+          <EmptyStateV2
+            title={error ? 'Could not load joining record' : 'Joining record not found'}
+            body={error ?? 'This onboarding record is unavailable or outside your scope.'}
+            action={(
+              <div className="rf2-joining__empty-actions">
+                <ButtonV2 kind="secondary" onClick={handleCloseChecklist}>
+                  Back to joining
+                </ButtonV2>
+                {error ? (
+                  <ButtonV2 kind="primary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>
+                    Try again
+                  </ButtonV2>
+                ) : null}
+              </div>
+            )}
+          />
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="rf2-jobs rf2-team rf2-joining">
@@ -195,7 +310,7 @@ export function JoiningV2() {
         title="Joining & Onboarding"
         icon={<Calendar />}
         description="Check start dates, pre-boarding tasks, and who has joined."
-        heroAside={
+        heroAside={!compact && (
           <div className="rf2-hero-stats">
             <div className="rf2-hero-stats__top">
               <span className="rf2-hero-stats__label">Onboarding snapshot</span>
@@ -215,7 +330,7 @@ export function JoiningV2() {
               </div>
             </dl>
           </div>
-        }
+        )}
       />
 
       <ul className="rf2-team__summary-cards rf2-team__summary-cards--5" aria-label="Joining summary">
@@ -256,136 +371,140 @@ export function JoiningV2() {
         </li>
       </ul>
 
-      <ol className="rf2-joining__steps" aria-label="Joining workflow guide">
-        <li>
-          <span className="rf2-joining__step-ico" aria-hidden="true"><FileSignature /></span>
-          <div>
-            <strong>1. Offer accepted</strong>
-            <span>Candidate enters pre-boarding with target start date</span>
-          </div>
-        </li>
-        <li>
-          <span className="rf2-joining__step-ico" aria-hidden="true"><ClipboardCheck /></span>
-          <div>
-            <strong>2. Pre-boarding &amp; licences</strong>
-            <span>Verify required SCFHS, background, and medical checks</span>
-          </div>
-        </li>
-        <li>
-          <span className="rf2-joining__step-ico" aria-hidden="true"><ShieldCheck /></span>
-          <div>
-            <strong>3. Final hiring approval</strong>
-            <span>Approved headcount and compliance sign-off completed</span>
-          </div>
-        </li>
-        <li>
-          <span className="rf2-joining__step-ico" aria-hidden="true"><CheckCircle2 /></span>
-          <div>
-            <strong>4. Record Day-One joining</strong>
-            <span>Confirm actual start date, postponed, or no-show status</span>
-          </div>
-        </li>
-      </ol>
+      <JoiningContext compact={compact} title="Joining workflow guide">
+        <ol className="rf2-joining__steps" aria-label="Joining workflow guide">
+          <li>
+            <span className="rf2-joining__step-ico" aria-hidden="true"><FileSignature /></span>
+            <div>
+              <strong>1. Offer accepted</strong>
+              <span>Candidate enters pre-boarding with target start date</span>
+            </div>
+          </li>
+          <li>
+            <span className="rf2-joining__step-ico" aria-hidden="true"><ClipboardCheck /></span>
+            <div>
+              <strong>2. Pre-boarding &amp; licences</strong>
+              <span>Verify required SCFHS, background, and medical checks</span>
+            </div>
+          </li>
+          <li>
+            <span className="rf2-joining__step-ico" aria-hidden="true"><ShieldCheck /></span>
+            <div>
+              <strong>3. Final hiring approval</strong>
+              <span>Approved headcount and compliance sign-off completed</span>
+            </div>
+          </li>
+          <li>
+            <span className="rf2-joining__step-ico" aria-hidden="true"><CheckCircle2 /></span>
+            <div>
+              <strong>4. Record Day-One joining</strong>
+              <span>Confirm actual start date, postponed, or no-show status</span>
+            </div>
+          </li>
+        </ol>
+      </JoiningContext>
 
       {forecast ? (
-        <section className="rf2-panel rf2-joining__forecast" aria-labelledby="forecast-h">
-          <header className="rf2-joining__forecast-head">
-              <h2 id="forecast-h" className="rf2-card__title">Expected joiners forecast</h2>
-              <p className="rf2-file__muted">Upcoming start dates for active offers ({forecast.timezone}).</p>
-          </header>
-          <div className="rf2-joining__forecast-months">
-            {(['thisMonth', 'nextMonth'] as const).map((key) => {
-              const bucket = forecast[key];
-              const isSelected = forecastBucket === key;
-              return (
-                <div key={key} className="rf2-joining__month" data-testid={`forecast-card-${key}`} data-selected={isSelected || undefined}>
-                  <div className="rf2-joining__month-head">
-                    <div>
-                      <h3>{forecastMonthLabel(bucket.month)}</h3>
-                      <p className="rf2-file__muted">{key === 'thisMonth' ? 'This month' : 'Next month'}</p>
+        <JoiningContext compact={compact} title="Expected joiners forecast">
+          <section className="rf2-panel rf2-joining__forecast" aria-labelledby="forecast-h">
+            <header className="rf2-joining__forecast-head">
+                <h2 id="forecast-h" className="rf2-card__title">Expected joiners forecast</h2>
+                <p className="rf2-file__muted">Upcoming start dates for active offers ({forecast.timezone}).</p>
+            </header>
+            <div className="rf2-joining__forecast-months">
+              {(['thisMonth', 'nextMonth'] as const).map((key) => {
+                const bucket = forecast[key];
+                const isSelected = forecastBucket === key;
+                return (
+                  <div key={key} className="rf2-joining__month" data-testid={`forecast-card-${key}`} data-selected={isSelected || undefined}>
+                    <div className="rf2-joining__month-head">
+                      <div>
+                        <h3>{forecastMonthLabel(bucket.month)}</h3>
+                        <p className="rf2-file__muted">{key === 'thisMonth' ? 'This month' : 'Next month'}</p>
+                      </div>
+                      <span className="rf2-team__sum-value" data-testid={`forecast-total-${key}`}>{bucket.total}</span>
                     </div>
-                    <span className="rf2-team__sum-value" data-testid={`forecast-total-${key}`}>{bucket.total}</span>
+                    <div className="rf2-joining__month-status">
+                      <StatusChip tone="success" label={`${bucket.signed} verified signed`} />
+                      <StatusChip tone="warning" label={`${bucket.pendingSignature} pending signature`} />
+                    </div>
+                    <ButtonV2
+                      kind="secondary"
+                      size="sm"
+                      aria-expanded={isSelected}
+                      aria-controls={isSelected ? 'joining-forecast-detail' : undefined}
+                      onClick={() => {
+                        setForecastPage(1);
+                        setForecastBucket(isSelected ? null : key);
+                      }}
+                    >
+                      {isSelected ? 'Hide list' : `View ${key === 'thisMonth' ? 'this month' : 'next month'} list`}
+                    </ButtonV2>
                   </div>
-                  <div className="rf2-joining__month-status">
-                    <StatusChip tone="success" label={`${bucket.signed} verified signed`} />
-                    <StatusChip tone="warning" label={`${bucket.pendingSignature} pending signature`} />
-                  </div>
-                  <ButtonV2
-                    kind="secondary"
-                    size="sm"
-                    aria-expanded={isSelected}
-                    aria-controls={isSelected ? 'joining-forecast-detail' : undefined}
-                    onClick={() => {
-                      setForecastPage(1);
-                      setForecastBucket(isSelected ? null : key);
-                    }}
-                  >
-                    {isSelected ? 'Hide list' : `View ${key === 'thisMonth' ? 'this month' : 'next month'} list`}
-                  </ButtonV2>
-                </div>
-              );
-            })}
-          </div>
-
-          {activeForecast ? (
-            <div className="rf2-joining__forecast-detail" id="joining-forecast-detail" data-testid="forecast-drilldown">
-              <h3 className="rf2-card__title">
-                Expected joiners for {forecastMonthLabel(activeForecast.month)} ({activeForecastItems.length})
-              </h3>
-              {activeForecastItems.length === 0 ? (
-                <p className="rf2-file__muted">{activeForecast.total === 0 ? 'No expected joiners for this month.' : 'No expected joiners match your search.'}</p>
-              ) : (
-                <>
-                <div className="rf2-jscroll" role="region" aria-label="Scrollable expected joiners" tabIndex={0}>
-                  <table className="rf2-jtable" aria-label={`Expected joiners for ${activeForecast.month}`}>
-                    <thead>
-                      <tr>
-                        <th scope="col">Candidate</th>
-                        <th scope="col">Position & Site</th>
-                        <th scope="col">Expected Date</th>
-                        <th scope="col">Contract</th>
-                        <th scope="col">Stage</th>
-                        <th scope="col">Owner</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {forecastPager.pageRows.map((row) => (
-                        <tr key={row.applicationId}>
-                          <td>
-                            <Link className="rf2-kcard__name" to={`/applications/${encodeURIComponent(row.applicationId)}`}>
-                              {row.candidateName}
-                            </Link>
-                          </td>
-                          <td>{[row.positionTitle, row.branchName].filter(Boolean).join(' · ')}</td>
-                          <td>{row.expectedJoiningDate}</td>
-                          <td>
-                            <StatusChip
-                              tone={row.contractSigned ? 'success' : 'warning'}
-                              label={row.contractSigned ? 'Verified signed' : 'Pending signature'}
-                            />
-                          </td>
-                          <td>{row.stage}</td>
-                          <td>{row.ownerName}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <PaginationBarV2
-                  ariaLabel="Expected joiners pagination"
-                  itemLabel="joiners"
-                  page={forecastPager.safePage}
-                  pageCount={forecastPager.pageCount}
-                  start={forecastPager.start}
-                  end={forecastPager.end}
-                  total={forecastPager.total}
-                  onPageChange={setForecastPage}
-                />
-                </>
-              )}
+                );
+              })}
             </div>
-          ) : null}
-        </section>
+
+            {activeForecast ? (
+              <div className="rf2-joining__forecast-detail" id="joining-forecast-detail" data-testid="forecast-drilldown">
+                <h3 className="rf2-card__title">
+                  Expected joiners for {forecastMonthLabel(activeForecast.month)} ({activeForecastItems.length})
+                </h3>
+                {activeForecastItems.length === 0 ? (
+                  <p className="rf2-file__muted">{activeForecast.total === 0 ? 'No expected joiners for this month.' : 'No expected joiners match your search.'}</p>
+                ) : (
+                  <>
+                  <div className="rf2-jscroll" role="region" aria-label="Scrollable expected joiners" tabIndex={0}>
+                    <table className="rf2-jtable" aria-label={`Expected joiners for ${activeForecast.month}`}>
+                      <thead>
+                        <tr>
+                          <th scope="col">Candidate</th>
+                          <th scope="col">Position & Site</th>
+                          <th scope="col">Expected Date</th>
+                          <th scope="col">Contract</th>
+                          <th scope="col">Stage</th>
+                          <th scope="col">Owner</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {forecastPager.pageRows.map((row) => (
+                          <tr key={row.applicationId}>
+                            <td>
+                              <Link className="rf2-kcard__name" to={`/applications/${encodeURIComponent(row.applicationId)}`}>
+                                {row.candidateName}
+                              </Link>
+                            </td>
+                            <td>{[row.positionTitle, row.branchName].filter(Boolean).join(' · ')}</td>
+                            <td>{row.expectedJoiningDate}</td>
+                            <td>
+                              <StatusChip
+                                tone={row.contractSigned ? 'success' : 'warning'}
+                                label={row.contractSigned ? 'Verified signed' : 'Pending signature'}
+                              />
+                            </td>
+                            <td>{row.stage}</td>
+                            <td>{row.ownerName}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <PaginationBarV2
+                    ariaLabel="Expected joiners pagination"
+                    itemLabel="joiners"
+                    page={forecastPager.safePage}
+                    pageCount={forecastPager.pageCount}
+                    start={forecastPager.start}
+                    end={forecastPager.end}
+                    total={forecastPager.total}
+                    onPageChange={setForecastPage}
+                  />
+                  </>
+                )}
+              </div>
+            ) : null}
+          </section>
+        </JoiningContext>
       ) : null}
 
       <div className="rf2-team__toolbar">
@@ -399,7 +518,7 @@ export function JoiningV2() {
               onClick={() => updateParams({ status: null })}
             >
               All
-              <span className="rf2-tab__count" aria-hidden="true">{totalCount}</span>
+              <span className="rf2-tab__count" aria-hidden={!compact}>{totalCount}</span>
             </button>
             <button
               type="button"
@@ -409,7 +528,7 @@ export function JoiningV2() {
               onClick={() => updateParams({ status: 'Awaiting Joining' })}
             >
               Awaiting
-              <span className="rf2-tab__count" aria-hidden="true">{awaitingCount}</span>
+              <span className="rf2-tab__count" aria-hidden={!compact}>{awaitingCount}</span>
             </button>
             <button
               type="button"
@@ -419,7 +538,7 @@ export function JoiningV2() {
               onClick={() => updateParams({ status: 'Joined' })}
             >
               Joined
-              <span className="rf2-tab__count" aria-hidden="true">{joinedCount}</span>
+              <span className="rf2-tab__count" aria-hidden={!compact}>{joinedCount}</span>
             </button>
             <button
               type="button"
@@ -429,7 +548,7 @@ export function JoiningV2() {
               onClick={() => updateParams({ status: 'Postponed' })}
             >
               Postponed
-              <span className="rf2-tab__count" aria-hidden="true">{postponedCount}</span>
+              <span className="rf2-tab__count" aria-hidden={!compact}>{postponedCount}</span>
             </button>
             <button
               type="button"
@@ -439,12 +558,13 @@ export function JoiningV2() {
               onClick={() => updateParams({ status: 'No-show' })}
             >
               No-show
-              <span className="rf2-tab__count" aria-hidden="true">{noshowCount}</span>
+              <span className="rf2-tab__count" aria-hidden={!compact}>{noshowCount}</span>
             </button>
           </div>
 
           <div style={{ flex: '1 1 300px', minWidth: 'min(100%, 300px)', maxWidth: 420 }}>
             <InputV2
+              ref={joiningSearchRef}
               label="Search candidates"
               fieldClassName="rf2-jobs__search rf2-sr-label"
               placeholder="Search candidate, position or site…"
@@ -456,6 +576,7 @@ export function JoiningV2() {
         </div>
       </div>
 
+      {refreshWarning}
       <section className="rf2-panel">
         {loading ? <SkeletonV2 lines={6} label="Loading onboarding candidates…" /> : null}
 
@@ -478,8 +599,8 @@ export function JoiningV2() {
 
         {!loading && !error && filtered.length > 0 ? (
           <>
-            <div className="rf2-jscroll">
-              <table className="rf2-jtable" aria-label="Joining candidates">
+            <div className="rf2-jscroll" role="region" aria-label="Joining candidates list" tabIndex={compact ? undefined : 0}>
+              <table className="rf2-jtable rf2-joining__cases" aria-label="Joining candidates">
                 <thead>
                   <tr>
                     <th scope="col">Candidate</th>
@@ -504,19 +625,19 @@ export function JoiningV2() {
                           <span className="rf2-jtable__name">{item.candidateName}</span>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Position & Site">
                         <div>
                           <strong className="block font-medium">{item.positionTitle}</strong>
                           <span className="block text-sm rf2-ink-muted">{item.branchName}</span>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Target Start Date">
                         <span className="rf2-intv-mgr__when">
                           <Calendar aria-hidden="true" />
-                          {item.plannedJoiningDate ? new Date(item.plannedJoiningDate).toLocaleDateString('en-GB') : 'Not set'}
+                          {formatPlannedDate(item.plannedJoiningDate)}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Pre-boarding Checklist">
                         <div className="rf2-joining__progress">
                           <span className="text-xs font-medium">
                             {item.completedItems ?? 0}/{item.totalItems ?? 0} items
@@ -530,23 +651,32 @@ export function JoiningV2() {
                           </div>
                         </div>
                       </td>
-                      <td>
-                        <StatusChip tone={statusTone(item.status)} label={item.status} />
-                        {blocker || overdue ? (
-                          <StatusChip
-                            tone={overdue ? 'danger' : 'warning'}
-                            label={blocker ? `${overdue ? 'Overdue · ' : ''}${blocker}` : 'Overdue'}
-                          />
-                        ) : null}
-                        {nextLabel ? <p className="rf2-jtable__sub">{nextLabel}</p> : null}
+                      <td data-label="Status">
+                        <div className="rf2-joining__status-cell">
+                          <div className="rf2-joining__status-chips">
+                            <StatusChip tone={statusTone(item.status)} label={item.status} />
+                            {blocker || overdue ? (
+                              <StatusChip
+                                tone={overdue ? 'danger' : 'warning'}
+                                label={blocker ? `${overdue ? 'Overdue · ' : ''}${blocker}` : 'Overdue'}
+                              />
+                            ) : null}
+                          </div>
+                          {nextLabel ? <p className="rf2-jtable__sub">{nextLabel}</p> : null}
+                        </div>
                       </td>
                       <td>
                         <ButtonV2
                           kind="secondary"
                           size="sm"
-                          onClick={() => updateParams({ caseId: item.id, drawer: 'checklist' })}
+                          data-case-id={item.id}
+                          onClick={() => {
+                            lastOpenedCaseIdRef.current = item.id;
+                            shouldRestoreFocusRef.current = true;
+                            updateParams({ caseId: item.id, drawer: 'checklist' });
+                          }}
                         >
-                          {item.status === 'Awaiting Joining' ? 'Confirm joining' : 'View checklist'}
+                          {canRecord && item.status === 'Awaiting Joining' ? 'Confirm joining' : 'View checklist'}
                         </ButtonV2>
                       </td>
                     </tr>
@@ -569,13 +699,6 @@ export function JoiningV2() {
         ) : null}
       </section>
 
-      {drawerMode === 'checklist' && activeCase ? (
-        <OnboardingChecklistDrawer
-          hiringCase={activeCase}
-          onClose={() => updateParams({ caseId: null, drawer: null })}
-          onUpdated={() => setAttempt((n) => n + 1)}
-        />
-      ) : null}
     </div>
   );
 }

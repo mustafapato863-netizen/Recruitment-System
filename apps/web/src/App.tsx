@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { UserDraftHistoryGuard } from './v2/admin/useUserDraftNavigation';
 import { AuthProvider } from './auth/AuthContext';
 import { ProtectedRoute } from './auth/ProtectedRoute';
 import { RequisitionsGate } from './auth/RequisitionsGate';
@@ -80,6 +81,7 @@ function App() {
       <ThemeProvider>
         <ToastProvider>
           <AuthProvider>
+            <UserDraftHistoryGuard />
             <BrowserRouter>
               <Suspense fallback={<PageLoadingFallback />}>
                   <Routes>

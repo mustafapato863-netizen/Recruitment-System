@@ -5,7 +5,7 @@ import type { Candidate, CandidateDocument } from '@recruitflow/contracts';
 import { downloadApi, getApi, postApi, postFormDataApi } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { useV2Shell } from '../../components/v2/shell/AppShellV2';
-import { ButtonV2, CardV2, EmptyStateV2, ErrorStateV2, ForbiddenStateV2, SkeletonV2, StatusChip, type StatusTone } from '../../components/v2';
+import { ButtonV2, CardV2, EmptyStateV2, ErrorStateV2, ForbiddenStateV2, SkeletonV2, StatusChip, WorkspaceHeaderV2, type StatusTone } from '../../components/v2';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Modal } from '../../components/Modal';
 import { useSetBreadcrumbTitle } from '../../context/BreadcrumbContext';
@@ -203,17 +203,17 @@ export function CandidateDocumentsPage() {
       ) : null}
       {candidate.kind === 'ready' ? (
         <>
-          <header className="rf2-docs__head">
-            <div>
-              <p className="rf2-docs__eyebrow">Candidate profile / Document vault</p>
-              <h1>Document Vault — {candidate.data.firstName} {candidate.data.lastName}</h1>
-              <p className="rf2-docs__sub">{[candidate.data.candidateCode, candidate.data.currentTitle].filter(Boolean).join(' · ') || 'Uploaded candidate documents and verification status'}</p>
-            </div>
-            <div className="rf2-docs__tools">
+          <WorkspaceHeaderV2
+            variant="hero"
+            eyebrow="Candidate profile / Document vault"
+            title={`Document Vault — ${candidate.data.firstName} ${candidate.data.lastName}`}
+            icon={<FileText />}
+            description={[candidate.data.candidateCode, candidate.data.currentTitle].filter(Boolean).join(' · ') || 'Uploaded candidate documents and verification status'}
+            actions={<>
               <ButtonV2 kind="secondary" icon={<RefreshCw />} onClick={refresh}>Refresh</ButtonV2>
               {canEdit ? <ButtonV2 icon={<FilePlus2 />} onClick={() => setShowUpload(true)}>Add document record</ButtonV2> : null}
-            </div>
-          </header>
+            </>}
+          />
           {notice ? <p className="rf2-docs__notice" data-tone={notice.tone} role="status">{notice.message}</p> : null}
           {actionError ? <p className="rf2-docs__notice" data-tone="danger" role="alert">{actionError}</p> : null}
           <div className="rf2-docs__summary" aria-label="Document counts">

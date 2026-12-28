@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
+import { axeViolations } from '../../../components/v2/__tests__/axe';
 import type { WorkflowImpact, WorkflowPosition } from '../configApi';
 
 const api = vi.hoisted(() => ({ getApi: vi.fn(), postApi: vi.fn() }));
@@ -112,7 +113,11 @@ describe('joining rule review and save', () => {
     render(<PipelineV2 />);
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Stages' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Joining checks by job' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Back to pipeline' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Confirm rule change' })).toBeNull();
     expect(within(dialog).getByText('You can review this impact. Saving needs the master-data manage permission.')).toBeInTheDocument();
     expect(within(dialog).getByText('Required for every hire · unchanged')).toBeInTheDocument();
@@ -125,7 +130,7 @@ describe('joining rule review and save', () => {
     const user = userEvent.setup();
     render(<PipelineV2 />);
     await user.click(await screen.findByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     expect(within(dialog).queryByRole('button', { name: 'Confirm rule change' })).toBeNull();
     expect(within(dialog).getByText('This position includes VAC-DEMO-2026-011. This stays a preview.')).toBeInTheDocument();
     expect(within(dialog).getByRole('cell', { name: 'Preview only' })).toBeInTheDocument();
@@ -139,17 +144,22 @@ describe('joining rule review and save', () => {
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const first = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const first = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     expect(within(first).getByText('ID · Signed contract · SCFHS licence')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Job')).toBeNull();
 
+    await user.click(within(first).getByRole('button', { name: 'Back to pipeline' }));
+    expect(screen.queryByRole('region', { name: 'Review joining-rule changes' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Review impact' })).toHaveFocus();
+    expect(applyCalls()).toHaveLength(0);
     await user.selectOptions(screen.getByLabelText('Job'), 'open-1');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Review joining-rule changes' })).toBeNull();
     expect(screen.getByLabelText('Checklist profile')).toHaveDisplayValue('Choose profile');
 
     await user.selectOptions(screen.getByLabelText('Job'), 'dev-1');
     expect(screen.getByLabelText('Checklist profile')).toHaveValue('technical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const again = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const again = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     expect(within(again).getByText('ID · Signed contract')).toBeInTheDocument();
     await user.type(within(again).getByLabelText(/Reason/), '  Keep the standard checklist  ');
     await user.click(within(again).getByRole('button', { name: 'Confirm rule change' }));
@@ -183,7 +193,7 @@ describe('joining rule review and save', () => {
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     await user.click(within(dialog).getByRole('button', { name: 'Confirm rule change' }));
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a reason.');
     await user.type(within(dialog).getByLabelText(/Reason/), '   ');
@@ -201,19 +211,19 @@ describe('joining rule review and save', () => {
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     await user.type(within(dialog).getByLabelText(/Reason/), 'Require the SCFHS licence');
     refreshGate = gate();
     await user.click(within(dialog).getByRole('button', { name: 'Confirm rule change' }));
     expect(screen.queryByText(/Joining rule saved/)).toBeNull();
-    expect(screen.getByText(/Stored checklist: Standard — ID and signed contract/)).toBeInTheDocument();
+    expect(within(dialog).getByText('ID · Signed contract · SCFHS licence')).toBeInTheDocument();
     expect(applyCalls()).toEqual([['/workflow-rules/apply', { positionId: 'dev-1', profile: 'clinical', reason: 'Require the SCFHS licence' }]]);
 
     currentPositions = snapshot().map((row) => (row.id === 'dev-1' ? { ...row, profile: 'clinical' } : row));
     await act(async () => { refreshGate?.resolve(); });
     expect(await screen.findByRole('status')).toHaveTextContent('Joining rule saved for HRIS Developer. Stored checklist is Licence-required.');
     expect(screen.getByText(/Stored checklist: Clinical — ID, signed contract and SCFHS licence/)).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Review joining-rule changes' })).toBeNull();
   });
 
   it('does not show saved when the refresh still has the previous checklist', async () => {
@@ -222,13 +232,15 @@ describe('joining rule review and save', () => {
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     await user.type(within(dialog).getByLabelText(/Reason/), 'Require the SCFHS licence');
     refreshGate = gate();
     await user.click(within(dialog).getByRole('button', { name: 'Confirm rule change' }));
     await act(async () => { refreshGate?.resolve(); });
     expect(await screen.findByRole('alert')).toHaveTextContent('The joining rule was not saved. The position still shows its previous checklist.');
     expect(screen.queryByText(/Joining rule saved/)).toBeNull();
+    expect(screen.getByRole('region', { name: 'Review joining-rule changes' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Back to pipeline' }));
     expect(screen.getByText(/Stored checklist: Standard — ID and signed contract/)).toBeInTheDocument();
   });
 
@@ -249,7 +261,7 @@ describe('joining rule review and save', () => {
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     await user.type(within(dialog).getByLabelText(/Reason/), 'Require the SCFHS licence');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm rule change' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The joining rule could not be confirmed from the saved positions. It is not shown as saved.');
@@ -285,14 +297,14 @@ describe('joining rule review and save', () => {
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     await user.type(within(dialog).getByLabelText(/Reason/), 'Require the SCFHS licence');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm rule change' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('The joining rule could not be confirmed from the saved positions. It is not shown as saved.');
     expect(applyCalls()).toHaveLength(1);
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Review joining-rule changes' })).toBeNull();
     const page = screen.getByRole('region', { name: 'Joining checks by job' });
     expect(within(page).getByRole('alert')).toHaveTextContent('The joining rule could not be confirmed from the saved positions. It is not shown as saved.');
     await user.click(within(page).getByRole('button', { name: 'Check saved result' }));
@@ -300,7 +312,7 @@ describe('joining rule review and save', () => {
     expect(await within(page).findByRole('alert')).toHaveTextContent('The joining rule was not saved. The position still shows its previous checklist.');
     expect(within(page).queryByText(/could not be confirmed/)).toBeNull();
     expect(within(page).queryByText(/Joining rule saved/)).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Review joining-rule changes' })).toBeNull();
     expect(within(page).getByText(/Stored checklist: Standard — ID and signed contract/)).toBeInTheDocument();
     expect(applyCalls()).toHaveLength(1);
   });
@@ -316,14 +328,14 @@ describe('joining rule review and save', () => {
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     await user.type(within(dialog).getByLabelText(/Reason/), 'Require the SCFHS licence');
     const reads = ruleGets().length;
     await user.click(within(dialog).getByRole('button', { name: 'Confirm rule change' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(refusal);
     expect(screen.queryByText(/Joining rule saved/)).toBeNull();
     expect(ruleGets()).toHaveLength(reads);
-    expect(screen.getByRole('dialog', { name: 'Review joining-rule changes' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Review joining-rule changes' })).toBeInTheDocument();
   });
 
   it('sends one apply when confirm is clicked again while the first save is in flight', async () => {
@@ -337,7 +349,7 @@ describe('joining rule review and save', () => {
     await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
     await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
     await user.click(screen.getByRole('button', { name: 'Review impact' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review joining-rule changes' });
+    const dialog = await screen.findByRole('region', { name: 'Review joining-rule changes' });
     await user.type(within(dialog).getByLabelText(/Reason/), 'Require the SCFHS licence');
     const confirm = within(dialog).getByRole('button', { name: 'Confirm rule change' });
     await user.click(confirm);
@@ -345,8 +357,8 @@ describe('joining rule review and save', () => {
     fireEvent.click(confirm);
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
     fireEvent.keyDown(dialog, { key: 'Escape' });
-    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(screen.getByRole('dialog', { name: 'Review joining-rule changes' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Back to pipeline' }));
+    expect(screen.getByRole('region', { name: 'Review joining-rule changes' })).toBeInTheDocument();
     expect(applyCalls()).toHaveLength(1);
     currentPositions = snapshot().map((row) => (row.id === 'dev-1' ? { ...row, profile: 'clinical' } : row));
     await act(async () => { pending.resolve(impactFor('dev-1', 'clinical')); });
@@ -374,5 +386,48 @@ describe('joining rule review and save', () => {
     expect(await screen.findByText(/No positions are available for a joining rule/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByLabelText('Job')).toBeNull();
+  });
+
+  it('opens joining-rule review as a full in-shell page without pipeline sections beneath, supports Escape back, preserves selection, and passes axe', async () => {
+    api.getApi.mockImplementation(async (path: string) => {
+      if (path === '/pipeline-templates') return [{ id: 't1', name: 'Default pipeline', isDefault: true, status: 'Active' }];
+      if (path === '/pipeline-templates/t1') {
+        return {
+          id: 't1',
+          name: 'Default pipeline',
+          stages: [
+            { id: 's1', name: 'Applied', stageType: 'applied', sortOrder: 1, status: 'Active' },
+            { id: 's2', name: 'Rejected', stageType: 'rejected', sortOrder: 2, status: 'Active' },
+          ],
+        };
+      }
+      if (path === '/workflow-rules') return { positions: snapshot() };
+      throw new ApiError(404, `no ${path}`);
+    });
+    const user = userEvent.setup();
+    const { container } = render(<PipelineV2 />);
+
+    await screen.findByRole('region', { name: 'Stages' });
+    await screen.findByRole('region', { name: 'Exits' });
+    await user.selectOptions(await screen.findByLabelText('Job'), 'dev-1');
+    await user.selectOptions(screen.getByLabelText('Checklist profile'), 'clinical');
+    await user.click(screen.getByRole('button', { name: 'Review impact' }));
+
+    const reviewPage = await screen.findByRole('region', { name: 'Review joining-rule changes' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Stages' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Exits' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Pipeline overview' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Joining checks by job' })).toBeNull();
+    expect(within(reviewPage).getByRole('heading', { level: 1, name: 'Review joining-rule changes' })).toHaveFocus();
+    const table = within(reviewPage).getByRole('table', { name: 'Jobs on this position' });
+    expect(table.closest('.rf2-admin__card')).not.toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+
+    fireEvent.keyDown(reviewPage, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Review joining-rule changes' })).toBeNull();
+    expect(await screen.findByRole('region', { name: 'Stages' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Job')).toHaveValue('dev-1');
+    expect(screen.getByLabelText('Checklist profile')).toHaveValue('clinical');
   });
 });

@@ -1,5 +1,5 @@
 import { toFormErrs } from './formErrors';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleCheck, GitBranch, Info, LogOut, PencilLine, Plus, RotateCw, ShieldCheck } from 'lucide-react';
 import { ButtonV2, DrawerV2, EmptyStateV2, InputV2, SelectV2, SkeletonV2 } from '../../components/v2';
 import { useAuth } from '../../auth/AuthContext';
@@ -41,6 +41,7 @@ export function PipelineV2() {
   const [quickBusy, setQuickBusy] = useState<'prehire' | 'hired' | 'both' | null>(null);
   const [note, setNote] = useState<{ tone: 'success' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reviewingRules, setReviewingRules] = useState(false);
   const pipelineRes = useCachedResource<{ template: PipelineTemplate; stages: PipelineStage[] } | null>({
     key: 'admin:pipeline',
     attempt,
@@ -86,118 +87,122 @@ export function PipelineV2() {
   };
   return (
     <div className="rf2-jobs rf2-admin">
-      <AdminWorkspaceHeader
-        group="Recruitment Setup"
-        title="Pipeline template"
-        subtitle="Maintain the canonical hiring stages, exit reasons and position joining checklists."
-      />
-      {note ? <p className="rf2-inline-note" data-tone={note.tone} role="status">{note.tone === 'success' ? <CircleCheck aria-hidden="true" /> : <Info aria-hidden="true" />} {note.text}</p> : null}
-      {data === undefined && !error ? <SkeletonV2 lines={6} label="Loading pipeline…" /> : null}
-      {error ? <div role="alert"><EmptyStateV2 title="Could not load the pipeline" body={error} action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Try again</ButtonV2>} /></div> : null}
-      {data === null ? <EmptyStateV2 title="No pipeline template yet" body="Create the one default template every job uses." action={<ButtonV2 icon={<Plus />} loading={busy} onClick={() => void create()}>Create the template</ButtonV2>} /> : null}
-      {data ? (
+      {!reviewingRules ? (
         <>
-          <ul className="rf2-admin-kpis rf2-admin-kpis--3" aria-label="Pipeline overview">
-            <li className="rf2-admin-kpi">
-              <span className="rf2-admin-kpi__icon" aria-hidden="true"><GitBranch /></span>
-              <span className="rf2-admin-kpi__copy">
-                <span className="rf2-admin-kpi__value">{stages.length}</span>
-                <span className="rf2-admin-kpi__label">Active stages</span>
-                <span className="rf2-admin-kpi__sub">{data.template.name}</span>
-              </span>
-            </li>
-            <li className="rf2-admin-kpi">
-              <span className="rf2-admin-kpi__icon" data-tone="warning" aria-hidden="true"><ShieldCheck /></span>
-              <span className="rf2-admin-kpi__copy">
-                <span className="rf2-admin-kpi__value">{gateCount}</span>
-                <span className="rf2-admin-kpi__label">Enforced gates</span>
-                <span className="rf2-admin-kpi__sub">Server-verified transitions</span>
-              </span>
-            </li>
-            <li className="rf2-admin-kpi">
-              <span className="rf2-admin-kpi__icon" data-tone="danger" aria-hidden="true"><LogOut /></span>
-              <span className="rf2-admin-kpi__copy">
-                <span className="rf2-admin-kpi__value">{exits.length}</span>
-                <span className="rf2-admin-kpi__label">Exit stages</span>
-                <span className="rf2-admin-kpi__sub">Reachable from any stage</span>
-              </span>
-            </li>
-          </ul>
-          <section className="rf2-panel rf2-admin__card" aria-labelledby="stages-h">
-            <div className="rf2-row-between rf2-admin__head">
-              <div className="rf2-admin__head-copy">
-                <h2 id="stages-h" className="rf2-jtable__name">Stages</h2>
-                <span className="rf2-jtable__sub">{stages.length} stages · {data.template.name}</span>
-              </div>
-              <div className="rf2-admin__actions">
-                <ButtonV2 kind="secondary" size="sm" icon={<Plus />} onClick={() => setAdding(true)}>Add stage</ButtonV2>
-              </div>
-            </div>
-            <div className="rf2-pipeline-flow" aria-hidden="true">
-              {stages.map((s, i) => (
-                <span key={`flow-${s.id}`} style={{ display: 'contents' }}>
-                  <span className="rf2-pipeline-flow__step">
-                    <span className="rf2-admin__num">{i + 1}</span>
-                    <span>{s.name}</span>
+          <AdminWorkspaceHeader
+            group="Recruitment Setup"
+            title="Pipeline template"
+            subtitle="Maintain the canonical hiring stages, exit reasons and position joining checklists."
+          />
+          {note ? <p className="rf2-inline-note" data-tone={note.tone} role="status">{note.tone === 'success' ? <CircleCheck aria-hidden="true" /> : <Info aria-hidden="true" />} {note.text}</p> : null}
+          {data === undefined && !error ? <SkeletonV2 lines={6} label="Loading pipeline…" /> : null}
+          {error ? <div role="alert"><EmptyStateV2 title="Could not load the pipeline" body={error} action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Try again</ButtonV2>} /></div> : null}
+          {data === null ? <EmptyStateV2 title="No pipeline template yet" body="Create the one default template every job uses." action={<ButtonV2 icon={<Plus />} loading={busy} onClick={() => void create()}>Create the template</ButtonV2>} /> : null}
+          {data ? (
+            <>
+              <ul className="rf2-admin-kpis rf2-admin-kpis--3" aria-label="Pipeline overview">
+                <li className="rf2-admin-kpi">
+                  <span className="rf2-admin-kpi__icon" aria-hidden="true"><GitBranch /></span>
+                  <span className="rf2-admin-kpi__copy">
+                    <span className="rf2-admin-kpi__value">{stages.length}</span>
+                    <span className="rf2-admin-kpi__label">Active stages</span>
+                    <span className="rf2-admin-kpi__sub">{data.template.name}</span>
                   </span>
-                  {i < stages.length - 1 ? <ArrowRight className="rf2-pipeline-flow__arrow" /> : null}
-                </span>
-              ))}
-            </div>
-            {(!hasPreHire || !hasHired) ? (
-              <div className="rf2-admin__quick-stages">
-                <span className="rf2-jtable__sub">Missing standard final stages:</span>
-                {!hasPreHire && !hasHired ? (
-                  <ButtonV2 kind="secondary" size="sm" icon={<Plus />} loading={quickBusy === 'both'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('both')}>
-                    Add Pre-hire &amp; Hired
-                  </ButtonV2>
-                ) : null}
-                {!hasPreHire ? (
-                  <ButtonV2 kind="tertiary" size="sm" icon={<Plus />} loading={quickBusy === 'prehire'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('prehire')}>
-                    Add Pre-hire
-                  </ButtonV2>
-                ) : null}
-                {!hasHired ? (
-                  <ButtonV2 kind="tertiary" size="sm" icon={<Plus />} loading={quickBusy === 'hired'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('hired')}>
-                    Add Hired
-                  </ButtonV2>
-                ) : null}
-              </div>
-            ) : null}
-            <ol className="rf2-admin__stages">
-              {stages.map((s, i) => { const info = stageInfo(stages, s); return (
-                <li key={s.id} className="rf2-admin__stage">
-                  <span className="rf2-admin__num" aria-hidden="true">{i + 1}</span>
-                  <p className="rf2-jtable__name">{s.name}</p>
-                  {s.behaviorCode ? <span className="rf2-chip rf2-chip--neutral">{s.behaviorCode}</span> : null}
-                  <div><p className="rf2-field__label">Drawer</p><p className="rf2-jtable__sub">{info?.drawer ?? '—'}</p></div>
-                  <div><p className="rf2-field__label">Actions</p><p className="rf2-jtable__sub">{info?.actions || '—'}</p>
-                    {info?.gate ? <p className="rf2-admin__gate"><ShieldCheck aria-hidden="true" /> {info.gate}</p> : null}</div>
-                  <ButtonV2 kind="tertiary" size="sm" icon={<PencilLine />} onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</ButtonV2>
                 </li>
-              ); })}
-            </ol>
-          </section>
-          <section className="rf2-panel rf2-admin__card" aria-labelledby="exits-h">
-            <div className="rf2-row-between rf2-admin__head"><h2 id="exits-h" className="rf2-jtable__name">Exits</h2><span className="rf2-jtable__sub">Reachable from any stage · listed under “Closed for this job”</span></div>
-            {exits.length === 0 ? <p className="rf2-jtable__sub rf2-admin__pad">No exit stages on this template. Rejected and Withdrawn are still reachable from the file.</p> : (
-              <ul className="rf2-admin__stages">
-                {exits.map((s) => (
-                  <li key={s.id} className="rf2-admin__stage rf2-admin__stage--exit">
-                    <LogOut aria-hidden="true" className="rf2-admin__exit" />
-                    <p className="rf2-jtable__name">{s.name}</p>
-                    <p className="rf2-jtable__sub">{stageInfo(stages, s)?.drawer ?? '—'}</p>
-                    <ButtonV2 kind="tertiary" size="sm" icon={<PencilLine />} onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</ButtonV2>
-                  </li>
-                ))}
+                <li className="rf2-admin-kpi">
+                  <span className="rf2-admin-kpi__icon" data-tone="warning" aria-hidden="true"><ShieldCheck /></span>
+                  <span className="rf2-admin-kpi__copy">
+                    <span className="rf2-admin-kpi__value">{gateCount}</span>
+                    <span className="rf2-admin-kpi__label">Enforced gates</span>
+                    <span className="rf2-admin-kpi__sub">Server-verified transitions</span>
+                  </span>
+                </li>
+                <li className="rf2-admin-kpi">
+                  <span className="rf2-admin-kpi__icon" data-tone="danger" aria-hidden="true"><LogOut /></span>
+                  <span className="rf2-admin-kpi__copy">
+                    <span className="rf2-admin-kpi__value">{exits.length}</span>
+                    <span className="rf2-admin-kpi__label">Exit stages</span>
+                    <span className="rf2-admin-kpi__sub">Reachable from any stage</span>
+                  </span>
+                </li>
               </ul>
-            )}
-          </section>
+              <section className="rf2-panel rf2-admin__card" aria-labelledby="stages-h">
+                <div className="rf2-row-between rf2-admin__head">
+                  <div className="rf2-admin__head-copy">
+                    <h2 id="stages-h" className="rf2-jtable__name">Stages</h2>
+                    <span className="rf2-jtable__sub">{stages.length} stages · {data.template.name}</span>
+                  </div>
+                  <div className="rf2-admin__actions">
+                    <ButtonV2 kind="secondary" size="sm" icon={<Plus />} onClick={() => setAdding(true)}>Add stage</ButtonV2>
+                  </div>
+                </div>
+                <div className="rf2-pipeline-flow" aria-hidden="true">
+                  {stages.map((s, i) => (
+                    <span key={`flow-${s.id}`} style={{ display: 'contents' }}>
+                      <span className="rf2-pipeline-flow__step">
+                        <span className="rf2-admin__num">{i + 1}</span>
+                        <span>{s.name}</span>
+                      </span>
+                      {i < stages.length - 1 ? <ArrowRight className="rf2-pipeline-flow__arrow" /> : null}
+                    </span>
+                  ))}
+                </div>
+                {(!hasPreHire || !hasHired) ? (
+                  <div className="rf2-admin__quick-stages">
+                    <span className="rf2-jtable__sub">Missing standard final stages:</span>
+                    {!hasPreHire && !hasHired ? (
+                      <ButtonV2 kind="secondary" size="sm" icon={<Plus />} loading={quickBusy === 'both'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('both')}>
+                        Add Pre-hire &amp; Hired
+                      </ButtonV2>
+                    ) : null}
+                    {!hasPreHire ? (
+                      <ButtonV2 kind="tertiary" size="sm" icon={<Plus />} loading={quickBusy === 'prehire'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('prehire')}>
+                        Add Pre-hire
+                      </ButtonV2>
+                    ) : null}
+                    {!hasHired ? (
+                      <ButtonV2 kind="tertiary" size="sm" icon={<Plus />} loading={quickBusy === 'hired'} disabled={quickBusy !== null} onClick={() => void quickAddStandard('hired')}>
+                        Add Hired
+                      </ButtonV2>
+                    ) : null}
+                  </div>
+                ) : null}
+                <ol className="rf2-admin__stages">
+                  {stages.map((s, i) => { const info = stageInfo(stages, s); return (
+                    <li key={s.id} className="rf2-admin__stage">
+                      <span className="rf2-admin__num" aria-hidden="true">{i + 1}</span>
+                      <p className="rf2-jtable__name">{s.name}</p>
+                      {s.behaviorCode ? <span className="rf2-chip rf2-chip--neutral">{s.behaviorCode}</span> : null}
+                      <div><p className="rf2-field__label">Drawer</p><p className="rf2-jtable__sub">{info?.drawer ?? '—'}</p></div>
+                      <div><p className="rf2-field__label">Actions</p><p className="rf2-jtable__sub">{info?.actions || '—'}</p>
+                        {info?.gate ? <p className="rf2-admin__gate"><ShieldCheck aria-hidden="true" /> {info.gate}</p> : null}</div>
+                      <ButtonV2 kind="tertiary" size="sm" icon={<PencilLine />} onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</ButtonV2>
+                    </li>
+                  ); })}
+                </ol>
+              </section>
+              <section className="rf2-panel rf2-admin__card" aria-labelledby="exits-h">
+                <div className="rf2-row-between rf2-admin__head"><h2 id="exits-h" className="rf2-jtable__name">Exits</h2><span className="rf2-jtable__sub">Reachable from any stage · listed under “Closed for this job”</span></div>
+                {exits.length === 0 ? <p className="rf2-jtable__sub rf2-admin__pad">No exit stages on this template. Rejected and Withdrawn are still reachable from the file.</p> : (
+                  <ul className="rf2-admin__stages">
+                    {exits.map((s) => (
+                      <li key={s.id} className="rf2-admin__stage rf2-admin__stage--exit">
+                        <LogOut aria-hidden="true" className="rf2-admin__exit" />
+                        <p className="rf2-jtable__name">{s.name}</p>
+                        <p className="rf2-jtable__sub">{stageInfo(stages, s)?.drawer ?? '—'}</p>
+                        <ButtonV2 kind="tertiary" size="sm" icon={<PencilLine />} onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</ButtonV2>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          ) : null}
+          <p className="rf2-inline-note"><Info aria-hidden="true" /> Stages can be added or renamed and exits can be renamed, never deleted, and there is no second template. Hold lives on the job; Cancelled lives on the requisition — neither is a stage.</p>
         </>
       ) : null}
-      <p className="rf2-inline-note"><Info aria-hidden="true" /> Stages can be added or renamed and exits can be renamed, never deleted, and there is no second template. Hold lives on the job; Cancelled lives on the requisition — neither is a stage.</p>
-      <JoiningRules />
-      {adding && data ? (
+      <JoiningRules onReviewOpenChange={setReviewingRules} />
+      {!reviewingRules && adding && data ? (
         <AddStageDrawer
           templateId={data.template.id}
           stages={stages}
@@ -206,7 +211,7 @@ export function PipelineV2() {
           onDone={(m) => { setAdding(false); setNote({ tone: 'success', text: m }); setAttempt((n) => n + 1); }}
         />
       ) : null}
-      {editing && data ? (
+      {!reviewingRules && editing && data ? (
         <StageDrawer
           stage={editing}
           stages={stages}
@@ -240,7 +245,7 @@ function storedChecklist(profile: WorkflowPosition['profile']): string {
 }
 
 /** Configure a position checklist here, review the impact, then save. Protected jobs stay preview-only. */
-function JoiningRules() {
+function JoiningRules({ onReviewOpenChange }: { onReviewOpenChange?: (open: boolean) => void }) {
   const { user } = useAuth();
   const canSave = (user?.permissions ?? []).includes('MASTER_DATA_MANAGE');
   const [positions, setPositions] = useState<WorkflowPosition[] | null>(null);
@@ -251,6 +256,19 @@ function JoiningRules() {
   const [impact, setImpact] = useState<WorkflowImpact | null>(null);
   const [reviewed, setReviewed] = useState<{ positionId: string; profile: RuleProfile } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewTrigger = useRef<HTMLButtonElement>(null);
+  const returningFromReview = useRef(false);
+  useLayoutEffect(() => {
+    if (reviewOpen) {
+      // The launcher is below the pipeline list. Its scroll position can
+      // otherwise leave the page's Back control behind the sticky header.
+      document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
+      returningFromReview.current = true;
+    } else if (returningFromReview.current) {
+      returningFromReview.current = false;
+      reviewTrigger.current?.focus();
+    }
+  }, [reviewOpen]);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -298,13 +316,17 @@ function JoiningRules() {
     return () => { live = false; };
   }, [loadAttempt]);
 
+  const showReviewPage = (open: boolean) => {
+    setReviewOpen(open);
+    onReviewOpenChange?.(open);
+  };
   const dropInFlight = () => {
     requestId.current += 1;
     previewingRef.current = false;
     setPreviewing(false);
     setImpact(null);
     setReviewed(null);
-    setReviewOpen(false);
+    showReviewPage(false);
     setReason('');
     setReasonError(null);
     setApplyError(null);
@@ -313,7 +335,7 @@ function JoiningRules() {
   const closeReview = () => {
     setImpact(null);
     setReviewed(null);
-    setReviewOpen(false);
+    showReviewPage(false);
     setReason('');
     setReasonError(null);
     if (!unconfirmedRef.current) setApplyError(null);
@@ -352,7 +374,7 @@ function JoiningRules() {
       if (selectionRef.current.positionId !== requested.positionId || selectionRef.current.profile !== requested.profile) return;
       setImpact(next);
       setReviewed(requested);
-      setReviewOpen(true);
+      showReviewPage(true);
       setReason('');
       setReasonError(null);
       setSaved(null);
@@ -360,7 +382,7 @@ function JoiningRules() {
       if (request !== requestId.current) return;
       setImpact(null);
       setReviewed(null);
-      setReviewOpen(false);
+      showReviewPage(false);
       setError((e as { message?: string })?.message || 'Could not preview this rule.');
     } finally {
       if (request === requestId.current) {
@@ -469,6 +491,62 @@ function JoiningRules() {
   const selected = positions?.find((row) => row.id === positionId) ?? null;
   const awaitingResult = Boolean(unconfirmed);
   const canConfirm = Boolean(canSave && impact?.applyAllowed && reviewed && !awaitingResult);
+  if (reviewOpen && impact && reviewed) {
+    return (
+      <DrawerV2
+        open
+        presentation="page"
+        closeLabel="Back to pipeline"
+        onClose={closeReview}
+        confirmClose={() => !savingRef.current && !checkingRef.current}
+        kicker="Joining rules"
+        title="Review joining-rule changes"
+        subtitle="Check affected jobs before confirming a new checklist profile."
+        primaryAction={awaitingResult
+          ? <ButtonV2 icon={<RotateCw />} loading={checking} onClick={() => { void checkSaved(); }}>Check saved result</ButtonV2>
+          : canConfirm ? <ButtonV2 icon={<CircleCheck />} loading={saving} onClick={() => { void confirm(); }}>Confirm rule change</ButtonV2> : undefined}
+        secondaryAction={<ButtonV2 kind="secondary" disabled={saving || checking} onClick={closeReview}>Cancel</ButtonV2>}
+      >
+        <div className="rf2-admin__rules">
+          <dl className="rf2-admin__rule-facts">
+            <dt>Selected job</dt>
+            <dd>{impact.positionTitle}</dd>
+            <dt>Required profile</dt>
+            <dd>{checklistText(reviewed.profile)}</dd>
+            <dt>New cases</dt>
+            <dd>Use the new profile after save. {impact.openCasesAdoptingProfile.length} open {impact.openCasesAdoptingProfile.length === 1 ? 'case' : 'cases'}.</dd>
+            <dt>Accepted / existing cases</dt>
+            <dd>Keep their recorded checklist and verification history. {impact.preservedSnapshots} accepted {impact.preservedSnapshots === 1 ? 'case' : 'cases'}.</dd>
+            <dt>Final hiring approval</dt>
+            <dd>Required for every hire · unchanged</dd>
+          </dl>
+          <p className="rf2-inline-note" data-tone={impact.applyAllowed ? 'info' : 'warning'}><Info aria-hidden="true" /> {impact.message}</p>
+          {impact.vacancies.length ? (
+            <div className="rf2-admin__card">
+              <table className="rf2-jtable" aria-label="Jobs on this position">
+                <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Seats</th><th scope="col">Result</th></tr></thead>
+                <tbody>
+                  {impact.vacancies.map((vacancy) => (
+                    <tr key={vacancy.code}>
+                      <th scope="row">{vacancy.code}</th>
+                      <td>{vacancy.status}</td>
+                      <td>{vacancy.joinedHeadcount}/{vacancy.approvedHeadcount}</td>
+                      <td>{vacancy.protected ? 'Preview only' : 'Status and seats unchanged'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="rf2-jtable__sub">This position has no jobs.</p>}
+          {canConfirm ? (
+            <InputV2 label="Reason" required maxLength={WORKFLOW_RULE_REASON_MAX} value={reason} disabled={saving} error={reasonError ?? undefined} hint="Required before this checklist is saved." onChange={(e) => { setReason(e.target.value); setReasonError(null); }} />
+          ) : null}
+          {!canSave ? <p className="rf2-jtable__sub">You can review this impact. Saving needs the master-data manage permission.</p> : null}
+          {applyError ? <p className="rf2-form-error" role="alert">{applyError}</p> : null}
+        </div>
+      </DrawerV2>
+    );
+  }
   return (
     <section className="rf2-panel rf2-admin__card" aria-labelledby="rule-h">
       <div className="rf2-row-between rf2-admin__head">
@@ -510,7 +588,7 @@ function JoiningRules() {
               </SelectV2>
             </div>
             <div className="rf2-admin__rule-actions">
-              <ButtonV2 kind="secondary" icon={<ShieldCheck />} loading={previewing} disabled={saving || awaitingResult} onClick={() => { void review(); }}>Review impact</ButtonV2>
+              <ButtonV2 ref={reviewTrigger} kind="secondary" icon={<ShieldCheck />} loading={previewing} disabled={saving || awaitingResult} onClick={() => { void review(); }}>Review impact</ButtonV2>
             </div>
           </>
         ) : null}
@@ -526,49 +604,6 @@ function JoiningRules() {
         {error ? <p className="rf2-form-error" role="alert">{error}</p> : null}
         {saved ? <p className="rf2-inline-note" data-tone="success" role="status"><CircleCheck aria-hidden="true" /> {saved}</p> : null}
       </div>
-      {reviewOpen && impact && reviewed ? (
-        <DrawerV2 open onClose={closeReview} confirmClose={() => !savingRef.current && !checkingRef.current} kicker="Joining rules" title="Review joining-rule changes" subtitle="Check affected jobs before confirming a new checklist profile."
-          primaryAction={awaitingResult
-            ? <ButtonV2 icon={<RotateCw />} loading={checking} onClick={() => { void checkSaved(); }}>Check saved result</ButtonV2>
-            : canConfirm ? <ButtonV2 icon={<CircleCheck />} loading={saving} onClick={() => { void confirm(); }}>Confirm rule change</ButtonV2> : undefined}
-          secondaryAction={<ButtonV2 kind="secondary" disabled={saving || checking} onClick={closeReview}>Cancel</ButtonV2>}>
-          <div className="rf2-admin__rules">
-            <dl className="rf2-admin__rule-facts">
-              <dt>Selected job</dt>
-              <dd>{impact.positionTitle}</dd>
-              <dt>Required profile</dt>
-              <dd>{checklistText(reviewed.profile)}</dd>
-              <dt>New cases</dt>
-              <dd>Use the new profile after save. {impact.openCasesAdoptingProfile.length} open {impact.openCasesAdoptingProfile.length === 1 ? 'case' : 'cases'}.</dd>
-              <dt>Accepted / existing cases</dt>
-              <dd>Keep their recorded checklist and verification history. {impact.preservedSnapshots} accepted {impact.preservedSnapshots === 1 ? 'case' : 'cases'}.</dd>
-              <dt>Final hiring approval</dt>
-              <dd>Required for every hire · unchanged</dd>
-            </dl>
-            <p className="rf2-inline-note" data-tone={impact.applyAllowed ? 'info' : 'warning'}><Info aria-hidden="true" /> {impact.message}</p>
-            {impact.vacancies.length ? (
-              <table className="rf2-jtable" aria-label="Jobs on this position">
-                <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Seats</th><th scope="col">Result</th></tr></thead>
-                <tbody>
-                  {impact.vacancies.map((vacancy) => (
-                    <tr key={vacancy.code}>
-                      <th scope="row">{vacancy.code}</th>
-                      <td>{vacancy.status}</td>
-                      <td>{vacancy.joinedHeadcount}/{vacancy.approvedHeadcount}</td>
-                      <td>{vacancy.protected ? 'Preview only' : 'Status and seats unchanged'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : <p className="rf2-jtable__sub">This position has no jobs.</p>}
-            {canConfirm ? (
-              <InputV2 label="Reason" required maxLength={WORKFLOW_RULE_REASON_MAX} value={reason} disabled={saving} error={reasonError ?? undefined} hint="Required before this checklist is saved." onChange={(e) => { setReason(e.target.value); setReasonError(null); }} />
-            ) : null}
-            {!canSave ? <p className="rf2-jtable__sub">You can review this impact. Saving needs the master-data manage permission.</p> : null}
-            {applyError ? <p className="rf2-form-error" role="alert">{applyError}</p> : null}
-          </div>
-        </DrawerV2>
-      ) : null}
     </section>
   );
 }
