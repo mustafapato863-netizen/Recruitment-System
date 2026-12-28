@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UsersV2 } from './UsersV2';
+import type * as UsersApi from './usersApi';
 import type { AdminUser, AdminUserSession } from './usersApi';
 
 const refreshUser = vi.fn<() => Promise<void>>();
@@ -31,7 +32,7 @@ vi.mock('./configApi', () => ({
 }));
 
 vi.mock('./usersApi', async () => {
-  const actual = await vi.importActual<typeof import('./usersApi')>('./usersApi');
+  const actual = await vi.importActual<typeof UsersApi>('./usersApi');
   return {
     ...actual,
     fetchUsers: () => fetchUsers(),

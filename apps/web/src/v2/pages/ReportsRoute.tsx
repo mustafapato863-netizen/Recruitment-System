@@ -23,7 +23,7 @@ export function ReportsRoute() {
           variant="hero"
           eyebrow="Saudi German Health · Reports"
           title="Monthly Manager Report"
-          back={<Link className="rf2-link" to="/reports">Back to reports</Link>}
+          back={<Link className="rf2-link inline-flex min-h-9 items-center" to="/reports">Back to reports</Link>}
         />
         <Suspense fallback={fallback}>
           <OperationalReportsPanel

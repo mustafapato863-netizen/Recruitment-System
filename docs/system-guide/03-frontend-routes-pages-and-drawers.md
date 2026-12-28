@@ -26,7 +26,8 @@ The web application (`apps/web`) runs React + Vite (`vite.config.ts`) with route
 
 ## 2. Key V2 Pages & `v0.2.0` UI/UX Capabilities
 
-- **Daily Desks (`/my-work`, `/team-work`, `/my-result`, `/my-interviews`):** Urgency-ordered work queues, standalone & candidate-linked tasks (`MyWorkActivity`, `MyWorkTargets`), interviewer scorecard panels, and direct-report team KPI dashboards (`TeamWorkV2`, `TeamActivityPanel`, `TeamResultV2`). Also supports `J`/`K` keyboard list triage (`useKeyboardListTriage.ts`).
+- **Daily Desks (`/my-work`, `/team-work`, `/my-result`, `/my-interviews`):** Urgency-ordered work queues, standalone & candidate-linked tasks (`MyWorkActivity`, `MyWorkTargets`), interviewer links to full scorecard pages, and direct-report team KPI dashboards (`TeamWorkV2`, `TeamActivityPanel`, `TeamResultV2`). Also supports `J`/`K` keyboard list triage (`useKeyboardListTriage.ts`).
+- **Interview views:** Recruiters open the list at `/interviews` or the calendar at `/interviews/calendar`. Explicit `view=list` and `view=calendar` override the default. Switching views preserves the selected scope and filters. Managers use `/team-interviews` or `/team-interviews?view=calendar`. Opening either recruiter URL as a manager redirects to `/my-interviews`.
 - **Open Jobs & Pipeline (`/vacancies`, `/vacancies/:id`, `/vacancies/:id/analytics`):** Filterable job directory (`OpenJobsV2` with memoized state), stage-based Kanban/list board (`JobPipelineV2`), manager jobs desk (`ManagerJobsDesk`), and funnel/source analytics (`JobAnalyticsV2`).
 - **Candidates, CV Intake & Compare (`/candidates`, `/candidates/upload-cv`, `/vacancies/:id/upload-cv`, `/candidates/compare`, `/candidates/:id`, `/candidates/:id/documents`, `/cv-bank`):**
   - **Pagination & Slice Cache (`CandidatesV2.tsx`):** Both Active Applications and Bank tabs paginate at **15 rows/page** with cached next-page slicing (`nextActiveSliceRef` / `nextBankSliceRef`).
@@ -44,7 +45,7 @@ The web application (`apps/web`) runs React + Vite (`vite.config.ts`) with route
 - `/users?view=tree` hosts `ReportingTreeV2` (interactive 4-level SVG org chart, zoom controls `40%/60%/100%`, subtree focus, unassigned-user review, manager reassignment).
 - **Create User (`/users`, `USERS_MANAGE`):** Creates a user with roles, manager, and branch, and sets a temporary password. New users are created with `mustChangePassword: true` by default, so their first login lands on the forced-change screen (`/change-password`, see 01 §3) before they can use the app. Admins can also reset any user's password from `/users` (`POST /api/v1/users/:id/password`, see 04 §2).
 - **Master Data (`/master-data`):** Manages organization catalogs including `Skills`, `Departments`, `Positions` (`job-titles`), `Branches & Sites` (with timezones), `Interview types` (with configurable default durations `15–240` min), `Grades`, `Candidate sources`, `Nationalities`, `Opening reasons`, `Screening methods`, `Screening outcomes`, `Screening next actions`, and reason lists — with 10-row paginated cards, next-page slice caching, duplicate/whitespace normalization, inline Edit drawers, and safe archive/deactivate toggles (never hard-deleted).
-- **Pipeline Settings (`/pipeline-settings`):** Admin-configured pipeline stages, quick-add **Pre-hire** & **Hired** stages, and custom stage ordering while keeping all 5 server `GATE_*` rules active.
+- **Pipeline Settings (`/pipeline-settings`):** Admin-configured pipeline stages, quick-add **Pre-hire** & **Hired** stages, and custom stage ordering while keeping all 5 server `GATE_*` rules active. **Review impact** opens a full page showing the affected jobs and joining checklist. Saving requires master-data manage permission, an allowed preview and a reason. **Back to pipeline** or **Cancel** returns without applying a new rule.
 - `/reports` (`AdminReportsV2`) renders keyboard-focusable (`tabIndex={0}`) scrollable report cards alongside KPI summary and CSV export.
 - **Bulk Master Data Import (`MASTER_IMPORT_DATASETS` in [destinations.ts](../../apps/web/src/v2/destinations.ts)):** Supports `branches`, `positions`, `departments`, `skills`, `candidate-sources`, and `interview-types` under `/import/:dataset/:jobId` gated by `MASTER_DATA_VIEW` / `MASTER_DATA_MANAGE` (alongside `candidates` and `vacancy-requests`).
 
@@ -57,17 +58,17 @@ Large CV review/intake, joining checklist, requisition workflows, screening and 
 | Drawer Module | Purpose |
 |---|---|
 | `CvIntakeEngineDrawer.tsx` | Multi-step CV upload, extraction review, inline editing, duplicate resolution, and job-fit evaluation (`skillFormat.ts`) |
-| `ImportCvsDrawer.tsx` | Job-scoped bulk CV import from `/vacancies/:id?drawer=import` with duplicate detection & role-fit scoring |
+| `ImportCvsDrawer.tsx` | Job-scoped import uses the upload core on `/vacancies/:id/upload-cv`. The old `?drawer=import` link redirects there. |
 | `JdReviewDrawer.tsx` | Job description text/PDF extraction and structured required/nice-to-have skills editor |
 | `RequisitionDrawers.tsx` | Create/Edit/Inspect/Target-update/Cancel requisition workflows (`?req=...`) |
-| `InterviewScheduleDrawerV2.tsx` | Interview scheduling with host-allowlisted room URL validation and attendee selection |
+| `InterviewStageDrawers.tsx` | Schedule on the application page at `/applications/:id?drawer=schedule`. Manage an appointment with `&interview=<id>`. Keep `returnTo` when returning to the file. The old `InterviewsPage` and `InterviewScheduleDrawerV2` are outside the active routing tree. |
 | `OfferDecisionDrawer.tsx` | Manager compensation decision (`Approve`/`Reject`) enforcing `GradeBand` bounds |
-| `OnboardingChecklistDrawer.tsx` | Pre-hire & joining document verification checklist drawer |
+| `OnboardingChecklistDrawer.tsx` | Full joining checklist page. Save the expected date and verify individual checks separately from recording the Day-One outcome. |
 | `ReassignDrawer.tsx` | Direct-manager file reassignment with team-eligibility filtering and mandatory reason |
 | `SuggestDrawer.tsx` | Skill-matched candidate compare launch drawer (`2–4` candidates) |
 | `SuggestJobsDrawer.tsx` | Reverse match suggestions from candidate profile to open vacancies |
 | `JobStatusDrawer.tsx` | Open / Hold (`holdUntil`) / Reopen / Close job status transitions with reason |
-| `FileDrawers.tsx` | Contextual Screening, Scorecard, Offer Revision, Candidate Answer, Joining, and Rejection drawers |
+| `FileDrawers.tsx` | Application stage pages for screening, scorecard, offers and pre-hire. **More actions → Reject** opens a short reason and note dialog over the file at `?drawer=reject`. |
 
 ---
 
@@ -76,4 +77,5 @@ Large CV review/intake, joining checklist, requisition workflows, screening and 
 - **SWR View Caching & Route Preload:** [viewCache.ts](../../apps/web/src/v2/api/viewCache.ts) + [useCachedResource.ts](../../apps/web/src/v2/api/useCachedResource.ts) cache API lists across route switches; [routePreload.ts](../../apps/web/src/v2/routePreload.ts) warms sidebar chunks on hover/focus/idle (`AppShellV2.tsx`).
 - **Bundle Budgets (`scripts/check-bundle-budgets.mjs`):** Main JS `<= 500 KB` raw / `<= 150 KB` gzip (`262.96 KB` raw / `79.79 KB` gzip in `v0.2.0`); heavy `pdf` / `pdf.worker` parser chunks are code-split lazily.
 - **Design Tokens (`pnpm check:design-tokens`):** [tokens.css](../../apps/web/src/styles/tokens.css) + [tokens-v2.css](../../apps/web/src/styles/tokens-v2.css) enforce `84` strict CSS/TSX token-only files with WCAG AA `>= 4.5:1` dark-mode contrast (`--rf2-brand-action: #0369a1`, `--rf2-avatar-bg: #047857`, `--rf2-danger-badge-bg: #b91c1c`, `--rf2-warning-ink: #fdba74`).
-- **Workspace Search & Smart AI Guide Assistant (`AppShellV2.tsx` + `AssistantDrawer.tsx`):** The standalone `/search` page has a labeled scope-aware search form; the global header search is no longer shown. the lazy-loaded `AssistantDrawer` (`Open Guide Assistant` header button, `QuickGuideModal`, workflow drawer `FormError` **"Ask AI Guide"** recovery trigger, and Compare rating guide trigger via `rf2:open-assistant`) answers bilingual Arabic/English role-scoped workflow questions and live report queries backed by `docs/system-guide/`, NVIDIA NIM / Gemini / OpenAI-compatible LLMs, and verified zero-key grounded guidance.
+- **Workspace Search (`SearchV2.tsx`):** The standalone `/search?q=` page provides a labeled scope-aware search form with explicit **Clear** and `Escape` clearing, `Try again` error recovery, stale-response/stale-URL/permission guards, partial-data warnings, and deep-link return context (`?returnTo=/search?q=...`); global header search (`Ctrl+K`) is not mounted in `AppShellV2.tsx`.
+- **Smart AI Guide Assistant (`AppShellV2.tsx` + `AssistantDrawer.tsx`):** The lazy-loaded `AssistantDrawer` (`Open Guide Assistant` header button, `QuickGuideModal`, workflow drawer `FormError` **"Ask AI Guide"** recovery trigger, and Compare rating guide trigger via `rf2:open-assistant`) answers bilingual Arabic/English role-scoped workflow questions and live report queries backed by `docs/system-guide/`, NVIDIA NIM / Gemini / OpenAI-compatible LLMs, and verified zero-key grounded guidance.

@@ -69,7 +69,7 @@ export function PageFrame({
           {showBack && backTo && (
             <Link
               to={backTo}
-              className="mb-2 inline-flex min-h-7 items-center gap-1.5 rounded-md text-xs font-semibold text-rf-action no-underline transition-colors hover:text-rf-action-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-action/30"
+              className="rf-page-back mb-2 inline-flex min-h-7 items-center gap-1.5 rounded-md text-xs font-semibold text-rf-action no-underline transition-colors hover:text-rf-action-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-action/30"
             >
               <Icon name="arrow-left" size={14} />
               Back
@@ -84,7 +84,7 @@ export function PageFrame({
                 <h1 className="rf-page-title">{title}</h1>
                 {titleBadge}
               </div>
-              {description && <p className="m-0 mt-1 max-w-[860px] text-xs font-medium leading-5 text-rf-ink-muted">{description}</p>}
+              {description && <p className="rf-page-description m-0 mt-1 max-w-[860px] text-xs font-medium leading-5 text-rf-ink-muted">{description}</p>}
             </div>
           </div>
         </div>

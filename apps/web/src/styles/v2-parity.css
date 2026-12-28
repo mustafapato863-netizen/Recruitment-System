@@ -47,7 +47,7 @@
   margin-bottom: 0;
 }
 
-.rf-page-eyebrow {
+.rf-page-header:not(.rf-page-header--ocean) .rf-page-eyebrow {
   color: var(--color-ink-500) !important;
   font-size: 11px !important;
   font-weight: 700 !important;
@@ -56,14 +56,14 @@
   text-transform: uppercase;
 }
 
-.rf-page-header h1 {
+.rf-page-header:not(.rf-page-header--ocean) h1 {
   font-size: var(--rf-type-page-title) !important;
   line-height: 1.15 !important;
   letter-spacing: -0.025em !important;
   font-weight: 700;
 }
 
-.rf-page-header p {
+.rf-page-header:not(.rf-page-header--ocean) p {
   color: var(--color-ink-500) !important;
   font-size: 13px !important;
   line-height: 1.5 !important;
@@ -606,7 +606,7 @@
     grid-template-columns: 1fr !important;
   }
 
-  .rf-page-header h1,
+  .rf-page-header:not(.rf-page-header--ocean) h1,
   .rf-dashboard-page .rf-page-hero h1 {
     font-size: 26px !important;
   }

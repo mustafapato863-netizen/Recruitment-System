@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { BulkImportPage } from '../BulkImportPage';
@@ -674,6 +674,52 @@ describe('BulkImportPage', () => {
 
       expect(screen.getByText('Import batch not found')).toBeInTheDocument();
       expect(getApi).not.toHaveBeenCalled();
+    });
+
+    it('pairs workbook details with the matching review link and supports compact download and return actions', async () => {
+      const user = userEvent.setup();
+      vi.stubGlobal('matchMedia', (media: string) => ({
+        media,
+        matches: media === '(max-width: 639px)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+      try {
+        vi.mocked(getApi).mockResolvedValue({ data: [
+          { ...mockJobs[0], id: 'job-102', fileName: 'february.xlsx', sheetName: 'February' },
+          ...mockJobs,
+        ] });
+        render(
+          <MemoryRouter initialEntries={['/import']}>
+            <Routes>
+              <Route path="/import" element={<BulkImportPage />} />
+              <Route path="/candidates" element={<h1>Candidate directory</h1>} />
+            </Routes>
+          </MemoryRouter>,
+        );
+
+        const row = await screen.findByRole('row', { name: /candidates_batch_jan[.]xlsx/ });
+        const workbook = within(row).getByRole('cell', { name: /candidates_batch_jan[.]xlsx/ });
+        expect(within(workbook).getByText('Candidates · ' + new Date(mockJobs[0].createdAt).toLocaleString())).toBeVisible();
+        expect(within(row).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/import/candidates/job-101');
+
+        const back = screen.getByRole('link', { name: 'Back to Candidates' });
+        const more = screen.getByRole('button', { name: 'More' });
+        expect(back).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Download template' })).not.toBeInTheDocument();
+        await user.click(more);
+        const download = within(screen.getByRole('menu')).getByRole('button', { name: 'Download template' });
+        await user.keyboard('{ArrowDown}');
+        expect(download).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expect(downloadApi).toHaveBeenCalledWith('/imports/candidates/template');
+        expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), 'recruitflow-candidates-template.xlsx');
+        expect(more).toHaveAttribute('aria-expanded', 'false');
+        await user.click(back);
+        expect(await screen.findByRole('heading', { name: 'Candidate directory' })).toBeVisible();
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 });

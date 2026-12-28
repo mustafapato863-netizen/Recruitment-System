@@ -9,7 +9,7 @@ import {
 
 export type CachedResourceState<T> =
   | { kind: 'loading'; isRefreshing: false }
-  | { kind: 'ready'; data: T; isRefreshing: boolean }
+  | { kind: 'ready'; data: T; isRefreshing: boolean; refreshError?: unknown }
   | { kind: 'error'; error: unknown; isRefreshing: false };
 
 export interface UseCachedResourceOptions<T> {
@@ -19,6 +19,8 @@ export interface UseCachedResourceOptions<T> {
   attempt?: number;
   userId?: string | null;
   revalidateOnVisible?: boolean;
+  /** Opt in to preserving an already mounted view across a recoverable refresh failure. */
+  retainOnRefreshError?: (error: unknown) => boolean;
   fetcher: () => Promise<T>;
 }
 
@@ -34,6 +36,7 @@ export function useCachedResource<T>({
   attempt = 0,
   userId,
   revalidateOnVisible = false,
+  retainOnRefreshError,
   fetcher,
 }: UseCachedResourceOptions<T>): CachedResourceState<T> & { setData: (next: T) => void } {
   if (userId !== undefined) {
@@ -80,16 +83,17 @@ export function useCachedResource<T>({
     let alive = true;
     const reqId = ++reqGenRef.current;
 
-    if (hit) {
-      setSnapshot((prev) => {
-        if (prev.key === key && prev.state.kind === 'error') {
-          return { key, state: { kind: 'loading', isRefreshing: false } };
-        }
+    setSnapshot((prev) => {
+      // A successful independent write may be followed by a forced refresh.
+      // Do not unmount an active editor while that revalidation is in flight.
+      if (retainOnRefreshError && prev.key === key && prev.state.kind === 'ready') {
+        return { key, state: { ...prev.state, isRefreshing: true } };
+      }
+      if (hit && !(prev.key === key && prev.state.kind === 'error')) {
         return { key, state: { kind: 'ready', data: hit.data, isRefreshing: true } };
-      });
-    } else {
-      setSnapshot({ key, state: { kind: 'loading', isRefreshing: false } });
-    }
+      }
+      return { key, state: { kind: 'loading', isRefreshing: false } };
+    });
 
     loadCachedView(key, () => fetcherRef.current(), { force: attempt > 0, staleMs })
       .then((data) => {
@@ -99,8 +103,11 @@ export function useCachedResource<T>({
       .catch((error: unknown) => {
         if (!alive || reqGenRef.current !== reqId) return;
         setSnapshot((prev) => {
-          // Keep cached content interactive if a passive background refresh fails.
-          if (hit && attempt === 0 && prev.key === key && prev.state.kind === 'ready') {
+          if (retainOnRefreshError && prev.key === key && prev.state.kind === 'ready' && retainOnRefreshError(error)) {
+            return { key, state: { kind: 'ready', data: prev.state.data, isRefreshing: false, refreshError: error } };
+          }
+          // Preserve the existing passive-refresh behavior for unopted-in callers.
+          if (!retainOnRefreshError && hit && attempt === 0 && prev.key === key && prev.state.kind === 'ready') {
             return { key, state: { kind: 'ready', data: prev.state.data, isRefreshing: false } };
           }
           return { key, state: { kind: 'error', error, isRefreshing: false } };
@@ -110,7 +117,7 @@ export function useCachedResource<T>({
     return () => {
       alive = false;
     };
-  }, [key, enabled, attempt, staleMs]);
+  }, [key, enabled, attempt, staleMs, retainOnRefreshError]);
 
   useEffect(() => {
     if (!enabled || !revalidateOnVisible) return undefined;

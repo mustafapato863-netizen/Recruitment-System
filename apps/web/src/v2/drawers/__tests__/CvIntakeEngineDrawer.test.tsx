@@ -383,4 +383,56 @@ describe('CvIntakeEngineDrawer (4-Step CV Intake & Job Fit Engine)', () => {
     expect(within(gapPanel).getByText(/Screening probe: Do you hold a valid AHA ACLS card\?/)).toBeInTheDocument();
     expect(within(gapPanel).getByText(/English: English 3\/5/)).toBeInTheDocument();
   });
+
+  it('guards dirty edits in full-page intake on Back and Escape while closing immediately when clean', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    renderDrawer({ presentation: 'page', onClose });
+
+    const page = await screen.findByRole('region', { name: 'Upload & Parse Candidate CV' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Clean step 0 closes immediately without a discard confirmation.
+    await user.click(within(page).getByRole('button', { name: 'Back to CV Bank' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await user.click(within(page).getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    // Dirty manual entry triggers the discard guard on Back to intake options, Back, and Escape.
+    await user.click(within(page).getByRole('button', { name: 'Add manually' }));
+    const validatePage = await screen.findByRole('region', { name: 'Validate & Edit Detected Data' });
+    await user.type(within(validatePage).getByLabelText(/First name/i), 'Tariq');
+
+    await user.click(within(validatePage).getByRole('button', { name: 'Back to intake options' }));
+    const discardStep1 = await screen.findByRole('alertdialog');
+    expect(within(discardStep1).getByText('Discard CV intake progress?')).toBeInTheDocument();
+    await user.click(within(discardStep1).getByRole('button', { name: 'Keep editing' }));
+    expect(within(validatePage).getByLabelText(/First name/i)).toHaveValue('Tariq');
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    await user.click(within(validatePage).getByRole('button', { name: 'Back to CV Bank' }));
+    const discard = await screen.findByRole('alertdialog');
+    expect(within(discard).getByText('Discard CV intake progress?')).toBeInTheDocument();
+    await user.click(within(discard).getByRole('button', { name: 'Keep editing' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(within(validatePage).getByLabelText(/First name/i)).toHaveValue('Tariq');
+
+    await user.keyboard('{Escape}');
+    const discardAgain = await screen.findByRole('alertdialog');
+    await user.click(within(discardAgain).getByRole('button', { name: 'Discard changes' }));
+    expect(onClose).toHaveBeenCalledTimes(3);
+
+    // Discarding back to upload options clears draft state so step 0 Cancel closes cleanly.
+    await user.click(within(page).getByRole('button', { name: 'Add manually' }));
+    const validateAgain = await screen.findByRole('region', { name: 'Validate & Edit Detected Data' });
+    await user.type(within(validateAgain).getByLabelText(/First name/i), 'Noura');
+    await user.click(within(validateAgain).getByRole('button', { name: 'Back to intake options' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard changes' }));
+    const uploadAgain = await screen.findByRole('region', { name: 'Upload & Parse Candidate CV' });
+    await user.click(within(uploadAgain).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledTimes(4);
+  });
 });

@@ -262,7 +262,7 @@ function BulkImportLandingPage() {
       eyebrow="Data Operations"
       title="Bulk Import Center"
       actions={
-        <div className="flex items-center gap-2">
+        <>
           {validatedReturn || canCandidates ? (
             <Button variant="secondary" size="sm" asChild>
               <Link to={validatedReturn ?? '/candidates'}>Back to Candidates</Link>
@@ -272,7 +272,7 @@ function BulkImportLandingPage() {
             <Icon name="download" size={14} />
             Download template
           </Button>
-        </div>
+        </>
       }
     >
       {error && <Alert tone="danger" title="Import attention">{error}</Alert>}
@@ -365,8 +365,8 @@ function BulkImportLandingPage() {
       </section>
 
       <section id="import-history" className="rf-table-shell overflow-hidden rounded-2xl border border-rf-border bg-rf-surface shadow-xs">
-        <div className="flex items-center justify-between border-b border-rf-border-subtle p-4">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rf-border-subtle p-4">
+          <div className="min-w-0">
             <h2 className="m-0 text-sm font-extrabold text-rf-ink">Recent {datasetLabel(dataset).toLowerCase()} batches</h2>
             <p className="mt-0.5 text-xs font-medium text-rf-ink-muted">Open a batch to review rows and confirm it.</p>
           </div>
@@ -386,7 +386,7 @@ function BulkImportLandingPage() {
           <DataTable role="region" aria-label="Import history" tabIndex={0}>
             <thead className={dataTableClasses.head}><tr><th className={dataTableClasses.th}>Workbook</th><th className={dataTableClasses.th}>Rows</th><th className={dataTableClasses.th}>Issues</th><th className={dataTableClasses.th}>Status</th><th className={dataTableClasses.th}>Action</th></tr></thead>
             <tbody>{jobs.map((job) => <tr className={dataTableClasses.row} key={job.id}>
-              <td className={dataTableClasses.td}><strong className={dataTableClasses.primary}>{job.fileName}</strong><span className={dataTableClasses.secondary}>{job.sheetName || 'Default worksheet'} · {new Date(job.createdAt).toLocaleString()}</span></td>
+              <td className={dataTableClasses.td}><strong className={`${dataTableClasses.primary} block break-words`}>{job.fileName}</strong><span className={`${dataTableClasses.secondary} block`}>{job.sheetName || 'Default worksheet'} · {new Date(job.createdAt).toLocaleString()}</span></td>
               <td className={dataTableClasses.td}><span className="font-bold text-rf-ink">{job.totalRows}</span></td>
               <td className={dataTableClasses.td}><Badge variant={job.invalidRows + job.duplicateRows > 0 ? 'warning' : 'success'}>{job.invalidRows + job.duplicateRows}</Badge></td>
               <td className={dataTableClasses.td}><StatusBadge status={job.status} /></td>

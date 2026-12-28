@@ -456,3 +456,27 @@
 
 
 [data-ui='v2'] .rf2-workspace-head--hero .rf2-admin-header__back { color: var(--rf2-on-action); }
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-admin-header__back:focus-visible { outline-color: var(--rf2-on-action); }
+[data-ui='v2'] .rf2-admin-users__row-actions { display: flex; flex-wrap: wrap; gap: var(--rf2-space-1); }
+[data-ui='v2'] .rf2-admin-user-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rf2-space-2);
+  align-items: start;
+  min-width: 0;
+}
+[data-ui='v2'] .rf2-admin-user-form > * { min-width: 0; }
+[data-ui='v2'] .rf2-admin-user-form__full { grid-column: 1 / -1; min-width: 0; }
+[data-ui='v2'] .rf2-admin-user-form__roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--rf2-space-1);
+}
+[data-ui='v2'] .rf2-admin-user-form__roles .rf2-check { min-height: 36px; }
+@media (max-width: 767px) {
+  [data-ui='v2'] .rf2-admin-user-form { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) {
+  [data-ui='v2'] .rf2-admin-users__orphan-btn,
+  [data-ui='v2'] .rf2-admin-user-form__roles .rf2-check { min-height: 44px; }
+}

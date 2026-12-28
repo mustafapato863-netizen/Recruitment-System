@@ -445,6 +445,7 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
   color: #0284c7;
   font-weight: 700;
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 .rf2-cvb__cand-link:hover {
@@ -938,6 +939,13 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
   color: #9a3412;
   font-size: 13px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+html.dark .rf2-cvb__review-note,
+html[data-theme='dark'] .rf2-cvb__review-note {
+  background: rgba(217, 119, 6, 0.2);
+  color: #fcd34d;
 }
 
 .rf2-cvb__review-error {
@@ -945,6 +953,12 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
   color: #b91c1c;
   font-size: 13px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+html.dark .rf2-cvb__review-error,
+html[data-theme='dark'] .rf2-cvb__review-error {
+  color: #fca5a5;
 }
 
 .rf2-cvb__review-file {
@@ -952,6 +966,12 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.rf2-cvb__review-section {
+  align-items: stretch;
 }
 
 .rf-cvb__preview-frame {
@@ -1004,6 +1024,13 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
   outline-offset: 2px;
 }
 
+.rf2-cvb__field input[readonly],
+.rf2-cvb__field input:disabled {
+  background: var(--rf2-neutral-tint, #f8fafc);
+  color: var(--rf2-ink-2, #475569);
+  cursor: default;
+}
+
 .rf2-cvb__field-hint {
   margin: 0;
   font-size: 12px;
@@ -1014,6 +1041,7 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
 }
 
 .rf2-cvb__review-actions .rf2-cvb__btn {
@@ -1026,11 +1054,19 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
   }
 }
 
+.rf2-cvb--workflow {
+  max-width: min(100%, 1440px);
+}
+
+.rf2-cvb--workflow .rf2-cvb__review {
+  min-width: 0;
+}
+
 /* Full CV review uses the available desktop workspace rather than a narrow sheet. */
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .rf2-cvb--workflow .rf2-cvb__review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-  .rf2-cvb--workflow .rf2-cvb__review > :not([aria-label="Document preview"]):not(form) { grid-column: 1 / -1; }
+  .rf2-cvb--workflow .rf2-cvb__review > :not([aria-label="Document preview"]):not(form) { grid-column: 1 / -1; min-width: 0; }
   .rf2-cvb--workflow .rf2-cvb__review > [aria-label="Document preview"] { grid-column: 1; min-width: 0; }
-  .rf2-cvb--workflow .rf2-cvb__review > form { grid-column: 2; }
+  .rf2-cvb--workflow .rf2-cvb__review > form { grid-column: 2; min-width: 0; }
   .rf2-cvb--workflow .rf-cvb__preview-frame { height: min(65vh, 780px); }
 }

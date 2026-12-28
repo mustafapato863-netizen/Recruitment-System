@@ -197,7 +197,11 @@ export function TeamInterviewsV2() {
   const [params, setParams] = useSearchParams();
   const scope: Scope = params.get('scope') === 'team' ? 'team' : 'mine';
   const bucket: Bucket = params.get('bucket') === 'feedback' || params.get('bucket') === 'completed' ? params.get('bucket') as Bucket : 'upcoming';
-  const view: View = params.get('view') === 'calendar' ? 'calendar' : 'list';
+  const calendarPath = /^\/interviews\/calendar\/?$/.test(pathname);
+  const requestedView = params.get('view');
+  const view: View = requestedView === 'calendar' || requestedView === 'list'
+    ? requestedView
+    : calendarPath ? 'calendar' : 'list';
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState(1);
 
@@ -382,8 +386,8 @@ export function TeamInterviewsV2() {
           ))}
         </div>
         <div className="rf2-team__actions" role="group" aria-label="Interview view">
-          <ButtonV2 kind={view === 'list' ? 'primary' : 'secondary'} size="sm" aria-pressed={view === 'list'} onClick={() => set({ view: null })}>List</ButtonV2>
-          <ButtonV2 kind={view === 'calendar' ? 'primary' : 'secondary'} size="sm" aria-pressed={view === 'calendar'} onClick={() => set({ view: 'calendar' })}>Calendar</ButtonV2>
+          <ButtonV2 kind={view === 'list' ? 'primary' : 'secondary'} size="sm" aria-pressed={view === 'list'} onClick={() => set({ view: calendarPath ? 'list' : null })}>List</ButtonV2>
+          <ButtonV2 kind={view === 'calendar' ? 'primary' : 'secondary'} size="sm" aria-pressed={view === 'calendar'} onClick={() => set({ view: calendarPath ? null : 'calendar' })}>Calendar</ButtonV2>
         </div>
       </div>
       <section className="rf2-panel rf2-intv-mgr__panel">

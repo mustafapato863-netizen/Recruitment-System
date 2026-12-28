@@ -4,6 +4,7 @@ import { Briefcase, CircleCheck, AlertCircle, ArrowUpRight } from 'lucide-react'
 import { ButtonV2, DrawerV2, EmptyStateV2, SkeletonV2, StatusChip } from '../../components/v2';
 import type { CandidateJobRecommendation } from '@recruitflow/contracts';
 import { fetchCandidateJobRecommendations } from '../api/ats';
+import { usePermissions } from '../../hooks/usePermissions';
 import { postApi } from '../../api/client';
 
 interface SuggestJobsDrawerProps {
@@ -23,6 +24,10 @@ export function SuggestJobsDrawer({
   onClose,
   onApplied,
 }: SuggestJobsDrawerProps) {
+  const { hasPermission, hasAnyPermission } = usePermissions();
+  const canView = hasPermission('CANDIDATE_VIEW');
+  const canApply = hasPermission('APPLICATION_CREATE');
+  const canOpenFile = hasAnyPermission(['APPLICATION_VIEW', 'FINAL_HIRING_APPROVAL', 'LICENSE_CHECK']);
   const isDrawerOpen = isOpen !== undefined ? isOpen : open;
   const [loading, setLoading] = useState(true);
   const [recommendations, setRecommendations] = useState<CandidateJobRecommendation[]>([]);
@@ -31,9 +36,10 @@ export function SuggestJobsDrawer({
   const [appliedJobs, setAppliedJobs] = useState<Record<string, string>>({}); // vacancyId -> applicationId
 
   useEffect(() => {
-    if (!isDrawerOpen) return;
+    if (!isDrawerOpen || !canView) return;
     let active = true;
     setLoading(true);
+    setError(null);
     fetchCandidateJobRecommendations(candidateId)
       .then((data) => {
         if (!active) return;
@@ -50,9 +56,10 @@ export function SuggestJobsDrawer({
     return () => {
       active = false;
     };
-  }, [candidateId, isDrawerOpen]);
+  }, [candidateId, isDrawerOpen, canView]);
 
   const handleApply = async (rec: CandidateJobRecommendation) => {
+    if (!canView || !canApply || applying[rec.vacancyId]) return;
     setApplying((prev) => ({ ...prev, [rec.vacancyId]: true }));
     try {
       const res = await postApi<{ id: string }>('/applications', {
@@ -75,6 +82,7 @@ export function SuggestJobsDrawer({
     <DrawerV2
       open={isDrawerOpen}
       onClose={onClose}
+      status={canView ? 'ready' : 'forbidden'}
       title="Suggest Active Roles"
       subtitle={`ATS recommended opportunities for ${candidateName}`}
     >
@@ -99,28 +107,28 @@ export function SuggestJobsDrawer({
             const targetAppId = appliedJobs[rec.vacancyId] || rec.existingApplicationId;
 
             return (
-              <li key={rec.vacancyId} className="p-4 hover:bg-[var(--rf2-well)] transition">
-                <div className="flex items-start justify-between gap-3">
+              <li key={rec.vacancyId} className="p-3 sm:p-4 rounded-xl hover:bg-[var(--rf2-well)] transition">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <h4 className="m-0 text-sm font-bold text-[var(--rf2-ink)] truncate">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
+                      <h4 className="m-0 min-w-0 break-words [overflow-wrap:anywhere] text-sm font-bold leading-snug text-[var(--rf2-ink)]">
                         {rec.title}
                       </h4>
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-[var(--rf2-action-soft)] text-[var(--rf2-action)]">
+                      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[var(--rf2-action-soft)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--rf2-action)]">
                         {rec.atsScore}% Match
                       </span>
                     </div>
 
-                    <p className="m-0 text-xs text-[var(--rf2-muted)] truncate">
+                    <p className="m-0 break-words [overflow-wrap:anywhere] text-xs leading-relaxed text-[var(--rf2-muted)]">
                       {rec.vacancyCode} · {rec.department || 'Clinical Specialty'} · {rec.branchName || 'Cairo'}
                     </p>
 
-                    <div className="mt-2 flex items-center gap-3 text-[11px]">
+                    <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px]">
                       <span className="flex items-center gap-1 text-[var(--rf2-muted)]">
                         {rec.mustHaveMatched ? (
-                          <CircleCheck size={13} className="text-[var(--rf2-success)]" />
+                          <CircleCheck size={13} className="shrink-0 text-[var(--rf2-success)]" />
                         ) : (
-                          <AlertCircle size={13} className="text-[var(--rf2-warning)]" />
+                          <AlertCircle size={13} className="shrink-0 text-[var(--rf2-warning)]" />
                         )}
                         <span>
                           {rec.matchedSkillsCount}/{rec.totalRequiredSkillsCount} skills matched
@@ -133,10 +141,10 @@ export function SuggestJobsDrawer({
                         {rec.matchedKeywords.slice(0, 6).map((keyword) => (
                           <span
                             key={keyword}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/70"
+                            className="inline-flex max-w-full items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/70"
                           >
-                            <CircleCheck size={10} aria-hidden="true" />
-                            <span>{keyword}</span>
+                            <CircleCheck size={10} className="shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{keyword}</span>
                           </span>
                         ))}
                         {rec.matchedKeywords.length > 6 ? (
@@ -152,9 +160,9 @@ export function SuggestJobsDrawer({
                         {rec.missingKeywords.slice(0, 4).map((keyword) => (
                           <span
                             key={keyword}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800/60"
+                            className="inline-flex max-w-full items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800/60"
                           >
-                            <span>− {keyword}</span>
+                            <span className="min-w-0 break-words [overflow-wrap:anywhere]">− {keyword}</span>
                           </span>
                         ))}
                       </div>
@@ -163,7 +171,7 @@ export function SuggestJobsDrawer({
                     {rec.fitReasons && rec.fitReasons.length > 0 ? (
                       <ul className="mt-2 mb-0 pl-4 space-y-0.5 text-[11px] text-[var(--rf2-muted)]">
                         {rec.fitReasons.slice(0, 3).map((reason) => (
-                          <li key={reason}>{reason}</li>
+                          <li key={reason} className="break-words [overflow-wrap:anywhere]">{reason}</li>
                         ))}
                       </ul>
                     ) : null}
@@ -178,7 +186,7 @@ export function SuggestJobsDrawer({
                             .filter((ev) => ev.snippet)
                             .slice(0, 4)
                             .map((ev) => (
-                              <li key={ev.keyword}>
+                              <li key={ev.keyword} className="break-words [overflow-wrap:anywhere]">
                                 <strong className="text-[var(--rf2-ink)]">{ev.keyword}:</strong> {ev.snippet}
                               </li>
                             ))}
@@ -187,29 +195,30 @@ export function SuggestJobsDrawer({
                     ) : null}
                   </div>
 
-                  <div className="shrink-0 pt-0.5">
+                  <div className="shrink-0 sm:pt-0.5">
                     {hasApplied ? (
-                      targetAppId ? (
+                      targetAppId && canOpenFile ? (
                         <Link
-                          to={`/applications/${targetAppId}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--rf2-well)] text-[var(--rf2-ink)] hover:text-[var(--rf2-action)] transition no-underline border border-[var(--rf2-divider)]"
+                          to={`/applications/${encodeURIComponent(targetAppId)}`}
+                          className="inline-flex w-full sm:w-auto min-h-[44px] sm:min-h-0 items-center justify-center gap-1 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--rf2-well)] text-[var(--rf2-ink)] hover:text-[var(--rf2-action)] transition no-underline border border-[var(--rf2-divider)]"
                         >
                           <span>Open File</span>
-                          <ArrowUpRight size={13} />
+                          <ArrowUpRight size={13} className="shrink-0" />
                         </Link>
                       ) : (
                         <StatusChip tone="info" label="Applied" />
                       )
-                    ) : (
+                    ) : canApply ? (
                       <ButtonV2
                         kind="primary"
                         size="sm"
+                        className="w-full sm:w-auto"
                         loading={applying[rec.vacancyId]}
                         onClick={() => void handleApply(rec)}
                       >
                         Apply Candidate
                       </ButtonV2>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               </li>
