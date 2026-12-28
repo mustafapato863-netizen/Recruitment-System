@@ -129,7 +129,7 @@ describe('A02 Users', () => {
     renderAt();
     const table = await screen.findByRole('table', { name: 'Users' });
     await u.click(within(within(table).getByRole('row', { name: /Ahmed Fathy/ })).getByRole('button', { name: 'Edit Ahmed Fathy' }));
-    const d = await screen.findByRole('dialog', { name: 'Edit Ahmed Fathy' });
+    const d = await screen.findByRole('region', { name: 'Edit Ahmed Fathy' });
     const recruiter = await within(d).findByRole('checkbox', { name: /Employee · Recruiter/ });
     const hiringManager = within(d).getByRole('checkbox', { name: /Manager · Hiring Manager/ });
     expect(recruiter).toBeChecked();
@@ -156,7 +156,7 @@ describe('A02 Users', () => {
     renderAt();
     const table = await screen.findByRole('table', { name: 'Users' });
     await u.click(within(within(table).getByRole('row', { name: /Ahmed Fathy/ })).getByRole('button', { name: 'Edit Ahmed Fathy' }));
-    const d = await screen.findByRole('dialog', { name: 'Edit Ahmed Fathy' });
+    const d = await screen.findByRole('region', { name: 'Edit Ahmed Fathy' });
     const recruiter = await within(d).findByRole('checkbox', { name: /Employee · Recruiter/ });
     await u.click(recruiter);
     await u.click(within(d).getByRole('checkbox', { name: /Manager · Hiring Manager/ }));
@@ -168,7 +168,8 @@ describe('A02 Users', () => {
     await waitFor(() => expect(api.patchApi).toHaveBeenCalledWith('/users/u-ahmed', {
       managerId: 'u-karim', branchId: 'b-cairo', status: 'Inactive', roleIds: ['r-hm'],
     }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Ahmed Fathy updated.');
+    expect(await screen.findByText('Ahmed Fathy updated.')).toHaveAttribute('role', 'status');
+    expect(await screen.findByRole('table', { name: 'Users' })).toBeInTheDocument();
   });
   it('guards closing the edit drawer when changes are unsaved using in-app DiscardChangesDialog', async () => {
     const u = userEvent.setup();
@@ -176,13 +177,13 @@ describe('A02 Users', () => {
     renderAt();
     const table = await screen.findByRole('table', { name: 'Users' });
     await u.click(within(within(table).getByRole('row', { name: /Ahmed Fathy/ })).getByRole('button', { name: 'Edit Ahmed Fathy' }));
-    const d = await screen.findByRole('dialog', { name: 'Edit Ahmed Fathy' });
+    const d = await screen.findByRole('region', { name: 'Edit Ahmed Fathy' });
     await u.click(await within(d).findByRole('checkbox', { name: /Manager · Hiring Manager/ }));
     await u.click(within(d).getByRole('button', { name: 'Cancel' }));
     expect(confirm).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Keep editing' }));
-    expect(screen.getByRole('dialog', { name: 'Edit Ahmed Fathy' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Edit Ahmed Fathy' })).toBeInTheDocument();
     await u.click(within(d).getByRole('button', { name: 'Cancel' }));
     await u.click(await screen.findByRole('button', { name: 'Discard changes' }));
     expect(screen.queryByRole('dialog')).toBeNull();

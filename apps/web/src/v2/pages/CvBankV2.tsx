@@ -20,7 +20,7 @@ import { Alert } from '../../components/ui/Alert';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Button } from '../../components/ui/Button';
 import { WorkspaceHeaderV2 } from '../../components/v2/WorkspaceHeader';
-import { Drawer } from '../../components/ui/Drawer';
+import { DrawerV2 } from '../../components/v2/Drawer';
 import { PageState } from '../../components/ui/PageState';
 import { TableSkeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/ToastContext';
@@ -688,6 +688,249 @@ export function CVBankPage() {
     setParams(next);
   };
 
+  const suggestionPanel = suggestCandidate ? (
+        <SuggestJobsDrawer
+          isOpen
+          candidateId={suggestCandidate.id}
+          candidateName={suggestCandidate.name}
+          onClose={() => setSuggestCandidate(null)}
+          onApplied={() => void loadData({ silent: true })}
+        />
+      ) : null;
+
+  if (viewingRow) {
+    return (
+      <div className="rf2-cvb rf2-cvb--workflow">
+        <DrawerV2
+          open
+          presentation="page"
+          closeLabel="Back to CV Bank"
+          onClose={() => setViewingKey(null)}
+          confirmClose={() => !savingReview && !retryingExtraction}
+          title={`CV review — ${viewingRow.candidateName}`}
+          subtitle={`Parse: ${viewingRow.parseStatus}. File: ${viewingRow.fileStatus}.`}
+          primaryAction={(
+            <div className="rf2-cvb__review-actions">
+              <button
+                type="button"
+                className="rf2-cvb__btn rf2-cvb__btn--primary"
+                disabled={savingReview}
+                onClick={() => void saveReview()}
+              >
+                {savingReview ? 'Saving…' : 'Save reviewed details'}
+              </button>
+              <button
+                type="button"
+                className="rf2-cvb__btn"
+                disabled={retryingExtraction}
+                onClick={() => void retryExtraction()}
+              >
+                {retryingExtraction ? 'Retrying…' : 'Retry extraction'}
+              </button>
+              <button
+                type="button"
+                className="rf2-cvb__btn"
+                onClick={() => navigate(withReturnTo(`/candidates/${encodeURIComponent(viewingRow.candidateId)}`, returnTo))}
+              >
+                Open full candidate profile
+              </button>
+            </div>
+          )}
+        >
+          <div className="rf2-cvb__review">
+            {viewingRow.parseStatus === 'Failed' ? (
+              <p className="rf2-cvb__review-note">
+                The security scan or extraction failed. Review the fields below, or retry extraction when a CV file is stored.
+              </p>
+            ) : null}
+            {viewingRow.parseStatus === 'Needs review' ? (
+              <p className="rf2-cvb__review-note">
+                This record is missing a current title or extracted skills. Review the fields before using this CV.
+              </p>
+            ) : null}
+            {viewingRow.parseStatus === 'Pending' ? (
+              <p className="rf2-cvb__review-note">Scanning or extraction is still in progress.</p>
+            ) : null}
+
+            <section className="rf2-cvb__review-file space-y-2" aria-label="ATS job fit recommendations">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="m-0 flex items-center gap-1.5">
+                  <Target className="w-4 h-4 text-[var(--rf2-action)]" aria-hidden="true" />
+                  <span>Best-fit open positions (ATS keywords)</span>
+                </h3>
+                <button
+                  type="button"
+                  className="rf2-cvb__btn"
+                  onClick={() => setSuggestCandidate({ id: viewingRow.candidateId, name: viewingRow.candidateName })}
+                >
+                  Suggest &amp; apply to roles
+                </button>
+              </div>
+              {reviewRecs.loading ? (
+                <p role="status" className="text-xs text-[var(--rf2-muted)] m-0">Checking open positions…</p>
+              ) : reviewRecs.items.length === 0 ? (
+                <p className="text-xs text-[var(--rf2-muted)] m-0">No active open positions currently match extracted skills.</p>
+              ) : (
+                <ul className="space-y-2 list-none p-0 m-0">
+                  {reviewRecs.items.slice(0, 4).map((rec) => (
+                    <li key={rec.vacancyId} className="rounded-lg border border-[var(--rf2-divider)] bg-[var(--rf2-well)]/40 p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="text-xs text-[var(--rf2-ink)]">
+                          {rec.title} <span className="font-normal text-[var(--rf2-muted)]">({rec.vacancyCode})</span>
+                        </strong>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--rf2-action-soft)] text-[var(--rf2-action)]">
+                          {rec.atsScore}% Match
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--rf2-muted)]">
+                        {rec.matchedSkillsCount}/{rec.totalRequiredSkillsCount} required keywords
+                        {rec.matchedKeywords?.length ? ` · Matched: ${rec.matchedKeywords.join(', ')}` : ''}
+                      </div>
+                      {rec.missingKeywords?.length ? (
+                        <div className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Missing: {rec.missingKeywords.join(', ')}</span>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="rf2-cvb__review-file" aria-label="Document preview">
+              <h3>Document preview</h3>
+              {viewingRow.documentId.startsWith('cand-only-') ? (
+                <p>No CV file is stored for this candidate.</p>
+              ) : (
+                <>
+                  {docUrl ? (
+                    <a className="rf2-cvb__btn" href={docUrl} target="_blank" rel="noopener noreferrer">
+                      Open / Download CV file
+                    </a>
+                  ) : (
+                    <button type="button" className="rf2-cvb__btn" disabled>
+                      Open / Download CV file
+                    </button>
+                  )}
+                  {docUrlLoading ? <p role="status">Loading CV preview…</p> : null}
+                  {docUrlError ? <p className="rf2-cvb__review-error" role="alert">{docUrlError}</p> : null}
+                  {docUrl ? (
+                    <iframe
+                      src={docUrl}
+                      title={`CV preview for ${viewingRow.candidateName}`}
+                      className="rf-cvb__preview-frame"
+                    />
+                  ) : null}
+                </>
+              )}
+            </section>
+
+            <form
+              className="rf2-cvb__review-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveReview();
+              }}
+            >
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-first-name">First name</label>
+                <input
+                  id="rf2-cvb-first-name"
+                  value={draft.firstName}
+                  onChange={(event) => setDraft((current) => ({ ...current, firstName: event.target.value }))}
+                  autoComplete="given-name"
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-last-name">Last name</label>
+                <input
+                  id="rf2-cvb-last-name"
+                  value={draft.lastName}
+                  onChange={(event) => setDraft((current) => ({ ...current, lastName: event.target.value }))}
+                  autoComplete="family-name"
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-email">Email</label>
+                <input
+                  id="rf2-cvb-email"
+                  type="email"
+                  value={draft.email}
+                  onChange={(event) => setDraft((current) => ({ ...current, email: event.target.value }))}
+                  autoComplete="email"
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-phone">Phone</label>
+                <input
+                  id="rf2-cvb-phone"
+                  type="tel"
+                  value={draft.phone}
+                  onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))}
+                  autoComplete="tel"
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-title">Current title</label>
+                <input
+                  id="rf2-cvb-title"
+                  value={draft.currentTitle}
+                  onChange={(event) => setDraft((current) => ({ ...current, currentTitle: event.target.value }))}
+                />
+              </div>
+              <div className="rf2-cvb__field">
+                <label htmlFor="rf2-cvb-location">Location</label>
+                <input
+                  id="rf2-cvb-location"
+                  value={draft.location}
+                  onChange={(event) => setDraft((current) => ({ ...current, location: event.target.value }))}
+                />
+              </div>
+              <NationalitySelect label="Nationality" value={draft.nationality}
+                onChange={(nationality) => setDraft((current) => ({ ...current, nationality }))}
+                configured={nationalities} emptyLabel="Not recorded" />
+              <div className="rf2-cvb__field rf2-cvb__field--wide">
+                <label htmlFor="rf2-cvb-skills">Skills</label>
+                <input
+                  id="rf2-cvb-skills"
+                  value={draft.skills}
+                  onChange={(event) => setDraft((current) => ({ ...current, skills: event.target.value }))}
+                  aria-describedby="rf2-cvb-skills-hint"
+                />
+                <p id="rf2-cvb-skills-hint" className="rf2-cvb__field-hint">Separate skills with commas.</p>
+              </div>
+            </form>
+          </div>
+        </DrawerV2>
+        {suggestionPanel}
+      </div>
+    );
+  }
+  if (intakeOpen && canUploadCv) {
+    return (
+      <div className="rf2-cvb rf2-cvb--workflow">
+        <CvIntakeEngineDrawer
+          open={intakeOpen}
+          presentation="page"
+          initialVacancyId={contextJobId || null}
+          initialCandidateId={contextCandidateId || null}
+          onClose={() => {
+            setIntakeOpen(false);
+            if (params.get('intake')) {
+              const next = new URLSearchParams(params);
+              next.delete('intake');
+              setParams(next, { replace: true });
+            }
+          }}
+          onCompleted={(result) => {
+            void handleIntakeCompleted(result);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="rf2-cvb">
       <input
@@ -1283,208 +1526,6 @@ export function CVBankPage() {
         )}
       </section>
 
-      {viewingRow ? (
-        <Drawer
-          isOpen
-          onClose={() => setViewingKey(null)}
-          width="evidence"
-          title={`CV review — ${viewingRow.candidateName}`}
-          subtitle={`Parse: ${viewingRow.parseStatus}. File: ${viewingRow.fileStatus}.`}
-          footer={(
-            <div className="rf2-cvb__review-actions">
-              <button
-                type="button"
-                className="rf2-cvb__btn rf2-cvb__btn--primary"
-                disabled={savingReview}
-                onClick={() => void saveReview()}
-              >
-                {savingReview ? 'Saving…' : 'Save reviewed details'}
-              </button>
-              <button
-                type="button"
-                className="rf2-cvb__btn"
-                disabled={retryingExtraction}
-                onClick={() => void retryExtraction()}
-              >
-                {retryingExtraction ? 'Retrying…' : 'Retry extraction'}
-              </button>
-              <button
-                type="button"
-                className="rf2-cvb__btn"
-                onClick={() => navigate(withReturnTo(`/candidates/${encodeURIComponent(viewingRow.candidateId)}`, returnTo))}
-              >
-                Open full candidate profile
-              </button>
-            </div>
-          )}
-        >
-          <div className="rf2-cvb__review">
-            {viewingRow.parseStatus === 'Failed' ? (
-              <p className="rf2-cvb__review-note">
-                The security scan or extraction failed. Review the fields below, or retry extraction when a CV file is stored.
-              </p>
-            ) : null}
-            {viewingRow.parseStatus === 'Needs review' ? (
-              <p className="rf2-cvb__review-note">
-                This record is missing a current title or extracted skills. Review the fields before using this CV.
-              </p>
-            ) : null}
-            {viewingRow.parseStatus === 'Pending' ? (
-              <p className="rf2-cvb__review-note">Scanning or extraction is still in progress.</p>
-            ) : null}
-
-            <section className="rf2-cvb__review-file space-y-2" aria-label="ATS job fit recommendations">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="m-0 flex items-center gap-1.5">
-                  <Target className="w-4 h-4 text-[var(--rf2-action)]" aria-hidden="true" />
-                  <span>Best-fit open positions (ATS keywords)</span>
-                </h3>
-                <button
-                  type="button"
-                  className="rf2-cvb__btn"
-                  onClick={() => setSuggestCandidate({ id: viewingRow.candidateId, name: viewingRow.candidateName })}
-                >
-                  Suggest &amp; apply to roles
-                </button>
-              </div>
-              {reviewRecs.loading ? (
-                <p role="status" className="text-xs text-[var(--rf2-muted)] m-0">Checking open positions…</p>
-              ) : reviewRecs.items.length === 0 ? (
-                <p className="text-xs text-[var(--rf2-muted)] m-0">No active open positions currently match extracted skills.</p>
-              ) : (
-                <ul className="space-y-2 list-none p-0 m-0">
-                  {reviewRecs.items.slice(0, 4).map((rec) => (
-                    <li key={rec.vacancyId} className="rounded-lg border border-[var(--rf2-divider)] bg-[var(--rf2-well)]/40 p-2.5 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <strong className="text-xs text-[var(--rf2-ink)]">
-                          {rec.title} <span className="font-normal text-[var(--rf2-muted)]">({rec.vacancyCode})</span>
-                        </strong>
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--rf2-action-soft)] text-[var(--rf2-action)]">
-                          {rec.atsScore}% Match
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[var(--rf2-muted)]">
-                        {rec.matchedSkillsCount}/{rec.totalRequiredSkillsCount} required keywords
-                        {rec.matchedKeywords?.length ? ` · Matched: ${rec.matchedKeywords.join(', ')}` : ''}
-                      </div>
-                      {rec.missingKeywords?.length ? (
-                        <div className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1">
-                          <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>Missing: {rec.missingKeywords.join(', ')}</span>
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="rf2-cvb__review-file" aria-label="Document preview">
-              <h3>Document preview</h3>
-              {viewingRow.documentId.startsWith('cand-only-') ? (
-                <p>No CV file is stored for this candidate.</p>
-              ) : (
-                <>
-                  {docUrl ? (
-                    <a className="rf2-cvb__btn" href={docUrl} target="_blank" rel="noopener noreferrer">
-                      Open / Download CV file
-                    </a>
-                  ) : (
-                    <button type="button" className="rf2-cvb__btn" disabled>
-                      Open / Download CV file
-                    </button>
-                  )}
-                  {docUrlLoading ? <p role="status">Loading CV preview…</p> : null}
-                  {docUrlError ? <p className="rf2-cvb__review-error" role="alert">{docUrlError}</p> : null}
-                  {docUrl ? (
-                    <iframe
-                      src={docUrl}
-                      title={`CV preview for ${viewingRow.candidateName}`}
-                      className="rf-cvb__preview-frame"
-                    />
-                  ) : null}
-                </>
-              )}
-            </section>
-
-            <form
-              className="rf2-cvb__review-grid"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void saveReview();
-              }}
-            >
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-first-name">First name</label>
-                <input
-                  id="rf2-cvb-first-name"
-                  value={draft.firstName}
-                  onChange={(event) => setDraft((current) => ({ ...current, firstName: event.target.value }))}
-                  autoComplete="given-name"
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-last-name">Last name</label>
-                <input
-                  id="rf2-cvb-last-name"
-                  value={draft.lastName}
-                  onChange={(event) => setDraft((current) => ({ ...current, lastName: event.target.value }))}
-                  autoComplete="family-name"
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-email">Email</label>
-                <input
-                  id="rf2-cvb-email"
-                  type="email"
-                  value={draft.email}
-                  onChange={(event) => setDraft((current) => ({ ...current, email: event.target.value }))}
-                  autoComplete="email"
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-phone">Phone</label>
-                <input
-                  id="rf2-cvb-phone"
-                  type="tel"
-                  value={draft.phone}
-                  onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))}
-                  autoComplete="tel"
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-title">Current title</label>
-                <input
-                  id="rf2-cvb-title"
-                  value={draft.currentTitle}
-                  onChange={(event) => setDraft((current) => ({ ...current, currentTitle: event.target.value }))}
-                />
-              </div>
-              <div className="rf2-cvb__field">
-                <label htmlFor="rf2-cvb-location">Location</label>
-                <input
-                  id="rf2-cvb-location"
-                  value={draft.location}
-                  onChange={(event) => setDraft((current) => ({ ...current, location: event.target.value }))}
-                />
-              </div>
-              <NationalitySelect label="Nationality" value={draft.nationality}
-                onChange={(nationality) => setDraft((current) => ({ ...current, nationality }))}
-                configured={nationalities} emptyLabel="Not recorded" />
-              <div className="rf2-cvb__field rf2-cvb__field--wide">
-                <label htmlFor="rf2-cvb-skills">Skills</label>
-                <input
-                  id="rf2-cvb-skills"
-                  value={draft.skills}
-                  onChange={(event) => setDraft((current) => ({ ...current, skills: event.target.value }))}
-                  aria-describedby="rf2-cvb-skills-hint"
-                />
-                <p id="rf2-cvb-skills-hint" className="rf2-cvb__field-hint">Separate skills with commas.</p>
-              </div>
-            </form>
-          </div>
-        </Drawer>
-      ) : null}
       <ConfirmDialog
         isOpen={archiveTarget !== null}
         onClose={() => { if (!archiving) setArchiveTarget(null); }}
@@ -1499,33 +1540,7 @@ export function CVBankPage() {
         commentRequired
         isLoading={archiving}
       />
-      {suggestCandidate ? (
-        <SuggestJobsDrawer
-          isOpen
-          candidateId={suggestCandidate.id}
-          candidateName={suggestCandidate.name}
-          onClose={() => setSuggestCandidate(null)}
-          onApplied={() => void loadData({ silent: true })}
-        />
-      ) : null}
-      {intakeOpen && canUploadCv ? (
-        <CvIntakeEngineDrawer
-          open={intakeOpen}
-          initialVacancyId={contextJobId || null}
-          initialCandidateId={contextCandidateId || null}
-          onClose={() => {
-            setIntakeOpen(false);
-            if (params.get('intake')) {
-              const next = new URLSearchParams(params);
-              next.delete('intake');
-              setParams(next, { replace: true });
-            }
-          }}
-          onCompleted={(result) => {
-            void handleIntakeCompleted(result);
-          }}
-        />
-      ) : null}
+      {suggestionPanel}
     </div>
   );
 }

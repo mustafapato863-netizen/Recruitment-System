@@ -66,3 +66,8 @@
 [data-ui='v2'] .rf2-panel > .rf2-sresults li { padding: var(--rf2-space-1) var(--rf2-space-2); }
 [data-ui='v2'] .rf2-panel > .rf2-sresults li:last-child { border-bottom: 0; }
 [data-ui='v2'] .rf2-panel:has(> .rf2-sresults) > .rf2-jobs__section { margin: 0; padding: var(--rf2-space-1-5) var(--rf2-space-2) var(--rf2-space-0-5); }
+
+[data-ui='v2'] .rf2-search-page-form { display: flex; align-items: flex-end; gap: var(--rf2-space-1-5); flex-wrap: wrap; }
+[data-ui='v2'] .rf2-search-page-form > .rf2-field { flex: 1 1 16rem; min-width: 0; }
+[data-ui='v2'] .rf2-search-page-form > .rf2-btn { min-height: 44px; }
+@media (max-width: 639px) { [data-ui='v2'] .rf2-search-page-form > .rf2-btn { width: 100%; } }

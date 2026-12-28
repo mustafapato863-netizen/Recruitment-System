@@ -153,6 +153,13 @@ export function UsersV2() {
     );
   }
 
+  if (open && users && drawer === 'edit') {
+    return <div className="rf2-jobs rf2-admin"><UserEditDrawer user={open} users={users} branches={branches} branchError={branchError} onRetryBranches={() => setBranchAttempt((n) => n + 1)} onClose={() => go({ user: null, drawer: null })} onDone={done} onChangePassword={() => go({ user: open.id, drawer: 'password' })} /></div>;
+  }
+  if (drawer === 'create') {
+    return <div className="rf2-jobs rf2-admin"><CreateUserDrawer users={users ?? []} branches={branches} branchError={branchError} onRetryBranches={() => setBranchAttempt((n) => n + 1)} onClose={() => go({ drawer: null })} onDone={done} /></div>;
+  }
+
   return (
     <div className="rf2-jobs rf2-admin">
       <AdminWorkspaceHeader
@@ -301,12 +308,10 @@ export function UsersV2() {
         </div>
       ) : null}
       <p className="rf2-inline-note"><ShieldCheck aria-hidden="true" /> Interviewer is not a role. Any user picked as an interviewer can read that candidate’s CV and submit the scorecard, nothing else.</p>
-      {open && users && drawer === 'edit' ? <UserEditDrawer user={open} users={users} branches={branches} branchError={branchError} onRetryBranches={() => setBranchAttempt((n) => n + 1)} onClose={() => go({ user: null, drawer: null })} onDone={done} onChangePassword={() => go({ user: open.id, drawer: 'password' })} /> : null}
       {open && users && drawer === 'password' ? <ChangePasswordDrawer user={open} onClose={() => go({ user: null, drawer: null })} onDone={done} /> : null}
       {open && users && drawer === 'sessions' && isAdmin ? <UserSessionsDrawer key={open.id} user={open} onClose={() => go({ user: null, drawer: null })} onBack={() => go({ user: open.id, drawer: null })} /> : null}
       {open && users && drawer !== 'edit' && drawer !== 'password' && !(drawer === 'sessions' && isAdmin) ? <UserDrawer key={open.id} user={open} users={users} onClose={() => go({ user: null, drawer: null })} onDone={done} onChangePassword={() => go({ user: open.id, drawer: 'password' })} onOpenSessions={() => go({ user: open.id, drawer: 'sessions' })} /> : null}
       {drawer === 'invite' ? <InviteDrawer onClose={() => go({ drawer: null })} onDone={done} /> : null}
-      {drawer === 'create' ? <CreateUserDrawer users={users ?? []} branches={branches} branchError={branchError} onRetryBranches={() => setBranchAttempt((n) => n + 1)} onClose={() => go({ drawer: null })} onDone={done} /> : null}
     </div>
   );
 }
@@ -519,6 +524,8 @@ function UserEditDrawer({
     <DrawerV2
       open
       onClose={requestClose}
+      presentation="page"
+      closeLabel="Back to users"
       kicker="Edit user"
       title={`Edit ${user.displayName}`}
       subtitle={user.email}
@@ -1125,7 +1132,7 @@ function CreateUserDrawer({
     } finally { setBusy(false); }
   };
   return (
-    <DrawerV2 open onClose={onClose} kicker="Users" title="Create user"
+    <DrawerV2 open onClose={onClose} presentation="page" closeLabel="Back to users" confirmClose={() => !busy} kicker="Users" title="Create user"
       primaryAction={<ButtonV2 icon={<UserPlus />} loading={busy} onClick={() => void submit()}>Create user</ButtonV2>}
       secondaryAction={<ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <InputV2 label="Name" required value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} error={errs.displayName} />

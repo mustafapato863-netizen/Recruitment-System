@@ -91,6 +91,8 @@ export function AdminWorkspaceHeader({
 
   return (
     <WorkspaceHeaderV2
+      variant="hero"
+      eyebrow={group}
       title={title}
       description={subtitle}
       actions={actions}

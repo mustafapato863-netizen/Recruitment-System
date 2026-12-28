@@ -129,6 +129,19 @@ describe('CVBankPage uploader and intake recovery', () => {
     expect(screen.queryByRole('button', { name: 'Bulk upload' })).not.toBeInTheDocument();
   });
 
+  it('opens CV intake as a full workspace and returns to the same bank query', async () => {
+    const u = userEvent.setup();
+    renderCvBank('/cv-bank?search=Mariam&job=job-rad-1');
+    await u.click(await screen.findByRole('button', { name: 'Upload CVs' }));
+    const page = await screen.findByRole('region', { name: 'Upload & Parse Candidate CV' });
+    expect(screen.queryByRole('heading', { name: 'CV Bank' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await u.click(within(page).getByRole('button', { name: 'Back to CV Bank' }));
+    expect(await screen.findByRole('heading', { name: 'CV Bank' })).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/cv-bank?search=Mariam&job=job-rad-1');
+    expect(api.postApi).not.toHaveBeenCalled();
+  });
+
   it('archives a CV only after an editor supplies an audit reason and confirms', async () => {
     const user = userEvent.setup();
     api.postApi.mockImplementation(async (path: string) => {
@@ -418,7 +431,7 @@ describe('CV Bank truthful records', () => {
     renderCvBank();
     await user.click(await screen.findByRole('button', { name: 'View CV' }));
 
-    const dialog = await screen.findByRole('dialog', { name: /CV review — Mariam Essam/ });
+    const dialog = await screen.findByRole('region', { name: /CV review — Mariam Essam/ });
     expect(await within(dialog).findByTitle('CV preview for Mariam Essam')).toHaveAttribute('src', 'https://files.example/cv.pdf');
     expect(within(dialog).getByRole('link', { name: 'Open / Download CV file' })).toHaveAttribute('href', 'https://files.example/cv.pdf');
     expect(api.getApi).toHaveBeenCalledWith('/documents/doc-mariam/download');
@@ -461,7 +474,7 @@ describe('CV Bank truthful records', () => {
     mockBank([], [person({ id: 'cand-6', firstName: 'Sara', lastName: 'Nasser', nationality: 'Legacy value' })]);
     renderCvBank();
     await user.click(await screen.findByRole('button', { name: 'View CV' }));
-    const dialog = await screen.findByRole('dialog', { name: /CV review/ });
+    const dialog = await screen.findByRole('region', { name: /CV review/ });
     const nationality = within(dialog).getByRole('combobox', { name: 'Nationality' });
     const save = within(dialog).getByRole('button', { name: 'Save reviewed details' });
     expect(nationality).toHaveValue('Legacy value');

@@ -137,6 +137,9 @@ export function OnboardingChecklistDrawer({ hiringCase, onClose, onUpdated }: Pr
   return (
     <DrawerV2
       open
+      presentation="page"
+      closeLabel="Back to joining"
+      confirmClose={() => !submitting}
       title={`Onboarding & Joining: ${hiringCase.candidateName}`}
       subtitle={`${hiringCase.positionTitle} · ${hiringCase.branchName}`}
       onClose={onClose}

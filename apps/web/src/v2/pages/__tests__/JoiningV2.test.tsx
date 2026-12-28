@@ -105,7 +105,8 @@ describe('JoiningV2 & OnboardingChecklistDrawer', () => {
     const confirmBtn = screen.getByRole('button', { name: 'Confirm joining' });
     await user.click(confirmBtn);
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await screen.findByRole('region', { name: /Onboarding & Joining: Ahmed Mansour/ });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(within(drawer).getByText(/Onboarding & Joining: Ahmed Mansour/)).toBeInTheDocument();
 
     const submitBtn = within(drawer).getByRole('button', { name: 'Record Joining Status' });

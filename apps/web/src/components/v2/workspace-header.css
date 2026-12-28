@@ -454,3 +454,13 @@ html.dark[data-ui='v2'] .rf2-workspace-head--hero {
     padding-inline: 8px;
   }
 }
+
+[data-ui='v2'] .rf-page-header--ocean {
+  background: linear-gradient(125deg, var(--sgh-cyan-deep), var(--sgh-cyan-dark));
+  border-radius: 16px; padding: clamp(18px, 2.8vw, 28px);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf-page-header--ocean :is(.rf-page-title, .rf-page-eyebrow) { color: var(--rf2-on-action); }
+[data-ui='v2'] .rf-page-header--ocean .rf-page-actions { background: var(--color-surface-elevated); padding: var(--rf2-space-1); border-radius: var(--rf2-radius-control); }
+html[data-ui='v2'][data-theme='dark'] .rf-page-header--ocean,
+html.dark[data-ui='v2'] .rf-page-header--ocean { background: linear-gradient(125deg, var(--sgh-navy-dark), var(--sgh-cyan-deep)); }

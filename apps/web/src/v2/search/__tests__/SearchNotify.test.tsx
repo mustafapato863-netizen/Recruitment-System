@@ -102,6 +102,22 @@ describe('scopedSearch (client mitigation of an unscoped /search)', () => {
   });
 });
 
+describe('E07 standalone search workspace', () => {
+  it('can start a scoped query directly from the bare route, and clear its old results', async () => {
+    const u = userEvent.setup();
+    renderUI('/search');
+    const box = screen.getByRole('searchbox', { name: 'Search workspace' });
+    await u.type(box, 'Ahmed');
+    await u.keyboard('{Enter}');
+    expect(await screen.findByRole('link', { name: 'Ahmed Embaby' })).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/search?q=Ahmed');
+    await u.clear(box);
+    await u.keyboard('{Enter}');
+    expect(screen.queryByRole('link', { name: 'Ahmed Embaby' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/outside your scope and not shown/)).not.toBeInTheDocument();
+  });
+});
+
 describe('E07 header search', () => {
   it('combobox: debounced, grouped, keyboard Enter opens the file; scope note; no leaks; axe', async () => {
     const u = userEvent.setup();

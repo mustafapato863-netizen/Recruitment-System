@@ -187,6 +187,18 @@ export function JoiningV2() {
 
   const activeCase = items.find((i) => i.id === activeCaseId);
 
+  if (drawerMode === 'checklist' && activeCase) {
+    return (
+      <div className="rf2-jobs rf2-team rf2-joining">
+        <OnboardingChecklistDrawer
+          hiringCase={activeCase}
+          onClose={() => updateParams({ caseId: null, drawer: null })}
+          onUpdated={() => setAttempt((n) => n + 1)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="rf2-jobs rf2-team rf2-joining">
       <WorkspaceHeaderV2
@@ -569,13 +581,6 @@ export function JoiningV2() {
         ) : null}
       </section>
 
-      {drawerMode === 'checklist' && activeCase ? (
-        <OnboardingChecklistDrawer
-          hiringCase={activeCase}
-          onClose={() => updateParams({ caseId: null, drawer: null })}
-          onUpdated={() => setAttempt((n) => n + 1)}
-        />
-      ) : null}
     </div>
   );
 }

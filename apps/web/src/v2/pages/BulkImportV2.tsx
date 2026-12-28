@@ -247,7 +247,7 @@ function BulkImportLandingPage() {
 
   if (!canCandidates && !canVacancies && !canMasterData) {
     return (
-      <PageFrame eyebrow="Data Operations" title="Bulk Import Center">
+      <PageFrame oceanHero eyebrow="Data Operations" title="Bulk Import Center">
         <PageState
           kind="forbidden"
           title="Access Restricted"
@@ -258,7 +258,7 @@ function BulkImportLandingPage() {
   }
 
   return (
-    <PageFrame
+    <PageFrame oceanHero
       eyebrow="Data Operations"
       title="Bulk Import Center"
       actions={
@@ -496,7 +496,7 @@ function BulkImportReviewPage({ dataset, jobId }: { dataset: BulkImportDataset; 
 
   if (!canRead) {
     return (
-      <PageFrame eyebrow="Data Operations" title="Import Review">
+      <PageFrame oceanHero eyebrow="Data Operations" title="Import Review">
         <PageState
           kind="forbidden"
           title="Access Restricted"
@@ -508,11 +508,11 @@ function BulkImportReviewPage({ dataset, jobId }: { dataset: BulkImportDataset; 
     );
   }
 
-  if (loading && !summary) return <PageFrame eyebrow="Data Operations" title="Import Review"><PageState kind="loading" title="Loading import batch" description="Fetching validation results." /></PageFrame>;
-  if (error && !summary) return <PageFrame eyebrow="Data Operations" title="Import Review"><Alert tone="danger" title="Import unavailable">{error}</Alert></PageFrame>;
+  if (loading && !summary) return <PageFrame oceanHero eyebrow="Data Operations" title="Import Review"><PageState kind="loading" title="Loading import batch" description="Fetching validation results." /></PageFrame>;
+  if (error && !summary) return <PageFrame oceanHero eyebrow="Data Operations" title="Import Review"><Alert tone="danger" title="Import unavailable">{error}</Alert></PageFrame>;
 
   return (
-    <PageFrame
+    <PageFrame oceanHero
       eyebrow={`Data Operations / ${datasetLabel(dataset)}`}
       title={`Review ${summary?.fileName ?? 'import batch'}`}
       actions={<>
@@ -604,7 +604,7 @@ export function BulkImportPage() {
   if (resolvedJobId) {
     if (!isSupportedDataset(routeDatasetValue)) {
       return (
-        <PageFrame eyebrow="Data Operations" title="Import Review">
+        <PageFrame oceanHero eyebrow="Data Operations" title="Import Review">
           <PageState
             kind="not-found"
             title="Unsupported import dataset"
@@ -620,7 +620,7 @@ export function BulkImportPage() {
 
   if (hasDatasetParam && !isSupportedDataset(queryDataset)) {
     return (
-      <PageFrame eyebrow="Data Operations" title="Import Review">
+      <PageFrame oceanHero eyebrow="Data Operations" title="Import Review">
         <PageState
           kind="not-found"
           title="Unsupported import dataset"
@@ -635,7 +635,7 @@ export function BulkImportPage() {
   if (hasJobIdParam) {
     if (!legacyJobId) {
       return (
-        <PageFrame eyebrow="Data Operations" title="Import Review">
+        <PageFrame oceanHero eyebrow="Data Operations" title="Import Review">
           <PageState
             kind="not-found"
             title="Import batch not found"

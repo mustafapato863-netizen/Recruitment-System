@@ -1025,3 +1025,12 @@ html[data-theme='dark'] .rf2-cvb__table tbody tr:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Full CV review uses the available desktop workspace rather than a narrow sheet. */
+@media (min-width: 900px) {
+  .rf2-cvb--workflow .rf2-cvb__review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .rf2-cvb--workflow .rf2-cvb__review > :not([aria-label="Document preview"]):not(form) { grid-column: 1 / -1; }
+  .rf2-cvb--workflow .rf2-cvb__review > [aria-label="Document preview"] { grid-column: 1; min-width: 0; }
+  .rf2-cvb--workflow .rf2-cvb__review > form { grid-column: 2; }
+  .rf2-cvb--workflow .rf-cvb__preview-frame { height: min(65vh, 780px); }
+}

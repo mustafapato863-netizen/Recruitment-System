@@ -285,6 +285,25 @@
 [data-ui='v2'] .rf2-drawer__close:hover { background: var(--color-surface-elevated); border-color: var(--rf2-border); }
 [data-ui='v2'] .rf2-drawer__close:active { background: var(--rf2-neutral-tint); }
 [data-ui='v2'] .rf2-drawer__close:focus-visible { outline: var(--rf2-focus-width) solid var(--rf2-focus-color); outline-offset: var(--rf2-focus-offset); }
+/* Compact Ocean Blue variant for quick dialogs; the full workflow hero below
+   remains reserved for page-size tasks. Shared tokens keep both themes coherent. */
+[data-ui='v2'] .rf2-drawer > .rf2-drawer__header {
+  background: linear-gradient(125deg, color-mix(in srgb, var(--sgh-cyan-deep) 74%, var(--sgh-navy-dark)) 0%, var(--sgh-cyan-deep) 54%, var(--sgh-cyan-dark) 100%);
+  color: var(--rf2-on-action);
+}
+html[data-ui='v2'][data-theme='dark'] .rf2-drawer > .rf2-drawer__header,
+html.dark[data-ui='v2'] .rf2-drawer > .rf2-drawer__header {
+  background: linear-gradient(125deg, color-mix(in srgb, var(--sgh-navy-dark) 86%, var(--sgh-cyan-deep)), var(--sgh-cyan-deep));
+}
+[data-ui='v2'] .rf2-drawer > .rf2-drawer__header .rf2-drawer__title { color: var(--rf2-on-action); overflow-wrap: anywhere; }
+[data-ui='v2'] .rf2-drawer > .rf2-drawer__header :is(.rf2-drawer__kicker, .rf2-drawer__subtitle) { color: var(--rf2-on-action); }
+[data-ui='v2'] .rf2-drawer > .rf2-drawer__header :is(.rf2-drawer__close, .rf2-drawer__title-icon) {
+  background: color-mix(in srgb, var(--rf2-on-action) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rf2-on-action) 42%, transparent);
+  color: var(--rf2-on-action);
+}
+[data-ui='v2'] .rf2-drawer > .rf2-drawer__header .rf2-drawer__close:hover { background: color-mix(in srgb, var(--rf2-on-action) 27%, transparent); }
+[data-ui='v2'] .rf2-drawer > .rf2-drawer__header .rf2-drawer__close:focus-visible { outline-color: var(--rf2-on-action); }
 [data-ui='v2'] .rf2-drawer__body { flex: 1; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: var(--rf2-space-3); display: flex; flex-direction: column; gap: var(--rf2-space-1-5); background: transparent; }
 [data-ui='v2'] .rf2-drawer__body > * { flex-shrink: 0; min-width: 0; }
 [data-ui='v2'] .rf2-drawer .rf2-field__box { border: 0; outline: none; box-shadow: var(--rf2-depth-nested); background: var(--rf2-well); }
@@ -307,6 +326,10 @@
   border-bottom: 0; border-radius: 15px 15px 0 0; overflow: hidden;
   background: linear-gradient(125deg, color-mix(in srgb, var(--sgh-cyan-deep) 74%, var(--sgh-navy-dark)) 0%, var(--sgh-cyan-deep) 54%, var(--sgh-cyan-dark) 100%);
   color: var(--rf2-on-action);
+}
+html[data-ui='v2'][data-theme='dark'] .rf2-workflow-page__hero,
+html.dark[data-ui='v2'] .rf2-workflow-page__hero {
+  background: linear-gradient(125deg, color-mix(in srgb, var(--sgh-navy-dark) 86%, var(--sgh-cyan-deep)), var(--sgh-cyan-deep));
 }
 [data-ui='v2'] .rf2-workflow-page__wave {
   position: absolute; inset: 0 0 0 auto; width: min(68%, 680px); height: 100%;

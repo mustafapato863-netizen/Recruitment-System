@@ -50,6 +50,7 @@ import './cv-intake-drawer.css';
 export interface CvIntakeEngineCoreProps {
   active?: boolean;
   mode?: 'drawer' | 'page';
+  presentation?: 'drawer' | 'page';
   initialVacancyId?: string | null;
   initialCandidateId?: string | null;
   onClose: () => void;
@@ -58,6 +59,7 @@ export interface CvIntakeEngineCoreProps {
 
 export interface CvIntakeEngineDrawerProps {
   open: boolean;
+  presentation?: 'drawer' | 'page';
   initialVacancyId?: string | null;
   initialCandidateId?: string | null;
   onClose: () => void;
@@ -67,6 +69,7 @@ export interface CvIntakeEngineDrawerProps {
 export function CvIntakeEngineCore({
   active = true,
   mode = 'drawer',
+  presentation = 'drawer',
   initialVacancyId,
   initialCandidateId,
   onClose,
@@ -821,6 +824,8 @@ export function CvIntakeEngineCore({
   return (
     <DrawerV2
       open={active}
+      presentation={presentation}
+      closeLabel={presentation === 'page' ? 'Back to CV Bank' : undefined}
       onClose={() => {
         resetAll();
         onClose();
@@ -847,6 +852,7 @@ export function CvIntakeEngineCore({
 
 export function CvIntakeEngineDrawer({
   open,
+  presentation = 'drawer',
   initialVacancyId,
   initialCandidateId,
   onClose,
@@ -857,6 +863,7 @@ export function CvIntakeEngineDrawer({
     <CvIntakeEngineCore
       active={open}
       mode="drawer"
+      presentation={presentation}
       initialVacancyId={initialVacancyId}
       initialCandidateId={initialCandidateId}
       onClose={onClose}

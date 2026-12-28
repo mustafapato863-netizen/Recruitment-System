@@ -20,6 +20,8 @@ export function ReportsRoute() {
     return (
       <div className="rf2-jobs">
         <WorkspaceHeaderV2
+          variant="hero"
+          eyebrow="Saudi German Health · Reports"
           title="Monthly Manager Report"
           back={<Link className="rf2-link" to="/reports">Back to reports</Link>}
         />

@@ -50,7 +50,9 @@ The web application (`apps/web`) runs React + Vite (`vite.config.ts`) with route
 
 ---
 
-## 3. All 12 Workflow Drawer Modules (`apps/web/src/v2/drawers/`, alongside `StageFormSection.tsx`, `skillFormat.ts`, and drawer CSS)
+## 3. Workflow pages and quick-action drawer modules (`apps/web/src/v2/drawers/`, alongside `StageFormSection.tsx`, `skillFormat.ts`, and drawer CSS)
+
+Large CV review/intake, joining checklist, requisition workflows, screening and scorecards use full in-shell pages. Quick status, assignment, and brief decision actions continue to use labeled modal panels. Both presentations share the Ocean Blue design and preserve the existing workflow permissions and return context.
 
 | Drawer Module | Purpose |
 |---|---|
@@ -74,4 +76,4 @@ The web application (`apps/web`) runs React + Vite (`vite.config.ts`) with route
 - **SWR View Caching & Route Preload:** [viewCache.ts](../../apps/web/src/v2/api/viewCache.ts) + [useCachedResource.ts](../../apps/web/src/v2/api/useCachedResource.ts) cache API lists across route switches; [routePreload.ts](../../apps/web/src/v2/routePreload.ts) warms sidebar chunks on hover/focus/idle (`AppShellV2.tsx`).
 - **Bundle Budgets (`scripts/check-bundle-budgets.mjs`):** Main JS `<= 500 KB` raw / `<= 150 KB` gzip (`262.96 KB` raw / `79.79 KB` gzip in `v0.2.0`); heavy `pdf` / `pdf.worker` parser chunks are code-split lazily.
 - **Design Tokens (`pnpm check:design-tokens`):** [tokens.css](../../apps/web/src/styles/tokens.css) + [tokens-v2.css](../../apps/web/src/styles/tokens-v2.css) enforce `84` strict CSS/TSX token-only files with WCAG AA `>= 4.5:1` dark-mode contrast (`--rf2-brand-action: #0369a1`, `--rf2-avatar-bg: #047857`, `--rf2-danger-badge-bg: #b91c1c`, `--rf2-warning-ink: #fdba74`).
-- **Global Ctrl+K Command Search & Smart AI Guide Assistant (`AppShellV2.tsx` + `AssistantDrawer.tsx`):** `HeaderSearch` searches candidates, jobs, and workspace destinations; the lazy-loaded `AssistantDrawer` (`Open Guide Assistant` header button, `QuickGuideModal`, workflow drawer `FormError` **"Ask AI Guide"** recovery trigger, and Compare rating guide trigger via `rf2:open-assistant`) answers bilingual Arabic/English role-scoped workflow questions and live report queries backed by `docs/system-guide/`, NVIDIA NIM / Gemini / OpenAI-compatible LLMs, and verified zero-key grounded guidance.
+- **Workspace Search & Smart AI Guide Assistant (`AppShellV2.tsx` + `AssistantDrawer.tsx`):** The standalone `/search` page has a labeled scope-aware search form; the global header search is no longer shown. the lazy-loaded `AssistantDrawer` (`Open Guide Assistant` header button, `QuickGuideModal`, workflow drawer `FormError` **"Ask AI Guide"** recovery trigger, and Compare rating guide trigger via `rf2:open-assistant`) answers bilingual Arabic/English role-scoped workflow questions and live report queries backed by `docs/system-guide/`, NVIDIA NIM / Gemini / OpenAI-compatible LLMs, and verified zero-key grounded guidance.

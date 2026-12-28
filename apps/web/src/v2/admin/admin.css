@@ -454,3 +454,5 @@
   [data-ui='v2'] .rf2-admin-sessions__entry > button { min-height: 44px; }
 }
 
+
+[data-ui='v2'] .rf2-workspace-head--hero .rf2-admin-header__back { color: var(--rf2-on-action); }
