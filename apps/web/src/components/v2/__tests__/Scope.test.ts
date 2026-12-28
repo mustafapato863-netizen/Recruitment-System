@@ -6,14 +6,64 @@ import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(__dirname, '../v2-primitives.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
+// Only split the top-level selector list: commas inside :is() / :not()
+// and quoted attribute values are not separate CSS rules.
+function selectorList(text: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '\\') { i += 1; continue; }
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '(' || ch === '[') {
+      depth += 1;
+    } else if (ch === ')' || ch === ']') {
+      depth -= 1;
+    } else if (ch === ',' && depth === 0) {
+      parts.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start).trim());
+  return parts;
+}
+
+const isScoped = (selector: string) =>
+  /^(?:html(?:\.dark)?)?\[data-ui=(?:'v2'|"v2")\](?=$|[\s.#[:>+~])/.test(selector);
+
 describe('v2 primitives CSS scoping (flag-off parity)', () => {
   it('every rule is scoped to [data-ui=v2]', () => {
-    const blocks = css.match(/(^|[};])\s*([^{}@;]+)\{/g) ?? [];
-    const selectors = blocks
-      .map((b) => b.replace(/^[};]/, '').replace(/\{$/, '').trim())
-      .filter((s) => !/^(from|to|\d+%)/.test(s));
-    expect(selectors.length).toBeGreaterThan(20);
-    for (const sel of selectors) for (const part of sel.split(',')) expect(part.trim()).toMatch(/^\[data-ui='v2'\]/);
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.append(style);
+    try {
+      expect(style.sheet).not.toBeNull();
+      const selectors: string[] = [];
+      const walk = (rules: CSSRuleList) => {
+        for (const rule of Array.from(rules)) {
+          if (rule.type === CSSRule.STYLE_RULE) selectors.push((rule as CSSStyleRule).selectorText);
+          else if ('cssRules' in rule && rule.type !== CSSRule.KEYFRAMES_RULE) walk((rule as CSSGroupingRule).cssRules);
+        }
+      };
+      walk(style.sheet!.cssRules);
+      expect(selectors.length).toBeGreaterThan(150);
+      for (const sel of selectors) for (const part of selectorList(sel)) {
+        expect(isScoped(part), `Unscoped selector: ${part}`).toBe(true);
+      }
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('allows scoped dark-theme and functional selectors but rejects a truly unscoped branch', () => {
+    expect(selectorList("html.dark[data-ui='v2'] :is(.header, .footer), [data-ui='v2'] .body").every(isScoped)).toBe(true);
+    expect(selectorList("[data-ui='v2'] :is(.header, .footer), .outside").every(isScoped)).toBe(false);
+    expect(isScoped(":is([data-ui='v2'], .outside) .header")).toBe(false);
   });
 
   it('uses no literal hex colours (tokens only)', () => {
