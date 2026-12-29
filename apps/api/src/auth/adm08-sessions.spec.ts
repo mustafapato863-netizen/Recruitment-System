@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import type { JwtService } from '@nestjs/jwt';
+import type { PrismaService } from '../database/prisma.service';
+import type { EmailService } from '../email/email.service';
+import type { AuditService } from '../audit/audit.service';
 import { AuthService, sanitizeDeviceLabel } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
@@ -21,7 +26,7 @@ describe('ADM-08 session management', () => {
   });
 
   function makePrisma() {
-    const prisma: Record<string, any> = {
+    const prisma = {
       user: {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
@@ -37,18 +42,18 @@ describe('ADM-08 session management', () => {
       auditLog: {
         create: vi.fn(),
       },
-      $transaction: vi.fn(async (fn: (tx: any) => Promise<any>) => fn(prisma)),
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     };
     return prisma;
   }
 
-  function makeService(prisma: ReturnType<typeof makePrisma>, jwtService?: Record<string, any>) {
+  function makeService(prisma: ReturnType<typeof makePrisma>, jwtService?: Record<string, unknown>) {
     return new AuthService(
-      prisma as any,
-      (jwtService ?? { signAsync: vi.fn(), verifyAsync: vi.fn() }) as any,
-      makeConfig() as any,
-      {} as any,
-      {} as any,
+      prisma as unknown as PrismaService,
+      (jwtService ?? { signAsync: vi.fn(), verifyAsync: vi.fn() }) as unknown as JwtService,
+      makeConfig() as unknown as ConfigService,
+      {} as unknown as EmailService,
+      {} as unknown as AuditService,
     );
   }
 
@@ -303,12 +308,12 @@ describe('ADM-08 session management', () => {
     });
     prisma.userSession.findFirst.mockResolvedValue(null);
 
-    const jwtStrategy = new JwtStrategy(makeConfig() as any, prisma as any);
+    const jwtStrategy = new JwtStrategy(makeConfig() as unknown as ConfigService, prisma as unknown as PrismaService);
     await expect(jwtStrategy.validate({ sub: userId, tokenVersion: 1, sid: sessionId })).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
 
-    const jwtRefreshStrategy = new JwtRefreshStrategy(makeConfig() as any, prisma as any);
+    const jwtRefreshStrategy = new JwtRefreshStrategy(makeConfig() as unknown as ConfigService, prisma as unknown as PrismaService);
     await expect(
       jwtRefreshStrategy.validate({ sub: userId, tokenVersion: 1, sid: sessionId, rv: 0 }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
