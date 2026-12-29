@@ -286,4 +286,39 @@ describe.skipIf(!dbUrl)('SelfScheduleService concurrency invariants (PostgreSQL)
       else process.env.MAIL_DELIVERY_ENABLED = previousMail;
     }
   });
+
+  it('prevents a concurrent reschedule from resurrecting a cancelled interview', async () => {
+    const start = nextWeekdaySlot(10);
+    const end = new Date(new Date(start).getTime() + 45 * 60_000).toISOString();
+    const rescheduledStart = nextWeekdaySlot(11);
+    const rescheduledEnd = new Date(new Date(rescheduledStart).getTime() + 45 * 60_000).toISOString();
+
+    const created = await interviewsService.createInterview(orgId, {
+      applicationId: appAId,
+      title: `Cancel Race ${tag}`,
+      interviewType: 'Technical',
+      scheduledStart: start,
+      scheduledEnd: end,
+      timezone: 'Asia/Riyadh',
+      attendeeUserIds: [interviewerId],
+    });
+
+    const results = await Promise.allSettled([
+      interviewsService.updateInterview(orgId, created.id, { status: 'Cancelled' }),
+      interviewsService.updateInterview(orgId, created.id, {
+        scheduledStart: rescheduledStart,
+        scheduledEnd: rescheduledEnd,
+      }),
+    ]);
+
+    const finalRow = await prisma.interview.findUniqueOrThrow({ where: { id: created.id } });
+    // Either cancel won (status stays Cancelled, reschedule rejected with 409)
+    // or reschedule won first and cancel then transitioned it to Cancelled.
+    // Under NO interleaving may the interview be resurrected to Rescheduled after Cancelled.
+    expect(finalRow.status).toBe('Cancelled');
+    expect(results[0]?.status).toBe('fulfilled');
+    if (results[1]?.status === 'rejected') {
+      expect(results[1].reason).toBeInstanceOf(ConflictException);
+    }
+  });
 });

@@ -797,6 +797,35 @@ export class InterviewsService {
     if (dto.status) dataToUpdate.status = dto.status;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Lock the interview row first so concurrent cancel/complete/no-show transitions
+      // cannot be silently overwritten by a stale reschedule or status update.
+      if (typeof tx.$queryRaw === 'function') {
+        const lockedRows = await tx.$queryRaw<Array<{ status: string }>>`
+          SELECT "status"
+          FROM "interviews"
+          WHERE "id" = CAST(${id} AS uuid)
+            AND "organizationId" = CAST(${organizationId} AS uuid)
+          FOR UPDATE
+        `;
+        const locked = lockedRows[0];
+        if (!locked) {
+          throw new NotFoundException(`Interview ${id} was not found.`);
+        }
+        const lockedClosed = locked.status === 'Completed' || locked.status === 'Cancelled' || locked.status === 'No-show';
+        if (lockedClosed && hasScheduleChange) {
+          throw new ConflictException({
+            code: 'INTERVIEW_STATUS_CONFLICT',
+            message: 'This interview was concurrently closed or cancelled and cannot be rescheduled.',
+          });
+        }
+        if (lockedClosed && dto.status && dto.status !== locked.status) {
+          throw new ConflictException({
+            code: 'INTERVIEW_STATUS_CONFLICT',
+            message: `This interview is already ${locked.status.toLowerCase()} and cannot change status.`,
+          });
+        }
+      }
+
       if ((dto.scheduledStart || dto.scheduledEnd) && !dto.allowConflict && conflictAttendeeIds.length > 0) {
         await lockInterviewSlots(tx, {
           organizationId,
