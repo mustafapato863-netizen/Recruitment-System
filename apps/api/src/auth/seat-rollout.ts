@@ -5,7 +5,7 @@
  *   1. Org config: integrations row name='ROLLOUT_SEATS', configJson { "v2Seats": ["employee", ...] }
  *      (same per-org config pattern as RLS_ACCESS_POLICY; no migration). An empty array is valid = nobody.
  *   2. Env RF_V2_SEATS: comma-separated, e.g. "employee,manager". "none" = nobody.
- *   3. Default: ["employee"].
+ *   3. Default: ["employee", "manager", "admin"] (100% full organization cutover).
  * Unknown values are ignored; if nothing valid remains at a level, the next level is used.
  */
 export const SEATS = ['employee', 'manager', 'admin'] as const;

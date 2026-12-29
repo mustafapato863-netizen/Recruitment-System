@@ -67,7 +67,7 @@ describe.skipIf(!url)('B9 admin (scratch Postgres)', () => {
     const svc = new PipelineSettingsService(prisma);
     const list = await svc.listTemplates(ORG);
     expect(list).toHaveLength(1); // seeded
-    expect(list[0]).toMatchObject({ name: 'Default pipeline', isDefault: true, stageCount: 6 });
+    expect(list[0]).toMatchObject({ name: 'Default pipeline', isDefault: true, stageCount: 8 });
     // a legacy extra template stays hidden
     await prisma.pipelineTemplate.create({ data: { organizationId: ORG, name: `Legacy ${tag}`, isDefault: false, status: 'Active' } });
     expect((await svc.listTemplates(ORG)).map((t) => t.id)).toEqual([list[0]!.id]);
@@ -93,8 +93,14 @@ describe.skipIf(!url)('B9 admin (scratch Postgres)', () => {
     expect((await prisma.masterDataValue.findUnique({ where: { id: created.id } }))?.status).toBe('Archived');
   });
 
-  it('users are deactivate-only: DELETE /users/:id is 405', () => {
-    const ctl = new UsersController({} as never, {} as never);
-    expect(() => ctl.deleteUser()).toThrow(expect.objectContaining({ status: 405 }));
+  it('users DELETE /users/:id delegates to ADM-07 Option A archive with org/actor/confirmUserId', async () => {
+    const calls: unknown[][] = [];
+    const ctl = new UsersController(
+      { deleteUser: async (...args: unknown[]) => { calls.push(args); return { archived: true, deleted: false, id: 'u-1', status: 'Archived' }; } } as never,
+      {} as never,
+    );
+    const res = await ctl.deleteUser(admin, 'u-1', { confirmUserId: 'u-1' });
+    expect(res).toMatchObject({ archived: true, deleted: false, status: 'Archived' });
+    expect(calls).toEqual([[admin.organizationId, admin.userId, 'u-1', { confirmUserId: 'u-1' }]]);
   });
 });

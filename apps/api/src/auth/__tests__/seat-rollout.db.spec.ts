@@ -26,12 +26,14 @@ describe.skipIf(!url)('B10 /auth/me rollout fields (scratch Postgres)', () => {
   });
   afterAll(async () => { await prisma?.$disconnect(); });
 
-  it('default: employee seat on v2, manager not', async () => {
+  it('default: all seats (employee, manager, admin) on v2 per 100% cutover contract', async () => {
     delete process.env.RF_V2_SEATS;
-    expect(await auth.getUserProfile(emp)).toMatchObject({ seat: 'employee', v2Seats: ['employee'], v2Enabled: true, flags: { v2Seats: ['employee'] } });
-    expect(await auth.getUserProfile(mgr)).toMatchObject({ seat: 'manager', v2Enabled: false });
+    expect(await auth.getUserProfile(emp)).toMatchObject({ seat: 'employee', v2Seats: ['employee', 'manager', 'admin'], v2Enabled: true, flags: { v2Seats: ['employee', 'manager', 'admin'] } });
+    expect(await auth.getUserProfile(mgr)).toMatchObject({ seat: 'manager', v2Seats: ['employee', 'manager', 'admin'], v2Enabled: true, flags: { v2Seats: ['employee', 'manager', 'admin'] } });
   });
-  it('env, then org config overrides env', async () => {
+  it('env, none rollback, then org config overrides env', async () => {
+    process.env.RF_V2_SEATS = 'none';
+    expect(await auth.getUserProfile(emp)).toMatchObject({ v2Seats: [], v2Enabled: false });
     process.env.RF_V2_SEATS = 'employee,manager';
     expect(await auth.getUserProfile(mgr)).toMatchObject({ v2Seats: ['employee', 'manager'], v2Enabled: true });
     await prisma.integration.create({ data: { organizationId: ORG, name: 'ROLLOUT_SEATS', provider: 'config', category: 'Config', status: 'Configured', configJson: { v2Seats: [] } } });
