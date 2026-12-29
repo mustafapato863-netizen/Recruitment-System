@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '@recruitflow/contracts';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
+import { AuditAction } from '../common/decorators/audit-action.decorator';
 // Nest requires the DTO class at runtime for ValidationPipe decorator metadata.
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports
 import { MonthlyManagerReportQueryDto, ReportOverviewQueryDto } from './reports.dto';
@@ -26,6 +27,7 @@ export class ReportsController {
 
   @Get('export.xlsx')
   @RequirePermissions('APPLICATION_VIEW')
+  @AuditAction('REPORT_OVERVIEW_EXPORT_XLSX')
   async exportExcel(
     @CurrentUser() user: AuthUser,
     @Query() query: ReportOverviewQueryDto,
@@ -83,6 +85,7 @@ export class ReportsController {
 
   @Get('vacancy-tracker/export.xlsx')
   @RequirePermissions('APPLICATION_VIEW')
+  @AuditAction('REPORT_VACANCY_TRACKER_EXPORT_XLSX')
   async exportVacancyTrackerExcel(
     @CurrentUser() user: AuthUser,
     @Query() query: ReportOverviewQueryDto,
@@ -106,6 +109,7 @@ export class ReportsController {
 
   @Get('candidate-activity/export.xlsx')
   @RequirePermissions('APPLICATION_VIEW')
+  @AuditAction('REPORT_CANDIDATE_ACTIVITY_EXPORT_XLSX')
   async exportCandidateActivityExcel(
     @CurrentUser() user: AuthUser,
     @Query() query: ReportOverviewQueryDto,
@@ -129,6 +133,7 @@ export class ReportsController {
 
   @Get('monthly-manager/export.xlsx')
   @RequirePermissions('APPLICATION_VIEW')
+  @AuditAction('REPORT_MONTHLY_MANAGER_EXPORT_XLSX')
   async exportMonthlyManagerExcel(
     @CurrentUser() user: AuthUser,
     @Query() query: MonthlyManagerReportQueryDto,
