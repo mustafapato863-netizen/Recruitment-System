@@ -23,6 +23,7 @@ import { AccessControlService } from '../access-control/access-control.service';
 import { NotificationsService } from '../notifications/notifications.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { generateIcsCalendar } from './ics-generator';
+import { lockInterviewSlots } from './interview-locks';
 import { resolveActiveInterviewType, validateInterviewRoom } from './interview-rules';
 
 export interface SelfScheduleTokenPayload {
@@ -260,18 +261,14 @@ export class SelfScheduleService {
     const proposedEnd = new Date(proposedStart.getTime() + payload.durationMinutes * 60 * 1000);
 
     const created = await this.prisma.$transaction(async (tx) => {
-      // Acquire deterministic, sorted transaction-scoped advisory locks before
-      // conflict/duplicate checks so concurrent bookings cannot race under
-      // PostgreSQL READ COMMITTED (and cannot deadlock on overlapping attendees).
-      const lockKeys = [
-        `self-schedule:app:${payload.organizationId}:${payload.applicationId}:${payload.title.trim().toLowerCase()}`,
-        ...[...new Set(payload.attendeeUserIds)].map(
-          (attendeeUserId) => `self-schedule:interviewer:${payload.organizationId}:${attendeeUserId}`,
-        ),
-      ].sort();
-      for (const lockKey of lockKeys) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
-      }
+      // Acquire shared transaction-scoped advisory locks before conflict/duplicate checks
+      // so self-scheduling serializes with manual interview create/reschedule writers.
+      await lockInterviewSlots(tx, {
+        organizationId: payload.organizationId,
+        applicationId: payload.applicationId,
+        title: payload.title,
+        attendeeUserIds: payload.attendeeUserIds,
+      });
 
       if (payload.attendeeUserIds.length > 0) {
         const conflicts = await tx.interview.findMany({

@@ -37,6 +37,7 @@ import type {
   UpdateInterviewResponseDto,
 } from './interviews.dto';
 import { generateIcsCalendar } from './ics-generator';
+import { lockInterviewSlots } from './interview-locks';
 import {
   evaluateInterviewReadiness,
   formatNoShowDecisionNote,
@@ -396,6 +397,7 @@ export class InterviewsService {
     start: Date,
     end: Date,
     excludeInterviewId?: string,
+    db: Pick<PrismaService, 'interview'> = this.prisma,
   ): Promise<InterviewerConflict[]> {
     if (!attendeeUserIds || attendeeUserIds.length === 0) return [];
 
@@ -415,7 +417,7 @@ export class InterviewsService {
       where.id = { not: excludeInterviewId };
     }
 
-    const conflictingInterviews = await this.prisma.interview.findMany({
+    const conflictingInterviews = await db.interview.findMany({
       where,
       include: {
         attendees: {
@@ -449,6 +451,7 @@ export class InterviewsService {
     startStr: string,
     endStr: string,
     excludeInterviewId?: string,
+    user?: AuthUser,
   ): Promise<AvailabilityResult> {
     const start = new Date(startStr);
     const end = new Date(endStr);
@@ -456,13 +459,36 @@ export class InterviewsService {
       throw new BadRequestException('Invalid date range for availability check.');
     }
 
-    const conflicts = await this.checkConflicts(
+    const rawConflicts = await this.checkConflicts(
       organizationId,
       attendeeUserIds,
       start,
       end,
       excludeInterviewId,
     );
+
+    let conflicts = rawConflicts;
+    if (user && rawConflicts.length > 0) {
+      const conflictIds = [...new Set(rawConflicts.map((c) => c.interviewId))];
+      const visibility = await this.accessControl.getApplicationVisibilityWhere(user);
+      const visible = await this.prisma.interview.findMany({
+        where: {
+          organizationId,
+          id: { in: conflictIds },
+          OR: [
+            { application: visibility },
+            { attendees: { some: { userId: user.userId } } },
+          ],
+        },
+        select: { id: true },
+      });
+      const visibleIds = new Set(visible.map((row) => row.id));
+      conflicts = rawConflicts.map((conflict) => (
+        visibleIds.has(conflict.interviewId)
+          ? conflict
+          : { ...conflict, interviewId: '', title: 'Busy (scheduled interview)' }
+      ));
+    }
 
     return {
       conflicts,
@@ -521,21 +547,7 @@ export class InterviewsService {
     }
     const room = validateInterviewRoom({ locationUrl: dto.locationUrl, roomName: dto.roomName });
 
-    // Conflict detection check
-    if (!dto.allowConflict && attendeeUserIds.length > 0) {
-      const conflicts = await this.checkConflicts(organizationId, attendeeUserIds, start, end);
-      if (conflicts.length > 0) {
-        const first = conflicts[0];
-        const clashName = first?.interviewerName || 'An interviewer';
-        const clashTitle = first?.title || 'an interview';
-        throw new ConflictException(
-          `Schedule clash: ${clashName} already has "${clashTitle}" scheduled during this time. Please choose another slot or enable conflict override.`,
-        );
-      }
-    }
-
     const resolvedInterviewType = await resolveActiveInterviewType(this.prisma, organizationId, dto.interviewType);
-    const interviewCode = await this.nextInterviewCode();
     const generatedTitle = dto.title?.trim() || `${app.candidate ? `${app.candidate.firstName} ${app.candidate.lastName}` : 'Candidate'} · ${app.vacancy?.position?.title || 'Position'} · ${resolvedInterviewType} Interview`;
     const attendeeProfiles = attendeeUserIds.length > 0
       ? await this.prisma.user.findMany({ where: { id: { in: attendeeUserIds }, organizationId }, select: { id: true, jobTitle: true } })
@@ -543,6 +555,29 @@ export class InterviewsService {
     const attendeeTitles = new Map(attendeeProfiles.map((profile) => [profile.id, profile.jobTitle]));
 
     const created = await this.prisma.$transaction(async (tx) => {
+      if (attendeeUserIds.length > 0) {
+        await lockInterviewSlots(tx, {
+          organizationId,
+          applicationId: dto.applicationId,
+          title: generatedTitle,
+          attendeeUserIds,
+        });
+      }
+
+      if (!dto.allowConflict && attendeeUserIds.length > 0) {
+        const conflicts = await this.checkConflicts(organizationId, attendeeUserIds, start, end, undefined, tx);
+        if (conflicts.length > 0) {
+          const first = conflicts[0];
+          const clashName = first?.interviewerName || 'An interviewer';
+          const clashTitle = first?.title || 'an interview';
+          throw new ConflictException(
+            `Schedule clash: ${clashName} already has "${clashTitle}" scheduled during this time. Please choose another slot or enable conflict override.`,
+          );
+        }
+      }
+
+      const interviewCode = await this.nextInterviewCode(tx);
+
       const item = await tx.interview.create({
         data: {
           organizationId,
@@ -728,30 +763,12 @@ export class InterviewsService {
         throw new BadRequestException('Scheduled end time must be strictly after start time.');
       }
 
-      // Check conflict on reschedule. A scheduler who opts in is part of the panel.
-      const conflictAttendeeIds = [...new Set([...existing.attendees.map((attendee) => attendee.userId), ...addedAttendeeIds])];
-      if (!dto.allowConflict && conflictAttendeeIds.length > 0) {
-        const conflicts = await this.checkConflicts(
-          organizationId,
-          conflictAttendeeIds,
-          newStart,
-          newEnd,
-          existing.id,
-        );
-        if (conflicts.length > 0) {
-          const first = conflicts[0];
-          const clashName = first?.interviewerName || 'An interviewer';
-          const clashTitle = first?.title || 'an interview';
-          throw new ConflictException(
-            `Reschedule conflict: ${clashName} has an overlapping interview "${clashTitle}".`,
-          );
-        }
-      }
-
       dataToUpdate.scheduledStart = newStart;
       dataToUpdate.scheduledEnd = newEnd;
       if (!dto.status) dataToUpdate.status = 'Rescheduled';
     }
+
+    const conflictAttendeeIds = [...new Set([...existing.attendees.map((attendee) => attendee.userId), ...addedAttendeeIds])];
 
     if (dto.locationUrl !== undefined || dto.roomName !== undefined) {
       const current = await this.prisma.interview.findFirst({ where: { id, organizationId }, select: { locationUrl: true, roomName: true } });
@@ -779,20 +796,45 @@ export class InterviewsService {
 
     if (dto.status) dataToUpdate.status = dto.status;
 
-    const updated = await this.prisma.interview.update({
-      where: { id },
-      data: dataToUpdate,
-      include: {
-        application: {
-          include: {
-            candidate: true,
-            screeningLogs: { orderBy: { screenedAt: 'desc' }, take: 1, select: { noticePeriodDays: true } },
-            vacancy: { include: { position: true, branch: true } },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if ((dto.scheduledStart || dto.scheduledEnd) && !dto.allowConflict && conflictAttendeeIds.length > 0) {
+        await lockInterviewSlots(tx, {
+          organizationId,
+          attendeeUserIds: conflictAttendeeIds,
+        });
+        const conflicts = await this.checkConflicts(
+          organizationId,
+          conflictAttendeeIds,
+          newStart,
+          newEnd,
+          existing.id,
+          tx,
+        );
+        if (conflicts.length > 0) {
+          const first = conflicts[0];
+          const clashName = first?.interviewerName || 'An interviewer';
+          const clashTitle = first?.title || 'an interview';
+          throw new ConflictException(
+            `Reschedule conflict: ${clashName} has an overlapping interview "${clashTitle}".`,
+          );
+        }
+      }
+
+      return tx.interview.update({
+        where: { id },
+        data: dataToUpdate,
+        include: {
+          application: {
+            include: {
+              candidate: true,
+              screeningLogs: { orderBy: { screenedAt: 'desc' }, take: 1, select: { noticePeriodDays: true } },
+              vacancy: { include: { position: true, branch: true } },
+            },
           },
+          attendees: { include: { user: true } },
+          scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true, ratings: true } },
         },
-        attendees: { include: { user: true } },
-        scorecards: { where: { nextRevision: { is: null } }, include: { interviewer: true, ratings: true } },
-      },
+      });
     });
 
     // A new time invalidates previous confirmations. Every panelist must
@@ -1636,9 +1678,11 @@ export class InterviewsService {
     };
   }
 
-  private async nextInterviewCode(): Promise<string> {
+  private async nextInterviewCode(
+    db: Pick<PrismaService, 'codeSequence'> = this.prisma,
+  ): Promise<string> {
     const year = new Date().getUTCFullYear();
-    const seq = await this.prisma.codeSequence.upsert({
+    const seq = await db.codeSequence.upsert({
       where: { key: `INT:${year}` },
       create: { key: `INT:${year}`, lastIssued: 1 },
       update: { lastIssued: { increment: 1 } },

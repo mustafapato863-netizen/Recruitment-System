@@ -5,6 +5,10 @@ import { PrismaService } from '../../database/prisma.service';
 import type { NotificationsService } from '../../notifications/notifications.service';
 import type { AccessControlService } from '../../access-control/access-control.service';
 import { SelfScheduleService } from '../self-schedule.service';
+import { InterviewsService } from '../interviews.service';
+import type { EmailService } from '../../email/email.service';
+import type { ApplicationsService } from '../../applications/applications.service';
+import type { DocumentsService } from '../../documents/documents.service';
 
 const dbUrl = process.env.H02_TEST_DATABASE_URL;
 
@@ -24,6 +28,7 @@ function nextWeekdaySlot(offsetDays: number): string {
 describe.skipIf(!dbUrl)('SelfScheduleService concurrency invariants (PostgreSQL)', () => {
   let prisma: PrismaService;
   let service: SelfScheduleService;
+  let interviewsService: InterviewsService;
   const tag = randomUUID().slice(0, 8);
   const orgId = randomUUID();
   const branchId = randomUUID();
@@ -131,9 +136,18 @@ describe.skipIf(!dbUrl)('SelfScheduleService concurrency invariants (PostgreSQL)
     } as unknown as NotificationsService;
     const accessControl = {
       assertApplicationAccess: vi.fn().mockResolvedValue(undefined),
+      getApplicationVisibilityWhere: vi.fn().mockResolvedValue({ organizationId: orgId }),
     } as unknown as AccessControlService;
 
     service = new SelfScheduleService(prisma, notifications, accessControl);
+    interviewsService = new InterviewsService(
+      prisma,
+      notifications,
+      accessControl,
+      { recalculateApplicationStatus: vi.fn() } as unknown as ApplicationsService,
+      {} as unknown as DocumentsService,
+      {} as unknown as EmailService,
+    );
   });
 
   afterAll(async () => {
@@ -206,6 +220,53 @@ describe.skipIf(!dbUrl)('SelfScheduleService concurrency invariants (PostgreSQL)
       const results = await Promise.allSettled([
         service.bookSelfSchedule(tokenA, { selectedSlot: slot, timezone: 'Asia/Riyadh' }),
         service.bookSelfSchedule(tokenB, { selectedSlot: slot, timezone: 'Asia/Riyadh' }),
+      ]);
+      const fulfilled = results.filter((r) => r.status === 'fulfilled');
+      const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+      const slotCount = await prisma.interview.count({
+        where: {
+          organizationId: orgId,
+          scheduledStart: new Date(slot),
+          attendees: { some: { userId: interviewerId } },
+        },
+      });
+      expect(slotCount).toBe(1);
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]?.reason).toBeInstanceOf(ConflictException);
+    } finally {
+      if (previousMail === undefined) delete process.env.MAIL_DELIVERY_ENABLED;
+      else process.env.MAIL_DELIVERY_ENABLED = previousMail;
+    }
+  });
+
+  it('prevents cross-path double-booking between manual createInterview and self-schedule', async () => {
+    const previousMail = process.env.MAIL_DELIVERY_ENABLED;
+    process.env.MAIL_DELIVERY_ENABLED = 'false';
+    try {
+      const slot = nextWeekdaySlot(8);
+      const end = new Date(new Date(slot).getTime() + 45 * 60_000).toISOString();
+      const token = service.signPayload({
+        applicationId: appBId,
+        organizationId: orgId,
+        title: `Cross Path Self ${tag}`,
+        interviewType: 'Technical',
+        durationMinutes: 45,
+        attendeeUserIds: [interviewerId],
+        expiresAt: Date.now() + 3_600_000,
+        nonce: `cross-${tag}`,
+      });
+      const results = await Promise.allSettled([
+        interviewsService.createInterview(orgId, {
+          applicationId: appAId,
+          title: `Cross Path Manual ${tag}`,
+          interviewType: 'Technical',
+          scheduledStart: slot,
+          scheduledEnd: end,
+          timezone: 'Asia/Riyadh',
+          attendeeUserIds: [interviewerId],
+        }),
+        service.bookSelfSchedule(token, { selectedSlot: slot, timezone: 'Asia/Riyadh' }),
       ]);
       const fulfilled = results.filter((r) => r.status === 'fulfilled');
       const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');

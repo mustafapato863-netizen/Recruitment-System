@@ -66,6 +66,7 @@ export class InterviewsController {
       body.scheduledStart,
       body.scheduledEnd,
       body.excludeInterviewId,
+      user,
     );
   }
 
