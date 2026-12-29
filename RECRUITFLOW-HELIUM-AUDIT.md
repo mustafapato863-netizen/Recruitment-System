@@ -409,3 +409,40 @@ Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recru
 
 ### Final H09 Release Verdict
 **CONDITIONAL GO (Local Review-Ready Candidate)** — H08's archive TOCTOU and post-archive mutability defects are reproduced RED and fixed GREEN with deterministic PG 18.4 `FOR UPDATE` locking and zero hard deletes. No push, merge, deploy, or production access performed.
+
+---
+
+## H10 Explicit Archived-Email Invite Conflict & Paired Exact-Main DB Proof — Branch `feat/helium-recruitflow-h10`
+
+- **Frozen Refs Preserved:** `main` (`48ee0dce…`), H01–H08, H09 (`7aaeb673b9c0287b220444c20939c24025dac74e` / tree `91f3dc13f3a298c6070eb724823a488389d57a10`).
+- **Narrow Defect Reproduced RED (`users.archived-reinvite.db.spec.ts`):**
+  - After archiving an unused invitation, calling `AuthService.createInvitation` with exact, upper-case, or whitespace-padded email returned generic `USER_ALREADY_EXISTS` instead of an explicit archived-account conflict.
+
+### H10 Atomic Commit
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H10-1** | `3d702817ec7ed507fc4b2935520eb62c7a1e7aba` | `22008965a5d191753cc123990c091ff839a3aafd` | UX / Auth Integrity (API + Web Test) | Updated `AuthService.createInvitation` to select `{ id: true, status: true }` and throw `ConflictException({ code: 'USER_EMAIL_ARCHIVED', message, fields: { email: [message] } })` when `existing.status === 'Archived'`, preserving `USER_ALREADY_EXISTS` for ordinary duplicates, cross-org isolation, zero hidden reactivation/token/mail/seat creation, and existing user ID/roles/history. Added `users.archived-reinvite.db.spec.ts` (2/2 on PG 18.4) and `InviteDrawer` `ApiError` inline error + `aria-invalid="true"` + retry test in `UsersV2.delete.test.tsx` (6/6). | **GO** |
+
+### Verification Results (Disposable PG 18.4 `127.0.0.1:55490/recruitflow_h10`, D-Local Temp)
+- `users.archived-reinvite.db.spec.ts`: **2/2 PASS** (293ms) — exact/case/whitespace variants, no hidden reactivation/token/role mutation, cross-org isolation, ordinary `USER_ALREADY_EXISTS` preserved.
+- `users.archive-toctou.db.spec.ts`: **9/9 PASS** (913ms).
+- `rules-pack.db.spec.ts` (**untouched**): **18/18 PASS** (1,059ms).
+- `b2-no-delete.spec.ts` (**untouched**): **12/12 PASS** (109ms).
+- `UsersV2.delete.test.tsx`: **6/6 PASS** (2,716ms) — inline `fields.email` error via real `ApiError`, `aria-invalid="true"`, drawer retained, retry succeeds.
+- `pnpm lint`: **0 errors, 0 warnings**; `pnpm typecheck`: **PASS** (`api`/`web`/`worker`); `apps/api` build (`nest build`): **PASS**.
+
+### Paired Runtime DB Proof: Exact `main` (`48ee0dce`) on Clean `recruitflow_main_cmp` vs H10
+
+Executed directly via detached `main` worktree (`.helium-h10/main-wt`, directory junctions, zero installs on `C:`) with identical assertions and freshly migrated+seeded PG 18.4 DB:
+
+| Suite | Exact `main` (`48ee0dce`) | Classification |
+|---|---|---|
+| `b1-ownership.db.spec.ts` | **8/8 PASS** (1,806ms) | Clean on isolated DB (`H07` 1 failure was shared-DB contamination from a prior suite). |
+| `b6-matching.db.spec.ts` | **11/15 PASS, 4 failed** (995ms) | **Exact-main baseline** (orders `/fit/` regex, compare `numbersDeep`, `auto-derives evidence` 0 vs 2, notice-period/fit-note `[null, null]`). |
+| `b9-admin.db.spec.ts` | **4/6 PASS, 2 failed** (296ms) | **Exact-main baseline** (`stageCount` 8 vs 6; `DELETE /users/:id is 405`). |
+| `seat-rollout.db.spec.ts` | **1/2 PASS, 1 failed** (205ms) | **Exact-main baseline** (`v2Seats` default includes `manager`, `admin`). |
+| `b5-migration-mapping.db.spec.ts` | **Not run** | Requires valid pre-B5 DB snapshot. |
+
+### Final H10 Release Verdict
+**CONDITIONAL GO (Local Review-Ready Candidate)** — H08/H09/H10 ADM-07 Option A soft-archival, concurrency locking, and explicit `USER_EMAIL_ARCHIVED` UX are all proven GREEN on real PG 18.4 with zero hard deletes and untouched R2 specs; the remaining 3 failing DB suites are runtime-proven exact-`main` baselines. No push, merge, deploy, or production access performed.
