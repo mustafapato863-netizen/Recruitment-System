@@ -44,18 +44,20 @@ export class PermissionsGuard implements CanActivate {
       throw new ForbiddenException('Access denied: tenant mismatch');
     }
 
-    // Load the user with roles, scoped to the tenant
+    // Load only active role and permission codes, scoped to the tenant.
+    // Avoids fetching user secrets (e.g. passwordHash) or unused metadata on every request.
     const userWithRoles = await this.prisma.user.findUnique({
       where: { id: user.userId, organizationId: user.organizationId, status: 'Active' },
-      include: {
+      select: {
         userRoles: {
           where: { role: { status: 'Active' } },
-          include: {
+          select: {
             role: {
-              include: {
+              select: {
+                code: true,
                 permissions: {
                   where: { permission: { status: 'Active' } },
-                  include: { permission: true },
+                  select: { permission: { select: { code: true } } },
                 },
               },
             },

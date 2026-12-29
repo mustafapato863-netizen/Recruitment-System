@@ -60,4 +60,21 @@ describe('account and permission changes require the Administrator role', () => 
     await expect(guard.canActivate(ctx(cls, method))).rejects.toBeInstanceOf(ForbiddenException);
     await expect(new PermissionsGuard(new Reflector(), prismaWith('ADMINISTRATOR', [])).canActivate(ctx(cls, method))).resolves.toBe(true);
   });
+
+  it('uses minimal select projection without loading user secret fields', async () => {
+    let capturedArgs: Record<string, unknown> | undefined;
+    const prisma = {
+      user: {
+        findUnique: async (args: Record<string, unknown>) => {
+          capturedArgs = args;
+          return {
+            userRoles: [{ role: { code: 'RECRUITER', permissions: [{ permission: { code: 'APPLICATION_VIEW' } }] } }],
+          };
+        },
+      },
+    } as unknown as PrismaService;
+    await expect(new PermissionsGuard(new Reflector(), prisma).canActivate(ctx(WhatsAppTemplatesController, 'listTemplates'))).resolves.toBe(true);
+    expect(capturedArgs?.select).toBeDefined();
+    expect(capturedArgs?.include).toBeUndefined();
+  });
 });
