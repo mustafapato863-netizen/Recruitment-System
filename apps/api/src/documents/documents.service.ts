@@ -26,6 +26,50 @@ type UploadedCandidateFile = { buffer: Buffer; originalname: string; mimetype: s
 /** Document types treated as the candidate's CV. A new upload of one of these replaces the previous version. */
 const CV_DOCUMENT_TYPES = ['CV', 'Resume'];
 
+const STORAGE_STAT_CONCURRENCY = 16;
+
+async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await worker(items[idx]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => runWorker()));
+  return results;
+}
+
+const CV_BANK_LIST_SELECT = {
+  id: true,
+  organizationId: true,
+  candidateId: true,
+  documentType: true,
+  fileName: true,
+  fileSize: true,
+  mimeType: true,
+  storageKey: true,
+  storageProvider: true,
+  sha256: true,
+  scanStatus: true,
+  scanProvider: true,
+  scanMessage: true,
+  scannedAt: true,
+  parserStatus: true,
+  parserVersion: true,
+  retentionExpiresAt: true,
+  consentStatus: true,
+  deletedAt: true,
+  uploadedById: true,
+  createdAt: true,
+  updatedAt: true,
+  uploadedBy: { select: { displayName: true } },
+  candidate: { select: { firstName: true, lastName: true } },
+} satisfies Prisma.CandidateDocumentSelect;
+
+type CvBankListRow = Prisma.CandidateDocumentGetPayload<{ select: typeof CV_BANK_LIST_SELECT }>;
+
 @Injectable()
 export class DocumentsService {
   constructor(
@@ -172,13 +216,13 @@ export class DocumentsService {
       this.prisma.candidateDocument.count({ where }),
       this.prisma.candidateDocument.findMany({
         where,
-        include: { uploadedBy: true, candidate: true },
+        select: CV_BANK_LIST_SELECT,
         orderBy: { createdAt: 'desc' },
         skip: (safePage - 1) * safePageSize,
         take: safePageSize,
       }),
     ]);
-    return { data: records.map((record) => this.toCandidateDocument(record)), total, page: safePage, pageSize: safePageSize };
+    return { data: records.map((record) => this.toCvBankDocument(record)), total, page: safePage, pageSize: safePageSize };
   }
 
   async uploadFile(organizationId: string, uploadedById: string, dto: UploadCandidateFileDto, file: UploadedCandidateFile, user?: AuthUser): Promise<CandidateDocument> {
@@ -331,15 +375,18 @@ export class DocumentsService {
     const candidateVisibility = user && this.accessControl ? await this.accessControl.getCandidateVisibilityWhere(user) : undefined;
     const records = await this.prisma.candidateDocument.findMany({
       where: { organizationId, documentType: { in: ['CV', 'Resume'] }, deletedAt: null, ...(candidateVisibility ? { candidate: candidateVisibility } : {}) },
-      include: { uploadedBy: true, candidate: true },
+      select: CV_BANK_LIST_SELECT,
       orderBy: { createdAt: 'desc' },
       take: 50_000,
     });
+    const missingFlags = await mapWithConcurrency(records, STORAGE_STAT_CONCURRENCY, async (record) => {
+      const hasFile = !record.storageKey.startsWith('metadata-only/');
+      return hasFile ? !(await this.storage.exists(record.storageKey)) : false;
+    });
     const workbook = XLSX.utils.book_new();
-    const manifestRows: Array<Record<string, string | number>> = [];
-    for (const record of records) {
-      const document = this.toCandidateDocument(record);
-      manifestRows.push({
+    const manifestRows: Array<Record<string, string | number>> = records.map((record, index) => {
+      const document = this.toCvBankDocument(record);
+      return {
         candidate: document.candidateName ?? document.candidateId,
         candidateId: document.candidateId,
         fileName: document.fileName,
@@ -354,10 +401,10 @@ export class DocumentsService {
         consentStatus: document.consentStatus ?? '',
         retentionExpiresAt: document.retentionExpiresAt ?? '',
         hasStoredFile: document.hasFile ? 'Yes' : 'No',
-        missingFile: document.hasFile && !(await this.storage.exists(record.storageKey)) ? 'Yes' : 'No',
+        missingFile: missingFlags[index] ? 'Yes' : 'No',
         uploadedAt: document.createdAt,
-      });
-    }
+      };
+    });
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(manifestRows), 'CV Bank Manifest');
     const backup = await this.getBackupStatus(organizationId, user);
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet([backup]), 'Backup Readiness');
@@ -376,7 +423,7 @@ export class DocumentsService {
       }),
     ]);
     const stored = activeRecords.filter((record) => record.storageProvider !== 'metadata-only' && !record.storageKey.startsWith('metadata-only/'));
-    const missing = await Promise.all(stored.map(async (record) => !(await this.storage.exists(record.storageKey))));
+    const missing = await mapWithConcurrency(stored, STORAGE_STAT_CONCURRENCY, async (record) => !(await this.storage.exists(record.storageKey)));
     const backupProvider = process.env.RECRUITFLOW_DOCUMENT_BACKUP_PROVIDER ?? 'not-configured';
     const lastBackupAt = process.env.RECRUITFLOW_DOCUMENT_BACKUP_LAST_SUCCESS_AT && !Number.isNaN(Date.parse(process.env.RECRUITFLOW_DOCUMENT_BACKUP_LAST_SUCCESS_AT))
       ? new Date(process.env.RECRUITFLOW_DOCUMENT_BACKUP_LAST_SUCCESS_AT).toISOString()
@@ -462,6 +509,36 @@ export class DocumentsService {
       reason: 'Restored by an authorized user.',
     }).catch(() => undefined);
     return this.toCandidateDocument(updated);
+  }
+
+  private toCvBankDocument(record: CvBankListRow): CandidateDocument {
+    return {
+      id: record.id,
+      organizationId: record.organizationId,
+      candidateId: record.candidateId,
+      candidateName: `${record.candidate.firstName} ${record.candidate.lastName}`.trim(),
+      documentType: record.documentType,
+      fileName: record.fileName,
+      fileSize: record.fileSize,
+      mimeType: record.mimeType,
+      extractionText: null,
+      scanStatus: record.scanStatus,
+      storageProvider: record.storageProvider,
+      sha256: record.sha256,
+      scanProvider: record.scanProvider,
+      scanMessage: record.scanMessage,
+      scannedAt: record.scannedAt?.toISOString() ?? null,
+      parserStatus: record.parserStatus,
+      parserVersion: record.parserVersion,
+      retentionExpiresAt: record.retentionExpiresAt?.toISOString() ?? null,
+      consentStatus: record.consentStatus,
+      deletedAt: record.deletedAt?.toISOString() ?? null,
+      hasFile: !record.storageKey.startsWith('metadata-only/'),
+      uploadedById: record.uploadedById,
+      uploadedByName: record.uploadedBy?.displayName,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    };
   }
 
   private toCandidateDocument(
