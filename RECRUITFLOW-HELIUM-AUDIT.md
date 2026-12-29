@@ -236,3 +236,32 @@ Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recru
   1. Product owner resolves the pre-existing `ADM-07` deletion policy conflict (`users.service.ts` vs `b2-no-delete.spec.ts` & `rules-pack.db.spec.ts`).
   2. CI / staging runs the 27 skipped Postgres `*.db.spec.ts` integration suites (with `RULES_TEST_DATABASE_URL`) and the full 179-file `apps/web` suite.
   3. Optional follow-up: decide whether to expose a dark/light theme toggle in the V2 header menu (no toggle currently exists) and whether to apply `sanitizeSpreadsheetText` to `reports-excel.helper.ts` / `candidates.service.ts` XLSX exports.
+
+---
+
+## H06 Targeted Closure — Branch `feat/helium-recruitflow-h06`
+
+- **Frozen Refs Preserved:**
+  - `main` / `origin/main`: `48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1`
+  - `feat/helium-recruitflow-audit` (H01): `0b843096942c1e993000aba4eca5105e1a854a88`
+  - `feat/helium-recruitflow-h02` (H02): `cda4669cd3aded2c51899d933064f0d52985c8f2`
+  - `feat/helium-recruitflow-h03` (H03): `25594604f0659679e268a2d54183a75db07500f3`
+  - `feat/helium-recruitflow-h04` (H04): `9bc3763b2dc3be08693f4c464b826c2bf3ca2199`
+  - `feat/helium-recruitflow-h05` (H05): `3d028f6ad9bd002a9ba2b28ce3dc06d427dbd305` (tree `9ddddbda12a23bb1746caf2219e007be89d2e82a`)
+- **Isolated Disk / Disposable DB Setup:** All H06 temp/PG files isolated on `D:\Projects\RecruitFlow_Helium_20261229\.helium-h06\`. Disposable loopback PostgreSQL 18.4 (`127.0.0.1:55486/recruitflow_h06`), 81/81 migrations deployed and seeded. Daemon stopped cleanly and `.helium-h06` removed afterward.
+
+### H06 Atomic Commit
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H06-1** | `0b97835604e1a880a19e093873e79fd5d7d23a3a` | `82bc40598b780553bd06fe078fb74314747778a0` | Security / HTTP Header Safety | **Reproduced** Node `http.validateHeaderValue('Content-Disposition', ...)` throwing `ERR_INVALID_CHAR` on `السيرة.pdf` and `cv-📄.pdf`. Upgraded `apps/api/src/common/http/content-disposition.ts` with `safeContentDisposition` (RFC 6266 / RFC 5987): strips C0/C1 controls, bidi/format chars, lone UTF-16 surrogates, quotes, slashes, and semicolons; truncates to 180 chars preserving extension; emits ASCII fallback `filename="..."` plus UTF-8 `filename*=UTF-8''...` when non-ASCII chars are present. Updated both `documents.controller.ts` and `interviews.controller.ts`. Verified via `content-disposition.spec.ts` (5/5 with real `http.validateHeaderValue`), `apps/api` typecheck PASS, scoped eslint PASS, `nest build` PASS. | **GO** |
+
+### Real PostgreSQL 18.4 `RULES_TEST_DATABASE_URL` Verification (`127.0.0.1:55486/recruitflow_h06`)
+- `rules-pack.db.spec.ts`: **17/18 PASS** — ALL Postgres integration checks passed (R1, R2 `CANDIDATE_DELETE` retired, R3/R4, R5, R6, R7, Gates 1–5, `HAS_VACANCY_OWNER`); only the unchanged static `ADM-07` policy-conflict check (`users.service.ts`) failed.
+- `self-schedule-concurrency.db.spec.ts`: **4/4 PASS** (355ms)
+- `apps/api/src/documents/__tests__`: **3/3 files, 10/10 PASS**
+
+### Remaining Decisions & Unrun Suites
+- **ADM-07 policy decision (unchanged):** Product owner must resolve whether unused `Invited` user deletion in `users.service.ts` is an explicit allow-listed exception to `b2-no-delete.spec.ts` & `rules-pack.db.spec.ts` R2, or should become soft-archive.
+- **Unrun:** Remaining repo `*.db.spec.ts` suites (using separate env flags such as `b2-no-delete.db.spec.ts`) and the full 179-file `apps/web` suite — recommended to run in CI/staging with full RAM and DB container.
+- **Final Local Verdict:** **CONDITIONAL GO** — ready for independent human review; do not push, merge, or deploy until approved.
