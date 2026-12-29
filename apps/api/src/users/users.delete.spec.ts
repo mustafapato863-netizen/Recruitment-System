@@ -32,15 +32,14 @@ function makeDbMock(overrides: Record<string, unknown> = {}) {
     user: {
       findFirst: vi.fn().mockResolvedValue(makeInvitedUser()),
       count: zero(),
-      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     userRole: {
       count: zero(),
-      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     authToken: {
       count: zero(),
-      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     userSession: {
       count: zero(),
@@ -100,7 +99,7 @@ function makeService(db: Record<string, unknown>) {
 }
 
 describe('ADM-07 UsersService delete eligibility & deleteUser', () => {
-  it('allows deleting an unused Invited account with only pending invitation token and role grants', async () => {
+  it('archives an unused Invited account by revoking pending invitation token, preserving role grants, and writing USER_INVITE_ARCHIVE audit', async () => {
     const db = makeDbMock();
     const service = makeService(db);
 
@@ -108,21 +107,21 @@ describe('ADM-07 UsersService delete eligibility & deleteUser', () => {
     expect(eligibility).toEqual({ eligible: true, reasonCode: null, reason: null });
 
     const result = await service.deleteUser(ORG_ID, ACTOR_ID, TARGET_ID, { confirmUserId: TARGET_ID });
-    expect(result).toEqual({ deleted: true, id: TARGET_ID });
+    expect(result).toEqual({ archived: true, deleted: false, id: TARGET_ID, status: 'Archived' });
 
     expect((db.$queryRaw as Mock)).toHaveBeenCalled();
-    expect((db.authToken as { deleteMany: Mock }).deleteMany).toHaveBeenCalledWith({
+    expect((db.authToken as { updateMany: Mock }).updateMany).toHaveBeenCalledWith({
       where: {
         organizationId: ORG_ID,
         userId: TARGET_ID,
         type: 'Invitation',
         consumedAt: null,
       },
+      data: {
+        consumedAt: expect.any(Date),
+      },
     });
-    expect((db.userRole as { deleteMany: Mock }).deleteMany).toHaveBeenCalledWith({
-      where: { userId: TARGET_ID },
-    });
-    expect((db.user as { deleteMany: Mock }).deleteMany).toHaveBeenCalledWith({
+    expect((db.user as { updateMany: Mock }).updateMany).toHaveBeenCalledWith({
       where: {
         id: TARGET_ID,
         organizationId: ORG_ID,
@@ -136,12 +135,16 @@ describe('ADM-07 UsersService delete eligibility & deleteUser', () => {
         passwordChangedAt: null,
         tokenVersion: 0,
       },
+      data: {
+        status: 'Archived',
+        tokenVersion: { increment: 1 },
+      },
     });
     expect((db.auditLog as { create: Mock }).create).toHaveBeenCalledWith({
       data: {
         organizationId: ORG_ID,
         actorUserId: ACTOR_ID,
-        action: 'USER_DELETE',
+        action: 'USER_INVITE_ARCHIVE',
         entityType: 'User',
         entityId: TARGET_ID,
         result: 'SUCCESS',
@@ -315,9 +318,9 @@ describe('ADM-07 UsersService delete eligibility & deleteUser', () => {
     });
   });
 
-  it('fails closed with ConflictException on concurrent state change before deleteMany', async () => {
+  it('fails closed with ConflictException on concurrent state change before archive updateMany', async () => {
     const db = makeDbMock();
-    (db.user as { deleteMany: Mock }).deleteMany.mockResolvedValue({ count: 0 });
+    (db.user as { updateMany: Mock }).updateMany.mockResolvedValue({ count: 0 });
     const service = makeService(db);
 
     await expect(
@@ -328,7 +331,7 @@ describe('ADM-07 UsersService delete eligibility & deleteUser', () => {
 
   it('translates Prisma conflict errors (P2003) into ConflictException', async () => {
     const db = makeDbMock();
-    (db.user as { deleteMany: Mock }).deleteMany.mockRejectedValue({ code: 'P2003' });
+    (db.user as { updateMany: Mock }).updateMany.mockRejectedValue({ code: 'P2003' });
     const service = makeService(db);
 
     await expect(

@@ -190,7 +190,13 @@ export class UsersService {
   }
 
   async update(organizationId: string, id: string, data: UpdateUserDto): Promise<UserRecord> {
-    await this.getById(organizationId, id);
+    const existing = await this.getById(organizationId, id);
+    if (existing?.status === 'Archived' && data.status !== undefined) {
+      throw new ConflictException({
+        code: 'USER_ARCHIVED',
+        message: 'Archived invitations cannot be reactivated or changed in status.',
+      });
+    }
     const updateData: { displayName?: string; jobTitle?: string | null; status?: string; managerId?: string | null; branchId?: string | null } = {};
     if (data.displayName !== undefined) updateData.displayName = data.displayName;
     if (data.jobTitle !== undefined) updateData.jobTitle = data.jobTitle?.trim() || null;
@@ -313,18 +319,19 @@ export class UsersService {
   }
 
   /**
-   * ADM-07: Permanently delete an explicitly confirmed unused Invited account.
+   * ADM-07 (Option A): Archive an explicitly confirmed unused Invited account.
    * Locks the target user row, re-verifies all eligibility and relation checks,
-   * cleans up unconsumed Invitation tokens and invited role grants, deletes the
-   * user with a conditional guard, and writes a sanitized success AuditLog in
-   * the same transaction.
+   * revokes unconsumed Invitation tokens in place (consumedAt = now), transitions
+   * the user to status = 'Archived' with tokenVersion incremented, preserves
+   * role links and history, and writes a sanitized USER_INVITE_ARCHIVE AuditLog
+   * in the same transaction. No hard deletes are performed.
    */
   async deleteUser(
     organizationId: string,
     actorUserId: string,
     targetUserId: string,
     body: DeleteUserDto,
-  ): Promise<{ deleted: true; id: string }> {
+  ): Promise<{ archived: true; deleted: false; id: string; status: 'Archived' }> {
     if (!body || body.confirmUserId !== targetUserId) {
       throw new BadRequestException({
         code: 'USER_DELETE_CONFIRMATION_MISMATCH',
@@ -358,24 +365,25 @@ export class UsersService {
         if (!eligibility.eligible) {
           throw new ConflictException({
             code: eligibility.reasonCode ?? 'USER_DELETE_NOT_ALLOWED',
-            message: eligibility.reason ?? 'This user cannot be deleted.',
+            message: eligibility.reason ?? 'This invitation cannot be archived.',
           });
         }
 
-        // Only pending, unconsumed Invitation tokens and invited role grants are safe to clean up.
-        await tx.authToken.deleteMany({
+        // Revoke pending, unconsumed Invitation tokens in place (no hard delete).
+        const now = new Date();
+        await tx.authToken.updateMany({
           where: {
             organizationId,
             userId: targetUserId,
             type: 'Invitation',
             consumedAt: null,
           },
-        });
-        await tx.userRole.deleteMany({
-          where: { userId: targetUserId },
+          data: {
+            consumedAt: now,
+          },
         });
 
-        const deleted = await tx.user.deleteMany({
+        const archived = await tx.user.updateMany({
           where: {
             id: targetUserId,
             organizationId,
@@ -389,11 +397,15 @@ export class UsersService {
             passwordChangedAt: null,
             tokenVersion: 0,
           },
+          data: {
+            status: 'Archived',
+            tokenVersion: { increment: 1 },
+          },
         });
-        if (deleted.count !== 1) {
+        if (archived.count !== 1) {
           throw new ConflictException({
             code: 'USER_DELETE_CONFLICT',
-            message: 'User state changed concurrently and could not be deleted.',
+            message: 'User state changed concurrently and could not be archived.',
           });
         }
 
@@ -401,20 +413,20 @@ export class UsersService {
           data: {
             organizationId,
             actorUserId,
-            action: 'USER_DELETE',
+            action: 'USER_INVITE_ARCHIVE',
             entityType: 'User',
             entityId: targetUserId,
             result: 'SUCCESS',
           },
         });
 
-        return { deleted: true as const, id: targetUserId };
+        return { archived: true as const, deleted: false as const, id: targetUserId, status: 'Archived' as const };
       });
     } catch (error) {
       if (isPrismaConflictError(error)) {
         throw new ConflictException({
           code: 'USER_DELETE_CONFLICT',
-          message: 'This user cannot be deleted because it is linked to existing records or changed concurrently.',
+          message: 'This invitation cannot be archived because it is linked to existing records or changed concurrently.',
         });
       }
       throw error;
@@ -630,7 +642,7 @@ export async function evaluateDeleteEligibility(
   user: DeleteUserLockRow,
 ): Promise<UserDeleteEligibility> {
   if (actorUserId === targetUserId) {
-    return ineligible('CANNOT_DELETE_SELF', 'You cannot delete your own account.');
+    return ineligible('CANNOT_DELETE_SELF', 'You cannot archive your own account.');
   }
 
   const adminRoleCount = await db.userRole.count({
@@ -640,11 +652,11 @@ export async function evaluateDeleteEligibility(
     },
   });
   if (adminRoleCount > 0) {
-    return ineligible('CANNOT_DELETE_ADMIN', 'Administrator accounts cannot be deleted.');
+    return ineligible('CANNOT_DELETE_ADMIN', 'Administrator accounts cannot be archived.');
   }
 
   if (user.status !== 'Invited') {
-    return ineligible('USER_NOT_INVITED', 'Only unused invited accounts can be deleted.');
+    return ineligible('USER_NOT_INVITED', 'Only unused invited accounts can be archived.');
   }
 
   if (
@@ -657,7 +669,7 @@ export async function evaluateDeleteEligibility(
   ) {
     return ineligible(
       'USER_ALREADY_ACTIVATED',
-      'This account has activation or login history and cannot be deleted.',
+      'This account has activation or login history and cannot be archived.',
     );
   }
 
@@ -678,14 +690,14 @@ export async function evaluateDeleteEligibility(
   if (disallowedTokenCount > 0 || sessionCount > 0) {
     return ineligible(
       'USER_HAS_AUTH_HISTORY',
-      'This account has authentication token or session history and cannot be deleted.',
+      'This account has authentication token or session history and cannot be archived.',
     );
   }
 
   if (user.managerId !== null || user.branchId !== null) {
     return ineligible(
       'USER_HAS_LINKED_RECORDS',
-      'This account is linked to business or workflow records and cannot be deleted.',
+      'This account is linked to business or workflow records and cannot be archived.',
     );
   }
 

@@ -168,9 +168,10 @@ export class UsersController {
   }
 
   /**
-   * ADM-07: permanently delete an explicitly confirmed unused Invited account.
-   * Success audit is written inside the delete transaction (not via @AuditAction)
-   * so user deletion and its audit record commit or roll back together.
+   * ADM-07 (Option A): archive an explicitly confirmed unused Invited account
+   * and revoke its pending invitation link without hard-deleting any row.
+   * Success audit (USER_INVITE_ARCHIVE) is written inside the transaction so
+   * archival and its audit record commit or roll back together.
    */
   @Delete(':id')
   @RequireAdmin()

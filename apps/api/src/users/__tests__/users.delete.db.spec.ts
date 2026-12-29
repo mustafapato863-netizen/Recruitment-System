@@ -118,38 +118,65 @@ describeDb('ADM-07 UsersService deleteUser (real PostgreSQL DB)', () => {
     return { target, token, inviteAudit };
   }
 
-  it('invalidates invite token, deletes user and role grants, preserves USER_INVITE audit, and writes USER_DELETE audit', async () => {
+  it('revokes invite token in place, archives user without hard delete, preserves role grants and USER_INVITE audit, and writes USER_INVITE_ARCHIVE audit', async () => {
     const { target, token, inviteAudit } = await createInvitedTarget('happy');
 
     const eligibility = await service.getDeleteEligibility(orgId, actorId, target.id);
     expect(eligibility).toEqual({ eligible: true, reasonCode: null, reason: null });
 
     const result = await service.deleteUser(orgId, actorId, target.id, { confirmUserId: target.id });
-    expect(result).toEqual({ deleted: true, id: target.id });
+    expect(result).toEqual({ archived: true, deleted: false, id: target.id, status: 'Archived' });
 
-    const remainingUser = await prisma.user.findUnique({ where: { id: target.id } });
-    expect(remainingUser).toBeNull();
+    const archivedUser = await prisma.user.findUnique({ where: { id: target.id } });
+    expect(archivedUser).not.toBeNull();
+    expect(archivedUser?.status).toBe('Archived');
+    expect(archivedUser?.tokenVersion).toBe(1);
 
-    const remainingToken = await prisma.authToken.findUnique({ where: { id: token.id } });
-    expect(remainingToken).toBeNull();
+    const revokedToken = await prisma.authToken.findUnique({ where: { id: token.id } });
+    expect(revokedToken).not.toBeNull();
+    expect(revokedToken?.consumedAt).not.toBeNull();
 
     const remainingRoles = await prisma.userRole.count({ where: { userId: target.id } });
-    expect(remainingRoles).toBe(0);
+    expect(remainingRoles).toBe(1);
 
     const preservedInvite = await prisma.auditLog.findUnique({ where: { id: inviteAudit.id } });
     expect(preservedInvite).not.toBeNull();
 
-    const deleteAudits = await prisma.auditLog.findMany({
+    const archiveAudits = await prisma.auditLog.findMany({
       where: {
         organizationId: orgId,
         actorUserId: actorId,
-        action: 'USER_DELETE',
+        action: 'USER_INVITE_ARCHIVE',
         entityType: 'User',
         entityId: target.id,
         result: 'SUCCESS',
       },
     });
-    expect(deleteAudits).toHaveLength(1);
+    expect(archiveAudits).toHaveLength(1);
+
+    // Archived accounts are excluded from active lists
+    const activeList = await service.list(orgId, false);
+    expect(activeList.find((u) => u.id === target.id)).toBeUndefined();
+
+    // Archived accounts cannot be reactivated via PATCH status
+    await expect(
+      service.update(orgId, target.id, { status: 'Active' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    // Repeated archive is rejected idempotently with no extra audit row
+    await expect(
+      service.deleteUser(orgId, actorId, target.id, { confirmUserId: target.id }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    const archiveAuditsAfterRetry = await prisma.auditLog.count({
+      where: {
+        organizationId: orgId,
+        actorUserId: actorId,
+        action: 'USER_INVITE_ARCHIVE',
+        entityType: 'User',
+        entityId: target.id,
+      },
+    });
+    expect(archiveAuditsAfterRetry).toBe(1);
   });
 
   it('refuses deletion when target user is referenced by a real FK (direct report managerId)', async () => {
@@ -242,9 +269,11 @@ describeDb('ADM-07 UsersService deleteUser (real PostgreSQL DB)', () => {
 
     const stillExists = await prisma.user.findUnique({ where: { id: target.id } });
     expect(stillExists).not.toBeNull();
+    expect(stillExists?.status).toBe('Invited');
 
     const tokenStillExists = await prisma.authToken.findUnique({ where: { id: token.id } });
     expect(tokenStillExists).not.toBeNull();
+    expect(tokenStillExists?.consumedAt).toBeNull();
 
     const roleCount = await prisma.userRole.count({ where: { userId: target.id } });
     expect(roleCount).toBe(1);
@@ -331,15 +360,15 @@ describeDb('ADM-07 UsersService deleteUser (real PostgreSQL DB)', () => {
     const remainingRoles = await prisma.userRole.count({ where: { userId: target.id } });
     expect(remainingRoles).toBe(1);
 
-    const deleteAudits = await prisma.auditLog.count({
+    const archiveAudits = await prisma.auditLog.count({
       where: {
         organizationId: orgId,
         actorUserId: actorId,
-        action: 'USER_DELETE',
+        action: 'USER_INVITE_ARCHIVE',
         entityType: 'User',
         entityId: target.id,
       },
     });
-    expect(deleteAudits).toBe(0);
+    expect(archiveAudits).toBe(0);
   });
 });
