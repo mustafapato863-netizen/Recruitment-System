@@ -144,6 +144,36 @@ export class UsersService {
   }
 
   /**
+   * Locks a user row within the caller's organization for the duration of a
+   * transaction and rejects mutations on Archived invitations so concurrent
+   * archive-vs-update/role/password requests serialize deterministically.
+   */
+  private async lockMutableUser(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+  ): Promise<{ id: string; status: string }> {
+    const rows = await tx.$queryRaw<Array<{ id: string; status: string }>>`
+      SELECT "id", "status"
+      FROM "users"
+      WHERE "id" = CAST(${userId} AS uuid)
+        AND "organizationId" = CAST(${organizationId} AS uuid)
+      FOR UPDATE
+    `;
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundException('User not found');
+    }
+    if (row.status === 'Archived') {
+      throw new ConflictException({
+        code: 'USER_ARCHIVED',
+        message: 'Archived invitations are immutable and cannot be modified.',
+      });
+    }
+    return row;
+  }
+
+  /**
    * Admin-set password: strong-policy enforced, all other sessions are
    * invalidated (tokenVersion++), and the user is forced to change it on
    * next login unless the admin explicitly opts out.
@@ -155,10 +185,16 @@ export class UsersService {
   ): Promise<UserRecord> {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, organizationId },
-      select: { id: true, email: true },
+      select: { id: true, email: true, status: true },
     });
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+    if (user.status === 'Archived') {
+      throw new ConflictException({
+        code: 'USER_ARCHIVED',
+        message: 'Archived invitations are immutable and cannot be modified.',
+      });
     }
     const passwordCheck = evaluateStrongPassword(data.password, user.email);
     if (!passwordCheck.valid) {
@@ -170,31 +206,40 @@ export class UsersService {
     }
     const passwordHash = await bcrypt.hash(data.password, 10);
     const now = new Date();
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        passwordHash,
-        passwordChangedAt: now,
-        tokenVersion: { increment: 1 },
-        mustChangePassword: data.requireChangeOnNextLogin ?? true,
-      },
-    });
-    if (this.prisma.userSession?.updateMany) {
-      await this.prisma.userSession.updateMany({
-        where: { userId: user.id, organizationId, revokedAt: null },
-        data: { revokedAt: now },
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockMutableUser(tx, organizationId, user.id);
+      const updated = await tx.user.updateMany({
+        where: { id: user.id, organizationId, status: { not: 'Archived' } },
+        data: {
+          passwordHash,
+          passwordChangedAt: now,
+          tokenVersion: { increment: 1 },
+          mustChangePassword: data.requireChangeOnNextLogin ?? true,
+        },
       });
-    }
+      if (updated.count !== 1) {
+        throw new ConflictException({
+          code: 'USER_ARCHIVED',
+          message: 'Archived invitations are immutable and cannot be modified.',
+        });
+      }
+      if (tx.userSession?.updateMany) {
+        await tx.userSession.updateMany({
+          where: { userId: user.id, organizationId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+    });
 
     return this.getById(organizationId, user.id);
   }
 
   async update(organizationId: string, id: string, data: UpdateUserDto): Promise<UserRecord> {
     const existing = await this.getById(organizationId, id);
-    if (existing?.status === 'Archived' && data.status !== undefined) {
+    if (existing?.status === 'Archived') {
       throw new ConflictException({
         code: 'USER_ARCHIVED',
-        message: 'Archived invitations cannot be reactivated or changed in status.',
+        message: 'Archived invitations are immutable and cannot be modified.',
       });
     }
     const updateData: { displayName?: string; jobTitle?: string | null; status?: string; managerId?: string | null; branchId?: string | null } = {};
@@ -217,12 +262,20 @@ export class UsersService {
     }
 
     const applyUpdate = async (tx: Prisma.TransactionClient) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await this.lockMutableUser(tx, organizationId, id);
+      }
       if (Object.keys(updateData).length > 0) {
         const result = await tx.user.updateMany({
-          where: { id, organizationId },
+          where: { id, organizationId, status: { not: 'Archived' } },
           data: updateData,
         });
-        if (result.count !== 1) throw new NotFoundException('User not found');
+        if (result.count !== 1) {
+          throw new ConflictException({
+            code: 'USER_ARCHIVED',
+            message: 'Archived invitations are immutable and cannot be modified.',
+          });
+        }
       }
       if (updateData.status !== undefined && updateData.status !== 'Active' && tx.userSession?.updateMany) {
         await tx.userSession.updateMany({
@@ -265,23 +318,26 @@ export class UsersService {
   }
 
   async assignRole(organizationId: string, userId: string, roleId: string): Promise<UserRecord> {
-    await this.getById(organizationId, userId);
     await this.rolesService.assertAssignable(organizationId, roleId);
 
-    await this.prisma.userRole.upsert({
-      where: { userId_roleId: { userId, roleId } },
-      create: { userId, roleId },
-      update: {},
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockMutableUser(tx, organizationId, userId);
+      await tx.userRole.upsert({
+        where: { userId_roleId: { userId, roleId } },
+        create: { userId, roleId },
+        update: {},
+      });
     });
 
     return this.getById(organizationId, userId);
   }
 
   async removeRole(organizationId: string, userId: string, roleId: string): Promise<UserRecord> {
-    await this.getById(organizationId, userId);
-
-    await this.prisma.userRole.deleteMany({
-      where: { userId, roleId },
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockMutableUser(tx, organizationId, userId);
+      await tx.userRole.deleteMany({
+        where: { userId, roleId },
+      });
     });
 
     return this.getById(organizationId, userId);
