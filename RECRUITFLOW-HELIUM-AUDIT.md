@@ -123,3 +123,36 @@ Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recru
 - **Admin deletion policy (`ADM-07`):** Left unchanged as instructed; `b2-no-delete.spec.ts` and `rules-pack.db.spec.ts` continue to flag `authToken.deleteMany` and `user.deleteMany` in `users.service.ts` pending product owner policy reconciliation.
 - **Full multi-role browser screenshot matrix (`320/390/768/1440`):** Not executed live against seeded API/web servers (CSS overflow and touch-target fixes verified via static inspection, `Scope.test.ts`, and `CandidatesV2.test.tsx`).
 - **Remaining repo `*.db.spec.ts` suites & full 179-file `apps/web` suite:** Not executed in this single-concurrency pass on the constrained host.
+
+---
+
+## H03 Continuation — Branch `feat/helium-recruitflow-h03`
+
+- **Frozen Refs Preserved:**
+  - `main` / `origin/main`: `48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1`
+  - `feat/helium-recruitflow-audit` (H01): `0b843096942c1e993000aba4eca5105e1a854a88`
+  - `feat/helium-recruitflow-h02` (H02): `cda4669cd3aded2c51899d933064f0d52985c8f2` (tree `d54c142ed82f06c96cc21e9c1a7ed5de2b4d0844`)
+- **Isolated Disk / Disposable DB Setup:** All H03 temp/PG/cache dirs placed on `D:\Projects\RecruitFlow_Helium_20261229\.helium-h03\` (`C:` `0.74 GiB` free / `D:` `146.99 GiB` free). Disposable loopback PostgreSQL 18.4 (`127.0.0.1:55483/recruitflow_h03`), 81/81 migrations deployed, seeded with synthetic nonpersonal demo fixtures (`users: 8`, `roles: 12`, `candidates: 26`, `vacancies: 11`, `applications: 26`, `interviews: 5`, `offers: 10`, `hiringCases: 4`). All daemons stopped cleanly and `.helium-h03` removed afterward.
+
+### H03 Atomic Commits
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H03-1** | `819e8ba32fda545f404daae93ebae4c979db731a` | `fac54c705184f2fed3bc98d3a29c5a478e853a4b` | Security & Concurrency | Extracted shared `lockInterviewSlots` (`apps/api/src/interviews/interview-locks.ts`) with normalized title equality (`trim().replace(/\s+/g, ' ').toLowerCase()`) and lexicographically sorted advisory lock keys (`interview:app:...`, `interview:interviewer:...`). Applied to manual `createInterview`, `updateInterview`, and `bookSelfSchedule` with in-transaction `checkConflicts(..., tx)` and `nextInterviewCode(tx)`. Redacted out-of-scope `title` (`'Busy (scheduled interview)'`) and `interviewId` (`''`) in `InterviewsService.getAvailability` when caller lacks visibility to the conflicting interview's application or attendee seat. Verified: 11/11 interview test files (54/54 tests, including 3/3 real PG 18.4 concurrency tests covering same-app, same-slot, and cross-path manual vs self-schedule), `apps/api` typecheck PASS, scoped eslint PASS. | **GO** |
+| **H03-2** | `099b7a7c5ec8c6e6e5216502dc50b8a30e7946ff` | `ce1b097438d77a2c22e178152c84deccf151d772` | Ocean Blue UX (`320px`) | Real browser acceptance caught a `+10.4px` horizontal overflow across every route at `320×700` caused by `body { min-width: 320px; }` in `apps/web/src/index.css` while the vertical scrollbar occupies ~10.4px of `innerWidth = 320`. Changed to `min-width: 0;`. Re-verified live in browser: `wheelDeltaX` dropped from **`10.4px → 0px`** across `/my-work`, `/candidates?candidateId=c-test&ids=a1,a2&view=cards`, `/cv-bank`, and `/search?q=nurse`. Verified: `check:design-tokens` PASS, `Scope.test.ts` (6/6), `apps/web` build (5.43s) + `check:bundle` PASS. | **GO** |
+
+### Real Browser Acceptance Summary (`http://127.0.0.1:4199` → API `127.0.0.1:3099` → PG 18.4 `127.0.0.1:55483`)
+
+| Role | Route | Viewports Checked | Overflow Result (After Fix) | Console / Network (`>=400`) |
+|---|---|---|---|---|
+| Recruiter (`sarah.ahmed@recruitflow.local`) | `/my-work` | `1440`, `768`, `390`, `320` | `0 px` at all 4 (`wheelDeltaX = 0`) | 0 / 0 |
+| Recruiter | `/candidates?candidateId=c-test&ids=a1,a2` → `Cards` | `1440`, `768`, `390`, `320` | `0 px` at all 4; URL preserved `candidateId=c-test&ids=a1%2Ca2&view=cards` | 0 / 0 |
+| Recruiter | `/cv-bank` | `390`, `320` | `0 px`; all 3 `.rf2-cvb__page-btn` buttons measured **`44×44 px`** | 0 / 0 |
+| Recruiter | `/search?q=nurse` | `390`, `320` | `0 px` (`Candidates 9`, `Jobs 1`) | 0 / 0 |
+| Recruiter | `/joinings`, `/candidates/upload-cv` | `1440`, `390` | `0 px` | 0 / 0 |
+| Manager (`mona.manager@recruitflow.local`) | `/team-work` | `1440`, `320` | `0 px` | 0 / 0 |
+| Admin (`ahmed.mahmoud@recruitflow.local`) | `/users` | `1440`, `320` | `0 px` | 0 / 0 |
+
+### Remaining Unrun / Policy-Pending Items
+- **Admin deletion policy (`ADM-07`):** Unchanged; `b2-no-delete.spec.ts` and `rules-pack.db.spec.ts` remain baseline policy conflicts pending product-owner decision.
+- **Unrun suites:** Remaining repo `*.db.spec.ts` suites (other than `self-schedule-concurrency.db.spec.ts`), full 179-file `apps/web` test suite, and live browser testing of scorecard submission / CV extraction upload / header search popover (since global header search is not mounted in `AppShellV2.tsx`).
