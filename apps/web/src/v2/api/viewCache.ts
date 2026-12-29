@@ -10,6 +10,7 @@
  */
 
 export const DEFAULT_VIEW_STALE_MS = 30_000;
+export const MAX_VIEW_CACHE_ENTRIES = 120;
 
 interface CacheEntry<T = unknown> {
   data: T;
@@ -98,6 +99,18 @@ export function subscribeCacheInvalidation(listener: () => void): () => void {
   };
 }
 
+function storeEntry<T>(key: string, entry: CacheEntry<T>): void {
+  if (entries.has(key)) {
+    entries.delete(key);
+  }
+  entries.set(key, entry);
+  while (entries.size > MAX_VIEW_CACHE_ENTRIES) {
+    const oldestKey = entries.keys().next().value;
+    if (oldestKey === undefined) break;
+    entries.delete(oldestKey);
+  }
+}
+
 export function readViewCache<T>(
   key: string,
   staleMs = DEFAULT_VIEW_STALE_MS,
@@ -105,6 +118,9 @@ export function readViewCache<T>(
   if (!cacheEnabled) return null;
   const entry = entries.get(key) as CacheEntry<T> | undefined;
   if (!entry) return null;
+  // Refresh LRU order on read.
+  entries.delete(key);
+  entries.set(key, entry);
   const withinWindow = Date.now() - entry.storedAt < staleMs;
   const fresh = !entry.stale && entry.epoch === cacheEpoch && withinWindow;
   return { data: entry.data, fresh, epoch: entry.epoch };
@@ -112,7 +128,7 @@ export function readViewCache<T>(
 
 export function writeViewCache<T>(key: string, data: T): void {
   if (!cacheEnabled) return;
-  entries.set(key, {
+  storeEntry(key, {
     data,
     storedAt: Date.now(),
     epoch: cacheEpoch,
@@ -153,7 +169,7 @@ export function loadCachedView<T>(
 
   const promise = loader().then((result) => {
     if (activeUserKey === startUser && clearEpoch === startClearEpoch) {
-      entries.set(key, {
+      storeEntry(key, {
         data: result,
         storedAt: Date.now(),
         epoch: startCacheEpoch,

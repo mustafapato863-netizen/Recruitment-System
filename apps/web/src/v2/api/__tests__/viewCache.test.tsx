@@ -6,10 +6,12 @@ import {
   clearViewCache,
   invalidateViewCache,
   loadCachedView,
+  MAX_VIEW_CACHE_ENTRIES,
   prefetchCachedView,
   readViewCache,
   setViewCacheEnabled,
   setViewCacheUser,
+  writeViewCache,
 } from '../viewCache';
 import { useCachedResource } from '../useCachedResource';
 
@@ -157,5 +159,18 @@ describe('viewCache & useCachedResource', () => {
     const brokenLoader = vi.fn().mockRejectedValue(new Error('Network down'));
     await expect(prefetchCachedView('audit:page:3', brokenLoader)).resolves.toBeUndefined();
     expect(readViewCache('audit:page:3')).toBeNull();
+  });
+
+  it('bounds cache growth using LRU eviction', () => {
+    for (let i = 0; i < MAX_VIEW_CACHE_ENTRIES; i += 1) {
+      writeViewCache(`k:${i}`, i);
+    }
+    // Touch k:0 so it becomes most recently used; k:1 becomes oldest.
+    expect(readViewCache('k:0')?.data).toBe(0);
+    writeViewCache('k:new', 999);
+
+    expect(readViewCache('k:1')).toBeNull();
+    expect(readViewCache('k:0')?.data).toBe(0);
+    expect(readViewCache('k:new')?.data).toBe(999);
   });
 });
