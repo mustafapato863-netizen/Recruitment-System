@@ -32,7 +32,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequireAnyPermissions, RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuditAction } from '../common/decorators/audit-action.decorator';
 import { fileInvalid } from '../common/errors/api-error';
-import { safeDownloadFilename } from '../common/http/content-disposition';
+import { safeContentDisposition } from '../common/http/content-disposition';
 import type { AuthUser } from '@recruitflow/contracts';
 
 type UploadedCandidateFile = { buffer: Buffer; originalname: string; mimetype: string; size: number };
@@ -174,7 +174,7 @@ export class DocumentsController {
     const file = await this.documentsService.getFile(user.organizationId, id, user);
     return new StreamableFile(createReadStream(file.path), {
       type: file.mimeType,
-      disposition: `attachment; filename="${safeDownloadFilename(file.fileName)}"`,
+      disposition: safeContentDisposition(file.fileName),
     });
   }
 }
