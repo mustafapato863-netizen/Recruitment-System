@@ -90,3 +90,36 @@
    - Postgres integration specs (`*.db.spec.ts` — 27 files skipped in `test:api`).
    - Live browser E2E matrix (`pnpm test:browser`) and before/after responsive screenshots at 320/390/768/1440 (no local API/DB running in this isolated copy).
    - Full 179-file `apps/web` test suite (partial baseline: 43/179 passed, 0 failures in 10m under `--maxWorkers=1`).
+
+---
+
+## H02 Continuation — Branch `feat/helium-recruitflow-h02`
+
+- **Frozen H01 Branch Preserved:** `feat/helium-recruitflow-audit` remains untouched at `0b843096942c1e993000aba4eca5105e1a854a88` (canonical baseline `48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1` intact).
+- **Isolated Disk / Disposable DB Setup:** All H02 temp/cache/PG directories placed on `D:` (`D:\Projects\RecruitFlow_Helium_20261229\.helium-tmp\`, excluded via `.git/info/exclude`); `C:` had `0.78 GiB` free / `D:` had `146.99 GiB` free. Disposable loopback PostgreSQL 18.4 cluster (`127.0.0.1:55482/recruitflow_h02`) initialized via `C:\Program Files\PostgreSQL\18\bin\initdb.exe` (no system services touched, 81/81 migrations deployed cleanly, daemon stopped on completion).
+
+### H02 Atomic Commits
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H02-1** | `eeba228da33dfeb87c44373549aed0fc20cc73e4` | `b795a430b0fb35947dfbc5e4f6f78dbff7330287` | Security / Concurrency | **Reproduced** `READ COMMITTED` double-booking race against real PG 18.4 (`expected 2 to be 1` on concurrent same-slot/same-interviewer bookings). Fixed `self-schedule.service.ts` by acquiring deterministic sorted transaction-scoped advisory locks via `tx.$executeRaw\`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))\`` before conflict/duplicate checks and moving `nextInterviewCode(tx)` inside the transaction after validation. Verified `self-schedule.spec.ts` (13/13), `self-schedule-concurrency.db.spec.ts` (2/2 on PG 18.4), `apps/api` typecheck PASS, scoped eslint PASS. | **GO** |
+| **H02-2** | `608c959d3dc5b9169038870ea0796ed76b6d873f` | `7f4e199b6ba1167e4396f1241ce7d85e50ddc7d0` | Security / Export Safety | Added shared `sanitizeSpreadsheetText` (`apps/api/src/common/http/spreadsheet-safety.ts`) neutralizing `^[=+\-@\t\r]` prefixes and applied it to untrusted text cells in `documents.service.ts` `exportCvManifest`. Verified via `XLSX.read` round-trip in `documents-security-perf.spec.ts` (3/3 files, 10/10 tests), `apps/api` typecheck PASS, scoped eslint PASS. Confirmed `CvBankV2.tsx` is the sole frontend consumer of `GET /documents/cv-bank` and never reads `extractionText`. | **GO** |
+| **H02-3** | `ba6d506d2ec18dede08215ca6aa3d2bc019c75ac` | `e4c842b8e0b3fe814e2e57bd6871adedc4d448a2` | Ocean Blue UX | Fixed 3 concrete defects: (1) preserved `candidateId` and `ids` in `CandidatesV2.tsx` `QUERY_KEYS` / `orderedQuery` across view/filter/page switches (clearing `ids` on Bank tab); (2) fixed `.rf2-hsearch__pop` hardcoded `min-width: 420px` overflow in `search.css` with `width: min(420px, calc(100vw - 24px)); min-width: 0; max-width: calc(100vw - 24px);`; (3) raised `.rf2-cvb__page-btn` mobile touch target (`<= 480px`) from `36px` to `44px` in `cv-bank.css`. Verified `CandidatesV2.test.tsx` (21/21), `Scope.test.ts` (6/6), `check:design-tokens` PASS, `apps/web` typecheck PASS, scoped eslint PASS. | **GO** |
+
+### Real PostgreSQL 18.4 Before/After Performance Benchmark (Identical Isolated Setup)
+
+Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recruitflow_h02` (`127.0.0.1:55482`):
+
+| Measurement | Before (`48ee0dce`) | After (`H02`) | Delta |
+|---|---:|---:|---:|
+| `listCvBank` (25 rows) raw JSON payload | `125,449 B` | `18,499 B` | **−85.3%** |
+| `listCvBank` (25 rows) gzip transfer | `2,604 B` | `1,913 B` | **−26.5%** |
+| `listCvBank` cold query + serialize | `19.05 ms` | `12.69 ms` | **−33.4%** |
+| `listCvBank` warm avg (5× parallel) | `129.90 ms` | `14.81 ms` | **−88.6%** |
+| `PermissionsGuard` row payload / request | `1,530 B` | `117 B` | **−92.4%** |
+| `PermissionsGuard` loads `passwordHash` | `true` | `false` | Eliminated |
+
+### Remaining Blockers / Unverified Gates
+- **Admin deletion policy (`ADM-07`):** Left unchanged as instructed; `b2-no-delete.spec.ts` and `rules-pack.db.spec.ts` continue to flag `authToken.deleteMany` and `user.deleteMany` in `users.service.ts` pending product owner policy reconciliation.
+- **Full multi-role browser screenshot matrix (`320/390/768/1440`):** Not executed live against seeded API/web servers (CSS overflow and touch-target fixes verified via static inspection, `Scope.test.ts`, and `CandidatesV2.test.tsx`).
+- **Remaining repo `*.db.spec.ts` suites & full 179-file `apps/web` suite:** Not executed in this single-concurrency pass on the constrained host.
