@@ -1065,9 +1065,18 @@ export class AuthService {
     const normalizedEmail = email.trim().toLowerCase();
     const existing = await this.prisma.user.findFirst({
       where: { organizationId, emailNormalized: normalizedEmail },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (existing) {
+      if (existing.status === 'Archived') {
+        const message =
+          'This email belongs to an archived invitation. Archiving retains account identity and history, and re-invitation is not supported through normal create.';
+        throw new ConflictException({
+          code: 'USER_EMAIL_ARCHIVED',
+          message,
+          fields: { email: [message] },
+        });
+      }
       throw new ConflictException({
         code: 'USER_ALREADY_EXISTS',
         message: 'A user with this email already exists in the organization.',

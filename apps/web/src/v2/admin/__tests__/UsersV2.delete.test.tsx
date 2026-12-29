@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError } from '../../../api/client';
 import { UsersV2 } from '../UsersV2';
 import type { AdminUser, DeleteEligibility } from '../usersApi';
 import type * as UsersApiModule from '../usersApi';
@@ -15,6 +16,7 @@ vi.mock('../../../auth/AuthContext', () => ({
 const mockFetchUsers = vi.fn<() => Promise<AdminUser[]>>();
 const mockFetchDeleteEligibility = vi.fn<(id: string) => Promise<DeleteEligibility>>();
 const mockDeleteUser = vi.fn<(id: string) => Promise<void>>();
+const mockInviteUser = vi.fn();
 
 vi.mock('../usersApi', async () => {
   const actual = await vi.importActual<typeof UsersApiModule>('../usersApi');
@@ -23,6 +25,7 @@ vi.mock('../usersApi', async () => {
     fetchUsers: () => mockFetchUsers(),
     fetchDeleteEligibility: (id: string) => mockFetchDeleteEligibility(id),
     deleteUser: (id: string) => mockDeleteUser(id),
+    inviteUser: (...args: unknown[]) => mockInviteUser(...args),
   };
 });
 
@@ -137,5 +140,45 @@ describe('UsersV2 ADM-07 Option A archive invitation in UserDrawer', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Account state changed; cannot archive.');
     expect(screen.getByRole('button', { name: 'Recheck eligibility' })).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Invited Person' })).toBeInTheDocument();
+  });
+
+  it('shows inline email error when inviting an archived email and allows retry with a different email', async () => {
+    const user = userEvent.setup();
+    const archivedMsg =
+      'This email belongs to an archived invitation. Archiving retains account identity and history, and re-invitation is not supported through normal create.';
+    mockInviteUser
+      .mockRejectedValueOnce(
+        new ApiError(
+          409,
+          archivedMsg,
+          { code: 'USER_EMAIL_ARCHIVED', message: archivedMsg, fields: { email: [archivedMsg] } },
+          { code: 'USER_EMAIL_ARCHIVED', fields: { email: [archivedMsg] } },
+        ),
+      )
+      .mockResolvedValueOnce({ id: 'usr-new-1' });
+
+    renderAt('/users?drawer=invite');
+
+    const nameInput = await screen.findByLabelText(/Name/i);
+    const emailInput = screen.getByLabelText(/Email/i);
+    await user.type(nameInput, 'Retry Person');
+    await user.type(emailInput, 'archived@example.test');
+    await user.click(screen.getByRole('button', { name: 'Send invitation' }));
+
+    expect(await screen.findByText(archivedMsg)).toBeInTheDocument();
+    expect(emailInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('dialog', { name: 'Invite user' })).toBeInTheDocument();
+
+    await user.clear(emailInput);
+    await user.type(emailInput, 'fresh@example.test');
+    await user.click(screen.getByRole('button', { name: 'Send invitation' }));
+
+    await waitFor(() => {
+      expect(mockInviteUser).toHaveBeenLastCalledWith({
+        displayName: 'Retry Person',
+        email: 'fresh@example.test',
+      });
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Invitation sent to fresh@example.test.');
   });
 });
