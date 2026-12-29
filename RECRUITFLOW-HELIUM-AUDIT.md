@@ -318,3 +318,57 @@ Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recru
 **CONDITIONAL GO (Local Review-Ready Candidate):**
 - Every single H01–H06 change passes cleanly across **179/179 web test files (1,720/1,720 tests)**, **4/4 worker files (22/22 tests)**, **lint (0 errors / 0 warnings)**, **typecheck**, **production builds**, **bundle budgets**, **design tokens**, **live browser checks (320/390/768/1440)**, **HTTP mutation proofs**, and **PG 18.4 concurrency/rules checks**.
 - **Owner decisions before merge/deploy:** (1) Choose Option A or B for `ADM-07`; (2) Triage the pre-existing `b6-matching`, `b9-admin`, `seat-rollout`, and `b1-ownership` DB test isolation issues and run `b5-migration-mapping.db.spec.ts` against a pre-B5 snapshot in CI.
+
+---
+
+## H08 ADM-07 Option A Soft-Archival Implementation — Branch `feat/helium-recruitflow-h08`
+
+- **Product-Owner Approval:** Option A approved for local code policy — archive unused `Invited` accounts instead of hard-deleting them, cancel pending `Invitation` links in place, preserve role grants and audit history.
+- **Frozen Refs Preserved:**
+  - `main` / `origin/main`: `48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1`
+  - `feat/helium-recruitflow-audit` (H01): `0b843096942c1e993000aba4eca5105e1a854a88`
+  - `feat/helium-recruitflow-h02` (H02): `cda4669cd3aded2c51899d933064f0d52985c8f2`
+  - `feat/helium-recruitflow-h03` (H03): `25594604f0659679e268a2d54183a75db07500f3`
+  - `feat/helium-recruitflow-h04` (H04): `9bc3763b2dc3be08693f4c464b826c2bf3ca2199`
+  - `feat/helium-recruitflow-h05` (H05): `3d028f6ad9bd002a9ba2b28ce3dc06d427dbd305`
+  - `feat/helium-recruitflow-h06` (H06): `413f614c16ff578bffe4467b543d0d6dee30d66a` (tree `0845f48a06939551ac7341a13cf477155c2d810b`)
+  - `feat/helium-recruitflow-h07` (H07): `03024ec10eb2651c41a50cb1ba671af17aa903c6` (tree `8718b0f3d00d9d220b633909d22413c921e2dfdf`)
+- **Schema Migration Required:** **None** (`User.status` is `VarChar(30)`).
+- **Route Compatibility:** Existing `GET /users/:id/delete-eligibility` and `DELETE /users/:id` (with `confirmUserId`, `@RequireAdmin()`, `@RequirePermissions('USERS_MANAGE')`, `@TenantResource`) preserved; underlying implementation performs zero hard deletes.
+
+### H08 Atomic Commits
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H08-1** | `0b6a77e563db4a15a9f8394ef5c4e3bf598b1f47` | `bec5a3b994514a8dee81c4d1d73b2f60be30240b` | Security / Data Integrity (API) | Replaced `authToken.deleteMany`, `userRole.deleteMany`, and `user.deleteMany` in `UsersService.deleteUser` with in-place token revocation (`authToken.updateMany` setting `consumedAt = now`), atomic `user.updateMany` (`status = 'Archived'`, `tokenVersion + 1`), preserved `userRole` rows, and atomic `AuditLog` (`USER_INVITE_ARCHIVE`). Added `USER_ARCHIVED` guard in `UsersService.update` blocking reactivation. Updated `users.delete.spec.ts` (21/21) and `users.delete.db.spec.ts` (5/5 on PG 18.4). | **GO** |
+| **H08-2** | `10319190f1970e9258690fb122933d1d4879c80f` | `08bfb25245b6c0fcf70ba79e161ae9016cd59a6d` | UX / Policy Copy (Web) | Updated `UsersV2.tsx`, `usersApi.ts`, and `UsersV2.delete.test.tsx` (5/5) to approved wording: `Archive invitation`, `Archive unused invitation?`, exact confirmation body, retryable conflict error retaining dialog/record. Swapped `Trash2` icon for `Archive`. | **GO** |
+
+### Verification Evidence (Disposable PG 18.4 `127.0.0.1:55488/recruitflow_h08`, 81 Migrations + Seed, D-Local Temp)
+
+- **R2 No-Hard-Delete Tests (COMPLETELY UNTOUCHED):**
+  - `apps/api/src/common/__tests__/b2-no-delete.spec.ts`: **12/12 PASS**
+  - `apps/api/src/rules-pack/__tests__/rules-pack.db.spec.ts` (`RULES_TEST_DATABASE_URL`): **18/18 PASS**
+- **ADM-07 Soft-Archival Unit & PG 18.4 Tests:**
+  - `apps/api/src/users/users.delete.spec.ts`: **21/21 PASS**
+  - `apps/api/src/users/__tests__/users.delete.db.spec.ts` (`ADM07_TEST_DATABASE_URL`): **5/5 PASS** (in-place token revocation, `status === 'Archived'`, `tokenVersion === 1`, preserved `userRole` + `USER_INVITE` audit, `USER_INVITE_ARCHIVE` audit, excluded from active `list()`, reactivation blocked, idempotent repeat rejection, atomic rollback on audit failure, concurrent activation-vs-archive `FOR UPDATE` row lock).
+- **Full API Unit Suite (`apps/api/src`, `--maxWorkers=1`):** **140/141 passed** before updating `users.delete.spec.ts` (990 passed, 28 DB suites skipped); the sole failure (`users.delete.spec.ts`, 4 mock assertions) was updated and passed **21/21** on re-run.
+- **Focused Admin Web Tests (`--maxWorkers=1`):** `UsersRoles.test.tsx` (34/34), `UsersPasswordManagement.test.tsx` (4/4), `UsersV2.delete.test.tsx` (5/5), `UsersV2.sessions.test.tsx` (4/4) — **47/47 PASS**.
+- **Worker Tests:** `pnpm test:worker` — **4/4 files, 22/22 PASS**.
+- **Static & Build Gates:** `pnpm lint` (**0 errors, 0 warnings**), `pnpm typecheck` (**api/web/worker PASS**), `apps/api` build (`nest build` **PASS**), `apps/web` build (`tsc -b && vite build` **PASS**, 2.06s), `pnpm check:bundle` (**PASS**), `pnpm check:design-tokens` (**PASS**).
+
+### Remaining 4 Non-R2 DB Suites on Clean `recruitflow_h08` (Not Modified)
+
+| Suite | Result | Root Cause Verified on Clean DB |
+|---|---|---|
+| `b9-admin.db.spec.ts` | 4/6 passed, 2 failed | (1) `one pipeline template` expects `stageCount: 6` (current seed has `8`); (2) old `DELETE /users/:id is 405` assertion calling `ctl.deleteUser()` with 0 args (superseded by ADM-07 Option A archive endpoint). |
+| `seat-rollout.db.spec.ts` | 1/2 passed, 1 failed | Expects default `v2Seats: ['employee']`; repo default is `['employee', 'manager', 'admin']`. |
+| `b6-matching.db.spec.ts` | 11/15 passed, 4 failed (down from 7 on shared DB) | Structured `roleFit` / `fitBand` & criteria count fields violate legacy `/fit/` and `numbersDeep === []` regex assertions; async CV evidence derivation returned 0; screening/profile fallback cells returned `[null, null]`. |
+| `b1-ownership.db.spec.ts` | 7/8 passed, 1 failed | `backfill` invariant hit a seeded row with `primaryRecruiterId` missing a matching active `PRIMARY` `VacancyAssignment` row. |
+
+### Rollback
+- To revert H08 back to frozen H07 without touching `main` or H01–H07: `git checkout feat/helium-recruitflow-h07` (no DB migration to roll back; any `User.status = 'Archived'` rows created during future runtime use remain intact in `users`).
+
+### Final H08 Release Verdict
+**CONDITIONAL GO (Local Review-Ready Candidate):**
+- `ADM-07` Option A is cleanly implemented with **zero hard deletes**, **zero schema migrations**, **12/12 untouched `b2-no-delete.spec.ts`**, **18/18 untouched `rules-pack.db.spec.ts`**, **21/21 unit + 5/5 real PG 18.4 ADM-07 tests**, **47/47 admin web tests**, **22/22 worker tests**, **0 lint errors/warnings**, **typecheck**, **API/Web builds**, **bundle budgets**, and **design tokens** all green.
+- **Remaining before merge/deploy:** Update or triage the 4 pre-existing stale/baseline DB test suites (`b9-admin`, `seat-rollout`, `b6-matching`, `b1-ownership`) and run `b5-migration-mapping.db.spec.ts` against a pre-B5 snapshot in CI. Do not push, merge, or deploy until approved.
