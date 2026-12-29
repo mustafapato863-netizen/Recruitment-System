@@ -80,14 +80,14 @@ export const createUser = (input: AdminCreateUserInput) => postApi<AdminUser>('/
 export const adminChangePassword = (userId: string, input: AdminChangeUserPasswordInput) =>
   postApi<{ id: string; message?: string }>(`/users/${encodeURIComponent(userId)}/password`, input);
 
-/** ADM-07: permanent deletion eligibility for invited accounts (first-pass contract). */
+/** ADM-07 (Option A): archive eligibility for unused invited accounts. */
 export interface DeleteEligibility {
   eligible: boolean;
   reason?: string;
 }
 export const fetchDeleteEligibility = (userId: string) =>
   getApi<DeleteEligibility>(`/users/${encodeURIComponent(userId)}/delete-eligibility`);
-/** ADM-07: permanently delete an eligible invited account (first-pass contract). */
+/** ADM-07 (Option A): archive an eligible unused invited account (cancels pending link, keeps audit history). */
 export const deleteUser = (userId: string) =>
   deleteApi<void>(`/users/${encodeURIComponent(userId)}`, { confirmUserId: userId });
 

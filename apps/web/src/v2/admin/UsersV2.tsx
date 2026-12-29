@@ -1,7 +1,7 @@
 import { bannerError, fieldError, serverFormErrors } from '../forms/serverErrors';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowRight, ChevronRight, CircleCheck, Copy, Info, KeyRound, MonitorSmartphone, Network, RotateCw, Search, ShieldCheck, Trash2, UserMinus, UserPlus, UserCheck, Users, TriangleAlert } from 'lucide-react';
+import { Archive, ArrowRight, ChevronRight, CircleCheck, Copy, Info, KeyRound, MonitorSmartphone, Network, RotateCw, Search, ShieldCheck, UserMinus, UserPlus, UserCheck, Users, TriangleAlert } from 'lucide-react';
 import { ButtonV2, DangerConfirmButton, DiscardChangesDialog, DrawerV2, EmptyStateV2, InputV2, PaginationBarV2, SelectV2, SkeletonV2, StatusChip, TextareaV2 } from '../../components/v2';
 import { useUserDraftNavigation } from './useUserDraftNavigation';
 import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter';
@@ -730,11 +730,11 @@ function UserDrawer({ user, users, onClose, onDone, onChangePassword, onOpenSess
     try {
       await deleteUser(user.id);
       if (isMountedRef.current && activeScopeRef.current === reqKey) {
-        onDone(`${user.displayName} permanently deleted.`);
+        onDone(`${user.displayName} invitation archived.`);
       }
     } catch (e) {
       if (!isMountedRef.current || activeScopeRef.current !== reqKey) return;
-      setDeleteErr((e as { message?: string })?.message || 'Could not delete user. The account has been retained.');
+      setDeleteErr((e as { message?: string })?.message || 'Could not archive invitation. The account has been retained.');
       setDeleteConfirmOpen(false);
       setEligAttempt((n) => n + 1);
     } finally {
@@ -775,8 +775,8 @@ function UserDrawer({ user, users, onClose, onDone, onChangePassword, onOpenSess
         </section>
       ) : null}
       {isAdmin && isInvited ? (
-        <section className="rf2-admin__owned" aria-label="Permanent deletion">
-          <p className="rf2-jtable__name"><Trash2 aria-hidden="true" /> Permanent deletion</p>
+        <section className="rf2-admin__owned" aria-label="Archive invitation">
+          <p className="rf2-jtable__name"><Archive aria-hidden="true" /> Archive invitation</p>
           {deleteErr ? (
             <p className="rf2-form-error" role="alert">
               {deleteErr}{' '}
@@ -786,7 +786,7 @@ function UserDrawer({ user, users, onClose, onDone, onChangePassword, onOpenSess
             </p>
           ) : null}
           {currentElig.status === 'loading' ? (
-            <p className="rf2-jtable__sub" role="status">Checking delete eligibility…</p>
+            <p className="rf2-jtable__sub" role="status">Checking archive eligibility…</p>
           ) : null}
           {currentElig.status === 'error' ? (
             <p className="rf2-form-error" role="alert">
@@ -798,22 +798,23 @@ function UserDrawer({ user, users, onClose, onDone, onChangePassword, onOpenSess
           ) : null}
           {currentElig.status === 'ready' && !currentElig.data?.eligible ? (
             <p className="rf2-jtable__sub">
-              {currentElig.data?.reason || 'This account is not eligible for permanent deletion.'} Deactivate the account instead to preserve history.
+              {currentElig.data?.reason || 'This account is not eligible for invitation archival.'} Deactivate the account instead to preserve history.
             </p>
           ) : null}
           {currentElig.status === 'ready' && currentElig.data?.eligible ? (
             <>
               <p className="rf2-jtable__sub">
-                Permanently deleting <strong>{user.displayName}</strong> ({user.email}) cannot be undone. Deactivate instead if you need to keep history.
+                Archive the unused invitation for <strong>{user.displayName}</strong> ({user.email}). The pending link will be cancelled and audit history will be preserved.
               </p>
               {deleteConfirmOpen ? (
-                <div style={{ display: 'grid', gap: '8px' }} role="group" aria-label={`Confirm permanent deletion of ${user.displayName}`}>
-                  <p className="rf2-form-error" style={{ margin: 0 }}>
-                    Confirm permanent deletion of <strong>{user.displayName}</strong> ({user.email})? This action is permanent.
+                <div style={{ display: 'grid', gap: '8px' }} role="group" aria-label={`Archive unused invitation for ${user.displayName}`}>
+                  <p className="rf2-jtable__name" style={{ margin: 0 }}>Archive unused invitation?</p>
+                  <p className="rf2-jtable__sub" style={{ margin: 0 }}>
+                    This invitation has never been activated. Archiving cancels the pending link and hides the user from active lists while keeping a complete audit record.
                   </p>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <ButtonV2 kind="danger" icon={<Trash2 />} loading={deleteBusy} disabled={deleteBusy} onClick={() => void confirmDelete()}>
-                      Confirm permanent delete
+                    <ButtonV2 kind="danger" icon={<Archive />} loading={deleteBusy} disabled={deleteBusy} onClick={() => void confirmDelete()}>
+                      Archive invitation
                     </ButtonV2>
                     <ButtonV2 kind="secondary" disabled={deleteBusy} onClick={() => { setDeleteConfirmOpen(false); setDeleteErr(null); }}>
                       Cancel
@@ -821,8 +822,8 @@ function UserDrawer({ user, users, onClose, onDone, onChangePassword, onOpenSess
                   </div>
                 </div>
               ) : (
-                <ButtonV2 kind="danger" icon={<Trash2 />} disabled={busy || deleteBusy} onClick={() => setDeleteConfirmOpen(true)}>
-                  Delete invited account
+                <ButtonV2 kind="danger" icon={<Archive />} disabled={busy || deleteBusy} onClick={() => setDeleteConfirmOpen(true)}>
+                  Archive invitation
                 </ButtonV2>
               )}
             </>

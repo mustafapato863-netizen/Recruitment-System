@@ -64,7 +64,7 @@ function renderAt(initialEntry: string) {
   );
 }
 
-describe('UsersV2 ADM-07 permanent deletion in UserDrawer', () => {
+describe('UsersV2 ADM-07 Option A archive invitation in UserDrawer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseOptionalAuth.mockReturnValue({
@@ -75,13 +75,13 @@ describe('UsersV2 ADM-07 permanent deletion in UserDrawer', () => {
     mockDeleteUser.mockResolvedValue(undefined);
   });
 
-  it('does not fetch eligibility or show deletion when auth context is absent', async () => {
+  it('does not fetch eligibility or show archive section when auth context is absent', async () => {
     mockUseOptionalAuth.mockReturnValue(undefined);
     renderAt(`/users?user=${invitedUser.id}`);
 
     expect(await screen.findByRole('dialog', { name: 'Invited Person' })).toBeInTheDocument();
     expect(mockFetchDeleteEligibility).not.toHaveBeenCalled();
-    expect(screen.queryByRole('region', { name: 'Permanent deletion' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Archive invitation' })).not.toBeInTheDocument();
   });
 
   it('does not fetch eligibility for non-invited (Active) accounts', async () => {
@@ -89,7 +89,7 @@ describe('UsersV2 ADM-07 permanent deletion in UserDrawer', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Active Person' })).toBeInTheDocument();
     expect(mockFetchDeleteEligibility).not.toHaveBeenCalled();
-    expect(screen.queryByRole('region', { name: 'Permanent deletion' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Archive invitation' })).not.toBeInTheDocument();
   });
 
   it('shows eligibility reason and deactivation alternative when ineligible', async () => {
@@ -101,37 +101,40 @@ describe('UsersV2 ADM-07 permanent deletion in UserDrawer', () => {
 
     expect(await screen.findByText(/Account has linked audit records\./i)).toBeInTheDocument();
     expect(screen.getByText(/Deactivate the account instead/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Delete invited account/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive invitation' })).not.toBeInTheDocument();
   });
 
-  it('requires deliberate confirmation and refreshes after permanent delete', async () => {
+  it('requires deliberate confirmation and refreshes after archiving invitation', async () => {
     const user = userEvent.setup();
     renderAt(`/users?user=${invitedUser.id}`);
 
-    const openConfirmBtn = await screen.findByRole('button', { name: 'Delete invited account' });
+    const openConfirmBtn = await screen.findByRole('button', { name: 'Archive invitation' });
     await user.click(openConfirmBtn);
 
-    expect(screen.getByText(/Confirm permanent deletion of/i)).toBeInTheDocument();
+    expect(screen.getByText('Archive unused invitation?')).toBeInTheDocument();
+    expect(
+      screen.getByText(/This invitation has never been activated\. Archiving cancels the pending link and hides the user from active lists while keeping a complete audit record\./i),
+    ).toBeInTheDocument();
     expect(mockDeleteUser).not.toHaveBeenCalled();
 
-    const confirmBtn = screen.getByRole('button', { name: 'Confirm permanent delete' });
+    const confirmBtn = screen.getByRole('button', { name: 'Archive invitation' });
     await user.click(confirmBtn);
 
     await waitFor(() => {
       expect(mockDeleteUser).toHaveBeenCalledWith(invitedUser.id);
     });
-    expect(await screen.findByRole('status')).toHaveTextContent('Invited Person permanently deleted.');
+    expect(await screen.findByRole('status')).toHaveTextContent('Invited Person invitation archived.');
   });
 
-  it('retains the record and shows retryable alert on delete conflict/error', async () => {
+  it('retains the record and shows retryable alert on archive conflict/error', async () => {
     const user = userEvent.setup();
-    mockDeleteUser.mockRejectedValueOnce({ statusCode: 409, message: 'Account state changed; cannot delete.' });
+    mockDeleteUser.mockRejectedValueOnce({ statusCode: 409, message: 'Account state changed; cannot archive.' });
     renderAt(`/users?user=${invitedUser.id}`);
 
-    await user.click(await screen.findByRole('button', { name: 'Delete invited account' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm permanent delete' }));
+    await user.click(await screen.findByRole('button', { name: 'Archive invitation' }));
+    await user.click(screen.getByRole('button', { name: 'Archive invitation' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Account state changed; cannot delete.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Account state changed; cannot archive.');
     expect(screen.getByRole('button', { name: 'Recheck eligibility' })).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Invited Person' })).toBeInTheDocument();
   });
