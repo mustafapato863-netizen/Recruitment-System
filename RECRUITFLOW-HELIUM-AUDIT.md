@@ -502,3 +502,37 @@ Executed directly via detached `main` worktree (`.helium-h10/main-wt`, directory
 
 ### Final H12 Release Verdict
 **CONDITIONAL GO (Local Review-Ready Candidate)** — Zero runtime, RBAC, or ranking changes; both unequivocally stale B6 fixtures are now GREEN on clean PG 18.4 with explicit negative security coverage. No push, merge, deploy, or production access performed.
+
+---
+
+## H13 Reproducible Pre-B5 Migration Mapping Acceptance — Branch `feat/helium-recruitflow-h13`
+
+- **Frozen Refs Preserved:** `main` (`48ee0dce…`), H01–H11, H12 (`894737eb8b3702231956ac81999ebf29d8579805` / tree `dfdd26c58459bc59879b8022892fcb14fae494e3`).
+- **Runtime / Migration / Assertion Changes:** **None** — both `20261010_b5_application_file_gates/migration.sql` and `apps/api/src/applications/__tests__/b5-migration-mapping.db.spec.ts` ran **100% unmodified**.
+
+### H13 Atomic Commit
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H13-1** | `1c7c88f07b877ce9e2bf112d0ca0508087aa6a08` | `647d1e51956288f72b7e3caa73dcffa882787d2a` | Test Harness (Migrations) | Added `scripts/fixtures/b5-pre-upgrade-synthetic.sql` containing minimal fictional pre-B5 legacy fixtures (zero real records, zero production snapshots) to reconstruct a disposable pre-B5 database from the 52 checked-in pre-B5 migrations. | **GO** |
+
+### Verification Receipts (Disposable PG 18.4 `127.0.0.1:55493/recruitflow_b5_upgrade`, D-Local Temp)
+1. **52/52 pre-B5 migrations** (`20260806_init` through `20261010_b4_due_date_reminders`) applied cleanly with `ON_ERROR_STOP=1`.
+2. **`scripts/fixtures/b5-pre-upgrade-synthetic.sql`** seeded cleanly; `node scripts/b5-mapping-report.cjs --pre --label "H13 PRE-B5"` confirmed:
+   - `Application stages: Hired=3, New=1, Scorecard=1, Withdrawn=1`
+   - `APP-100184: ID ok, contract ok, licence ok`; `APP-100200: licence missing`; `APP-100201: all missing`
+   - `Offer status plan: "Sent to Candidate" -> "Sent": 1`
+   - `Scorecards isLocked -> status: unlocked->Draft=1, locked->Submitted=1`
+   - `Free-text interviewers: 3; matched to exactly one user: 2; unmatched: 1`
+3. **29/29 B5+ migrations** (`20261010_b5_application_file_gates` through `20261223200000_adm08_user_sessions`) applied cleanly with `ON_ERROR_STOP=1`.
+4. **`node scripts/b5-mapping-report.cjs --label "H13 POST-B5"`** confirmed:
+   - `Application stages: Applied=1, Interview=1, Joined=1, Pre-Hire=2, Rejected=1`
+   - `Offers normalized "Sent to Candidate" -> "Sent": 1; offer status now: Accepted=2, Sent=1`
+   - `Scorecard status: Draft=1, Submitted=1`; `Offer version status: Approved=1`
+   - `Legacy interviewer names: 3; mapped to an attendee user: 2; unmatched: 1` (`INT-B5-NOUSER: "Dr. Unknown Panelist"`)
+   - `Rejection reasons per org: H13_B5_TEST=8`; `isLocked columns left: 0`
+   - `joining_checks (type/verified -> count): CONTRACT/verified=2, ID/verified=2, SCFHS_LICENCE/verified=1`
+5. **Unmodified `apps/api/src/applications/__tests__/b5-migration-mapping.db.spec.ts`:** **7/7 PASS** (170ms).
+
+### Final H13 Release Verdict
+**CONDITIONAL GO (Local Review-Ready Candidate)** — The previously unrun B5 migration mapping suite is now **closed and 7/7 GREEN** against a genuinely reconstructed pre-B5 DB and unmodified historical migrations. Only the **2 deferred `roleFit`/`fitBand` assertions** in `b6-matching.db.spec.ts` remain open pending owner sign-off. No push, merge, deploy, or production access performed.
