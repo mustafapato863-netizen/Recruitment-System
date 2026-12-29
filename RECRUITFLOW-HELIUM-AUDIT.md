@@ -479,3 +479,26 @@ Executed directly via detached `main` worktree (`.helium-h10/main-wt`, directory
 
 ### Final H11 Release Verdict
 **CONDITIONAL GO (Local Review-Ready Candidate)** — Every exact-main DB failure is now individually triaged with direct code evidence (**0 real production correctness regressions found**). `seat-rollout`, `b9-admin`, `b1-ownership`, H08/H09/H10 ADM-07 suites, and untouched R2 specs are all **62/62 GREEN**. No push, merge, deploy, or production access performed.
+
+---
+
+## H12 Narrow B6 Stale Test Fixture Alignment — Branch `feat/helium-recruitflow-h12`
+
+- **Frozen Refs Preserved:** `main` (`48ee0dce…`), H01–H10, H11 (`1658dbd3c6ae136031ce44b0819ff3a12050a11b` / tree `1a9e1708a75f35b851a948bf8c785efab8bf260e`).
+- **Runtime / Policy / Ranking / Permission Changes:** **None** (test-only commit touching 2 unequivocally stale fixtures in `apps/api/src/matching/__tests__/b6-matching.db.spec.ts`).
+
+### H12 Atomic Commit
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H12-1** | `9689b783eaa0d9b4855fcce5303f688d052b8f44` | `3687ac9afcc8507186cb65f5130535278c9ca0bd` | Test Alignment (Matching DB) | (1) In `auto-derives evidence`: kept `createDocument` security behavior (`MetadataOnly`/`Unknown`), simulated server-side `scanStatus: 'Clean'` + `consentStatus: 'Granted'` on the 2 valid CVs, added explicit negative unscanned (`MetadataOnly`) and withdrawn-consent (`Withdrawn`) CVs, asserted the approved `2026-12-14` newest-CV-only rule (`CV_TEXT_DOCUMENT_LIMIT = 1`, `sourceRef === cleanDocIds[1]`), and moved the test interview start from future `2031-01-01` to past `2025-01-01` to satisfy the started-interview scorecard rule. (2) In `compare: notice-period and fit-note rows`: replaced positional destructuring `const [notice, fit] = res.infoRows` with `.find((r) => r.key === 'notice-period')` and `.find((r) => r.key === 'fit-note')`. Left the 2 `roleFit`/`fitBand` tests untouched (deferred). | **GO** |
+
+### Verification Results (Disposable PG 18.4 `127.0.0.1:55492/recruitflow_h12_v2`, D-Local Temp)
+- `b6-matching.db.spec.ts`: **13/15 PASS** (1,081ms) — only the **2 untouched deferred `roleFit`/`fitBand` tests** remain failing (`orders by evidenced required skills...` and `compare: 2 to 4 candidates...`).
+- `pnpm lint`: **0 errors, 0 warnings**; `pnpm typecheck`: **PASS** (`api`/`web`/`worker`).
+- **Remaining Blockers:**
+  1. Owner decision on `roleFit`/`fitBand` naming and numeric criteria counts in the 2 deferred `b6-matching.db.spec.ts` assertions.
+  2. `b5-migration-mapping.db.spec.ts` remains unrun (requires valid pre-B5 DB snapshot).
+
+### Final H12 Release Verdict
+**CONDITIONAL GO (Local Review-Ready Candidate)** — Zero runtime, RBAC, or ranking changes; both unequivocally stale B6 fixtures are now GREEN on clean PG 18.4 with explicit negative security coverage. No push, merge, deploy, or production access performed.
