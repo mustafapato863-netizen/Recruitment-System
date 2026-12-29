@@ -17,6 +17,7 @@ interface MockPrisma {
   applicationNote: { create: MockFn };
   emailOutbox: { create: MockFn };
   codeSequence: { upsert: MockFn };
+  $executeRaw: MockFn;
   $transaction: MockFn;
 }
 
@@ -43,6 +44,7 @@ describe('SelfScheduleService', () => {
       applicationNote: { create: vi.fn() },
       emailOutbox: { create: vi.fn() },
       codeSequence: { upsert: vi.fn().mockResolvedValue({ lastIssued: 5 }) },
+      $executeRaw: vi.fn().mockResolvedValue(1),
       $transaction: vi.fn((cb: (tx: MockPrisma) => unknown) => cb(mockPrisma)),
     };
 
@@ -346,10 +348,14 @@ describe('SelfScheduleService', () => {
       txOrder.push('tx:end');
       return result;
     });
+    mockPrisma.$executeRaw.mockImplementation(async () => {
+      txOrder.push('lock');
+      return 1;
+    });
     await service.bookSelfSchedule(futureToken(), {
       selectedSlot: new Date(Date.now() + 86_400_000).toISOString(),
       timezone: 'Asia/Riyadh',
     });
-    expect(txOrder).toEqual(['tx:start', 'findMany', 'findFirst', 'create', 'tx:end']);
+    expect(txOrder).toEqual(['tx:start', 'lock', 'lock', 'findMany', 'findFirst', 'create', 'tx:end']);
   });
 });

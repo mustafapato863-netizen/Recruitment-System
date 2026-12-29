@@ -259,11 +259,20 @@ export class SelfScheduleService {
 
     const proposedEnd = new Date(proposedStart.getTime() + payload.durationMinutes * 60 * 1000);
 
-    const interviewCode = await this.nextInterviewCode();
-
     const created = await this.prisma.$transaction(async (tx) => {
-      // Re-check interviewer conflicts and duplicate bookings inside the transaction
-      // to prevent TOCTOU races between concurrent booking submissions.
+      // Acquire deterministic, sorted transaction-scoped advisory locks before
+      // conflict/duplicate checks so concurrent bookings cannot race under
+      // PostgreSQL READ COMMITTED (and cannot deadlock on overlapping attendees).
+      const lockKeys = [
+        `self-schedule:app:${payload.organizationId}:${payload.applicationId}:${payload.title.trim().toLowerCase()}`,
+        ...[...new Set(payload.attendeeUserIds)].map(
+          (attendeeUserId) => `self-schedule:interviewer:${payload.organizationId}:${attendeeUserId}`,
+        ),
+      ].sort();
+      for (const lockKey of lockKeys) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+      }
+
       if (payload.attendeeUserIds.length > 0) {
         const conflicts = await tx.interview.findMany({
           where: {
@@ -299,6 +308,8 @@ export class SelfScheduleService {
       if (alreadyBooked) {
         throw new ConflictException('An interview for this invitation has already been booked.');
       }
+
+      const interviewCode = await this.nextInterviewCode(tx);
 
       const item = await tx.interview.create({
         data: {
@@ -515,9 +526,11 @@ export class SelfScheduleService {
     throw new BadRequestException('This job is closed and is not open for scheduling.');
   }
 
-  private async nextInterviewCode(): Promise<string> {
+  private async nextInterviewCode(
+    db: Pick<PrismaService, 'codeSequence'> = this.prisma,
+  ): Promise<string> {
     const year = new Date().getUTCFullYear();
-    const seq = await this.prisma.codeSequence.upsert({
+    const seq = await db.codeSequence.upsert({
       where: { key: `INT:${year}` },
       create: { key: `INT:${year}`, lastIssued: 1 },
       update: { lastIssued: { increment: 1 } },
