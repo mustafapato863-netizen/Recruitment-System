@@ -34,6 +34,7 @@ import { AllowInterviewAttendee, TenantResource } from '../common/decorators/ten
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { AuditAction } from '../common/decorators/audit-action.decorator';
+import { safeDownloadFilename } from '../common/http/content-disposition';
 import type { AuthUser } from '@recruitflow/contracts';
 
 @UseGuards(JwtAuthGuard)
@@ -75,7 +76,7 @@ export class InterviewsController {
     @CurrentUser() user: AuthUser,
     @Body() body: GenerateSelfScheduleDto,
   ) {
-    return this.selfScheduleService.createInvitationLink(user.organizationId, body);
+    return this.selfScheduleService.createInvitationLink(user.organizationId, body, user);
   }
 
   @Get('application/:applicationId/readiness')
@@ -178,7 +179,7 @@ export class InterviewsController {
     const file = await this.interviewsService.getCandidateCvFile(user.organizationId, id);
     return new StreamableFile(createReadStream(file.path), {
       type: file.mimeType,
-      disposition: `attachment; filename="${file.fileName.replace(/"/g, '')}"`,
+      disposition: `attachment; filename="${safeDownloadFilename(file.fileName)}"`,
     });
   }
 

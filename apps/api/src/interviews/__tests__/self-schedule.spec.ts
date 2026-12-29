@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { SelfScheduleService, type SelfScheduleTokenPayload } from '../self-schedule.service';
 import type { PrismaService } from '../../database/prisma.service';
+import { ForbiddenException } from '@nestjs/common';
+import type { AccessControlService } from '../../access-control/access-control.service';
+import type { AuthUser } from '@recruitflow/contracts';
 import type { NotificationsService } from '../../notifications/notifications.service';
 
 type MockFn = ReturnType<typeof vi.fn>;
@@ -21,10 +24,15 @@ interface MockNotifications {
   create: MockFn;
 }
 
+interface MockAccessControl {
+  assertApplicationAccess: MockFn;
+}
+
 describe('SelfScheduleService', () => {
   let service: SelfScheduleService;
   let mockPrisma: MockPrisma;
   let mockNotifications: MockNotifications;
+  let mockAccessControl: MockAccessControl;
 
   beforeEach(() => {
     mockPrisma = {
@@ -42,9 +50,14 @@ describe('SelfScheduleService', () => {
       create: vi.fn().mockResolvedValue({ id: 'notif-1' }),
     };
 
+    mockAccessControl = {
+      assertApplicationAccess: vi.fn().mockResolvedValue(undefined),
+    };
+
     service = new SelfScheduleService(
       mockPrisma as unknown as PrismaService,
       mockNotifications as unknown as NotificationsService,
+      mockAccessControl as unknown as AccessControlService,
     );
   });
 
@@ -242,5 +255,101 @@ describe('SelfScheduleService', () => {
       },
     });
     expect(mockPrisma.interview.create).not.toHaveBeenCalled();
+  });
+
+  it('denies issuing a self-schedule link when the caller lacks access to the application', async () => {
+    const actor: AuthUser = { userId: 'recruiter-other', organizationId: 'org-uuid-1', tokenVersion: 1, roleCodes: ['RECRUITER'] };
+    mockAccessControl.assertApplicationAccess.mockRejectedValueOnce(new ForbiddenException('Access denied'));
+    await expect(service.createInvitationLink('org-uuid-1', {
+      applicationId: 'app-uuid-1',
+      title: 'Technical Assessment',
+      interviewType: 'Technical',
+      attendeeUserIds: [],
+    }, actor)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(mockPrisma.application.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.applicationNote.create).not.toHaveBeenCalled();
+  });
+
+  it('attributes the generated self-schedule note to the issuing user', async () => {
+    const actor: AuthUser = { userId: 'recruiter-owner', organizationId: 'org-uuid-1', tokenVersion: 1, roleCodes: ['RECRUITER'] };
+    mockPrisma.application.findUnique.mockResolvedValue({
+      id: 'app-uuid-1',
+      organizationId: 'org-uuid-1',
+      candidate: { firstName: 'Phase', lastName: 'Eight' },
+      vacancy: { status: 'Open', position: { title: 'Sample' } },
+    });
+    await service.createInvitationLink('org-uuid-1', {
+      applicationId: 'app-uuid-1',
+      title: 'Technical Assessment',
+      interviewType: 'Technical',
+      attendeeUserIds: [],
+    }, actor);
+    expect(mockAccessControl.assertApplicationAccess).toHaveBeenCalledWith(actor, 'app-uuid-1');
+    expect(mockPrisma.applicationNote.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ authorId: 'recruiter-owner' }),
+    }));
+  });
+
+  it('treats a Rescheduled interview as already booked on the invitation view', async () => {
+    mockPrisma.application.findUnique.mockResolvedValue({
+      id: 'app-uuid-1',
+      organizationId: 'org-uuid-1',
+      candidate: { firstName: 'Phase', lastName: 'Eight' },
+      vacancy: { status: 'Open', position: { title: 'Sample' } },
+    });
+    mockPrisma.interview.findFirst.mockResolvedValue({
+      id: 'int-resched',
+      status: 'Rescheduled',
+      scheduledStart: new Date('2026-12-30T09:00:00.000Z'),
+    });
+    await expect(service.getInvitationView(futureToken())).rejects.toThrow(/already been scheduled/i);
+    expect(mockPrisma.interview.findFirst).toHaveBeenCalledWith({
+      where: {
+        applicationId: 'app-uuid-1',
+        title: 'Technical Assessment',
+        status: { in: ['Scheduled', 'Rescheduled', 'Completed'] },
+      },
+    });
+  });
+
+  it('checks conflicts and duplicate bookings inside the transaction', async () => {
+    mockPrisma.application.findUnique.mockResolvedValue({
+      id: 'app-uuid-1',
+      organizationId: 'org-uuid-1',
+      candidate: { firstName: 'Phase', lastName: 'Eight' },
+      vacancy: { status: 'Open', position: { title: 'Sample' } },
+    });
+    const txOrder: string[] = [];
+    mockPrisma.interview.findMany.mockImplementation(async () => {
+      txOrder.push('findMany');
+      return [];
+    });
+    mockPrisma.interview.findFirst.mockImplementation(async () => {
+      txOrder.push('findFirst');
+      return null;
+    });
+    mockPrisma.interview.create.mockImplementation(async () => {
+      txOrder.push('create');
+      return {
+        id: 'int-tx',
+        interviewCode: 'INT-2026-009',
+        title: 'Technical Assessment',
+        scheduledStart: new Date('2026-12-30T09:00:00.000Z'),
+        scheduledEnd: new Date('2026-12-30T09:45:00.000Z'),
+        timezone: 'Asia/Riyadh',
+        locationUrl: null,
+      };
+    });
+    mockPrisma.$transaction.mockImplementation(async (cb: (tx: MockPrisma) => unknown) => {
+      txOrder.push('tx:start');
+      const result = await cb(mockPrisma);
+      txOrder.push('tx:end');
+      return result;
+    });
+    await service.bookSelfSchedule(futureToken(), {
+      selectedSlot: new Date(Date.now() + 86_400_000).toISOString(),
+      timezone: 'Asia/Riyadh',
+    });
+    expect(txOrder).toEqual(['tx:start', 'findMany', 'findFirst', 'create', 'tx:end']);
   });
 });

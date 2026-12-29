@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type {
+  AuthUser,
   GenerateSelfScheduleInput,
   GenerateSelfScheduleResult,
   SelfScheduleInvitationView,
@@ -18,6 +19,7 @@ import type {
 import { PrismaService } from '../database/prisma.service';
 // Runtime service import must remain a value import for Nest DI metadata reflection.
 /* eslint-disable @typescript-eslint/consistent-type-imports */
+import { AccessControlService } from '../access-control/access-control.service';
 import { NotificationsService } from '../notifications/notifications.service';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
 import { generateIcsCalendar } from './ics-generator';
@@ -51,6 +53,7 @@ export class SelfScheduleService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly accessControl: AccessControlService,
   ) {}
 
   signPayload(payload: SelfScheduleTokenPayload): string {
@@ -102,7 +105,11 @@ export class SelfScheduleService {
   async createInvitationLink(
     organizationId: string,
     input: GenerateSelfScheduleInput,
+    user?: AuthUser,
   ): Promise<GenerateSelfScheduleResult> {
+    if (user) {
+      await this.accessControl.assertApplicationAccess(user, input.applicationId);
+    }
     const app = await this.prisma.application.findUnique({
       where: { id: input.applicationId },
       include: { candidate: true, vacancy: { include: { position: true } } },
@@ -154,7 +161,7 @@ export class SelfScheduleService {
       data: {
         organizationId,
         applicationId: app.id,
-        authorId: null,
+        authorId: user?.userId ?? null,
         content: `Generated candidate self-schedule invitation link for "${payload.title}" (${durationMinutes} mins, expires in ${expiresInHours}h).`,
       },
     });
@@ -187,7 +194,7 @@ export class SelfScheduleService {
       where: {
         applicationId: app.id,
         title: payload.title,
-        status: { in: ['Scheduled', 'Completed'] },
+        status: { in: ['Scheduled', 'Rescheduled', 'Completed'] },
       },
     });
 
@@ -252,46 +259,47 @@ export class SelfScheduleService {
 
     const proposedEnd = new Date(proposedStart.getTime() + payload.durationMinutes * 60 * 1000);
 
-    // Check for conflicting interviews for the interviewers
-    if (payload.attendeeUserIds.length > 0) {
-      const conflicts = await this.prisma.interview.findMany({
-        where: {
-          organizationId: payload.organizationId,
-          status: { not: 'Cancelled' },
-          scheduledStart: { lt: proposedEnd },
-          scheduledEnd: { gt: proposedStart },
-          attendees: {
-            some: {
-              userId: { in: payload.attendeeUserIds },
-            },
-          },
-        },
-        include: {
-          attendees: { include: { user: true } },
-        },
-      });
-
-      if (conflicts.length > 0) {
-        throw new ConflictException(
-          'The selected slot is no longer available as an interviewer became occupied. Please select another time slot.',
-        );
-      }
-    }
-
-    const alreadyBooked = await this.prisma.interview.findFirst({
-      where: {
-        applicationId: app.id,
-        title: payload.title,
-        status: { in: ['Scheduled', 'Rescheduled', 'Completed'] },
-      },
-    });
-    if (alreadyBooked) {
-      throw new ConflictException('An interview for this invitation has already been booked.');
-    }
-
     const interviewCode = await this.nextInterviewCode();
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // Re-check interviewer conflicts and duplicate bookings inside the transaction
+      // to prevent TOCTOU races between concurrent booking submissions.
+      if (payload.attendeeUserIds.length > 0) {
+        const conflicts = await tx.interview.findMany({
+          where: {
+            organizationId: payload.organizationId,
+            status: { not: 'Cancelled' },
+            scheduledStart: { lt: proposedEnd },
+            scheduledEnd: { gt: proposedStart },
+            attendees: {
+              some: {
+                userId: { in: payload.attendeeUserIds },
+              },
+            },
+          },
+          include: {
+            attendees: { include: { user: true } },
+          },
+        });
+
+        if (conflicts.length > 0) {
+          throw new ConflictException(
+            'The selected slot is no longer available as an interviewer became occupied. Please select another time slot.',
+          );
+        }
+      }
+
+      const alreadyBooked = await tx.interview.findFirst({
+        where: {
+          applicationId: app.id,
+          title: payload.title,
+          status: { in: ['Scheduled', 'Rescheduled', 'Completed'] },
+        },
+      });
+      if (alreadyBooked) {
+        throw new ConflictException('An interview for this invitation has already been booked.');
+      }
+
       const item = await tx.interview.create({
         data: {
           organizationId: payload.organizationId,
