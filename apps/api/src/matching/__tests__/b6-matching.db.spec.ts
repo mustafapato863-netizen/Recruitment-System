@@ -230,17 +230,57 @@ describe.skipIf(!url)('B6 suggest, compare, evidence, duplicates (scratch Postgr
     const audit = { log: async () => undefined };
     const docs = new DocumentsService(prisma, audit as never, {} as never, {} as never, undefined, matching);
     const cid = await cand('AUTO');
+    const cleanDocIds: string[] = [];
     for (let i = 0; i < 2; i++) {
-      await docs.createDocument(ORG, ids.owner!, { candidateId: cid, documentType: 'CV', fileName: 'cv.pdf', mimeType: 'application/pdf', fileSize: 10, extractionText: `Charge nurse, triage ${tag} lead.` } as never);
+      const created = await docs.createDocument(ORG, ids.owner!, {
+        candidateId: cid,
+        documentType: 'CV',
+        fileName: `cv-${i}.pdf`,
+        mimeType: 'application/pdf',
+        fileSize: 10,
+        extractionText: `Charge nurse, triage ${tag} lead.`,
+      } as never);
+      cleanDocIds.push(created.id);
     }
+    // createDocument intentionally forces scanStatus='MetadataOnly' and consentStatus='Unknown'
+    // (clients cannot spoof Clean). Simulate server-side scan + consent verification on the 2 valid CVs.
+    await prisma.candidateDocument.updateMany({
+      where: { id: { in: cleanDocIds } },
+      data: { scanStatus: 'Clean', consentStatus: 'Granted' },
+    });
+    // Negative security checks: unscanned (MetadataOnly/Pending) and withdrawn-consent CV text must NOT produce evidence.
+    await docs.createDocument(ORG, ids.owner!, {
+      candidateId: cid,
+      documentType: 'CV',
+      fileName: 'cv-unscanned.pdf',
+      mimeType: 'application/pdf',
+      fileSize: 10,
+      extractionText: `Charge nurse, triage ${tag} unscanned.`,
+    } as never);
+    const withdrawn = await docs.createDocument(ORG, ids.owner!, {
+      candidateId: cid,
+      documentType: 'CV',
+      fileName: 'cv-withdrawn.pdf',
+      mimeType: 'application/pdf',
+      fileSize: 10,
+      extractionText: `Charge nurse, triage ${tag} withdrawn.`,
+    } as never);
+    await prisma.candidateDocument.update({
+      where: { id: withdrawn.id },
+      data: { scanStatus: 'Clean', consentStatus: 'Withdrawn' },
+    });
     await Promise.all(pending);
-    const cv = await prisma.candidateSkillEvidence.findMany({ where: { candidateSkill: { candidateId: cid, skillId: skill.Triage! }, sourceType: 'CV_TEXT' } });
-    expect(cv).toHaveLength(2); // one per document, re-runs add nothing
     await matching.deriveEvidence(ORG, cid, null);
-    expect(await prisma.candidateSkillEvidence.count({ where: { candidateSkill: { candidateId: cid, skillId: skill.Triage! }, sourceType: 'CV_TEXT' } })).toBe(2);
+    const cv = await prisma.candidateSkillEvidence.findMany({ where: { candidateSkill: { candidateId: cid, skillId: skill.Triage! }, sourceType: 'CV_TEXT' } });
+    // Approved 2026-12-14 newest-CV-only rule (CV_TEXT_DOCUMENT_LIMIT = 1):
+    // only the newest eligible clean, consented CV counts; superseded, unscanned, and withdrawn CVs are excluded.
+    expect(cv).toHaveLength(1);
+    expect(cv[0]!.sourceRef).toBe(cleanDocIds[cleanDocIds.length - 1]);
+    await matching.deriveEvidence(ORG, cid, null);
+    expect(await prisma.candidateSkillEvidence.count({ where: { candidateSkill: { candidateId: cid, skillId: skill.Triage! }, sourceType: 'CV_TEXT' } })).toBe(1);
 
     const app = await prisma.application.create({ data: { organizationId: ORG, applicationCode: `B6S-${tag}`, vacancyId: (await prisma.vacancy.findFirstOrThrow({ where: { organizationId: ORG, id: { not: ids.vac! } } })).id, candidateId: cid, stage: 'Interview' } });
-    const iv = await prisma.interview.create({ data: { organizationId: ORG, interviewCode: `B6I-${tag}`, title: 'B6 interview', applicationId: app.id, interviewType: 'Technical', scheduledStart: new Date('2031-01-01T08:00:00Z'), scheduledEnd: new Date('2031-01-01T09:00:00Z'), status: 'Scheduled', attendees: { create: { userId: ids.owner! } } } as never });
+    const iv = await prisma.interview.create({ data: { organizationId: ORG, interviewCode: `B6I-${tag}`, title: 'B6 interview', applicationId: app.id, interviewType: 'Technical', scheduledStart: new Date('2025-01-01T08:00:00Z'), scheduledEnd: new Date('2025-01-01T09:00:00Z'), status: 'Scheduled', attendees: { create: { userId: ids.owner! } } } as never });
     const access = { getApplicationVisibilityWhere: async () => ({ organizationId: ORG }), getInterviewVisibilityWhere: async () => ({ organizationId: ORG }) };
     const interviews = new InterviewsService(prisma, { create: async () => undefined } as never, access as never);
     (interviews as unknown as { matching: typeof matching }).matching = matching; // by name: later chunks add constructor params before it
@@ -305,9 +345,12 @@ describe.skipIf(!url)('B6 suggest, compare, evidence, duplicates (scratch Postgr
     await prisma.candidate.update({ where: { id: ids.A! }, data: { availability: '2 months' } });
     await prisma.candidate.update({ where: { id: ids.B! }, data: { availability: null } });
     const res = await matching.compare(user(ids.owner!), ids.vac!, [ids.onJob!, ids.A!, ids.B!]);
-    const [notice, fit] = res.infoRows;
-    expect(notice!.cells.map((c) => [c.value, c.source])).toEqual([[30, 'screening'], ['2 months', 'profile'], [null, null]]);
-    expect(fit!.cells[0]).toMatchObject({ value: 'Strong ICU fit, wants nights', source: 'screening', by: { id: ids.owner } });
-    expect(fit!.cells.slice(1).map((c) => c.value)).toEqual([null, null]);
+    const notice = res.infoRows.find((r) => r.key === 'notice-period')!;
+    const fit = res.infoRows.find((r) => r.key === 'fit-note')!;
+    expect(notice).toBeDefined();
+    expect(fit).toBeDefined();
+    expect(notice.cells.map((c) => [c.value, c.source])).toEqual([[30, 'screening'], ['2 months', 'profile'], [null, null]]);
+    expect(fit.cells[0]).toMatchObject({ value: 'Strong ICU fit, wants nights', source: 'screening', by: { id: ids.owner } });
+    expect(fit.cells.slice(1).map((c) => c.value)).toEqual([null, null]);
   });
 });
