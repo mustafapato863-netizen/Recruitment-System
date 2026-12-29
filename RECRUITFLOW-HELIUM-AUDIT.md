@@ -156,3 +156,37 @@ Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recru
 ### Remaining Unrun / Policy-Pending Items
 - **Admin deletion policy (`ADM-07`):** Unchanged; `b2-no-delete.spec.ts` and `rules-pack.db.spec.ts` remain baseline policy conflicts pending product-owner decision.
 - **Unrun suites:** Remaining repo `*.db.spec.ts` suites (other than `self-schedule-concurrency.db.spec.ts`), full 179-file `apps/web` test suite, and live browser testing of scorecard submission / CV extraction upload / header search popover (since global header search is not mounted in `AppShellV2.tsx`).
+
+---
+
+## H04 Continuation — Branch `feat/helium-recruitflow-h04`
+
+- **Frozen Refs Preserved:**
+  - `main` / `origin/main`: `48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1`
+  - `feat/helium-recruitflow-audit` (H01): `0b843096942c1e993000aba4eca5105e1a854a88`
+  - `feat/helium-recruitflow-h02` (H02): `cda4669cd3aded2c51899d933064f0d52985c8f2` (tree `d54c142ed82f06c96cc21e9c1a7ed5de2b4d0844`)
+  - `feat/helium-recruitflow-h03` (H03): `25594604f0659679e268a2d54183a75db07500f3` (tree `e4877ccff6e3f2aea1546a9739144eeafdd7f4ab`)
+- **Isolated Disk / Disposable DB Setup:** All H04 temp/PG/upload dirs placed on `D:\Projects\RecruitFlow_Helium_20261229\.helium-h04\` (`C:` `0.67 GiB` free / `D:` `142.92 GiB` free). Disposable loopback PostgreSQL 18.4 (`127.0.0.1:55484/recruitflow_h04`), 81/81 migrations deployed and seeded with synthetic nonpersonal demo fixtures. All daemons stopped cleanly and `.helium-h04` removed afterward.
+
+### H04 Atomic Commits
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H04-1** | `9e698e5c6cd4a718870de9b7bb24c09b2b63d4d5` | `da43a623700533f95cf98f82ae3f61fb84d1d7a1` | Security / Concurrency | Added `FOR UPDATE` row lock and closed-status conflict check inside `InterviewsService.updateInterview`'s `$transaction` so a concurrent reschedule or status update cannot resurrect a `Cancelled`, `Completed`, or `No-show` interview. Verified: 11/11 interview test files (55/55 tests, including 4/4 real PG 18.4 concurrency tests covering same-app, same-slot, cross-path manual vs self-schedule, and cancel vs reschedule), `apps/api` typecheck PASS, scoped eslint PASS, `apps/api` build PASS. | **GO** |
+| **H04-2** | `173dcdad04c1704c569e9bed36b9ec5f0619c268` | `212377a1b8b6a8aa658db5d25d3532640c60e5cc` | Ocean Blue UX (Mobile Scorecard) | Live browser testing on `/interviews/:id/scorecard` at `390×844` caught the sticky action bar floating over mid-scroll form fields and the Back-to-top button overlapping Section 07's `Pending` badge. Inside `@media (max-width: 680px)` in `apps/web/src/v2/pages/scorecard-v2.css`, switched `.rf2-scorecard__actions` to `position: static;` and reset `.rf2-back-to-top` to `bottom: 16px;`. Re-verified live at `390×844`: action bar sits in-flow below form (`y=1987.1`), Back-to-top (`44×44` at `y=784`) clears `Pending` badge (`y=669.3`) by `>114px`, `wheelDeltaX = 0`, 0 console/network errors. Verified: `check:design-tokens` PASS, `Scope.test.ts` (6/6), `apps/web` build (2.41s) + `check:bundle` PASS. | **GO** |
+
+### H04 Live Browser Workflows (`http://127.0.0.1:4198` → API `127.0.0.1:3098` → PG 18.4 `127.0.0.1:55484`)
+
+| Role | Workflow / Route | Viewports | Outcome |
+|---|---|---|---|
+| Recruiter (`sarah.ahmed@recruitflow.local`) | `/interviews` → `/interviews/20000000-0000-4000-8000-000000000602/scorecard` → `Back to application` | `1440`, `390`, `320` | **PASS** — Return link restores `/applications/20000000-0000-4000-8000-000000000502`; mobile overlap fixed & re-verified; `wheelDeltaX = 0`, 0 console / 0 network (`>=400`) errors. |
+| Recruiter | `/candidates/upload-cv` → `Add manually` | `390`, `320` | **PASS** — Guided Intake Studio + all 14 manual fields labeled cleanly; `wheelDeltaX = 0`, 0 errors. |
+| Recruiter | `/joinings` + reload | `390`, `320` | **PASS** — Seeded record rendered & persisted identically across reload (`persistedMatch: true`); `wheelDeltaX = 0`, 0 errors. |
+| Manager (`mona.manager@recruitflow.local`) | `/team-work` | `1440`, `320` | **PASS** — 4 team members, 19 open items; `wheelDeltaX = 0`, 0 errors. |
+| Manager | `/reports` (`TeamResultV2` + `recharts`) | `1440`, `768`, `390`, `320` | **PASS** — KPI cards, funnel, SVG chart & targets table rendered; `wheelDeltaX = 0`, 0 errors. Verified `TeamResultV2` (`353.39 KB` raw / `104.27 KB` gzip) is already lazy-loaded outside the main entry bundle (`index.js` `280.77 KB` raw / `84.74 KB` gzip), so no speculative chart split performed. |
+| Both | Dark/light theme toggle | — | **Not present** in V2 header/account menu (only `Profile` and `Sign out`). |
+
+### Export Scoping & Remaining Unrun Items
+- **Reports export scoping:** Confirmed all `ReportsService` endpoints/exports apply `accessControl.getApplicationVisibilityWhere(user)` / `getVacancyVisibilityWhere(user)`. Note: `ReportsController` Excel export endpoints do not carry `@AuditAction(...)` decorators (minor audit-logging gap to consider in a future slice).
+- **Admin deletion policy (`ADM-07`):** Left unchanged; `b2-no-delete.spec.ts` and `rules-pack.db.spec.ts` remain baseline conflicts pending product-owner decision.
+- **Unrun:** Remaining repo `*.db.spec.ts` suites, full 179-file `apps/web` suite, interactive scorecard draft/submit mutation & CV file upload parsing end-to-end in the browser, and dark-mode screenshot capture (no theme toggle exposed in V2 header menu).
