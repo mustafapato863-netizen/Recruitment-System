@@ -446,3 +446,36 @@ Executed directly via detached `main` worktree (`.helium-h10/main-wt`, directory
 
 ### Final H10 Release Verdict
 **CONDITIONAL GO (Local Review-Ready Candidate)** — H08/H09/H10 ADM-07 Option A soft-archival, concurrency locking, and explicit `USER_EMAIL_ARCHIVED` UX are all proven GREEN on real PG 18.4 with zero hard deletes and untouched R2 specs; the remaining 3 failing DB suites are runtime-proven exact-`main` baselines. No push, merge, deploy, or production access performed.
+
+---
+
+## H11 Triage of Exact-Main Baseline DB Failures — Branch `feat/helium-recruitflow-h11`
+
+- **Frozen Refs Preserved:** `main` (`48ee0dce…`), H01–H09, H10 (`7d83fcb2163f8c78141fdf32db6ed1ac0bd1a994` / tree `2aeb53c698d004bcdc4edc503d59c345d16bf432`).
+- **Production Behavior / RBAC / Matching Policy Changes:** **None** (comment-only update in `seat-rollout.ts` + stale test alignments in `seat-rollout.db.spec.ts` and `b9-admin.db.spec.ts`).
+
+### Complete 7-Item Exact-Main Baseline Triage
+
+| # | Suite & Test | Root Cause & Direct Code Evidence | Classification | H11 Action |
+|---|---|---|---|---|
+| 1 | `seat-rollout.db.spec.ts` — `default: employee seat on v2, manager not` | `seat-rollout.ts` line 13 sets `DEFAULT_V2_SEATS = ['employee', 'manager', 'admin']` (100% cutover, matching `docs/development/v2-seat-rollout.md`). Header comment line 8 still said `["employee"]`. | Stale test contract + outdated comment | Updated header comment and DB assertions + added `RF_V2_SEATS=none` rollback assertion. (**2/2 PASS**) |
+| 2 | `b9-admin.db.spec.ts` — `one pipeline template` | `database/prisma/seed.cjs` lines 204–213 seeds **8** canonical stages (`Applied`, `Screening`, `Interview`, `Offer`, `Pre-Hire`, `Joined`, `Rejected`, `Withdrawn`); test expected legacy `stageCount: 6`. | Stale test contract | Updated assertion to `stageCount: 8`. (**6/6 PASS**) |
+| 3 | `b9-admin.db.spec.ts` — `users are deactivate-only: DELETE /users/:id is 405` | Test invoked `ctl.deleteUser()` with 0 args expecting `405`. Owner-approved ADM-07 Option A uses `DELETE /users/:id` with `confirmUserId` to archive (zero hard deletes). | Superseded contract (ADM-07 Option A) | Updated assertion to verify delegation with `org`, `actor`, `id`, `confirmUserId` returning `{ archived: true, deleted: false, status: 'Archived' }`. (**6/6 PASS**) |
+| 4 | `b6-matching.db.spec.ts` — `orders by evidenced required skills...` | Response now includes structured `roleFit` / `fitBand` and numeric criteria counts, tripping legacy `/fit/i` key regex and `numbersDeep === []` check (still no `%` or weighted score). | Stale assertion / contract ambiguity | **Deferred untouched** pending explicit owner confirmation of `roleFit`/`fitBand` naming contract. |
+| 5 | `b6-matching.db.spec.ts` — `compare: 2 to 4 candidates...` | Same structured `roleFits` numeric count fields inside `compare` response (`numbersDeep({ ...res, infoRows: [] })`). | Stale assertion / contract ambiguity | **Deferred untouched** alongside #4. |
+| 6 | `b6-matching.db.spec.ts` — `auto-derives evidence after CV text is stored...` | `deriveEvidence` filters through `eligibleCvTextWhere()` (`cv-eligibility.ts:70-82`), requiring `scanStatus: 'Clean'`, `cleanupStatus: 'None'`, valid consent, and `anonymizedAt: null`. Test omits `scanStatus: 'Clean'`, so security gate correctly excludes unscanned CV text. | Stale test fixture (security hardening) | **Deferred untouched** (do not weaken `eligibleCvTextWhere()`!). |
+| 7 | `b6-matching.db.spec.ts` — `compare: notice-period and fit-note rows...` | `matching.service.ts:960-967` prepends 4 rows (`experience`, `certifications`, `preferred-skills`, `nationality`) before `notice-period` and `fit-note`. Test destructures `const [notice, fit] = res.infoRows;` instead of matching by `.key`. | Stale test destructuring | **Deferred untouched** to keep all 4 `b6-matching` baseline assertions intact in one review slice. |
+
+### H11 Atomic Commit
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H11-1** | `85cd784d5bbbef2541914482b8e9d0ee759624b0` | `7c94e15bba5587182badac237e6d3f4e93575e07` | Test Alignment / Docs | Updated outdated comment in `seat-rollout.ts` and stale assertions in `seat-rollout.db.spec.ts` (2/2) and `b9-admin.db.spec.ts` (6/6). Zero production behavior changes. | **GO** |
+
+### Verification Results (Disposable PG 18.4 `127.0.0.1:55491/recruitflow_h11`, D-Local Temp)
+- **8/8 files, 62/62 tests PASS** (26.11s): `b1-ownership.db.spec.ts` (8/8), `b9-admin.db.spec.ts` (6/6), `seat-rollout.db.spec.ts` (2/2), `rules-pack.db.spec.ts` (18/18, untouched), `users.archive-toctou.db.spec.ts` (9/9), `users.delete.db.spec.ts` (5/5), `users.archived-reinvite.db.spec.ts` (2/2), `b2-no-delete.spec.ts` (12/12, untouched).
+- `pnpm lint`: **0 errors, 0 warnings**; `pnpm typecheck`: **PASS** (`api`/`web`/`worker`).
+- **Remaining:** `b6-matching.db.spec.ts` (4 deferred stale/contract items documented above); `b5-migration-mapping.db.spec.ts` (unrun; requires pre-B5 DB snapshot).
+
+### Final H11 Release Verdict
+**CONDITIONAL GO (Local Review-Ready Candidate)** — Every exact-main DB failure is now individually triaged with direct code evidence (**0 real production correctness regressions found**). `seat-rollout`, `b9-admin`, `b1-ownership`, H08/H09/H10 ADM-07 suites, and untouched R2 specs are all **62/62 GREEN**. No push, merge, deploy, or production access performed.
