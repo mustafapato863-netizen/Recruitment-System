@@ -372,3 +372,40 @@ Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recru
 **CONDITIONAL GO (Local Review-Ready Candidate):**
 - `ADM-07` Option A is cleanly implemented with **zero hard deletes**, **zero schema migrations**, **12/12 untouched `b2-no-delete.spec.ts`**, **18/18 untouched `rules-pack.db.spec.ts`**, **21/21 unit + 5/5 real PG 18.4 ADM-07 tests**, **47/47 admin web tests**, **22/22 worker tests**, **0 lint errors/warnings**, **typecheck**, **API/Web builds**, **bundle budgets**, and **design tokens** all green.
 - **Remaining before merge/deploy:** Update or triage the 4 pre-existing stale/baseline DB test suites (`b9-admin`, `seat-rollout`, `b6-matching`, `b1-ownership`) and run `b5-migration-mapping.db.spec.ts` against a pre-B5 snapshot in CI. Do not push, merge, or deploy until approved.
+
+---
+
+## H09 ADM-07 Archive TOCTOU & Lifecycle Immutability Fix — Branch `feat/helium-recruitflow-h09`
+
+- **Frozen Refs Preserved:** `main` (`48ee0dce…`), H01 (`0b843096…`), H02 (`cda4669c…`), H03 (`25594604…`), H04 (`9bc3763b…`), H05 (`3d028f6a…`), H06 (`413f614c…`), H07 (`03024ec1…`), H08 (`a0b24ebd…` / tree `d1015038df47d25a5b43d427675a40b2d32c4ae0`).
+- **Root Cause Found & Reproduced RED on Real PG 18.4 (`127.0.0.1:55489/recruitflow_h09`):**
+  - Pre-fix run of `users.archive-toctou.db.spec.ts`: **6/7 RED**:
+    1. `UsersService.update({ status: 'Active' })` read `Invited` pre-tx, `deleteUser()` committed `Archived`, then `update()` overwrote `status` back to `'Active'`.
+    2. Role-only `UsersService.update({ roleIds })` mutated archived `user_roles`.
+    3. `UsersService.assignRole()` granted a new role to an `Archived` account.
+    4. `UsersService.removeRole()` deleted historical `user_roles` from an `Archived` account.
+    5. `UsersService.adminChangePassword()` wrote `passwordHash` onto an `Archived` account.
+    6. Concurrent `assignRole()` raced past archive and granted a role.
+
+### H09 Atomic Commit
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H09-1** | `8e9d5da6204905c097173afbdd00d9a1473cd282` | `93f7050873aafc8876588db0fac8462dc083bbbe` | Concurrency / Data Integrity (API) | Added shared `lockMutableUser(tx, organizationId, userId)` using `SELECT "id", "status" FROM "users" ... FOR UPDATE` and throwing `ConflictException({ code: 'USER_ARCHIVED' })`. Wired inside `$transaction` across `update` (also adding `status: { not: 'Archived' }` on `updateMany`), `assignRole`, `removeRole`, and `adminChangePassword`. Added `users.archive-toctou.db.spec.ts` covering all 5 TOCTOU/archive mutations, both-orders `update` vs archive, archive-wins vs `assignRole`, archive-wins vs `acceptInvitation`, `acceptInvitation`-wins vs archive, and post-archive `createInvitation` rejection. | **GO** |
+
+### Verification Results (Disposable PG 18.4 `127.0.0.1:55489/recruitflow_h09`, D-Local Temp)
+- `users.archive-toctou.db.spec.ts`: **9/9 PASS** (973ms)
+- `users.delete.db.spec.ts`: **5/5 PASS** (897ms)
+- `users.delete.spec.ts`: **21/21 PASS** (37ms)
+- `b2-no-delete.spec.ts` (**untouched**): **12/12 PASS** (145ms)
+- `rules-pack.db.spec.ts` (**untouched**): **18/18 PASS** (1,212ms)
+- `pnpm lint`: **0 errors, 0 warnings**
+- `pnpm typecheck`: **PASS** (`api`/`web`/`worker`)
+- `apps/api` build (`nest build`): **PASS**
+
+### Exact-Main Diff Classification of Remaining 4 DB Suites
+- `git diff --stat 48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1..HEAD -- apps/api/src/admin-override apps/api/src/auth apps/api/src/matching apps/api/src/common/access database/prisma` shows **zero** code/schema/seed changes in `admin-override`, `matching`, `common/access`, or `database/prisma` (only `adm08-sessions.spec.ts` type-safety edits in `auth`).
+- Therefore `b9-admin.db.spec.ts` (except the `DELETE /users/:id is 405` check superseded by ADM-07 Option A), `seat-rollout.db.spec.ts`, `b6-matching.db.spec.ts`, and `b1-ownership.db.spec.ts` are **pre-existing exact-main baseline failures**, not H01–H09 regressions. `b5-migration-mapping.db.spec.ts` remains unrun (requires pre-B5 DB snapshot).
+
+### Final H09 Release Verdict
+**CONDITIONAL GO (Local Review-Ready Candidate)** — H08's archive TOCTOU and post-archive mutability defects are reproduced RED and fixed GREEN with deterministic PG 18.4 `FOR UPDATE` locking and zero hard deletes. No push, merge, deploy, or production access performed.
