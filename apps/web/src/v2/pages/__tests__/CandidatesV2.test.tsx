@@ -561,4 +561,17 @@ describe('Ticket 10 intake', () => {
       revokeUrlSpy.mockRestore();
     }
   });
+
+  it('preserves candidateId and compare ids when switching view mode on active tab', async () => {
+    const u = userEvent.setup();
+    renderAt('/candidates?candidateId=c-1&ids=c-1,c-2');
+    const cardsBtn = await screen.findByRole('button', { name: 'Cards' });
+    await u.click(cardsBtn);
+    await waitFor(() => {
+      const loc = screen.getByTestId('loc').textContent ?? '';
+      expect(loc).toContain('candidateId=c-1');
+      expect(loc).toContain('ids=c-1%2Cc-2');
+      expect(loc).toContain('view=cards');
+    });
+  });
 });

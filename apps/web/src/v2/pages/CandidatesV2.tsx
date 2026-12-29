@@ -20,7 +20,7 @@ const STAGE_LABEL: Record<string, string> = { Applied: 'Applied', Screening: 'Sc
 const STAGE_TONE: Record<string, StatusTone> = { Applied: 'neutral', Screening: 'info', Interview: 'info', Offer: 'warning', 'Pre-Hire': 'success' };
 const PAGE_SIZE = 15;
 const CANDIDATE_PANEL_ID = 'candidates-list-panel';
-const QUERY_KEYS = ['tab', 'search', 'job', 'source', 'stage', 'view', 'page'] as const;
+const QUERY_KEYS = ['tab', 'search', 'job', 'source', 'stage', 'candidateId', 'ids', 'view', 'page'] as const;
 
 function buildPageWindow(current: number, total: number): Array<number | 'ellipsis'> {
   if (total <= 7) {
@@ -146,7 +146,7 @@ export function CandidatesV2() {
     setParams((prev) => orderedQuery(prev, patch));
   };
   const setTab = (next: 'active' | 'bank') => {
-    updateQuery({ tab: next === 'bank' ? 'bank' : null, page: null });
+    updateQuery(next === 'bank' ? { tab: 'bank', ids: null, page: null } : { tab: null, page: null });
     setPicked([]);
   };
 
