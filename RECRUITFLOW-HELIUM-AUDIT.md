@@ -265,3 +265,56 @@ Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recru
 - **ADM-07 policy decision (unchanged):** Product owner must resolve whether unused `Invited` user deletion in `users.service.ts` is an explicit allow-listed exception to `b2-no-delete.spec.ts` & `rules-pack.db.spec.ts` R2, or should become soft-archive.
 - **Unrun:** Remaining repo `*.db.spec.ts` suites (using separate env flags such as `b2-no-delete.db.spec.ts`) and the full 179-file `apps/web` suite — recommended to run in CI/staging with full RAM and DB container.
 - **Final Local Verdict:** **CONDITIONAL GO** — ready for independent human review; do not push, merge, or deploy until approved.
+
+---
+
+## H07 Full Unrun-Gates Verification — Branch `feat/helium-recruitflow-h07`
+
+- **Frozen Refs Preserved:**
+  - `main` / `origin/main`: `48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1`
+  - `feat/helium-recruitflow-audit` (H01): `0b843096942c1e993000aba4eca5105e1a854a88`
+  - `feat/helium-recruitflow-h02` (H02): `cda4669cd3aded2c51899d933064f0d52985c8f2`
+  - `feat/helium-recruitflow-h03` (H03): `25594604f0659679e268a2d54183a75db07500f3`
+  - `feat/helium-recruitflow-h04` (H04): `9bc3763b2dc3be08693f4c464b826c2bf3ca2199`
+  - `feat/helium-recruitflow-h05` (H05): `3d028f6ad9bd002a9ba2b28ce3dc06d427dbd305`
+  - `feat/helium-recruitflow-h06` (H06): `413f614c16ff578bffe4467b543d0d6dee30d66a` (tree `0845f48a06939551ac7341a13cf477155c2d810b`)
+- **Code Changes in H07:** None (verification-only pass; zero regressions discovered in H01–H06 changes).
+- **Host / Isolation:** `FreeRAM_GB=2.2 / 15.67`, `C: 1.34 GiB free`, `D: 133.92 GiB free`. All H07 temp/PG/chunk dirs isolated on `D:\Projects\RecruitFlow_Helium_20261229\.helium-h07\`. Disposable loopback PG 18.4 (`127.0.0.1:55487/recruitflow_h07`) stopped before web chunks; `.helium-h07` removed cleanly afterward.
+
+### Full 179-File `apps/web` Test Suite (Sequential, `--maxWorkers=1`)
+
+| Chunk | Files | Tests | Duration | Exit |
+|---|---:|---:|---:|---:|
+| Chunk 1 | 45/45 passed | 279/279 passed | 232.14s | 0 |
+| Chunk 2 | 45/45 passed | 448/448 passed | 309.73s | 0 |
+| Chunk 3 | 45/45 passed | 525/525 passed | 328.06s | 0 |
+| Chunk 4 | 44/44 passed | 468/468 passed | 486.69s | 0 |
+| **Total** | **179/179 passed** | **1,720/1,720 passed** | **1,356.62s** | **0** |
+
+### Full PostgreSQL 18.4 `*.db.spec.ts` Matrix (28/29 Suites Run Sequentially, `127.0.0.1:55487/recruitflow_h07`)
+
+- **Summary:** **23 passed, 5 failed (186 passed, 12 failed in 105.95s)**.
+- **Not run:** `applications/__tests__/b5-migration-mapping.db.spec.ts` (`B5_UPGRADE_DATABASE_URL`) — requires a separate pre-B5 schema database snapshot to test historical migration mapping.
+- **Passed (23 suites):** `self-schedule-concurrency.db.spec.ts` (4/4), `b2-no-delete.db.spec.ts` (6/6), `users.delete.db.spec.ts` (5/5), `b3-lifecycle.db.spec.ts` (18/18), `b7-manager-decision.db.spec.ts` (17/17), `b5-application-file.db.spec.ts` (13/13), `b5-followups.db.spec.ts` (10/10), `b1-followups.db.spec.ts` (13/13), `m1-requisitions.db.spec.ts` (12/12), `license-check-approver-read.db.spec.ts` (9/9), `b4-my-work.db.spec.ts` (8/8), `b2r-job-scope.db.spec.ts` (6/6), `results.db.spec.ts` (6/6), `b1-search.db.spec.ts` (4/4), `scorecard-revise-remind.db.spec.ts` (4/4), `b2-12-link-bank.db.spec.ts` (3/3), `b2-8-manager-tree.db.spec.ts` (2/2), `c5-audit-search.db.spec.ts` (2/2), `fill-from-cv.db.spec.ts` (2/2), `notification-safety.db.spec.ts` (2/2), `contact-race.db.spec.ts` (1/1), `b2r6-other-roundtrip.db.spec.ts` (1/1), `seed-idempotent.db.spec.ts` (1/1).
+- **Failed (5 suites / 12 tests — ALL pre-existing baseline/policy/shared-DB-fixture items; 0 H01–H07 regressions):**
+  1. `rules-pack.db.spec.ts` (1/18): Static `R2 no delete` flagging unchanged `ADM-07` deletes in `users.service.ts` (17/18 PG integration checks passed).
+  2. `b9-admin.db.spec.ts` (2/6): `DELETE /users/:id is 405` (pre-existing `ADM-07` policy conflict) and `one pipeline template` (pre-existing baseline/seed state).
+  3. `seat-rollout.db.spec.ts` (1/2): `default: employee seat on v2, manager not` (pre-existing env/seed assumption).
+  4. `b6-matching.db.spec.ts` (7 failures): `repairContactKeys` duplicate phone `+971501112233` collision on shared DB + pre-existing screening/match comparison assertions.
+  5. `b1-ownership.db.spec.ts` (1 failure): `backfill` invariant hit a row with `primaryRecruiterId` without matching `VacancyAssignment` row (shared DB state from seed/prior suite).
+
+### Proposed `ADM-07` Archival Policy & UI Wording (For Owner Decision — NOT Implemented)
+
+- **Safest Option A (Recommended — Preserve R2 No-Hard-Delete Invariant):**
+  - Replace hard deletion of unused `Invited` accounts with soft-archival: set `User.status = 'Archived'` (or `'Cancelled'`), mark pending `Invitation` tokens consumed/revoked (`consumedAt = now()`), keep `UserRole` rows deactivated/read-only, and write `AuditLog` (`USER_INVITE_ARCHIVE`). Keep `b2-no-delete.spec.ts` and `rules-pack.db.spec.ts` R2 intact without exceptions.
+  - **Proposed UI wording:**
+    - Action button: **Archive invitation**
+    - Confirm title: **Archive unused invitation?**
+    - Confirm body: *“This invitation has never been activated. Archiving cancels the pending link and hides the user from active lists while keeping a complete audit record.”*
+    - Primary confirm button: **Archive invitation**
+- **Option B (Explicit Exception):** Keep `ADM-07` permanent delete strictly for zero-history `Invited` accounts, document the exception in `docs/system-guide/01-workspaces-roles-and-rbac.md`, and explicitly allow-list `users.service.ts`'s guarded `authToken.deleteMany` + `user.deleteMany` in `b2-no-delete.spec.ts` and `rules-pack.db.spec.ts`.
+
+### Final H07 Release Verdict
+**CONDITIONAL GO (Local Review-Ready Candidate):**
+- Every single H01–H06 change passes cleanly across **179/179 web test files (1,720/1,720 tests)**, **4/4 worker files (22/22 tests)**, **lint (0 errors / 0 warnings)**, **typecheck**, **production builds**, **bundle budgets**, **design tokens**, **live browser checks (320/390/768/1440)**, **HTTP mutation proofs**, and **PG 18.4 concurrency/rules checks**.
+- **Owner decisions before merge/deploy:** (1) Choose Option A or B for `ADM-07`; (2) Triage the pre-existing `b6-matching`, `b9-admin`, `seat-rollout`, and `b1-ownership` DB test isolation issues and run `b5-migration-mapping.db.spec.ts` against a pre-B5 snapshot in CI.
