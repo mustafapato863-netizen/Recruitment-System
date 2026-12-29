@@ -190,3 +190,49 @@ Synthetic nonpersonal fixture: 25 CV documents × ~4.2 KB generic text in `recru
 - **Reports export scoping:** Confirmed all `ReportsService` endpoints/exports apply `accessControl.getApplicationVisibilityWhere(user)` / `getVacancyVisibilityWhere(user)`. Note: `ReportsController` Excel export endpoints do not carry `@AuditAction(...)` decorators (minor audit-logging gap to consider in a future slice).
 - **Admin deletion policy (`ADM-07`):** Left unchanged; `b2-no-delete.spec.ts` and `rules-pack.db.spec.ts` remain baseline conflicts pending product-owner decision.
 - **Unrun:** Remaining repo `*.db.spec.ts` suites, full 179-file `apps/web` suite, interactive scorecard draft/submit mutation & CV file upload parsing end-to-end in the browser, and dark-mode screenshot capture (no theme toggle exposed in V2 header menu).
+
+---
+
+## H05 Final Local Candidate — Branch `feat/helium-recruitflow-h05`
+
+- **Frozen Refs Preserved:**
+  - `main` / `origin/main`: `48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1`
+  - `feat/helium-recruitflow-audit` (H01): `0b843096942c1e993000aba4eca5105e1a854a88`
+  - `feat/helium-recruitflow-h02` (H02): `cda4669cd3aded2c51899d933064f0d52985c8f2` (tree `d54c142ed82f06c96cc21e9c1a7ed5de2b4d0844`)
+  - `feat/helium-recruitflow-h03` (H03): `25594604f0659679e268a2d54183a75db07500f3` (tree `e4877ccff6e3f2aea1546a9739144eeafdd7f4ab`)
+  - `feat/helium-recruitflow-h04` (H04): `9bc3763b2dc3be08693f4c464b826c2bf3ca2199` (tree `b9a40c0ae2a704d7c98930ff9682fc564cd6382d`)
+- **Isolated Disk / Disposable DB Setup:** All H05 temp/PG/upload/training-PDF files isolated on `D:\Projects\RecruitFlow_Helium_20261229\.helium-h05\` (`C:` `0.63 GiB` free / `D:` `142.87 GiB` free). Disposable loopback PostgreSQL 18.4 (`127.0.0.1:55485/recruitflow_h05`), 81/81 migrations deployed and seeded. All daemons stopped cleanly and `.helium-h05` removed afterward.
+
+### H05 Atomic Commit
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **H05-1** | `2709ffedab35a4710f97e17bbb07e8d4d2c8fc52` | `4e34e8877770bb0fe4df153ddf5bbeee484b3a03` | Audit Trail / RBAC | Confirmed `@AuditAction` contract on `candidates.controller.ts` (`CANDIDATE_EXPORT_XLSX`) and `vacancies.controller.ts` (`VACANCY_EXPORT_XLSX`). Added `@AuditAction(...)` to all 4 Excel export endpoints in `ReportsController` (`REPORT_OVERVIEW_EXPORT_XLSX`, `REPORT_VACANCY_TRACKER_EXPORT_XLSX`, `REPORT_CANDIDATE_ACTIVITY_EXPORT_XLSX`, `REPORT_MONTHLY_MANAGER_EXPORT_XLSX`), preserving `APPLICATION_VIEW` RBAC and zero sensitive query logging. Verified via `reports-export-audit.spec.ts` (4/4) and live HTTP `GET /api/v1/reports/export.xlsx` (`AuditLog` written). | **GO** |
+
+### Real End-to-End HTTP Mutation Proofs (`127.0.0.1:3097/api/v1` → PG 18.4 `127.0.0.1:55485/recruitflow_h05`)
+
+| Workflow | Proof Executed | Result |
+|---|---|---|
+| **Interview Scorecard Lifecycle** (`TEST-ONLY` past interview, no clock change) | Draft save → readback → Submit → readback → Duplicate retry → Non-attendee denial → `AuditLog` check | Draft `201` (`"Draft"`), Submit `201` (`"Submitted"`, `isLocked: true`), Duplicate `409` (`SCORECARD_ALREADY_SUBMITTED`), Non-attendee (`omar.nasser`) `403`, **1** persisted row, `AuditLog` (`SCORECARD_SUBMIT`) `true`. |
+| **CV Upload Multipart** (synthetic minimal PDF, unsafe filename `../test;bad"name.pdf`, fake `MZ` PDF, no AI provider) | Upload valid PDF → Upload fake executable PDF → `GET /documents/:id/download` → `GET /documents/cv-bank` | Valid `201` (`scanStatus: "Clean"`, sanitized `fileName: "test_bad_name.pdf"`, `hasSha256: true`), Fake PDF `201` (`scanStatus: "Rejected"`), Download `200` (`Content-Disposition: attachment; filename="test_bad_name.pdf"`), `cv-bank` `extractionText` omitted (`false`). |
+| **Joining Compliance Task** | `PATCH /hiring/20000000-0000-4000-8000-000000000861/compliance/:reqId` → reload `GET` → `AuditLog` check | `PATCH 200`, persisted `status: "Verified"`, `verificationNote: "TEST-ONLY H05 compliance check"`, `AuditLog` (`HIRING_COMPLIANCE_UPDATE`) `true`. |
+| **Report Excel Export Audit** | Manager `GET /reports/export.xlsx` → XLSX signature + `AuditLog` check | `200`, valid XLSX (`PK\x03\x04`, `38,448 B`), `AuditLog` (`REPORT_OVERVIEW_EXPORT_XLSX`, `result: 'SUCCESS'`) `true`. |
+
+### Broad Final Gate Results (`feat/helium-recruitflow-h05`)
+
+| Gate | Status | Result |
+|---|---|---|
+| `pnpm test:worker` | **PASS** | 4/4 files, 22/22 tests (0.55s) |
+| `pnpm test:api` (with `H02_TEST_DATABASE_URL`) | **PASS except unchanged ADM-07 policy conflict** | 140 passed, 27 skipped (Postgres `RULES_TEST_DATABASE_URL` not set), 2 failed (**993 passed, 193 skipped, 2 failed** vs baseline 972 passed). Only failures: `b2-no-delete.spec.ts` & `rules-pack.db.spec.ts` flagging unchanged `ADM-07` deletes in `users.service.ts`. |
+| `pnpm lint` | **PASS** | 0 errors, 0 warnings across `apps` & `packages` (baseline had 13 errors) |
+| `pnpm typecheck` (`api`, `web`, `worker`) | **PASS** | Exit 0 |
+| `pnpm --dir apps/web build` + `check:bundle` | **PASS** (verified at H04, no web changes in H05) | `index.js` `280.77 KB` raw / `84.74 KB` gzip; `index.css` `157.94 KB` raw / `24.47 KB` gzip |
+| `pnpm check:design-tokens` | **PASS** (verified at H04, no web changes in H05) | 91 strict files; 0 grandfathered strict files |
+
+### Release Verdict
+**CONDITIONAL GO (Local Review-Ready Candidate — Pending Independent Review & Two External Decisions):**
+- All security, concurrency, export-safety, audit-trail, performance, lint, typecheck, build, and real mutation proofs pass on `feat/helium-recruitflow-h05`.
+- **Do not merge/deploy until:**
+  1. Product owner resolves the pre-existing `ADM-07` deletion policy conflict (`users.service.ts` vs `b2-no-delete.spec.ts` & `rules-pack.db.spec.ts`).
+  2. CI / staging runs the 27 skipped Postgres `*.db.spec.ts` integration suites (with `RULES_TEST_DATABASE_URL`) and the full 179-file `apps/web` suite.
+  3. Optional follow-up: decide whether to expose a dark/light theme toggle in the V2 header menu (no toggle currently exists) and whether to apply `sanitizeSpreadsheetText` to `reports-excel.helper.ts` / `candidates.service.ts` XLSX exports.
