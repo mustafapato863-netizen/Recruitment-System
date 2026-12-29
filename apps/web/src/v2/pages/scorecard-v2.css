@@ -1118,8 +1118,13 @@ html[data-ui='v2']:has(.rf2-scorecard__actions) .rf2-back-to-top {
   }
 
   [data-ui='v2'] .rf2-scorecard__actions {
+    position: static;
     flex-direction: column;
     align-items: stretch;
+  }
+
+  html[data-ui='v2']:has(.rf2-scorecard__actions) .rf2-back-to-top {
+    bottom: 16px;
   }
 
   [data-ui='v2'] .rf2-scorecard__actions-left {
