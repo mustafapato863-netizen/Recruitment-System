@@ -536,3 +536,47 @@ Executed directly via detached `main` worktree (`.helium-h10/main-wt`, directory
 
 ### Final H13 Release Verdict
 **CONDITIONAL GO (Local Review-Ready Candidate)** — The previously unrun B5 migration mapping suite is now **closed and 7/7 GREEN** against a genuinely reconstructed pre-B5 DB and unmodified historical migrations. Only the **2 deferred `roleFit`/`fitBand` assertions** in `b6-matching.db.spec.ts` remain open pending owner sign-off. No push, merge, deploy, or production access performed.
+
+---
+
+## H14 Final Integrated Release Acceptance — Branch `feat/helium-recruitflow-h14`
+
+- **Frozen Refs Preserved:** `main` (`48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1`), H01–H12, H13 (`77d1fd28089c890993d7899f3460ea19fd8dd38b` / tree `d255f2f1cc8e1770e22b6ac2501c19f1ded92fc0`).
+- **Code / Policy / Migration Changes in H14:** **None** (final verification & documentation only).
+
+### Complete `main..H13` Change Inventory (34 Commits, 42 Files, +2,920 / −264)
+- **Database Schema Migrations:** **0** (no Prisma schema changes; zero new dependencies).
+- **Production Code (23 files):**
+  - *API (15 files):* `auth.service.ts` (`USER_EMAIL_ARCHIVED`), `seat-rollout.ts` (comment), `permissions.guard.ts` (minimal select), `content-disposition.ts` (RFC 6266/5987), `spreadsheet-safety.ts` (formula neutralization), `documents.controller.ts`, `documents.service.ts` (omit `extractionText`, bounded `storage.exists`), `interview-locks.ts` (shared advisory locks), `interviews.controller.ts`, `interviews.service.ts` (`FOR UPDATE` cancel-vs-reschedule guard), `self-schedule.service.ts` (auth/scope + advisory locks), `reports.controller.ts` (`@AuditAction`), `users.controller.ts` (comment), `users.service.ts` (Option A soft-archival + `lockMutableUser` `FOR UPDATE`).
+  - *Web (8 files):* `index.css` (`320px` overflow fix), `UsersV2.tsx` (`Archive invitation` copy/icon), `usersApi.ts`, `viewCache.ts` (LRU bound), `CandidatesV2.tsx` (query key preservation), `cv-bank.css` (44×44px mobile targets), `scorecard-v2.css` (mobile sticky bar clearance), `search.css` (mobile popover overflow).
+- **Tests & Synthetic Fixtures (18 files):** 14 API spec files, 3 Web spec files, `scripts/fixtures/b5-pre-upgrade-synthetic.sql`.
+- **Docs (1 file):** `RECRUITFLOW-HELIUM-AUDIT.md`.
+
+### Fresh H14 Integrated Acceptance Totals (Disposable PG 18.4 `127.0.0.1:55494`, D-Local Temp)
+
+| Gate / Suite | Result | Notes |
+|---|---|---|
+| `pnpm lint` | **PASS** (0 errors, 0 warnings) | Repo-wide eslint |
+| `pnpm typecheck` | **PASS** | `apps/api`, `apps/web`, `apps/worker` |
+| `apps/api` build (`nest build`) | **PASS** | Clean production build |
+| `apps/web` build (`tsc -b && vite build`) | **PASS** (2.07s) | Clean production build |
+| `pnpm check:bundle` | **PASS** | Main JS 280.76 KB / 84.74 KB gzip; CSS 157.94 KB / 24.47 KB gzip |
+| `pnpm check:design-tokens` | **PASS** | 91 strict files, 0 grandfathered |
+| `pnpm test:worker` | **4/4 files, 22/22 PASS** | 552ms |
+| Focused `apps/web` suites | **6/6 files, 75/75 PASS** | `UsersRoles`, `CandidatesV2`, `UsersPasswordManagement`, `UsersV2.delete`, `UsersV2.sessions`, `viewCache` (full 179-file / 1,720-test run last green in H07) |
+| Core PG + H01–H13 pack (`recruitflow_h14_core`) | **17/17 files, 146/146 PASS** | Includes untouched `rules-pack.db.spec.ts` (18/18), `b2-no-delete.spec.ts` (12/12), `b1-ownership` (8/8), `b9-admin` (6/6), `seat-rollout` (2/2), `self-schedule-concurrency` (4/4), `users.delete.db` (5/5), `users.archive-toctou.db` (9/9), `users.archived-reinvite.db` (2/2), `permissions.guard`, `content-disposition`, `reports-export-audit` |
+| Historical B5 upgrade (`recruitflow_h14_b5`) | **1/1 file, 7/7 PASS** | 52 pre-B5 + synthetic fixture + 29 B5+ + unmodified `b5-migration-mapping.db.spec.ts` |
+| B6 matching (`recruitflow_h14_b6`) | **13/15 PASS, 2 deferred** | Only the 2 untouched `roleFit`/`fitBand` assertions fail |
+
+*Test hygiene note:* `users.archive-toctou.db.spec.ts` emitted 1 benign `PromiseRejectionHandledWarning` while awaiting the winning promise before checking the losing rejection; all 9/9 assertions passed.
+
+### Release Notes & Rollback
+- **Key Improvements:** Self-scheduling scope/concurrency/advisory locks; cancel-vs-reschedule `FOR UPDATE` guard; RFC 6266/5987 safe `Content-Disposition` headers; CV Bank XLSX formula neutralization; `@AuditAction` on all 4 Excel report exports; `CV_BANK_LIST_SELECT` (−85.3% payload) & `PermissionsGuard` (−92.4% payload); bounded LRU `viewCache`; ADM-07 Option A soft-archival (`status='Archived'`, in-place token revocation, preserved roles/audit, `FOR UPDATE` immutability guards, explicit `USER_EMAIL_ARCHIVED` 409 inline error); mobile `320px`/search/scorecard/CV pagination UX fixes; reproducible pre-B5 migration test fixture.
+- **Rollback:** Zero DB migrations to revert. Revert branch cleanly to `main` (`git checkout main`) or any prior frozen milestone ref (`H01`–`H13`).
+- **Remaining Open Decisions Before Production Merge/Deploy:**
+  1. Owner sign-off on `roleFit`/`fitBand` naming & numeric criteria count contract in the 2 deferred `b6-matching.db.spec.ts` assertions.
+  2. Fresh live-browser smoke test against the built H14 bundle was not re-run inside H14 (last live multi-viewport 320/390/768/1440 checks passed in H03/H04).
+  3. Optional test-hygiene cleanup: attach `.catch()` earlier on `archivePromise` in `users.archive-toctou.db.spec.ts` to silence Vitest's `PromiseRejectionHandledWarning`.
+
+### Final H14 Release Verdict
+**CONDITIONAL GO (Final Local Review-Ready Candidate)** — Every implemented H01–H13 slice passes fresh static, build, bundle, design-token, worker, focused web, core PG 18.4, and historical pre-B5 migration gates with **zero hard deletes**, **zero schema migrations**, and **zero regressions**. Ready for independent human review; do **not** push, merge, or deploy until approved.
