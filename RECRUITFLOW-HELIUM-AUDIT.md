@@ -1,0 +1,92 @@
+# RecruitFlow Helium Audit & Upgrade Log
+
+- **Workspace:** `D:\Projects\RecruitFlow_Helium_20261229`
+- **Branch:** `feat/helium-recruitflow-audit`
+- **Canonical Baseline Commit:** `48ee0dce6507c81bc6e3ee0ee3ef1e29b4ebf3c1` (`Merge branch 'fix/ocean-workflow-parity-dec28' into 'main'`)
+- **Host Constraints:** 15.67 GB RAM (~3.11 GB free at start), `C:` 0.82 GB free / `D:` 150.85 GB free; single-concurrency (`concurrency = 1`) enforced for builds, lint, typecheck, and test runs. No other project processes touched.
+- **Safety Boundaries:** No production DB/API, no `.env` copied, no external paid calls, no push/merge/deploy, no hiring automation or scoring on sensitive personal attributes.
+
+---
+
+## Stage 0 — Repository Inventory & Reproducible Local Baseline
+
+### Architecture Inventory
+- **Monorepo (`pnpm` v11.9.0, Node `v24.12.0`):**
+  - `apps/web` — React 19 + Vite 8 + React Router 7 + Tailwind CSS v4 (Ocean Blue V2 shell & pages under `apps/web/src/v2/`).
+  - `apps/api` — NestJS 11 modular API (38 modules under `apps/api/src/`, 48 controllers, 305 `@RequirePermissions` / `@RequireAnyPermissions` / `@Public` decorators).
+  - `apps/worker` — BullMQ + Redis + Nodemailer background workers (due reminders, scorecard reminders, offer expiry, sweepers).
+  - `packages/` — `config`, `contracts`, `design-system`, `validation`.
+  - `database/` — Prisma 6.19.3 schema & generated client (`database/generated/client`).
+- **68 Registered Frontend Routes** (`apps/web/src/v2/screenRegistry.ts`):
+  - Public/Auth/Candidate Entry: 13
+  - Core Recruitment Workflows: 19
+  - Recruiter Desk: 13
+  - Manager Desk: 4
+  - Administration: 7
+  - Legacy Redirects: 12 (+ `*` catch-all)
+- **RBAC & Tenant Scoping:**
+  - Three workspace seats (`employee`, `manager`, `admin`) resolved server-first.
+  - Global `JwtAuthGuard`, `PermissionsGuard`, and route-level `TenantScopedGuard` + `TENANT_RESOURCE_POLICIES`.
+  - Separate compensation permissions: `OFFER_PAY_VIEW` (offer pay) vs `VIEW_CURRENT_SALARY` (candidate current/expected salary).
+- **Recent Ocean Blue Redesign (`48ee0dce`):**
+  - `cfa1b501`: Extended Ocean Blue to full workflow pages and quick drawers.
+  - `10dd2e12`: Completed Ocean Blue workflow review and refresh-failure editor recovery.
+  - `f0ca17ae`: Validated real V2 CSS selector lists including dark themes and nested media rules.
+
+### Verification of Prior Repo Audit Notes (`SECTION_F` / `SECTION_G`)
+- **Refuted (already fixed in `48ee0dce`):**
+  - `F1` (`recruiter-targets.controller.ts`): Consistently uses `@RequireAnyPermissions('VACANCY_MANAGE', 'VACANCY_ASSIGN')`.
+  - `F3` (`screening.service.ts`): Validates `rawCurrencyInput` against `SUPPORTED_CURRENCIES` before normalizing.
+  - `F5` / `F6` (`users.service.ts`): `assignRole`, `removeRole`, and `listAssignable` are tenant-scoped (`organizationId`).
+  - `H-5` (`applications.service.ts`): `updateStage` runs inside `$transaction` with conditional `updateMany` (CAS).
+
+### Baseline Gate Results (at `48ee0dce`)
+| Gate | Status | Result / Notes |
+|---|---|---|
+| `pnpm install --frozen-lockfile --prefer-offline` | PASS | 991 packages, 30.4s |
+| `pnpm db:generate` | PASS | Prisma Client v6.19.3 generated in 666ms |
+| `pnpm typecheck` (`api`, `web`, `worker`) | PASS | Exit 0 |
+| `pnpm check:design-tokens` | PASS | 91 strict files; 1741/10420 legacy production utilities; 0 grandfathered strict files |
+| `pnpm lint` | **FAIL (baseline)** | 13 `@typescript-eslint/no-explicit-any` errors in `apps/api/src/auth/adm08-sessions.spec.ts` (0 warnings) |
+| `pnpm test:worker` | PASS | 4/4 files, 22/22 tests (1.09s) |
+| `pnpm test:api` | **FAIL (baseline policy conflict)** | 135 passed, 27 skipped (Postgres integration), 2 failed (972 passed, 193 skipped, 2 failed in 60.51s). Both failures (`b2-no-delete.spec.ts` & `rules-pack.db.spec.ts`) flag `ADM-07` permanent deletion (`authToken.deleteMany` / `user.deleteMany`) in `apps/api/src/users/users.service.ts`. |
+| `pnpm test:web` (`--maxWorkers=1`) | **PARTIAL (stopped at 10m)** | 43/179 files passed, 0 failures before canceling to avoid holding the 16 GB machine for ~40 minutes on a single worker. |
+
+---
+
+## Implemented Atomic Slices & Decisions
+
+| Slice | Commit SHA | Tree SHA | Category | Summary & Evidence | Decision |
+|---|---|---|---|---|---|
+| **Slice 1** | `ca1bd51c944810f2444d9d5a4f94db06854bdaf1` | `fa9992519852709f325931e8223f513493799d9e` | Security & Data Integrity | Enforced `accessControl.assertApplicationAccess(user, input.applicationId)` in `POST /interviews/self-schedule-link`, attributed `applicationNote.authorId` to `user.userId`, aligned `getInvitationView` duplicate status check to include `'Rescheduled'`, moved conflict and duplicate checks inside `$transaction` in `bookSelfSchedule`, and added `safeDownloadFilename` header sanitizer (used on `GET /interviews/:id/cv`). **Verified:** `self-schedule.spec.ts` 13/13, `content-disposition.spec.ts` 2/2, `apps/api` typecheck PASS, scoped eslint PASS. | **GO** |
+| **Slice 2** | `9a09e14fa5b94d4adfa50dda3c2553167e0f0a53` | `7885c2608acf7c50be657fcdf304125f0d369dd3` | Security & Performance | Applied `safeDownloadFilename` to `GET /documents/:id/download`. Replaced full `include` with `CV_BANK_LIST_SELECT` in `listCvBank` and `exportCvManifest` so `extractionText` (full raw CV text / PII) is never loaded or transmitted on list/manifest calls (`extractionText: null` preserves contract). Bounded `storage.exists` concurrency (`STORAGE_STAT_CONCURRENCY = 16`) in `exportCvManifest` and `getBackupStatus`. **Verified:** `apps/api/src/documents/__tests__` 3/3 files (9/9 tests), `apps/api` typecheck PASS, scoped eslint PASS. | **GO** |
+| **Slice 3** | `bb8e887898a27a78c99f8ee36b810586980c4ad6` | `e92a70e117e87e6d8ebd69e08a252dbd5070ec38` | Maintainability / Lint Gate | Replaced the 13 baseline `no-explicit-any` casts in `apps/api/src/auth/adm08-sessions.spec.ts` with typed `unknown` / service type imports. **Verified:** `adm08-sessions.spec.ts` 12/12, `apps/api` typecheck PASS, full monorepo `pnpm lint` PASS (0 errors, 0 warnings). | **GO** |
+| **Slice 4** | `cc345c4aa88fc703c4c88e70cf94b6f7dcd03288` | `23557b534ec59636ca390e4e6f0ac92463a0d6ef` | Performance / Stability | Bounded `apps/web/src/v2/api/viewCache.ts` with LRU eviction (`MAX_VIEW_CACHE_ENTRIES = 120`) and refreshed recency order on `readViewCache` / `writeViewCache` / `loadCachedView` so long sessions with many search/filter queries cannot retain unbounded memory. **Verified:** `viewCache.test.tsx` 6/6, `apps/web` typecheck PASS, scoped eslint PASS. | **GO** |
+| **Slice 5** | `0a705533d0e88fef281a82ec56765931376fd683` | `f238f9c802f2ba426f6ae91468aa2412c0ad4009` | Security & Performance | Switched `PermissionsGuard` (`apps/api/src/common/guards/permissions.guard.ts`) from nested `include` (which loaded `passwordHash` and full role/permission records on every authenticated request) to minimal `select` projection for `role.code` and `permission.code`. **Verified:** `permissions.guard.admin-only.spec.ts` 23/23, `apps/api` typecheck PASS, scoped eslint PASS. | **GO** |
+
+---
+
+## Final Build, Bundle & Quality Gate Summary
+
+| Gate | Status | Evidence |
+|---|---|---|
+| `pnpm --dir apps/api build` | PASS | `nest build` exited 0 |
+| `pnpm --dir apps/worker build` | PASS | `tsc -p tsconfig.json` exited 0 |
+| `pnpm --dir apps/web build` | PASS | `tsc -b && vite build` in 2.44s |
+| `pnpm check:bundle` | PASS | Main JS `280.77 KB` raw / `84.75 KB` gzip (`<= 500 KB` / `150 KB`); Main CSS `157.94 KB` raw / `24.48 KB` gzip / `19.39 KB` brotli (`<= 225 KB` / `60 KB`); PDF chunks lazy-loaded |
+| `pnpm check:design-tokens` | PASS | 91 strict files; 1741/10420 legacy production utilities; 0 grandfathered strict files |
+| `pnpm lint` | PASS | 0 errors, 0 warnings across `apps` and `packages` |
+| `pnpm typecheck` | PASS | Verified on `api`, `web`, and `worker` |
+
+---
+
+## Open Items & Unverified Gates (Require Review / Local DB)
+
+1. **Product Policy Conflict (Baseline, untouched):** `apps/api/src/common/__tests__/b2-no-delete.spec.ts` and `apps/api/src/rules-pack/__tests__/rules-pack.db.spec.ts` fail because `ADM-07` in `apps/api/src/users/users.service.ts` performs permanent `authToken.deleteMany` and `user.deleteMany` for unused `Invited` users. Needs an explicit policy decision: either add an allow-list / exception for `ADM-07` or switch unused invited-user removal to soft-archive.
+2. **Interview Availability Conflict Title Redaction:** `POST /api/v1/interviews/availability` (`checkConflicts`) returns the conflicting interview's `title` across the organization regardless of caller ownership; not modified because no active frontend caller was found and policy for displaying slot labels should be confirmed.
+3. **Spreadsheet Formula-Prefix Hardening:** `access-export.builder.ts` already neutralizes formula prefixes (`^[=+\-@\t\r]`). `documents.service.ts` (`exportCvManifest`), `reports-excel.helper.ts`, and `candidates.service.ts` (`exportExcel`) use SheetJS XLSX string cells (`aoa_to_sheet` / `json_to_sheet`), which should be reviewed for optional prefix neutralization if CSV re-export workflows are used.
+4. **Heavy Chunk Opportunity:** `TeamResultV2` builds to `353.39 KB` raw / `104.27 KB` gzip (likely dominated by chart library code); consider lazy-splitting chart views if profiling shows slow initial manager render.
+5. **Unrun Gates (No Local DB / Disposable Seed in Isolated Copy):**
+   - Postgres integration specs (`*.db.spec.ts` — 27 files skipped in `test:api`).
+   - Live browser E2E matrix (`pnpm test:browser`) and before/after responsive screenshots at 320/390/768/1440 (no local API/DB running in this isolated copy).
+   - Full 179-file `apps/web` test suite (partial baseline: 43/179 passed, 0 failures in 10m under `--maxWorkers=1`).
