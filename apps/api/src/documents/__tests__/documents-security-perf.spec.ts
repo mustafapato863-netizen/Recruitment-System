@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as XLSX from 'xlsx';
 import { DocumentsService } from '../documents.service';
 import type { PrismaService } from '../../database/prisma.service';
 import type { AuditService } from '../../audit/audit.service';
@@ -114,5 +115,55 @@ describe('DocumentsService CV Bank projection & bounded storage checks', () => {
     expect(peakInFlight).toBeLessThanOrEqual(16);
     const call = findMany.mock.calls[0]?.[0] as { select?: Record<string, unknown> };
     expect(call.select?.extractionText).toBeUndefined();
+  });
+
+  it('exportCvManifest neutralizes spreadsheet formula prefixes in untrusted text cells', async () => {
+    const now = new Date('2026-12-29T00:00:00.000Z');
+    const prisma = {
+      candidateDocument: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'doc-evil',
+            organizationId: 'org-1',
+            candidateId: 'cand-evil',
+            documentType: 'CV',
+            fileName: '+1+1.pdf',
+            fileSize: 500,
+            mimeType: 'application/pdf',
+            storageKey: 'metadata-only/org-1/cand-evil/1',
+            storageProvider: 'metadata-only',
+            sha256: null,
+            scanStatus: 'Clean',
+            scanProvider: 'signature',
+            scanMessage: '@SUM(1+1)',
+            scannedAt: now,
+            parserStatus: 'NotStarted',
+            parserVersion: null,
+            retentionExpiresAt: null,
+            consentStatus: 'Unknown',
+            deletedAt: null,
+            uploadedById: 'user-1',
+            createdAt: now,
+            updatedAt: now,
+            uploadedBy: { displayName: 'Recruiter' },
+            candidate: { firstName: '=HYPERLINK("https://example.invalid")', lastName: 'User' },
+          },
+        ]),
+        count: vi.fn().mockResolvedValue(0),
+      },
+    };
+    const service = new DocumentsService(
+      prisma as unknown as PrismaService,
+      { log: vi.fn() } as unknown as AuditService,
+      {} as unknown as DocumentScannerService,
+      { exists: vi.fn().mockResolvedValue(false), getProvider: () => 'local-private' } as unknown as DocumentStorageService,
+    );
+
+    const buffer = await service.exportCvManifest('org-1');
+    const wb = XLSX.read(buffer, { type: 'buffer' });
+    const rows = XLSX.utils.sheet_to_json<Record<string, string>>(wb.Sheets['CV Bank Manifest']!);
+    expect(rows[0]?.candidate).toBe(`'=HYPERLINK("https://example.invalid") User`);
+    expect(rows[0]?.fileName).toBe(`'+1+1.pdf`);
+    expect(rows[0]?.scanMessage).toBe(`'@SUM(1+1)`);
   });
 });

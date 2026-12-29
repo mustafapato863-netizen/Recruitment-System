@@ -17,6 +17,7 @@ import { DocumentScannerService } from './document-scanner.service';
 import { DocumentStorageService } from './document-storage.service';
 import { eligibleCvDocumentWhere, isCvDocumentType } from './cv-eligibility';
 import { fileInvalid, fileTooLarge } from '../common/errors/api-error';
+import { sanitizeSpreadsheetText } from '../common/http/spreadsheet-safety';
 import { AccessControlService } from '../access-control/access-control.service';
 import type { AuthUser } from '@recruitflow/contracts';
 import type { ArchiveCandidateDocumentDto, UpdateDocumentRetentionDto, UploadCandidateDocumentDto, UploadCandidateFileDto } from './documents.dto';
@@ -387,18 +388,18 @@ export class DocumentsService {
     const manifestRows: Array<Record<string, string | number>> = records.map((record, index) => {
       const document = this.toCvBankDocument(record);
       return {
-        candidate: document.candidateName ?? document.candidateId,
+        candidate: sanitizeSpreadsheetText(document.candidateName ?? document.candidateId),
         candidateId: document.candidateId,
-        fileName: document.fileName,
-        documentType: document.documentType,
+        fileName: sanitizeSpreadsheetText(document.fileName),
+        documentType: sanitizeSpreadsheetText(document.documentType),
         fileSize: document.fileSize,
         sha256: document.sha256 ?? '',
-        storageProvider: document.storageProvider ?? '',
-        scanStatus: document.scanStatus,
-        scanProvider: document.scanProvider ?? '',
-        scanMessage: document.scanMessage ?? '',
-        parserStatus: document.parserStatus ?? '',
-        consentStatus: document.consentStatus ?? '',
+        storageProvider: sanitizeSpreadsheetText(document.storageProvider ?? ''),
+        scanStatus: sanitizeSpreadsheetText(document.scanStatus),
+        scanProvider: sanitizeSpreadsheetText(document.scanProvider ?? ''),
+        scanMessage: sanitizeSpreadsheetText(document.scanMessage ?? ''),
+        parserStatus: sanitizeSpreadsheetText(document.parserStatus ?? ''),
+        consentStatus: sanitizeSpreadsheetText(document.consentStatus ?? ''),
         retentionExpiresAt: document.retentionExpiresAt ?? '',
         hasStoredFile: document.hasFile ? 'Yes' : 'No',
         missingFile: missingFlags[index] ? 'Yes' : 'No',
