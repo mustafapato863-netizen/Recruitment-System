@@ -45,7 +45,7 @@ export interface RequestLifecycleDeps {
 }
 
 export async function queryCancellationImpact(
-  prisma: PrismaService,
+  prisma: Pick<Prisma.TransactionClient, 'interview' | 'offer' | 'hiringCase' | 'application'>,
   organizationId: string,
   vacancyId: string,
 ): Promise<CancellationImpact> {
@@ -82,6 +82,24 @@ export async function queryCancellationImpact(
   });
 }
 
+async function assertNoCancellationCommitments(
+  prisma: Pick<Prisma.TransactionClient, 'interview' | 'offer' | 'hiringCase' | 'application'>,
+  organizationId: string,
+  vacancyId: string,
+): Promise<void> {
+  const impact = await queryCancellationImpact(prisma, organizationId, vacancyId);
+  if (!impact.canClose) {
+    const interviews = impact.commitments.filter((c) => c.kind === 'interview').length;
+    const offers = impact.commitments.filter((c) => c.kind === 'offer').length;
+    const joining = impact.commitments.filter((c) => c.kind === 'joining').length;
+    throw new ConflictException({
+      code: 'COMMITMENTS_UNRESOLVED',
+      message: impact.message,
+      counts: { interviews, offers, joining, activeApplications: impact.activeApplications, joinedApplications: impact.joinedApplications },
+    });
+  }
+}
+
 export async function cancelVacancyRequest(
   deps: RequestLifecycleDeps,
   id: string,
@@ -99,33 +117,25 @@ export async function cancelVacancyRequest(
   }
   const jobPreview = await prisma.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
   const isAdministrator = actorRoleCodes.includes('ADMINISTRATOR');
-  if (jobPreview && jobPreview.status !== 'Closed' && !isAdministrator) {
+  if (jobPreview && !isAdministrator) {
     await assertJobOwnerOrManager(prisma, organizationId, jobPreview.id, actorUserId, actorRoleCodes);
   }
   if (!reason?.trim()) throw new BadRequestException({ code: 'REASON_REQUIRED', field: 'reason', message: 'A close reason is required to cancel a requisition.' });
   const cancelReason = await resolveJobStatusReason(prisma, organizationId, 'close-reasons', reason, note);
 
-  if (jobPreview && jobPreview.status !== 'Closed') {
-    const impact = await queryCancellationImpact(prisma, organizationId, jobPreview.id);
-    if (!impact.canClose) {
-      const interviews = impact.commitments.filter((c) => c.kind === 'interview').length;
-      const offers = impact.commitments.filter((c) => c.kind === 'offer').length;
-      const joining = impact.commitments.filter((c) => c.kind === 'joining').length;
-      throw new ConflictException({
-        code: 'COMMITMENTS_UNRESOLVED',
-        message: impact.message,
-        counts: { interviews, offers, joining, activeApplications: impact.activeApplications, joinedApplications: impact.joinedApplications },
-      });
-    }
+  if (jobPreview) {
+    await assertNoCancellationCommitments(prisma, organizationId, jobPreview.id);
   }
 
   const result = await prisma.$transaction(async (tx) => {
     const current = await tx.vacancyRequest.findUniqueOrThrow({ where: { id }, select: { status: true, approvalRevision: true } });
     if (current.status === 'Cancelled') return { idempotent: true, rejected: 0, closed: false };
     const job = await tx.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
-    if (job && job.status !== 'Closed' && !isAdministrator) {
+    if (current.status === 'Rejected') throw new ConflictException('A rejected requisition cannot be cancelled.');
+    if (job && !isAdministrator) {
       await assertJobOwnerOrManager(tx, organizationId, job.id, actorUserId, actorRoleCodes);
     }
+    if (job) await assertNoCancellationCommitments(tx, organizationId, job.id);
     const now = new Date();
     await tx.vacancyRequestApproval.updateMany({
       where: { vacancyRequestId: id, revision: current.approvalRevision, status: 'Pending' },
@@ -137,14 +147,18 @@ export async function cancelVacancyRequest(
     });
     let rejected = 0;
     let closed = false;
-    if (job && job.status !== 'Closed') {
-      closed = await writeJobStatus(tx, job, 'Closed', cancelReason, actorUserId, { holdUntil: null });
+    if (job) {
+      if (job.status !== 'Closed') closed = await writeJobStatus(tx, job, 'Closed', cancelReason, actorUserId, { holdUntil: null });
       const live = await tx.application.findMany({
         where: { vacancyId: job.id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
         select: { id: true, stage: true },
       });
       for (const application of live) {
-        await tx.application.update({ where: { id: application.id }, data: { stage: 'Rejected', rejectionReason: REQUISITION_CANCELLED_REASON, version: { increment: 1 } } });
+        const updated = await tx.application.updateMany({
+          where: { id: application.id, organizationId, vacancyId: job.id, stage: application.stage },
+          data: { stage: 'Rejected', rejectionReason: REQUISITION_CANCELLED_REASON, version: { increment: 1 } },
+        });
+        if (updated.count !== 1) throw new ConflictException('An application changed during cancellation. Refresh and retry.');
         await tx.applicationStatusHistory.create({
           data: { applicationId: application.id, fromStage: application.stage, toStage: 'Rejected', changedById: actorUserId, reason: REQUISITION_CANCELLED_REASON },
         });

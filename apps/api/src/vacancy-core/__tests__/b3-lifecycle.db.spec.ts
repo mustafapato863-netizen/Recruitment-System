@@ -285,6 +285,40 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     await expect(service.activateRequest(ids.jobRequest!, ORG, ids.manager, {})).rejects.toThrow(ConflictException);
   });
 
+  it('an already closed job still blocks cancellation until commitments are resolved; candidates and other jobs stay intact', async () => {
+    const reqId = await makeRequest('Approved', { assignedEmployeeId: ids.owner });
+    const job = (await service.activateRequest(reqId, ORG, ids.manager, {})).vacancy!;
+    const candidateId = await makeCandidate();
+    const app = await prisma.application.create({ data: {
+      organizationId: ORG, applicationCode: `B3C-${randomUUID()}`, vacancyId: job.id, candidateId, stage: 'Interview',
+    } });
+    const interview = await prisma.interview.create({ data: {
+      organizationId: ORG, interviewCode: `B3I-${randomUUID()}`, applicationId: app.id, title: 'Synthetic interview',
+      interviewType: 'Technical', scheduledStart: new Date('2027-01-05T10:00:00Z'), scheduledEnd: new Date('2027-01-05T11:00:00Z'),
+    } });
+    const otherReq = await makeRequest('Approved', { assignedEmployeeId: ids.owner });
+    const otherJob = (await service.activateRequest(otherReq, ORG, ids.manager, {})).vacancy!;
+    const otherApp = await prisma.application.create({ data: {
+      organizationId: ORG, applicationCode: `B3O-${randomUUID()}`, vacancyId: otherJob.id, candidateId, stage: 'Screening',
+    } });
+    await service.closeVacancy(job.id, ORG, 'Position no longer needed', as(ids.manager!));
+    expect(await service.getCancellationImpact(reqId, ORG)).toMatchObject({ canClose: false, activeApplications: 1 });
+    await expect(service.cancelRequest(reqId, ORG, ids.manager!, 'Budget withdrawn')).rejects.toMatchObject({
+      response: { code: 'COMMITMENTS_UNRESOLVED' },
+    });
+    expect(await prisma.application.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({ stage: 'Interview' });
+    expect(await prisma.vacancyRequest.findUniqueOrThrow({ where: { id: reqId } })).toMatchObject({ status: 'Converted to Vacancy' });
+    await prisma.interview.update({ where: { id: interview.id }, data: { status: 'Cancelled' } });
+    await expect(service.cancelRequest(reqId, ORG, ids.other!, 'Budget withdrawn')).rejects.toMatchObject({ status: 403 });
+    const cancelled = await service.cancelRequest(reqId, ORG, ids.manager!, 'Budget withdrawn');
+    expect(cancelled).toMatchObject({ request: { status: 'Cancelled' }, closedJob: false, rejectedApplications: 1 });
+    expect(await prisma.application.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({ stage: 'Rejected' });
+    expect(await prisma.application.findUniqueOrThrow({ where: { id: otherApp.id } })).toMatchObject({ stage: 'Screening' });
+    expect(await prisma.vacancy.findUniqueOrThrow({ where: { id: otherJob.id } })).toMatchObject({ status: 'Open' });
+    expect(await prisma.candidate.findUniqueOrThrow({ where: { id: candidateId } })).toBeTruthy();
+    expect(await prisma.vacancyStatusHistory.count({ where: { vacancyId: job.id, toStatus: 'Closed' } })).toBe(1);
+  });
+
   it('B2F-9: draft requisitions need a close reason too ("Other" + note works)', async () => {
     const id = await makeRequest('Draft');
     await expect(service.cancelRequest(id, ORG, ids.manager!)).rejects.toMatchObject({ response: { code: 'REASON_REQUIRED' } });

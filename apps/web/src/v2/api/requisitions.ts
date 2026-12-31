@@ -100,6 +100,11 @@ export const STATUS_LABEL: Record<ReqStatus, string> = {
 export const STATUS_TONE: Record<ReqStatus, 'neutral' | 'info' | 'warning' | 'success' | 'danger'> = {
   Draft: 'neutral', 'Pending Approval': 'info', 'Changes Requested': 'warning', Approved: 'info', Rejected: 'danger', Cancelled: 'neutral', 'Converted to Vacancy': 'success',
 };
+/** The requisition workflow remains historically converted; the linked job may be closed. */
+export const isClosedJobRequisition = (r: Pick<Requisition, 'status' | 'vacancyStatus'>) =>
+  r.status === 'Converted to Vacancy' && r.vacancyStatus === 'Closed';
+export const requisitionStatusText = (r: Pick<Requisition, 'status' | 'vacancyStatus'>) =>
+  isClosedJobRequisition(r) ? 'Job closed' : STATUS_LABEL[r.status];
 export const isEditable = (s: ReqStatus) => s === 'Draft' || s === 'Changes Requested';
 export const isLiveEditable = (r: Pick<Requisition, 'status' | 'vacancyStatus'>) =>
   r.status === 'Converted to Vacancy' &&

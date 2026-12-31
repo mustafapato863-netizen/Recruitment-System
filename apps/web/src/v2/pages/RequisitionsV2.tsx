@@ -9,7 +9,7 @@ import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, Pagination
 import { useMediaQuery } from '../../components/ui/useMediaQuery';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, isLiveEditable, mineOrTeam, STATUS_LABEL,
+  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, isLiveEditable, mineOrTeam, isClosedJobRequisition, requisitionStatusText,
   type Person, type ReqContext, type ReqStatus, type Requisition,
 } from '../api/requisitions';
 import { RequisitionDrawer, TargetDrawer } from '../drawers/RequisitionDrawers';
@@ -78,8 +78,9 @@ function progressOf(r: Requisition): { text: string; pct: number | null } {
 }
 
 function statusLabel(r: Requisition): string {
+  if (isClosedJobRequisition(r)) return requisitionStatusText(r);
   if (isFilledReq(r)) return 'Filled';
-  return r.status === 'Converted to Vacancy' ? 'Job active' : STATUS_LABEL[r.status];
+  return requisitionStatusText(r);
 }
 
 const FAMILY_RULES: Array<{ test: RegExp; Icon: LucideIcon; tone: 'info' | 'success' | 'warning' | 'neutral' }> = [
@@ -124,7 +125,7 @@ export function requisitionSubline(r: Requisition, ctx: ReqContext | null): stri
 function contextualAction(r: Requisition): { mode: DrawerMode; label: string; icon: ReactNode } {
   if (r.status === 'Draft' || r.status === 'Changes Requested') return { mode: 'edit', label: 'Continue draft', icon: <Pencil /> };
   if (r.status === 'Pending Approval') return { mode: 'detail', label: 'View request', icon: <FileText /> };
-  if (r.status === 'Converted to Vacancy' && !isFilledReq(r)) {
+  if (isLiveEditable(r) && !isFilledReq(r)) {
     return hasTarget(r)
       ? { mode: 'target', label: 'Update target', icon: <Target /> }
       : { mode: 'target', label: 'Add target', icon: <Target /> };
@@ -139,7 +140,7 @@ function overflowActions(r: Requisition, title: string, canActivate: boolean, ca
   const items: MenuItem[] = [];
   if (primary.mode !== 'detail') items.push({ label: 'Details', aria: `View details: ${title}`, mode: 'detail' });
   if (canEdit && (isEditable(r.status) || isLiveEditable(r)) && primary.mode !== 'edit') items.push({ label: 'Edit', aria: `Edit requisition: ${title}`, mode: 'edit' });
-  const canTarget = isEditable(r.status) || (r.status === 'Approved' && canActivate) || (r.status === 'Converted to Vacancy' && TARGET_UPDATE_LIVE);
+  const canTarget = isEditable(r.status) || (r.status === 'Approved' && canActivate) || (isLiveEditable(r) && TARGET_UPDATE_LIVE);
   if (canTarget && primary.mode !== 'target') {
     const label = hasTarget(r) ? 'Update target' : 'Add target';
     items.push({ label, aria: `${label}: ${title}`, mode: 'target' });
@@ -356,6 +357,8 @@ export function RequisitionsV2() {
   const owners = [...new Set(scoped.map((r) => owner(r)).filter((name) => name && name !== '—' && name !== 'Assigned'))].sort((a, b) => a.localeCompare(b));
   const rows = scoped.filter((r) => {
     if (status === 'Filled') { if (!isFilledReq(r)) return false; }
+    else if (status === 'Cancelled') { if (r.status !== 'Cancelled' && !isClosedJobRequisition(r)) return false; }
+    else if (status === 'Converted to Vacancy') { if (r.status !== status || isClosedJobRequisition(r)) return false; }
     else if (status !== 'all' && r.status !== status) return false;
     if (siteQ && site(r) !== siteQ) return false;
     if (ownerQ && owner(r) !== ownerQ) return false;
@@ -372,7 +375,7 @@ export function RequisitionsV2() {
   });
   const counts = {
     total: scoped.length,
-    active: scoped.filter((r) => r.status === 'Converted to Vacancy').length,
+    active: scoped.filter((r) => r.status === 'Converted to Vacancy' && !isClosedJobRequisition(r)).length,
     pending: scoped.filter((r) => r.status === 'Pending Approval').length,
     filled: scoped.filter((r) => isFilledReq(r)).length,
   };
@@ -408,7 +411,7 @@ export function RequisitionsV2() {
       siteName: site(r),
       due,
       dueLabel: due ? formatDue(due) : '—',
-      tone: isFilledReq(r) ? 'success' : ROW_TONE[r.status],
+      tone: isClosedJobRequisition(r) ? 'neutral' : isFilledReq(r) ? 'success' : ROW_TONE[r.status],
       status: statusLabel(r),
       priority: hiringPriority(r.criticality),
       cancelReason: r.cancelReason ?? null,

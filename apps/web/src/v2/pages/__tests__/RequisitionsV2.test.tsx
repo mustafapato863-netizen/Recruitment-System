@@ -831,6 +831,21 @@ describe('Requisition summary, filters, and row actions', () => {
     expect(screen.getByText('5 requisitions')).toBeInTheDocument();
   });
 
+  it('shows a closed linked job as closed, not active, without rewriting the requisition workflow', async () => {
+    const u = userEvent.setup();
+    serve({ '/vacancy-requests': fx.requisitions.map((r) => r.id === 'r412' ? { ...r, vacancyStatus: 'Closed' } : r) });
+    renderAt();
+    expect(await screen.findByRole('button', { name: 'Active (job active), 1' })).toBeInTheDocument();
+    const row = screen.getByText('HRIS Developer', { exact: true }).closest('tr')!;
+    expect(row).toHaveTextContent('Job closed');
+    expect(row).not.toHaveTextContent('Job active');
+    await u.click(screen.getByRole('button', { name: 'Active (job active), 1' }));
+    expect(screen.getByRole('table')).not.toHaveTextContent('HRIS Developer');
+    await u.selectOptions(screen.getByLabelText('Status'), 'Cancelled');
+    expect(screen.getByRole('table')).toHaveTextContent('HRIS Developer');
+    expect(screen.getByRole('table')).toHaveTextContent('Job closed');
+  });
+
   it('clicking Pending approval filters the rows and leaves the total on the full list', async () => {
     const u = userEvent.setup();
     serve({ '/vacancy-requests': fx.requisitions.map((r) => (r.id === 'r421' ? { ...r, status: 'Pending Approval' } : r)) });

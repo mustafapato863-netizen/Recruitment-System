@@ -7,7 +7,7 @@ import { invalidateViewCache } from '../api/viewCache';
 import { RequisitionDepartments } from '../components/RequisitionDepartments';
 import { RequisitionNationalities } from '../drawers/RequisitionNationalities';
 import {
-  deptOf, dueOf, EMPLOYMENT_TYPES, fetchNationalities, formatDue, isEditable, isLiveEditable, OPENING_TYPES, openingTypeLabel, ownerIdOf, ownerOf, reqError, SALARY_CURRENCIES, SALARY_PERIODS, siteOf, STATUS_LABEL, STATUS_TONE, titleOf, updateRequisition,
+  deptOf, dueOf, EMPLOYMENT_TYPES, fetchNationalities, formatDue, isEditable, isLiveEditable, OPENING_TYPES, openingTypeLabel, ownerIdOf, ownerOf, reqError, SALARY_CURRENCIES, SALARY_PERIODS, siteOf, STATUS_LABEL, STATUS_TONE, isClosedJobRequisition, requisitionStatusText, titleOf, updateRequisition,
   type Person, type ReqContext, type ReqFields, type ReqStatus, type Requisition,
 } from '../api/requisitions';
 
@@ -37,10 +37,6 @@ export function formatStamp(value: string | null | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return formatDue(value);
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).format(date);
-}
-
-function statusText(status: ReqStatus): string {
-  return status === 'Converted to Vacancy' ? 'Job active' : STATUS_LABEL[status];
 }
 
 function draftFrom(req: Requisition): EditForm {
@@ -323,7 +319,7 @@ export function EditRequisitionView({ current, ctx, people, canEdit, go, onDone 
       </div>
       <div className="rf2-req__who">
         <h2>Edit {title}</h2>
-        <StatusChip tone={STATUS_TONE[current.status]} label={statusText(current.status)} />
+        <StatusChip tone={isClosedJobRequisition(current) ? 'neutral' : STATUS_TONE[current.status]} label={requisitionStatusText(current)} />
         <p className="rf2-jtable__sub">Last saved {formatDue(current.updatedAt)}</p>
       </div>
       <div className="rf2-req__split">
@@ -457,7 +453,7 @@ export function EditRequisitionView({ current, ctx, people, canEdit, go, onDone 
             <h4 className="rf2-field__label">Editable</h4>
             {editable ? (
               <ul>{(live ? LIVE_FIELDS : FIELDS).map((name) => <li key={name}>{name}</li>)}</ul>
-            ) : <p>No fields are editable while the status is {statusText(current.status)}.</p>}
+            ) : <p>No fields are editable while the status is {requisitionStatusText(current)}.</p>}
           </div>
           <div>
             <h4 className="rf2-field__label">Locked</h4>
@@ -566,14 +562,14 @@ export function RequisitionDetailView({ current, ctx, people, canEdit, me = null
               <h2>{title}</h2>
               <p className="rf2-jtable__sub">{current.requestCode} · {siteOf(current, ctx)}</p>
             </div>
-            <StatusChip tone={STATUS_TONE[current.status]} label={statusText(current.status)} />
+            <StatusChip tone={isClosedJobRequisition(current) ? 'neutral' : STATUS_TONE[current.status]} label={requisitionStatusText(current)} />
           </div>
           <div className="rf2-req__actions">
             {current.status === 'Pending Approval' && (!me || (current.requesterId !== me.id && current.submittedById !== me.id)) ? (
               <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={`/my-work?tab=waiting&approval=${encodeURIComponent(current.id)}`}>Review approval</Link>
             ) : null}
             {canEdit && (isEditable(current.status) || isLiveEditable(current)) ? <ButtonV2 kind="secondary" onClick={() => go(current.id, 'edit')}>Edit requisition</ButtonV2> : null}
-            <ButtonV2 kind="secondary" onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2>
+            {!isClosedJobRequisition(current) ? <ButtonV2 kind="secondary" onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2> : null}
             <ButtonV2 kind="tertiary" icon={<Copy />} onClick={() => void copyLink()}>Copy link</ButtonV2>
             {canClose ? <ButtonV2 kind="danger-outline" onClick={() => go(current.id)}>Close / cancel requisition</ButtonV2> : null}
           </div>
@@ -659,7 +655,7 @@ export function RequisitionDetailView({ current, ctx, people, canEdit, me = null
 
                 <div><dt>Seats</dt><dd>{total} requested seats</dd></div>
                 <div><dt>Due</dt><dd>{formatDue(due)}</dd></div>
-                <div><dt>Status</dt><dd>{statusText(current.status)}</dd></div>
+                <div><dt>Status</dt><dd>{requisitionStatusText(current)}</dd></div>
                 <div><dt>Primary recruiter</dt><dd>{ownerOf(current, people)}</dd></div>
                 <div className="rf2-req__fact--wide"><dt>Notes</dt><dd>{current.justification?.trim() || '—'}</dd></div>
               </dl>

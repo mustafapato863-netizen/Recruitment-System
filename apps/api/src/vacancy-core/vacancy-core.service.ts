@@ -976,14 +976,8 @@ export class VacancyCoreService {
   async getCancellationImpact(id: string, organizationId: string): Promise<CancellationImpact> {
     await this.requireRequest(id, organizationId);
     const job = await this.prisma.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
-    if (!job || job.status === 'Closed') {
-      return buildCancellationImpact({
-        interviews: [],
-        offers: [],
-        joining: [],
-        activeApplications: 0,
-        joinedApplications: job ? await this.prisma.application.count({ where: { vacancyId: job.id, stage: 'Joined' } }) : 0,
-      });
+    if (!job) {
+      return buildCancellationImpact({ interviews: [], offers: [], joining: [], activeApplications: 0, joinedApplications: 0 });
     }
     return queryCancellationImpact(this.prisma, organizationId, job.id);
   }
