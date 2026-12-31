@@ -42,42 +42,37 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
 
   const asAdmin = () => ({ userId: ids.admin!, organizationId: ORG, tokenVersion: 0, roleCodes: ['ADMINISTRATOR'] });
 
-  async function waitForLockWait(db: PrismaService, pidCountBefore: number): Promise<void> {
+  async function waitForBlockedByPid(db: PrismaService, holderPid: number): Promise<void> {
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
       const rows = await db.$queryRaw<Array<{ cnt: bigint }>>(
-        Prisma.sql`SELECT COUNT(*)::bigint AS cnt FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND state = 'active'`,
+        Prisma.sql`SELECT COUNT(*)::bigint AS cnt FROM pg_stat_activity WHERE datname = current_database() AND state = 'active' AND ${holderPid}::int = ANY(pg_blocking_pids(pid))`,
       );
-      if (Number(rows[0]?.cnt ?? 0) > pidCountBefore) return;
+      if (Number(rows[0]?.cnt ?? 0) > 0) return;
       await new Promise((r) => setTimeout(r, 15));
     }
-    throw new Error('Timed out waiting for competing transaction to block on PostgreSQL row lock.');
-  }
-
-  async function lockedWaitCount(db: PrismaService): Promise<number> {
-    const rows = await db.$queryRaw<Array<{ cnt: bigint }>>(
-      Prisma.sql`SELECT COUNT(*)::bigint AS cnt FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND state = 'active'`,
-    );
-    return Number(rows[0]?.cnt ?? 0);
+    throw new Error(`Timed out waiting for competing transaction to block on PostgreSQL holder PID ${holderPid}.`);
   }
 
   /**
    * Holds a PostgreSQL FOR UPDATE lock on vacancy_requests in prismaB, starts `waiter` on prismaA,
-   * asserts `waiter` genuinely blocks on a Postgres row lock, then runs `releaseAction` inside the
-   * holding transaction before committing so the waiter observes the committed state.
+   * asserts `waiter` genuinely blocks on this exact holder PID via pg_blocking_pids(pid), then runs
+   * `releaseAction` inside the holding transaction before committing so the waiter observes the committed state.
    */
   async function runSerializedRace<T>(
     requestId: string,
     releaseAction: (tx: Prisma.TransactionClient) => Promise<void>,
     waiter: () => Promise<T>,
   ): Promise<PromiseSettledResult<T>> {
-    const beforeLocks = await lockedWaitCount(prismaA);
+    let holderPid = 0;
     let signalLocked!: () => void;
     let releaseHold!: () => void;
     const lockedPromise = new Promise<void>((resolve) => { signalLocked = resolve; });
     const holdPromise = new Promise<void>((resolve) => { releaseHold = resolve; });
 
     const holder = prismaB.$transaction(async (tx) => {
+      const pidRows = await tx.$queryRaw<Array<{ pid: number }>>(Prisma.sql`SELECT pg_backend_pid()::int AS pid`);
+      holderPid = pidRows[0]!.pid;
       await tx.$queryRaw(
         Prisma.sql`SELECT "id" FROM "vacancy_requests" WHERE "id" = ${requestId}::uuid AND "organizationId" = ${ORG}::uuid FOR UPDATE`,
       );
@@ -103,7 +98,7 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
     );
     try {
       await Promise.race([
-        waitForLockWait(prismaA, beforeLocks),
+        waitForBlockedByPid(prismaA, holderPid),
         waiterPromise.then(() => {
           throw new Error(`Waiter completed before blocking on PostgreSQL lock: ${JSON.stringify(earlyWaiterResult)}`);
         }),
@@ -590,5 +585,69 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
     expect((await prismaA.vacancy.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('Open');
     expect((await prismaA.application.findUniqueOrThrow({ where: { id: app1 } }))).toMatchObject({ stage: 'Applied', version: 1 });
     expect((await prismaA.application.findUniqueOrThrow({ where: { id: app2 } }))).toMatchObject({ stage: 'Screening', version: 1 });
+  });
+
+  it('enforces P1-A..P1-C: DELETE blocks unresolved commitments, activation rejects stale draft edits, and target re-checks auth under lock', async () => {
+    // P1-A: DELETE /vacancies/:id with 0 open apps + unresolved interview on a Rejected app returns 409 COMMITMENTS_UNRESOLVED.
+    const { reqId: delReq, job: delJob } = await makeActiveJob();
+    const { id: rejectedApp } = await makeApplication(delJob.id, 'Rejected');
+    await prismaA.interview.create({
+      data: {
+        organizationId: ORG,
+        interviewCode: `B3LD-${randomUUID().slice(0, 10)}`,
+        applicationId: rejectedApp,
+        title: 'Still scheduled on rejected app',
+        interviewType: 'Technical',
+        scheduledStart: new Date(futureIso(15, 10)),
+        scheduledEnd: new Date(futureIso(15, 11)),
+        status: 'Scheduled',
+      },
+    });
+    await expect(
+      vacanciesA.deleteVacancy(delJob.id, ORG, asAdmin(), { reason: 'Position no longer needed' }),
+    ).rejects.toMatchObject({ status: 409, response: { code: 'COMMITMENTS_UNRESOLVED', counts: { interviews: 1 } } });
+    expect((await prismaA.vacancy.findUniqueOrThrow({ where: { id: delJob.id } })).status).toBe('Open');
+    expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: delReq } })).status).toBe('Converted to Vacancy');
+
+    // P1-B: Same-status Draft edit commits while activation waits -> 409 REQUISITION_CHANGED, zero vacancy created.
+    const draftReq = await makeRequest('Draft');
+    const staleActivate = await runSerializedRace(
+      draftReq,
+      async (tx) => {
+        await tx.vacancyRequest.update({
+          where: { id: draftReq },
+          data: { requestedHeadcount: 9, updatedAt: new Date(Date.now() + 5000) },
+        });
+      },
+      () => vacanciesA.activateRequest(draftReq, ORG, ids.manager!, {}),
+    );
+    expect(staleActivate.status).toBe('rejected');
+    if (staleActivate.status === 'rejected') {
+      expect(staleActivate.reason).toMatchObject({ status: 409, response: { code: 'REQUISITION_CHANGED' } });
+    }
+    expect(await prismaA.vacancy.count({ where: { vacancyRequestId: draftReq } })).toBe(0);
+    expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: draftReq } })).status).toBe('Draft');
+
+    // P1-C: Removing boss -> manager reporting line while target update waits -> 403 FORBIDDEN, zero mutations.
+    const { reqId: authReq, job: authJob } = await makeActiveJob();
+    const origMgr = (await prismaA.user.findUniqueOrThrow({ where: { id: ids.manager! } })).managerId;
+    try {
+      const revokedTarget = await runSerializedRace(
+        authReq,
+        async (tx) => {
+          await tx.user.update({ where: { id: ids.manager! }, data: { managerId: null } });
+        },
+        () => vacanciesA.updateRequisitionTarget(authReq, ORG, ids.boss!, { seats: 6, dueDate: '2032-01-01', reason: 'Stale boss edit' }),
+      );
+      expect(revokedTarget.status).toBe('rejected');
+      if (revokedTarget.status === 'rejected') {
+        expect(revokedTarget.reason).toMatchObject({ status: 403, response: { code: 'FORBIDDEN' } });
+      }
+      expect((await prismaA.vacancy.findUniqueOrThrow({ where: { id: authJob.id } })).approvedHeadcount).toBe(2);
+      expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: authReq } })).targetFillDate?.toISOString().slice(0, 10)).toBe('2031-05-01');
+      expect(await prismaA.auditLog.count({ where: { entityId: authReq, action: 'REQUISITION_TARGET_UPDATE' } })).toBe(0);
+    } finally {
+      await prismaA.user.update({ where: { id: ids.manager! }, data: { managerId: origMgr } });
+    }
   });
 });

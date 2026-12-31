@@ -820,7 +820,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
 export function TargetDrawer({ req, people, canActivate, targetUpdate = TARGET_UPDATE_LIVE, onClose, onDone }: Omit<ReqDrawerProps, 'ctx' | 'grades'> & { req: Requisition; targetUpdate?: boolean }) {
   const closedJob = isClosedJobRequisition(req);
   const filledJob = isFilledJobRequisition(req);
-  const live = isLiveEditable(req);
+  const live = isLiveEditable(req) && !filledJob;
   /** Live job + the target-update endpoint (hidden until Backend ships it). */
   const liveEdit = live && targetUpdate;
   const editable = isEditable(req.status) || liveEdit;

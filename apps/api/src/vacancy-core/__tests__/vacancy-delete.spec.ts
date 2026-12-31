@@ -11,6 +11,9 @@ function createService(status = 'Open') {
   const transaction = {
     vacancy: { findFirst: vi.fn().mockResolvedValue({ id: 'vacancy-1', status, vacancyRequestId: 'request-1' }), updateMany: vi.fn().mockResolvedValue({ count: 1 }), delete: vi.fn() },
     application: { count: vi.fn().mockResolvedValue(0) },
+    interview: { findMany: vi.fn().mockResolvedValue([]) },
+    offer: { findMany: vi.fn().mockResolvedValue([]) },
+    hiringCase: { findMany: vi.fn().mockResolvedValue([]) },
     vacancyRequest: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), delete: vi.fn() },
     vacancyAssignment: { deleteMany: vi.fn() },
     vacancyRequestApproval: { deleteMany: vi.fn() },
@@ -37,7 +40,7 @@ describe('VacancyCoreService DELETE deactivates (B2)', () => {
     expect(transaction.vacancyStatusHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ toStatus: 'Closed', reason: 'Position no longer needed' }) });
     expect(transaction.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'VACANCY_CLOSE', entityId: 'vacancy-1', reason: 'Position no longer needed' }) });
     expect(JSON.stringify(transaction.vacancy.updateMany.mock.calls)).not.toContain('Cancelled');
-    expect(transaction.vacancyRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'Cancelled' } }));
+    expect(transaction.vacancyRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'Cancelled', cancelReason: 'Position no longer needed' }) }));
     for (const fn of [transaction.vacancy.delete, transaction.vacancyRequest.delete, transaction.vacancyAssignment.deleteMany, transaction.vacancyRequestApproval.deleteMany]) {
       expect(fn).not.toHaveBeenCalled();
     }

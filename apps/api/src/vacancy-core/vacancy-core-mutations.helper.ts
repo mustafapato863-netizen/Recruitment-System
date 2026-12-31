@@ -20,6 +20,7 @@ import {
   writeJobStatus,
 } from './vacancy-lifecycle';
 import { lockVacancyLifecycleByVacancy } from './vacancy-lifecycle-lock.helper';
+import { assertNoCancellationCommitments } from './vacancy-core-activation.helper';
 
 export interface VacancyMutationDeps {
   prisma: PrismaService;
@@ -314,7 +315,7 @@ export async function deactivateVacancyRecord(
     throw new NotFoundException(`Vacancy ${id} was not found.`);
   }
   const previewOpenApps = await prisma.application.count({
-    where: { vacancyId: id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
+    where: { organizationId, vacancyId: id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
   });
   if (previewOpenApps > 0) {
     throw new ConflictException({
@@ -347,7 +348,9 @@ export async function deactivateVacancyRecord(
       });
     }
     if (vacancy.status !== 'Closed') {
+      await assertNoCancellationCommitments(transaction, organizationId, id);
       await writeJobStatus(transaction, vacancy, 'Closed', closeReason, user?.userId ?? null, { holdUntil: null }, null, organizationId);
+      const now = new Date();
       await transaction.auditLog.create({
         data: {
           action: adminOverride ? 'ADMIN_OVERRIDE' : 'VACANCY_CLOSE',
@@ -361,10 +364,25 @@ export async function deactivateVacancyRecord(
           afterData: { action: 'job.close', via: 'DELETE', status: 'Closed' },
         },
       });
-      await transaction.vacancyRequest.updateMany({
+      const reqCancelled = await transaction.vacancyRequest.updateMany({
         where: { id: vacancy.vacancyRequestId, organizationId, status: { notIn: ['Cancelled', 'Rejected'] } },
-        data: { status: 'Cancelled' },
+        data: { status: 'Cancelled', cancelledAt: now, cancelReason: closeReason },
       });
+      if (reqCancelled.count === 1) {
+        await transaction.auditLog.create({
+          data: {
+            organizationId,
+            actorUserId: user?.userId ?? null,
+            action: 'VACANCY_REQUEST_CANCEL',
+            entityType: 'VacancyRequest',
+            entityId: vacancy.vacancyRequestId,
+            result: 'Success',
+            reason: closeReason,
+            beforeData: { vacancyId: id, vacancyStatus: vacancy.status, via: 'DELETE' },
+            afterData: { status: 'Cancelled', closedJob: true, rejectedApplications: 0, actorIsAdministrator: adminOverride },
+          },
+        });
+      }
     }
   });
 

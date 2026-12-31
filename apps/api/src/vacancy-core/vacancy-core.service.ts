@@ -207,10 +207,17 @@ export class VacancyCoreService {
   }
 
   /** M1: the requester or the requester's direct manager (users.managerId). */
-  private async isRequesterOrManager(requesterId: string, actorUserId: string | null): Promise<boolean> {
+  private async isRequesterOrManager(
+    requesterId: string,
+    actorUserId: string | null,
+    db: Pick<Prisma.TransactionClient, 'user'> = this.prisma,
+    organizationId?: string,
+  ): Promise<boolean> {
     if (!actorUserId) return false;
     if (requesterId === actorUserId) return true;
-    const requester = await this.prisma.user.findUnique({ where: { id: requesterId }, select: { managerId: true } });
+    const requester = typeof db.user.findFirst === 'function' && organizationId
+      ? await db.user.findFirst({ where: { id: requesterId, organizationId }, select: { managerId: true } })
+      : await db.user.findUnique({ where: { id: requesterId }, select: { managerId: true } });
     return requester?.managerId === actorUserId;
   }
 
@@ -232,7 +239,7 @@ export class VacancyCoreService {
     if (input.dueDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', field: 'dueDate', message: 'dueDate must be YYYY-MM-DD.' });
     }
-    if (!(await this.isRequesterOrManager(request.requesterId, actorUserId))) {
+    if (!(await this.isRequesterOrManager(request.requesterId, actorUserId, this.prisma, organizationId))) {
       throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only the requesting Manager (or their manager) can change the target.' });
     }
     const toDateOnly = (value: Date | string | null | undefined): string | null => {
@@ -247,6 +254,9 @@ export class VacancyCoreService {
         select: { id: true, requestCode: true, status: true, requesterId: true, requestedHeadcount: true, targetFillDate: true },
       });
       if (!current) throw new NotFoundException(`Vacancy request ${id} was not found.`);
+      if (!(await this.isRequesterOrManager(current.requesterId, actorUserId, tx, organizationId))) {
+        throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only the requesting Manager (or their manager) can change the target.' });
+      }
       const vacancy = await tx.vacancy.findFirst({
         where: { vacancyRequestId: id, organizationId },
         select: { id: true, status: true, approvedHeadcount: true, joinedHeadcount: true },

@@ -866,7 +866,7 @@ describe('Requisition summary, filters, and row actions', () => {
     serve({
       '/vacancy-requests': [
         { ...fx.requisitions[0], vacancyStatus: 'Open' },
-        { ...fx.requisitions[1], vacancyStatus: 'On Hold' },
+        { ...fx.requisitions[1], vacancyStatus: 'On Hold', targetChip: { title: 'REQ-IT-0415', filled: 2, target: 2, label: '2 of 2', dueDate: '2026-10-30' } },
         { ...fx.requisitions[2], status: 'Converted to Vacancy', vacancyStatus: 'Filled', targetChip: { title: 'REQ-IT-0420', filled: 1, target: 1, label: '1 of 1', dueDate: '2026-10-30' } },
         { ...fx.requisitions[3], status: 'Converted to Vacancy', vacancyStatus: 'Closed', dueDate: '2026-10-30', targetFillDate: '2026-10-30', targetChip: { title: 'REQ-IT-0421', filled: 0, target: 1, label: '0 of 1', dueDate: '2026-10-30' } },
         fx.requisitions[4],

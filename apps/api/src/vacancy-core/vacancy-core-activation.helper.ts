@@ -86,7 +86,7 @@ export async function queryCancellationImpact(
   });
 }
 
-async function assertNoCancellationCommitments(
+export async function assertNoCancellationCommitments(
   prisma: CancellationImpactClient,
   organizationId: string,
   vacancyId: string,
@@ -274,7 +274,7 @@ export async function activateVacancyRequest(
     await lockVacancyLifecycleByRequest(tx, organizationId, id);
     const current = await tx.vacancyRequest.findFirst({
       where: { id, organizationId },
-      select: { id: true, status: true, requestCode: true },
+      select: { id: true, status: true, requestCode: true, updatedAt: true },
     });
     if (!current) {
       throw new NotFoundException(`Vacancy request ${id} was not found.`);
@@ -291,6 +291,17 @@ export async function activateVacancyRequest(
     }
     if (current.status !== 'Approved' && current.status !== 'Draft') {
       throw new ConflictException({ code: 'REQUISITION_NOT_APPROVED', message: `Request ${current.requestCode} must be a Draft or Approved to activate.` });
+    }
+    const expectedUpdatedAt = new Date(request.updatedAt);
+    if (
+      !Number.isNaN(expectedUpdatedAt.getTime()) &&
+      current.updatedAt instanceof Date &&
+      current.updatedAt.getTime() !== expectedUpdatedAt.getTime()
+    ) {
+      throw new ConflictException({
+        code: 'REQUISITION_CHANGED',
+        message: `Request ${current.requestCode} changed while activating. Refresh and try again.`,
+      });
     }
     await assertEligibleAssignee(tx, organizationId, assigneeId);
     const now = new Date();
@@ -349,7 +360,14 @@ export async function activateVacancyRequest(
       });
     }
     const reqActivated = await tx.vacancyRequest.updateMany({
-      where: { id: request.id, organizationId, status: current.status },
+      where: {
+        id: request.id,
+        organizationId,
+        status: current.status,
+        ...(!Number.isNaN(expectedUpdatedAt.getTime()) && current.updatedAt instanceof Date
+          ? { updatedAt: { gte: expectedUpdatedAt, lt: new Date(expectedUpdatedAt.getTime() + 1) } }
+          : {}),
+      },
       data: { status: 'Converted to Vacancy', activatedAt: now, assignedEmployeeId: assigneeId },
     });
     if (reqActivated.count !== 1) {

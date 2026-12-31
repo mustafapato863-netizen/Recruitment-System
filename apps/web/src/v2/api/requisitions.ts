@@ -122,6 +122,7 @@ export const isFilledJobRequisition = (
 ) =>
   r.status === 'Converted to Vacancy' &&
   !isClosedJobRequisition(r) &&
+  !isOnHoldJobRequisition(r) &&
   (r.vacancyStatus === 'Filled' ||
     (Boolean(r.targetChip) && r.targetChip!.target > 0 && r.targetChip!.filled >= r.targetChip!.target && dueOf(r) != null));
 export const requisitionLifecycleKey = (
@@ -130,8 +131,8 @@ export const requisitionLifecycleKey = (
   if (r.status === 'Cancelled') return 'Cancelled';
   if (r.status !== 'Converted to Vacancy') return r.status;
   if (isClosedJobRequisition(r)) return 'Closed';
-  if (isFilledJobRequisition(r)) return 'Filled';
   if (isOnHoldJobRequisition(r)) return 'On Hold';
+  if (isFilledJobRequisition(r)) return 'Filled';
   return 'Converted to Vacancy';
 };
 export const requisitionStatusText = (
@@ -158,10 +159,10 @@ export const isLiveEditable = (r: Pick<Requisition, 'status' | 'vacancyStatus'>)
   r.status === 'Converted to Vacancy' &&
   (r.vacancyStatus === undefined || r.vacancyStatus === 'Open' || r.vacancyStatus === 'Partially Filled' || r.vacancyStatus === 'On Hold');
 export const canEditRequisitionTarget = (
-  r: Pick<Requisition, 'status' | 'vacancyStatus'>,
+  r: Pick<Requisition, 'status' | 'vacancyStatus' | 'targetChip' | 'dueDate' | 'targetFillDate'>,
   canActivate = false,
   targetUpdate = TARGET_UPDATE_LIVE,
-) => isEditable(r.status) || (r.status === 'Approved' && canActivate) || (isLiveEditable(r) && targetUpdate);
+) => isEditable(r.status) || (r.status === 'Approved' && canActivate) || (isLiveEditable(r) && !isFilledJobRequisition(r) && targetUpdate);
 
 export const isClosed = (s: ReqStatus) => s === 'Cancelled' || s === 'Rejected' || s === 'Converted to Vacancy';
 
@@ -333,7 +334,7 @@ const CODE_TEXT: Record<string, { field?: 'dueDate' | 'assignee' | 'reason' | 'g
   GRADE_NOT_FOUND: { field: 'grade', text: 'Pick a grade from the Grades list.' },
   REQUISITION_CANCELLED: { text: 'This requisition is cancelled and cannot be activated.' },
   REQUISITION_NOT_ACTIVE: { text: 'This requisition is not active and its target cannot be changed.' },
-  JOB_NOT_EDITABLE: { text: 'This job is closed. Its target can no longer be changed.' },
+  JOB_NOT_EDITABLE: { text: 'This job’s target can no longer be changed.' },
   APPLICATION_CHANGED: { text: 'An application changed during cancellation. Refresh and try again.' },
   REASON_REQUIRED: { field: 'reason', text: 'A reason is required.' },
   COMMITMENTS_UNRESOLVED: { text: 'Resolve interviews, sent offers, and joining commitments before this job can close. Joined hires and history stay.' },
