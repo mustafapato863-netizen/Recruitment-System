@@ -34,7 +34,9 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
   let vacanciesA: VacancyCoreService;
   let vacanciesB: VacancyCoreService;
   let interviews: InterviewsService;
+  let interviewsB: InterviewsService;
   let selfSchedule: SelfScheduleService;
+  let selfScheduleB: SelfScheduleService;
   let offers: OffersService;
   let hiring: HiringService;
   let applications: ApplicationsService;
@@ -179,12 +181,16 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
     prismaA = new PrismaService({ datasources: { db: { url } } });
     prismaB = new PrismaService({ datasources: { db: { url } } });
     const notifications = new NotificationsService(prismaA, {} as never);
+    const notificationsB = new NotificationsService(prismaB, {} as never);
     const accessControl = new AccessControlService(prismaA);
+    const accessControlB = new AccessControlService(prismaB);
     const audit = new AuditService(prismaA);
     vacanciesA = new VacancyCoreService(new PrismaVacancyCoreRepository(prismaA), prismaA, notifications);
-    vacanciesB = new VacancyCoreService(new PrismaVacancyCoreRepository(prismaB), prismaB, new NotificationsService(prismaB, {} as never));
+    vacanciesB = new VacancyCoreService(new PrismaVacancyCoreRepository(prismaB), prismaB, notificationsB);
     interviews = new InterviewsService(prismaA, notifications, accessControl);
-    selfSchedule = new SelfScheduleService(prismaA, notifications);
+    interviewsB = new InterviewsService(prismaB, notificationsB, accessControlB);
+    selfSchedule = new SelfScheduleService(prismaA, notifications, accessControl);
+    selfScheduleB = new SelfScheduleService(prismaB, notificationsB, accessControlB);
     offers = new OffersService(prismaA, notifications, accessControl);
     hiring = new HiringService(prismaA, audit, accessControl);
     applications = new ApplicationsService(prismaA, {} as never, {} as EmailTemplatesService, accessControl);
@@ -649,5 +655,152 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
     } finally {
       await prismaA.user.update({ where: { id: ids.manager! }, data: { managerId: origMgr } });
     }
+  });
+
+  it('serializes real service-vs-service races across lifecycle and interview slot locks without deadlocks', async () => {
+    // 1. Real cancelRequest (prismaA) vs real createInterview (prismaB) — never both Cancelled & Scheduled.
+    const { reqId: rCancelInt, job: jCancelInt } = await makeActiveJob();
+    const { id: appCancelInt } = await makeApplication(jCancelInt.id, 'Interview');
+    const [cancelIntRes, createIntRes] = await Promise.allSettled([
+      vacanciesA.cancelRequest(rCancelInt, ORG, ids.manager!, 'Budget withdrawn'),
+      interviewsB.createInterview(ORG, {
+        applicationId: appCancelInt,
+        interviewType: 'Technical',
+        scheduledStart: futureIso(20, 8),
+        scheduledEnd: futureIso(20, 9),
+        attendeeUserIds: [ids.owner!],
+        allowConflict: true,
+      }),
+    ]);
+    expect([cancelIntRes.status, createIntRes.status].sort()).toEqual(['fulfilled', 'rejected']);
+    const reqAfterInt = (await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: rCancelInt } })).status;
+    const intCountAfterCancel = await prismaA.interview.count({ where: { applicationId: appCancelInt, status: 'Scheduled' } });
+    if (cancelIntRes.status === 'fulfilled') {
+      expect(reqAfterInt).toBe('Cancelled');
+      expect(intCountAfterCancel).toBe(0);
+      expect(createIntRes.status).toBe('rejected');
+      if (createIntRes.status === 'rejected') {
+        expect(createIntRes.reason).toMatchObject({ status: 409 });
+      }
+    } else {
+      expect(reqAfterInt).toBe('Converted to Vacancy');
+      expect(intCountAfterCancel).toBe(1);
+      expect(cancelIntRes.reason).toMatchObject({ status: 409, response: { code: 'COMMITMENTS_UNRESOLVED' } });
+    }
+
+    // 2. Real cancelRequest (prismaA) vs real bookSelfSchedule (prismaB) — never both Cancelled & Scheduled.
+    const { reqId: rCancelSelf, job: jCancelSelf } = await makeActiveJob();
+    const { id: appCancelSelf } = await makeApplication(jCancelSelf.id, 'Interview');
+    const cancelSelfToken = selfScheduleB.signPayload({
+      applicationId: appCancelSelf,
+      organizationId: ORG,
+      title: `Self race ${tag}`,
+      interviewType: 'Technical',
+      durationMinutes: 60,
+      attendeeUserIds: [ids.owner!],
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      nonce: randomUUID(),
+    });
+    const [cancelSelfRes, bookSelfRes] = await Promise.allSettled([
+      vacanciesA.cancelRequest(rCancelSelf, ORG, ids.manager!, 'Budget withdrawn'),
+      selfScheduleB.bookSelfSchedule(cancelSelfToken, { selectedSlot: futureIso(21, 9), candidateNotes: 'Synthetic race' }),
+    ]);
+    expect([cancelSelfRes.status, bookSelfRes.status].sort()).toEqual(['fulfilled', 'rejected']);
+    const reqAfterSelf = (await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: rCancelSelf } })).status;
+    const selfCountAfterCancel = await prismaA.interview.count({ where: { applicationId: appCancelSelf, status: 'Scheduled' } });
+    if (cancelSelfRes.status === 'fulfilled') {
+      expect(reqAfterSelf).toBe('Cancelled');
+      expect(selfCountAfterCancel).toBe(0);
+      expect(bookSelfRes.status).toBe('rejected');
+      if (bookSelfRes.status === 'rejected') {
+        expect(bookSelfRes.reason).toMatchObject({ status: 409 });
+      }
+    } else {
+      expect(reqAfterSelf).toBe('Converted to Vacancy');
+      expect(selfCountAfterCancel).toBe(1);
+      expect(cancelSelfRes.reason).toMatchObject({ status: 409, response: { code: 'COMMITMENTS_UNRESOLVED' } });
+    }
+
+    // 3. Combined lock hierarchy: createInterview (prismaA) vs bookSelfSchedule (prismaB) same slot/interviewer
+    //    concurrently racing updateRequisitionTarget (prismaB) on the same requisition — zero deadlocks, max 1 booking.
+    const { reqId: rCombo, job: jCombo } = await makeActiveJob();
+    const { id: appComboA } = await makeApplication(jCombo.id, 'Interview');
+    const { id: appComboB } = await makeApplication(jCombo.id, 'Interview');
+    const comboStart = futureIso(22, 11);
+    const comboEnd = futureIso(22, 12);
+    const comboToken = selfScheduleB.signPayload({
+      applicationId: appComboB,
+      organizationId: ORG,
+      title: `Combo self ${tag}`,
+      interviewType: 'Technical',
+      durationMinutes: 60,
+      attendeeUserIds: [ids.owner!],
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      nonce: randomUUID(),
+    });
+    const [comboCreateRes, comboSelfRes, comboTargetRes] = await Promise.allSettled([
+      interviews.createInterview(ORG, {
+        applicationId: appComboA,
+        title: `Combo manual ${tag}`,
+        interviewType: 'Technical',
+        scheduledStart: comboStart,
+        scheduledEnd: comboEnd,
+        attendeeUserIds: [ids.owner!],
+      }),
+      selfScheduleB.bookSelfSchedule(comboToken, { selectedSlot: comboStart, candidateNotes: 'Synthetic combo' }),
+      vacanciesB.updateRequisitionTarget(rCombo, ORG, ids.manager!, { seats: 4, reason: 'Concurrent seat update' }),
+    ]);
+    expect([comboCreateRes.status, comboSelfRes.status].sort()).toEqual(['fulfilled', 'rejected']);
+    expect(comboTargetRes.status).toBe('fulfilled');
+    const comboScheduled = await prismaA.interview.count({
+      where: {
+        organizationId: ORG,
+        applicationId: { in: [appComboA, appComboB] },
+        scheduledStart: new Date(comboStart),
+        status: { not: 'Cancelled' },
+      },
+    });
+    expect(comboScheduled).toBe(1);
+    expect((await prismaA.vacancy.findUniqueOrThrow({ where: { id: jCombo.id } })).approvedHeadcount).toBe(4);
+
+    // 4. Level-4 (updateInterview FOR UPDATE -> lockInterviewSlots) vs Level-1..3 + Level-5 (createInterview)
+    //    on the same interviewer and target slot — zero deadlocks, max 1 active interview in the slot.
+    const { job: jResched } = await makeActiveJob();
+    const { id: appReschedA } = await makeApplication(jResched.id, 'Interview');
+    const { id: appReschedB } = await makeApplication(jResched.id, 'Interview');
+    const initialInterview = await interviews.createInterview(ORG, {
+      applicationId: appReschedA,
+      title: `Existing interview ${tag}`,
+      interviewType: 'Technical',
+      scheduledStart: futureIso(23, 8),
+      scheduledEnd: futureIso(23, 9),
+      attendeeUserIds: [ids.owner!],
+    });
+    const clashStart = futureIso(24, 14);
+    const clashEnd = futureIso(24, 15);
+    const [reschedRes, competeCreateRes] = await Promise.allSettled([
+      interviews.updateInterview(ORG, initialInterview.id, {
+        scheduledStart: clashStart,
+        scheduledEnd: clashEnd,
+      }, asAdmin()),
+      interviewsB.createInterview(ORG, {
+        applicationId: appReschedB,
+        title: `Competing create ${tag}`,
+        interviewType: 'Technical',
+        scheduledStart: clashStart,
+        scheduledEnd: clashEnd,
+        attendeeUserIds: [ids.owner!],
+      }),
+    ]);
+    expect([reschedRes.status, competeCreateRes.status].sort()).toEqual(['fulfilled', 'rejected']);
+    const clashCount = await prismaA.interview.count({
+      where: {
+        organizationId: ORG,
+        applicationId: { in: [appReschedA, appReschedB] },
+        scheduledStart: new Date(clashStart),
+        status: { not: 'Cancelled' },
+      },
+    });
+    expect(clashCount).toBe(1);
   });
 });

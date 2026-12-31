@@ -837,6 +837,7 @@ export class InterviewsService {
     if (dto.status) dataToUpdate.status = dto.status;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Global lock order (step 4 before step 5 lockInterviewSlots; never acquires steps 1-3 here):
       // Lock the interview row first so concurrent cancel/complete/no-show transitions
       // cannot be silently overwritten by a stale reschedule or status update.
       if (typeof tx.$queryRaw === 'function') {

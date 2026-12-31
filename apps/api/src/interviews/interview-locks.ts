@@ -40,6 +40,17 @@ export function buildInterviewLockKeys(target: InterviewLockTarget): string[] {
  * Acquires transaction-scoped PostgreSQL advisory locks for the target
  * application+title and interviewer panel so concurrent conflict/duplicate
  * checks cannot race under READ COMMITTED.
+ *
+ * Canonical global deadlock-free lock ordering:
+ * 1. vacancy_requests (FOR UPDATE)
+ * 2. vacancies (FOR UPDATE, ordered by id ASC)
+ * 3. applications (FOR UPDATE, ordered by id ASC — locked by lockVacancyLifecycleByApplication)
+ * 4. interviews (FOR UPDATE, by id — locked by InterviewsService.updateInterview)
+ * 5. Interview slot advisory locks (this helper, keys sorted lexicographically)
+ * 6. code_sequences row lock (nextInterviewCode(tx))
+ *
+ * Invariant: callers MUST acquire any lifecycle/interview row locks (steps 1-4)
+ * BEFORE calling lockInterviewSlots (step 5). Never acquire steps 1-4 after step 5.
  */
 export async function lockInterviewSlots(
   tx: Pick<Prisma.TransactionClient, '$executeRaw'>,

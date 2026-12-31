@@ -371,4 +371,99 @@ describe('SelfScheduleService', () => {
     });
     expect(txOrder).toEqual(['tx:start', 'lock', 'lock', 'findMany', 'findFirst', 'create', 'tx:end']);
   });
+
+  it('rejects booking when the locked transactional re-read sees a cancelled requisition or closed file', async () => {
+    mockPrisma.application.findUnique.mockResolvedValue({
+      id: 'app-uuid-1',
+      organizationId: 'org-uuid-1',
+      candidate: { firstName: 'Phase', lastName: 'Eight', email: 'person@example.com' },
+      vacancy: { status: 'Open', position: { title: 'Sample' } },
+    });
+    mockPrisma.application.findFirst.mockResolvedValueOnce({
+      id: 'app-uuid-1',
+      stage: 'Interview',
+      vacancy: { status: 'Open', vacancyRequest: { status: 'Cancelled' } },
+    });
+    await expect(service.bookSelfSchedule(futureToken(), {
+      selectedSlot: new Date(Date.now() + 86_400_000).toISOString(),
+      timezone: 'Asia/Riyadh',
+    })).rejects.toMatchObject({ status: 409, response: { code: 'REQUISITION_CANCELLED' } });
+    expect(mockPrisma.interview.create).not.toHaveBeenCalled();
+
+    mockPrisma.application.findFirst.mockResolvedValueOnce({
+      id: 'app-uuid-1',
+      stage: 'Rejected',
+      vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } },
+    });
+    await expect(service.bookSelfSchedule(futureToken(), {
+      selectedSlot: new Date(Date.now() + 86_400_000).toISOString(),
+      timezone: 'Asia/Riyadh',
+    })).rejects.toMatchObject({ status: 409, response: { code: 'FILE_CLOSED' } });
+    expect(mockPrisma.interview.create).not.toHaveBeenCalled();
+  });
+
+  it('acquires lifecycle row locks strictly before advisory slot locks when $queryRaw is available', async () => {
+    mockPrisma.application.findUnique.mockResolvedValue({
+      id: 'app-uuid-1',
+      organizationId: 'org-uuid-1',
+      candidate: { firstName: 'Phase', lastName: 'Eight', email: 'person@example.com' },
+      vacancy: { status: 'Open', position: { title: 'Sample' } },
+    });
+    const callOrder: string[] = [];
+    const txWithRaw = {
+      ...mockPrisma,
+      application: {
+        findFirst: vi.fn().mockImplementation(async (args: { select?: { vacancyId?: boolean } }) => {
+          if (args.select?.vacancyId) {
+            callOrder.push('resolve-app');
+            return { id: 'app-uuid-1', vacancyId: 'vac-1', vacancy: { vacancyRequestId: 'req-1' } };
+          }
+          callOrder.push('reread-app');
+          return {
+            id: 'app-uuid-1',
+            stage: 'Interview',
+            vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } },
+          };
+        }),
+      },
+      $queryRaw: vi.fn().mockImplementation(async (query: { sql?: string; strings?: readonly string[] }) => {
+        const text = query.sql ?? query.strings?.join('') ?? '';
+        if (text.includes('"vacancy_requests"')) callOrder.push('lock:vacancy_requests');
+        else if (text.includes('"vacancies"')) callOrder.push('lock:vacancies');
+        else if (text.includes('"applications"')) callOrder.push('lock:applications');
+        return [{ id: 'locked-id' }];
+      }),
+      $executeRaw: vi.fn().mockImplementation(async () => {
+        callOrder.push('lock:advisory');
+        return 1;
+      }),
+    };
+    mockPrisma.$transaction.mockImplementationOnce(async (cb: (tx: typeof txWithRaw) => unknown) => cb(txWithRaw));
+    mockPrisma.interview.findMany.mockResolvedValueOnce([]);
+    mockPrisma.interview.findFirst.mockResolvedValueOnce(null);
+    mockPrisma.interview.create.mockResolvedValueOnce({
+      id: 'int-order',
+      interviewCode: 'INT-2026-010',
+      title: 'Technical Assessment',
+      scheduledStart: new Date('2026-12-30T09:00:00.000Z'),
+      scheduledEnd: new Date('2026-12-30T09:45:00.000Z'),
+      timezone: 'Asia/Riyadh',
+      locationUrl: null,
+    });
+
+    await service.bookSelfSchedule(futureToken(), {
+      selectedSlot: new Date(Date.now() + 86_400_000).toISOString(),
+      timezone: 'Asia/Riyadh',
+    });
+
+    expect(callOrder).toEqual([
+      'resolve-app',
+      'lock:vacancy_requests',
+      'lock:vacancies',
+      'lock:applications',
+      'reread-app',
+      'lock:advisory',
+      'lock:advisory',
+    ]);
+  });
 });
