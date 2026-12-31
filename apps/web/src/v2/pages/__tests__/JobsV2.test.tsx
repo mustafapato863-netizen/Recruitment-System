@@ -14,6 +14,14 @@ import { OpenJobsV2 } from '../OpenJobsV2';
 import { ImportCvsDrawer } from '../../drawers/ImportCvsDrawer';
 import { JobPipelineV2 } from '../JobPipelineV2';
 import { readPipelineSourceSet } from '../../api/jobs';
+import { deviceTimeZone } from '../../utils/deviceTime';
+
+function expectedLocalSlot(startIso: string, endIso: string): string {
+  const tz = deviceTimeZone();
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(startIso));
+  const hm = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+  return `${day}, ${hm(startIso)}–${hm(endIso)}`;
+}
 
 let responses: Record<string, unknown> = {};
 function serve(extra: Record<string, unknown> = {}) {
@@ -300,13 +308,13 @@ describe('E09 Job pipeline', () => {
     expect(screen.getByText('19 Oct 2026')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Closed for this job · 3 rejected, 1 joined/ })).toBeInTheDocument();
     expect(within(cols[1]).getByText(/Follow-up 7 Oct 2026/)).toBeInTheDocument();
-    // B5 gates[]: badge on the blocked cards + the header count; card interview (Cairo time + room).
+    // B5 gates[]: badge on the blocked cards + the header count; card interview (device local time + room).
     expect(screen.getByText('Missing next steps').nextElementSibling).toHaveTextContent('4');
     expect(screen.getAllByTestId('gate-badge').map((b) => b.textContent?.trim())).toEqual(['Screen note missing', 'Screen note missing', 'Scorecard missing', 'Offer not accepted yet']);
     const tarek = screen.getByRole('article', { name: 'Tarek Lotfy, Interview' });
-    expect(tarek).toHaveTextContent('Interview 12 Oct, 10:00–11:00 · Room 3B, IT wing');
+    expect(tarek).toHaveTextContent(`Interview ${expectedLocalSlot('2026-10-12T07:00:00Z', '2026-10-12T08:00:00Z')} · Room 3B, IT wing`);
     expect(within(tarek).queryByTestId('gate-badge')).toBeNull();
-    expect(screen.getByRole('article', { name: 'Ahmed Embaby, Interview' })).toHaveTextContent('Last interview 6 Oct, 10:00–11:00 · room link');
+    expect(screen.getByRole('article', { name: 'Ahmed Embaby, Interview' })).toHaveTextContent(`Last interview ${expectedLocalSlot('2026-10-06T07:00:00Z', '2026-10-06T08:00:00Z')} · room link`);
     expect(screen.getByRole('link', { name: 'Log screen for Hany Fawzy' })).toHaveAttribute('href', '/applications/a1?drawer=screen&returnTo=%2Fvacancies%2Fv1');
     const hany = screen.getByRole('article', { name: 'Hany Fawzy, Applied' });
     expect(hany).not.toHaveAttribute('data-dragging');

@@ -46,8 +46,10 @@ export function Modal({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    window.requestAnimationFrame(() => {
-      const focusable = dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    const rafId = window.requestAnimationFrame(() => {
+      if (!dialogRef.current) return;
+      if (dialogRef.current.contains(document.activeElement)) return;
+      const focusable = dialogRef.current.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
       focusable?.focus();
     });
 
@@ -76,6 +78,7 @@ export function Modal({
 
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      window.cancelAnimationFrame(rafId);
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
       returnFocusRef.current?.focus();

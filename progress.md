@@ -1,5 +1,27 @@
 # Progress
 
+## 2026-12-31 — PR #98 BullMQ release-age cleanup, BullMQ 5→6 audit, Modal focus fix & TZ=UTC web green
+- **Dependency & release-age cleanup (zero `minimumReleaseAgeExclude`, zero audit suppressions):**
+  - Pinned `apps/worker/package.json` `"bullmq": "6.9.3"` (published `2026-12-26T22:03:34Z`, 5 days old; depends on `cron-parser@5.11.0`, fixing `GHSA-r9w7-75q6-r884` without floating to same-day `6.9.13`).
+  - Removed `minimumReleaseAgeExclude: [bullmq@6.9.13]` AND removed the obsolete `auditConfig.ignoreGhsas: [GHSA-hp3w-g68c-fv3c]` block from `pnpm-workspace.yaml` (`mammoth@1.13.1` replaced `argparse@1` + `sprintf-js@1.0.3` with `argparse@3.0.5`; `sprintf-js` is absent from `pnpm-lock.yaml`).
+  - Reset `pnpm-lock.yaml` to `8a7ffd01` prior to `pnpm install` so supply-chain verification ran cleanly without `6.9.13`; `pnpm install --frozen-lockfile` (`Already up to date`) and `pnpm audit --prod` (`No known vulnerabilities found`, exit 0).
+- **BullMQ `5.81.3` → `6.9.3` runtime/Redis/Lua compatibility audit (`apps/worker/src/main.ts`):**
+  - `addJobFromScheduler.lua` and `storeJobScheduler.lua`: byte-identical.
+  - `addJobScheduler-11.lua`: only drops deprecated v5 `nrjid` HSET (4 deletions). `updateJobScheduler-12.lua`: drops deprecated v5 `ARGV[3]` fallback and `nrjid` HSET (1 ins, 13 del).
+  - `promote-9.lua`: replaces `getTargetQueueList` with `isQueuePausedOrMaxed` (removes deprecated paused-list marker). `moveToDelayed-12.lua` → `moveToDelayed-11.lua`: drops unused paused key.
+  - `job-scheduler.js`: preserves `repeat`, `repeat:<id>`, and `repeat:<id>:<nextMillis>` keys; `isLegacyRepeatableJobKey('email-outbox-drain')` returns `false`; uses `CronExpressionParser.parse` (`cron-parser@5.11.0`).
+  - `create-backend.js` / `ioredis-client.js` / `redis-connection.js`: accepts raw `IORedis` instance, duplicates it for worker `blockingConnection`, validates `maxRetriesPerRequest === null` (already set), rejects `keyPrefix` (not set). Operational note (unchanged from v5): `enableOfflineQueue: false` + `retryStrategy: () => null` means transient disconnects outside v6's `bzpopmin` watchdog (`resetBlockedConnection` → `reconnectBlocking()`) will not auto-reconnect while `runPollingFallback()` continues draining PostgreSQL `EmailOutbox` independently.
+- **Web CI failures root-caused and fixed (zero assertion weakening, zero CI `TZ` change):**
+  - `apps/web/src/components/Modal.tsx` (`WorkflowReadinessPhase2.test.tsx:742` root cause): `requestAnimationFrame` unconditionally moved focus to `Close dialog` even after `autoFocus`/user input was already inside the dialog and did not cancel on unmount. Guarded with `dialogRef.current.contains(document.activeElement)` and added `window.cancelAnimationFrame(rafId)` on cleanup. Added 2 deterministic regression tests in `Modal.test.tsx` (proved RED before fix, GREEN after).
+  - `ApplicationFileV2.test.tsx` (lines 258, 261, 647, 1033) & `JobsV2.test.tsx` (lines 303, 307, 309): replaced stale hardcoded Cairo (`10:00`) expectations with independent `Intl.DateTimeFormat('en-GB', { timeZone: deviceTimeZone(), ... })` helpers matching exact UTC fixture timestamps.
+- **Local verification (worktree `pr98-ci-green`, all exit 0):**
+  - Touched 5 web specs: `TZ=UTC` 5/5 (169/169); `TZ=Africa/Cairo` 5/5 (169/169).
+  - Complete `apps/web` test suite under `TZ=UTC`: **179/179 files, 1,726/1,726 tests passed**.
+  - `pnpm audit --prod`: **No known vulnerabilities found**; `pnpm install --frozen-lockfile`: passed.
+  - `pnpm test:worker`: 4/4 (22/22); BullMQ `6.9.3` / `cron-parser@5.11.0` / `es-toolkit@1.54.0` runtime smoke passed.
+  - API specs: `apps/api/src/resume` 9/9 (123/123); `worker-thread-document-extractor` + `self-schedule` + `users-password` + `users-reporting` 4/4 (47/47); `vacancy-core` + `interviews/__tests__` (non-DB, incl. `activation-optional-grade`) 23/23 (167/167).
+  - `pnpm check:design-tokens`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm check:bundle`: all passed.
+
 ## 2026-12-31 — PR #98 `pnpm audit --prod` remediation (3 minimal dependency fixes)
 - **Root cause & exact transitions (zero audit suppressions, zero CI workflow changes, zero `.ts`/`.tsx` changes):**
   - `mammoth` (`high`, `GHSA-fp33-4hh4-xjj5`, `<1.12.3`): `1.12.1` -> `1.13.1` (`"mammoth": "^1.12.3"` in `apps/api/package.json` and `apps/web/package.json`; also dropped transitive `sprintf-js@1.0.3` and `bluebird@3.4.7`, shrinking web `lib-` chunk from `424.95 kB` to `343.20 kB`).

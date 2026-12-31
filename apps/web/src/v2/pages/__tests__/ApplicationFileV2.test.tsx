@@ -18,6 +18,18 @@ import { ScorecardPageV2, SGH_EVALUATION_CRITERIA } from '../ScorecardPageV2';
 import { cairoIso } from '../../drawers/FileDrawers';
 import { deviceTimeZone, localDateTimeToIso } from '../../utils/deviceTime';
 
+function expectedLocalDateTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: deviceTimeZone(),
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(iso));
+}
+
 let responses: Record<string, unknown> = {};
 function serve(scenario: Scenario, extra: Record<string, unknown> = {}) {
   responses = { ...fileResponses(scenario), '/users/interviewers': [{ id: 'u-karim', displayName: 'Karim Hassan', email: 'k@x', jobTitle: 'Hiring manager', roles: [] }], '/screening/application/a1/draft': null, ...extra };
@@ -255,10 +267,10 @@ describe('E13 application file', () => {
     expect(within(crumbs).getByText('Ahmed Embaby')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'HRIS Developer pipeline' })).toHaveAttribute('href', '/vacancies/j1');
     const recorded = screen.getByRole('list', { name: 'Chatter' });
-    expect(recorded).not.toHaveTextContent('Technical interview: Ahmed Embaby — 6 Oct 2026, 10:00');
+    expect(recorded).not.toHaveTextContent(`Technical interview: Ahmed Embaby — ${expectedLocalDateTime('2026-10-06T07:00:00.000Z')}`);
     await u.click(screen.getByRole('tab', { name: /Interviews & scorecards/ }));
     const interviews = screen.getByRole('list', { name: 'Interviews' });
-    expect(interviews).toHaveTextContent('Technical interview: Ahmed Embaby — 6 Oct 2026, 10:00');
+    expect(interviews).toHaveTextContent(`Technical interview: Ahmed Embaby — ${expectedLocalDateTime('2026-10-06T07:00:00.000Z')}`);
     expect(interviews).toHaveTextContent('Appointment on the file');
     await u.click(screen.getByRole('tab', { name: /CV & documents/ }));
     const docs = screen.getByRole('region', { name: 'Documents' });
@@ -644,7 +656,7 @@ describe('E13 application file', () => {
     expect(recorded).toHaveTextContent('4 Oct 2026');
     fireEvent.click(screen.getByRole('tab', { name: /Interviews & scorecards/ }));
     const commitments = screen.getByRole('list', { name: 'Interviews' });
-    expect(commitments).toHaveTextContent('Technical interview: Ahmed Embaby — 20 Oct 2026, 10:00');
+    expect(commitments).toHaveTextContent(`Technical interview: Ahmed Embaby — ${expectedLocalDateTime('2026-10-20T07:00:00.000Z')}`);
     expect(commitments.querySelector('time')).toHaveAttribute('dateTime', '2026-10-04T09:00:00.000Z');
     recordedView.unmount();
     serve('interview', { '/interviews': [{ ...interviews[0], status: 'Scheduled', scheduledStart: '2026-10-20T07:00:00.000Z' }] });
@@ -1030,7 +1042,7 @@ describe('E15 Schedule', () => {
       }],
     });
     renderFile('/applications/a1?tab=interviews');
-    expect(await screen.findByTestId('next-appointment')).toHaveTextContent('Next appointment: Technical interview: Ahmed Embaby · 20 Oct 2026, 10:00');
+    expect(await screen.findByTestId('next-appointment')).toHaveTextContent(`Next appointment: Technical interview: Ahmed Embaby · ${expectedLocalDateTime('2026-10-20T07:00:00.000Z')}`);
     expect(screen.getByRole('list', { name: 'Interviews' })).toHaveTextContent('0 scorecards submitted · 2 outstanding');
   });
 });
