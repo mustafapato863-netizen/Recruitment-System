@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-31 — PR #98 `pnpm audit --prod` remediation (3 minimal dependency fixes)
+- **Root cause & exact transitions (zero audit suppressions, zero CI workflow changes, zero `.ts`/`.tsx` changes):**
+  - `mammoth` (`high`, `GHSA-fp33-4hh4-xjj5`, `<1.12.3`): `1.12.1` -> `1.13.1` (`"mammoth": "^1.12.3"` in `apps/api/package.json` and `apps/web/package.json`; also dropped transitive `sprintf-js@1.0.3` and `bluebird@3.4.7`, shrinking web `lib-` chunk from `424.95 kB` to `343.20 kB`).
+  - `es-toolkit` (`high`, `GHSA-mc5p-3gj7-h877`, `<1.53.1`): `1.52.0` -> `1.54.0` via `overrides: es-toolkit: ">=1.53.1"` in `pnpm-workspace.yaml` (`recharts` stays `3.10.1`).
+  - `cron-parser` (`moderate`, `GHSA-r9w7-75q6-r884`, `<=5.10.0`): `4.9.0` -> `5.11.0` via `"bullmq": "^6.9.13"` in `apps/worker/package.json` (all 5.x releases through `5.81.6` pin `cron-parser: 4.9.0`; `bullmq@6.9.13` natively depends on `cron-parser: 5.11.0`, keeps `pg`/`redis`/`bullmq-otel` optional peers uninstalled, and `pnpm` added `bullmq@6.9.13` to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`).
+- **Pre-existing finding disclosed (NOT changed in this PR):** Direct `mammoth.extractRawText({ buffer })` smoke fails identically on `main` (`mammoth@1.12.1`) and `mammoth@1.13.1` because existing `pnpm-workspace.yaml` override `"@xmldom/xmldom": ">=0.8.15"` resolves to `0.9.12`, where `DOMParser.parseFromString(string)` without `mimeType` throws `TypeError` (both `mammoth` versions declare `"^0.8.6"`). Primary JSZip DOCX extraction passes all tests; narrowing the `@xmldom/xmldom` override is left as a separate follow-up.
+- **Local verification (worktree `pr98-dep-audit`, hardlinked from `D:\.pnpm-store\v11`):**
+  - `pnpm install --frozen-lockfile`: passed; `pnpm audit --prod`: **No known vulnerabilities found** (exit 0).
+  - Worker (`bullmq@6.9.13` + `cron-parser@5.11.0`): `typecheck` exit 0, `build` exit 0, `lint` exit 0, `test:worker` 4/4 files (22/22 passed), runtime smoke verified `upsertJobScheduler`, `Queue.waitUntilReady`, `Worker.waitUntilReady`, and `cron-parser@5.11.0`.
+  - `es-toolkit` resolution under `recharts`: `1.54.0`.
+  - API DOCX/resume specs: 4/4 files, 70/70 passed (`document-extractor`, `worker-thread-document-extractor`, `resume-parsing.service`, `resume-recovery`).
+  - Web DOCX/Recharts/Requisitions specs: 5/5 files, 105/105 passed (`RequisitionsV2` 59/59, `TeamResultV2` 19/19, `CvIntakeEngineDrawer` 5/5, `resumeParser` 16/16, `jdParser` 6/6).
+  - Full CI static/build gates: `pnpm check:design-tokens` passed (91 strict files, 0 violations), `pnpm lint` exit 0, `pnpm typecheck` exit 0, `pnpm build` exit 0, `pnpm check:bundle` passed, `pnpm audit --prod` exit 0.
+
 ## 2026-12-31 — PR #98 CI test-oracle fixes & full CI suite verification (zero production changes)
 - **Baseline proof on exact `main` (`a632632c`):**
   - `activation-optional-grade.spec.ts`: passed 2/2 on `a632632c` (2 failures in PR #98 run `52989211409` introduced by MR `!20` transactional `findFirst` / `updateMany` CAS in `activateVacancyRequest`).
