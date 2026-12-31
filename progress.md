@@ -1,5 +1,27 @@
 # Progress
 
+## 2026-12-31 — PR #98 CI test-oracle fixes & full CI suite verification (zero production changes)
+- **Baseline proof on exact `main` (`a632632c`):**
+  - `activation-optional-grade.spec.ts`: passed 2/2 on `a632632c` (2 failures in PR #98 run `52989211409` introduced by MR `!20` transactional `findFirst` / `updateMany` CAS in `activateVacancyRequest`).
+  - `users-password.spec.ts`: failed 2/11 on `a632632c` (pre-existing H14 baseline; `adminChangePassword` upgraded to `$transaction` + `$queryRaw` `lockMutableUser` + `updateMany` with `status: { not: 'Archived' }` + `userSession.updateMany`).
+  - `users-reporting.spec.ts`: failed 1/12 on `a632632c` (pre-existing H14 baseline; `updateMany` predicate hardened to include `status: { not: 'Archived' }`).
+  - `validate-and-build` on `main` (run `52621378489`) and PR #98 (run `52989211393`) both passed Steps 1–16 and both failed Step 17 (`Dependency Audit`: `pnpm audit --prod`) on the same 3 pre-existing upstream advisories (`mammoth`, `es-toolkit`, `cron-parser`), skipping Steps 18–22.
+- **Test-only fixes (no production logic, workflow, lockfile, or suppression changes):**
+  - `apps/api/src/vacancy-core/__tests__/activation-optional-grade.spec.ts`: added `updatedAt`, `write.vacancy.findFirst`, `write.vacancyRequest.findFirst`, and `write.vacancyRequest.updateMany` CAS mock + updated assertion to `updateMany`.
+  - `apps/api/src/users/__tests__/users-password.spec.ts`: added `user.updateMany`, `userSession.updateMany`, `$queryRaw`, and `$transaction` mocks; updated `adminChangePassword` assertions to check `status: { not: 'Archived' }` and session revocation.
+  - `apps/api/src/users/__tests__/users-reporting.spec.ts`: updated expected `updateMany` `where` predicate to include `status: { not: 'Archived' }`.
+- **Untouched non-CI items:** `self-schedule-concurrency.db.spec.ts` (Thursday date collision) and `users.archive-toctou.db.spec.ts` (unhandled rejection warning) were left untouched because neither runs in `rules-pack.yml`.
+- **Local full CI suites (disposable PG 18.4 `127.0.0.1:55497`, synthetic fixtures only):**
+  - 3 fixed specs: 3/3 files, 25/25 passed, ESLint 0 errors.
+  - `rules-pack.yml` suites on `recruitflow_rules`: `rules-pack` 18/18; full 172-file API suite (`--no-file-parallelism`) 160 passed | 12 skipped (172), 1,145 passed | 71 skipped (1,216), 0 failed. (Parallel run hit 2 transient 5s timeouts on `b3-lifecycle-concurrency` and `m1-requisitions` under 172-file import contention; both passed serially — `b3-lifecycle-concurrency` 9/9 in 3.24s, `m1-requisitions` 12/12 in 3.54s.)
+  - `ci.yml` security/isolation matrices (`RECRUITFLOW_API_PORT=3097`, `recruitflow_ci`): `test-p36-auth-matrix.cjs` 117/117, `test-isolation.cjs` 10/10, `test-rbac.cjs` 11/11.
+  - Full `apps/web` unit suite (`--no-file-parallelism`): 179/179 files, 1,724/1,724 passed.
+  - Static/builds: `check-design-tokens.mjs` passed (91 strict files, 0 violations), `eslint apps packages --max-warnings=25` exit 0, API/web/worker `tsc` exit 0, `nest build` OK, `vite build` OK, `check-bundle-budgets.mjs` passed.
+- **Local browser smoke (`http://127.0.0.1:5197/`, synthetic `recruitflow_ci`, zero mutations, zero console errors/500s):**
+  - `admin@sgh.com`: Manager workspace `/vacancy-requests` showed 0 (no direct reports); `/vacancies` included Open `VAC-DEMO-2026-001` and excluded Closed `VAC-DEMO-2026-010`.
+  - `ahmed.mahmoud@recruitflow.local`: `VR-DEMO-2026-015` displayed `Job closed` (direct `?drawer=target` locked: `"This job is closed. Its target can no longer be changed."`, inputs disabled, no Save button); `VR-DEMO-2026-010` displayed `Cancelled` (direct `?drawer=target` locked: `"This requisition is cancelled. Its target can no longer be changed."`, inputs disabled, no Save button).
+  - `hassan.ali@recruitflow.local`: `VR-DEMO-2026-001` displayed `Job active` (direct `?drawer=target` editable with `Save target` enabled; not clicked). Note: `VR-DEMO-2026-014` (2-hop indirect owner `lady` under `omar.hassan`) was not listed under `hassan.ali` (`3 Total requisitions`).
+
 ## 2026-12-31 — GitHub `main` (`a632632c`) reconciliation of GitLab MR !20 (`1bf33340`)
 - **Branch & preservation:** Isolated worktree branch `fix/requisition-closed-job-consistency-main` branched from exact GitHub `main` `a632632c31194e2928c25bd10a3dbd0edde2a39a` (H14; matches live frontend assets 57/57 SHA256). Cherry-picked all 5 reviewed MR `!20` commits (`1a6fee3f`..`1bf33340`, based on `48ee0dce`). Local `main` (`a632632c`) and `fix/requisition-closed-job-consistency` (`1bf33340`) remain untouched; no force-push, merge, or deploy.
 - **CI status (GitLab pipeline `3268620433`):** Failed only `mirror-to-github` with `ci_quota_exceeded`; tests did not run in GitLab CI. Required CI was not modified or disabled.

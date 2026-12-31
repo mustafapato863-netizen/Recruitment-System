@@ -99,6 +99,25 @@ function createService(seedUsers: Array<Record<string, unknown>> = []) {
     row['updatedAt'] = new Date();
     return row;
   });
+  const updateMany = vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+    const row = users.get(where['id'] as string);
+    if (!row) return { count: 0 };
+    if (where['organizationId'] && row['organizationId'] !== where['organizationId']) return { count: 0 };
+    const statusFilter = where['status'] as { not?: string } | string | undefined;
+    if (typeof statusFilter === 'string' && row['status'] !== statusFilter) return { count: 0 };
+    if (typeof statusFilter === 'object' && statusFilter?.not && row['status'] === statusFilter.not) return { count: 0 };
+    if (typeof data['passwordHash'] === 'string') row['passwordHash'] = data['passwordHash'];
+    const increment = (data['tokenVersion'] as { increment?: number } | undefined)?.increment;
+    if (typeof increment === 'number') {
+      const current = typeof row['tokenVersion'] === 'number' ? row['tokenVersion'] : 0;
+      row['tokenVersion'] = current + increment;
+    }
+    if ('mustChangePassword' in data) row['mustChangePassword'] = data['mustChangePassword'];
+    if (data['passwordChangedAt'] instanceof Date) row['passwordChangedAt'] = data['passwordChangedAt'];
+    row['updatedAt'] = new Date();
+    return { count: 1 };
+  });
+  const sessionUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
   const createMany = vi.fn(async ({ data }: { data: Array<{ userId: string; roleId: string }> }) => {
     for (const link of data) {
       const row = users.get(link.userId);
@@ -125,18 +144,28 @@ function createService(seedUsers: Array<Record<string, unknown>> = []) {
   const branchFindFirst = vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
     where['id'] === 'branch-1' && where['organizationId'] === ORG ? { id: 'branch-1' } : null,
   );
+  const queryRaw = vi.fn(async (_strings: TemplateStringsArray, userId: string, organizationId: string) => {
+    const row = users.get(userId);
+    if (!row || row['organizationId'] !== organizationId) return [];
+    return [{ id: row['id'], status: row['status'] }];
+  });
   const prisma = {
-    user: { findFirst, create, update },
+    user: { findFirst, create, update, updateMany },
+    userSession: { updateMany: sessionUpdateMany },
     branch: { findFirst: branchFindFirst },
     role: { findMany: roleFindMany },
     userRole: { createMany },
+    $queryRaw: queryRaw,
   } as unknown as PrismaService;
+  (prisma as unknown as { $transaction: unknown }).$transaction = vi.fn(
+    async (callback: (tx: PrismaService) => unknown) => callback(prisma),
+  );
   const permissions = {
     getPermissionSet: vi.fn().mockResolvedValue(new Set<string>()),
     hasPermission: vi.fn(),
   } as unknown as UserPermissionsService;
   const service = new UsersService(prisma, {} as RolesService, permissions);
-  return { service, users, findFirst, create, update, createMany, roleFindMany, branchFindFirst };
+  return { service, users, findFirst, create, update, updateMany, sessionUpdateMany, createMany, roleFindMany, branchFindFirst };
 }
 
 function weakPasswordResponse(error: unknown) {
@@ -246,18 +275,22 @@ describe('UsersService.create with strong passwords', () => {
 
 describe('UsersService.adminChangePassword', () => {
   it('sets a strong password, bumps tokenVersion, stamps passwordChangedAt, and forces a change by default', async () => {
-    const { service, update } = createService([
+    const { service, updateMany, sessionUpdateMany } = createService([
       userRow({ id: 'user-1', tokenVersion: 2, mustChangePassword: true }),
     ]);
     const result = await service.adminChangePassword(ORG, 'user-1', { password: 'N3w!Strong' });
 
     expect(result.mustChangePassword).toBe(true);
-    expect(update).toHaveBeenCalledOnce();
-    const data = update.mock.calls[0][0].data as Record<string, unknown>;
-    expect(data['tokenVersion']).toEqual({ increment: 1 });
-    expect(data['mustChangePassword']).toBe(true);
-    expect(data['passwordChangedAt']).toBeInstanceOf(Date);
-    expect(typeof data['passwordHash']).toBe('string');
+    expect(updateMany).toHaveBeenCalledOnce();
+    const call = updateMany.mock.calls[0][0] as { where: Record<string, unknown>; data: Record<string, unknown> };
+    expect(call.where).toEqual({ id: 'user-1', organizationId: ORG, status: { not: 'Archived' } });
+    expect(call.data['tokenVersion']).toEqual({ increment: 1 });
+    expect(call.data['mustChangePassword']).toBe(true);
+    expect(call.data['passwordChangedAt']).toBeInstanceOf(Date);
+    expect(typeof call.data['passwordHash']).toBe('string');
+    expect(sessionUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 'user-1', organizationId: ORG, revokedAt: null },
+    }));
   });
 
   it('honours requireChangeOnNextLogin: false', async () => {
@@ -270,22 +303,22 @@ describe('UsersService.adminChangePassword', () => {
   });
 
   it('rejects a weak password with WEAK_PASSWORD and updates nothing', async () => {
-    const { service, update } = createService([userRow({ id: 'user-1' })]);
+    const { service, updateMany } = createService([userRow({ id: 'user-1' })]);
     const error = await service
       .adminChangePassword(ORG, 'user-1', { password: 'weak' })
       .catch((reason: unknown) => reason);
     weakPasswordResponse(error);
-    expect(update).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it('returns 404 for a user in another organization (tenant isolation)', async () => {
-    const { service, update } = createService([
+    const { service, updateMany } = createService([
       userRow({ id: 'user-1', organizationId: OTHER_ORG }),
     ]);
     const error = await service
       .adminChangePassword(ORG, 'user-1', { password: 'N3w!Strong' })
       .catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(NotFoundException);
-    expect(update).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
   });
 });
