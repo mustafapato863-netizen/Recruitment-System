@@ -9,8 +9,8 @@ import { ButtonV2, EmptyStateV2, ForbiddenStateV2, initials, InputV2, Pagination
 import { useMediaQuery } from '../../components/ui/useMediaQuery';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, isLiveEditable, mineOrTeam, isClosedJobRequisition, requisitionStatusText,
-  type Person, type ReqContext, type ReqStatus, type Requisition,
+  canEditRequisitionTarget, deptOf, dueOf, fetchContext, ownerIdOf, ownerOf, siteOf, TARGET_UPDATE_LIVE, titleOf, fetchPeople, fetchRequisitions, formatDue, isEditable, isFilledJobRequisition, isLiveEditable, mineOrTeam, requisitionLifecycleKey, requisitionStatusText, requisitionStatusTone,
+  type Person, type ReqContext, type Requisition, type RequisitionDisplayStatus,
 } from '../api/requisitions';
 import { RequisitionDrawer, TargetDrawer } from '../drawers/RequisitionDrawers';
 import { useCachedResource } from '../api/useCachedResource';
@@ -23,7 +23,7 @@ import './requisitions.css';
 export { EditRequisitionView, RequisitionDetailView } from './RequisitionViews';
 
 type Data = { rows: Requisition[]; ctx: ReqContext | null; people: Person[] | null };
-type StatusFilter = 'all' | 'Filled' | ReqStatus;
+type StatusFilter = 'all' | RequisitionDisplayStatus;
 type SortKey = 'due' | 'due-desc' | 'created' | 'title';
 type DrawerMode = 'target' | 'detail' | 'edit' | 'jd' | 'requirements';
 
@@ -34,9 +34,11 @@ const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'Changes Requested', label: 'Changes requested' },
   { value: 'Approved', label: 'Approved' },
   { value: 'Converted to Vacancy', label: 'Job active' },
+  { value: 'On Hold', label: 'Job on hold' },
   { value: 'Filled', label: 'Filled' },
+  { value: 'Closed', label: 'Job closed' },
   { value: 'Rejected', label: 'Rejected' },
-  { value: 'Cancelled', label: 'Closed / cancelled' },
+  { value: 'Cancelled', label: 'Cancelled' },
 ];
 const SORTS: Array<{ value: SortKey; label: string }> = [
   { value: 'due', label: 'Sort: Due date (earliest)' },
@@ -44,15 +46,6 @@ const SORTS: Array<{ value: SortKey; label: string }> = [
   { value: 'created', label: 'Sort: Newest' },
   { value: 'title', label: 'Sort: Title' },
 ];
-const ROW_TONE: Record<ReqStatus, 'neutral' | 'info' | 'warning' | 'success' | 'danger'> = {
-  Draft: 'neutral',
-  'Pending Approval': 'warning',
-  'Changes Requested': 'danger',
-  Approved: 'info',
-  Rejected: 'danger',
-  Cancelled: 'neutral',
-  'Converted to Vacancy': 'success',
-};
 
 const isStatus = (value: string | null): value is StatusFilter => STATUS_FILTERS.some((item) => item.value === value);
 const sortKeyOf = (value: string | null): SortKey => (value === 'due-desc' || value === 'created' || value === 'title' ? value : 'due');
@@ -62,12 +55,6 @@ function hasTarget(r: Requisition): boolean {
   return dueOf(r) != null;
 }
 
-/** Filled is not an API status. It means a job-active requisition whose returned target is met. */
-function isFilledReq(r: Requisition): boolean {
-  const chip = r.targetChip;
-  return r.status === 'Converted to Vacancy' && !!chip && chip.target > 0 && chip.filled >= chip.target && hasTarget(r);
-}
-
 function progressOf(r: Requisition): { text: string; pct: number | null } {
   if (!hasTarget(r)) return { text: '—', pct: null };
   const target = r.targetChip?.target ?? r.requestedHeadcount;
@@ -75,12 +62,6 @@ function progressOf(r: Requisition): { text: string; pct: number | null } {
   const filled = Math.max(0, r.targetChip?.filled ?? 0);
   const pct = Math.round((filled / target) * 100);
   return { text: `${filled} of ${target} (${pct}%)`, pct };
-}
-
-function statusLabel(r: Requisition): string {
-  if (isClosedJobRequisition(r)) return requisitionStatusText(r);
-  if (isFilledReq(r)) return 'Filled';
-  return requisitionStatusText(r);
 }
 
 const FAMILY_RULES: Array<{ test: RegExp; Icon: LucideIcon; tone: 'info' | 'success' | 'warning' | 'neutral' }> = [
@@ -122,10 +103,10 @@ export function requisitionSubline(r: Requisition, ctx: ReqContext | null): stri
   return parts.length ? parts.join(' · ') : null;
 }
 
-function contextualAction(r: Requisition): { mode: DrawerMode; label: string; icon: ReactNode } {
+function contextualAction(r: Requisition, canActivate: boolean): { mode: DrawerMode; label: string; icon: ReactNode } {
   if (r.status === 'Draft' || r.status === 'Changes Requested') return { mode: 'edit', label: 'Continue draft', icon: <Pencil /> };
   if (r.status === 'Pending Approval') return { mode: 'detail', label: 'View request', icon: <FileText /> };
-  if (isLiveEditable(r) && !isFilledReq(r)) {
+  if (isLiveEditable(r) && !isFilledJobRequisition(r) && canEditRequisitionTarget(r, canActivate, TARGET_UPDATE_LIVE)) {
     return hasTarget(r)
       ? { mode: 'target', label: 'Update target', icon: <Target /> }
       : { mode: 'target', label: 'Add target', icon: <Target /> };
@@ -136,11 +117,11 @@ function contextualAction(r: Requisition): { mode: DrawerMode; label: string; ic
 type MenuItem = { label: string; aria: string; mode: DrawerMode | 'drawer' };
 
 function overflowActions(r: Requisition, title: string, canActivate: boolean, canEdit: boolean): MenuItem[] {
-  const primary = contextualAction(r);
+  const primary = contextualAction(r, canActivate);
   const items: MenuItem[] = [];
   if (primary.mode !== 'detail') items.push({ label: 'Details', aria: `View details: ${title}`, mode: 'detail' });
   if (canEdit && (isEditable(r.status) || isLiveEditable(r)) && primary.mode !== 'edit') items.push({ label: 'Edit', aria: `Edit requisition: ${title}`, mode: 'edit' });
-  const canTarget = isEditable(r.status) || (r.status === 'Approved' && canActivate) || (isLiveEditable(r) && TARGET_UPDATE_LIVE);
+  const canTarget = canEditRequisitionTarget(r, canActivate, TARGET_UPDATE_LIVE);
   if (canTarget && primary.mode !== 'target') {
     const label = hasTarget(r) ? 'Update target' : 'Add target';
     items.push({ label, aria: `${label}: ${title}`, mode: 'target' });
@@ -356,10 +337,7 @@ export function RequisitionsV2() {
   const sites = [...new Set(scoped.map((r) => site(r)).filter((name) => name && name !== '—'))].sort((a, b) => a.localeCompare(b));
   const owners = [...new Set(scoped.map((r) => owner(r)).filter((name) => name && name !== '—' && name !== 'Assigned'))].sort((a, b) => a.localeCompare(b));
   const rows = scoped.filter((r) => {
-    if (status === 'Filled') { if (!isFilledReq(r)) return false; }
-    else if (status === 'Cancelled') { if (r.status !== 'Cancelled' && !isClosedJobRequisition(r)) return false; }
-    else if (status === 'Converted to Vacancy') { if (r.status !== status || isClosedJobRequisition(r)) return false; }
-    else if (status !== 'all' && r.status !== status) return false;
+    if (status !== 'all' && requisitionLifecycleKey(r) !== status) return false;
     if (siteQ && site(r) !== siteQ) return false;
     if (ownerQ && owner(r) !== ownerQ) return false;
     // Meeting notes 2026-11-25 (item 1): opening-type + employment-type filters.
@@ -375,9 +353,9 @@ export function RequisitionsV2() {
   });
   const counts = {
     total: scoped.length,
-    active: scoped.filter((r) => r.status === 'Converted to Vacancy' && !isClosedJobRequisition(r)).length,
-    pending: scoped.filter((r) => r.status === 'Pending Approval').length,
-    filled: scoped.filter((r) => isFilledReq(r)).length,
+    active: scoped.filter((r) => requisitionLifecycleKey(r) === 'Converted to Vacancy').length,
+    pending: scoped.filter((r) => requisitionLifecycleKey(r) === 'Pending Approval').length,
+    filled: scoped.filter((r) => requisitionLifecycleKey(r) === 'Filled').length,
   };
   const current = open && open !== 'new' ? scoped.find((r) => r.id === open) ?? null : null;
   const viewParam = params.get('view');
@@ -403,7 +381,7 @@ export function RequisitionsV2() {
       name,
       sub: requisitionSubline(r, data?.ctx ?? null),
       family: requisitionFamily(deptOf(r, data?.ctx ?? null), name, specialtyOf(r)),
-      action: contextualAction(r),
+      action: contextualAction(r, canActivate),
       items: overflowActions(r, name, canActivate, canEdit),
       progress: progressOf(r),
       who,
@@ -411,8 +389,8 @@ export function RequisitionsV2() {
       siteName: site(r),
       due,
       dueLabel: due ? formatDue(due) : '—',
-      tone: isClosedJobRequisition(r) ? 'neutral' : isFilledReq(r) ? 'success' : ROW_TONE[r.status],
-      status: statusLabel(r),
+      tone: requisitionStatusTone(r),
+      status: requisitionStatusText(r),
       priority: hiringPriority(r.criticality),
       cancelReason: r.cancelReason ?? null,
     };
@@ -479,7 +457,7 @@ export function RequisitionsV2() {
       {state.kind === 'forbidden' ? <ForbiddenStateV2 body="Your role does not include requisitions." /> : null}
       {state.kind === 'error' ? <div role="alert"><EmptyStateV2 title="Could not load requisitions" body={state.message} action={<ButtonV2 kind="secondary" icon={<RotateCw />} onClick={() => setAttempt((n) => n + 1)}>Try again</ButtonV2>} /></div> : null}
       {data && showDetail && current ? (
-        <RequisitionDetailView key={current.id} current={current} ctx={data.ctx} people={data.people} canEdit={canEdit} me={user ? { id: user.id, name: user.displayName } : null} go={go} />
+        <RequisitionDetailView key={current.id} current={current} ctx={data.ctx} people={data.people} canEdit={canEdit} canActivate={canActivate} me={user ? { id: user.id, name: user.displayName } : null} go={go} />
       ) : null}
       {data && showEdit && current ? (
         <EditRequisitionView key={current.id} current={current} ctx={data.ctx} people={data.people} canEdit={canEdit} go={go} onDone={done} />

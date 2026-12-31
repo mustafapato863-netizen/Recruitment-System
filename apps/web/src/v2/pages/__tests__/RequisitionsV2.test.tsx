@@ -831,19 +831,104 @@ describe('Requisition summary, filters, and row actions', () => {
     expect(screen.getByText('5 requisitions')).toBeInTheDocument();
   });
 
-  it('shows a closed linked job as closed, not active, without rewriting the requisition workflow', async () => {
+  it('shows a closed linked job as closed, distinct from active, filled, and cancelled, without rewriting the requisition workflow', async () => {
     const u = userEvent.setup();
-    serve({ '/vacancy-requests': fx.requisitions.map((r) => r.id === 'r412' ? { ...r, vacancyStatus: 'Closed' } : r) });
+    serve({
+      '/vacancy-requests': fx.requisitions.map((r) => (
+        r.id === 'r412'
+          ? { ...r, vacancyStatus: 'Closed', targetChip: { ...r.targetChip!, filled: 3, target: 3, label: '3 of 3' } }
+          : r
+      )),
+    });
     renderAt();
     expect(await screen.findByRole('button', { name: 'Active (job active), 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filled, 0' })).toBeInTheDocument();
     const row = screen.getByText('HRIS Developer', { exact: true }).closest('tr')!;
     expect(row).toHaveTextContent('Job closed');
     expect(row).not.toHaveTextContent('Job active');
+    expect(within(row).queryByRole('button', { name: /Update target|Add target/ })).toBeNull();
     await u.click(screen.getByRole('button', { name: 'Active (job active), 1' }));
     expect(screen.getByRole('table')).not.toHaveTextContent('HRIS Developer');
+    await u.selectOptions(screen.getByLabelText('Status'), 'Filled');
+    expect(screen.queryByText('HRIS Developer', { exact: true })).toBeNull();
     await u.selectOptions(screen.getByLabelText('Status'), 'Cancelled');
+    expect(screen.getByRole('table')).toHaveTextContent('Integration Engineer');
+    expect(screen.getByRole('table')).not.toHaveTextContent('HRIS Developer');
+    await u.selectOptions(screen.getByLabelText('Status'), 'Closed');
+    expect(screen.getByTestId('loc')).toHaveTextContent('status=Closed');
     expect(screen.getByRole('table')).toHaveTextContent('HRIS Developer');
     expect(screen.getByRole('table')).toHaveTextContent('Job closed');
+    expect(screen.getByRole('table')).not.toHaveTextContent('Integration Engineer');
+  });
+
+  it('classifies active, on-hold, filled, closed, and cancelled requisitions mutually exclusively', async () => {
+    const u = userEvent.setup();
+    serve({
+      '/vacancy-requests': [
+        { ...fx.requisitions[0], vacancyStatus: 'Open' },
+        { ...fx.requisitions[1], vacancyStatus: 'On Hold' },
+        { ...fx.requisitions[2], status: 'Converted to Vacancy', vacancyStatus: 'Filled', targetChip: { title: 'REQ-IT-0420', filled: 1, target: 1, label: '1 of 1', dueDate: '2026-10-30' } },
+        { ...fx.requisitions[3], status: 'Converted to Vacancy', vacancyStatus: 'Closed', dueDate: '2026-10-30', targetFillDate: '2026-10-30', targetChip: { title: 'REQ-IT-0421', filled: 0, target: 1, label: '0 of 1', dueDate: '2026-10-30' } },
+        fx.requisitions[4],
+      ],
+    });
+    renderAt();
+    expect(await screen.findByRole('button', { name: 'Total requisitions, 5' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Active (job active), 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filled, 1' })).toBeInTheDocument();
+    await u.selectOptions(screen.getByLabelText('Status'), 'On Hold');
+    expect(screen.getByRole('table')).toHaveTextContent('Laravel Backend Engineer');
+    expect(screen.getByRole('table')).not.toHaveTextContent('HRIS Developer');
+    await u.selectOptions(screen.getByLabelText('Status'), 'Closed');
+    expect(screen.getByRole('table')).toHaveTextContent('Payroll Systems Analyst');
+    expect(screen.getByRole('table')).not.toHaveTextContent('Integration Engineer');
+    await u.selectOptions(screen.getByLabelText('Status'), 'Cancelled');
+    expect(screen.getByRole('table')).toHaveTextContent('Integration Engineer');
+    expect(screen.getByRole('table')).not.toHaveTextContent('Payroll Systems Analyst');
+  });
+
+  it('guards closed-job detail view, direct target URL, drawer kicker, and already-closed cancellation toast', async () => {
+    const u = userEvent.setup();
+    const closedRows = fx.requisitions.map((r) => (r.id === 'r412' ? { ...r, vacancyStatus: 'Closed' } : r));
+    serve({
+      '/vacancy-requests': closedRows,
+      '/vacancy-requests/r412/cancel-impact': { canClose: true, commitments: [], activeApplications: 2, joinedApplications: 1, message: 'No unresolved commitments. Closing rejects 2 open applications.' },
+      '/master-data/catalog/close-reasons': [{ id: 'c1', name: 'Budget withdrawn', status: 'Active' }],
+    });
+
+    const detail = renderAt('/vacancy-requests?req=r412&drawer=detail');
+    expect((await screen.findAllByText('Job closed')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('4. Job closed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit target|Add target/ })).toBeNull();
+    detail.unmount();
+
+    api.patchApi.mockClear();
+    api.postApi.mockClear();
+    const direct = renderAt('/vacancy-requests?req=r412&drawer=target');
+    const dialog = await screen.findByRole('dialog', { name: 'View target — HRIS Developer' });
+    expect(within(dialog).getByLabelText(/^Seats/)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/^Due date/)).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: /Save target|Activate/ })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Reset' })).toBeNull();
+    expect(within(dialog).getByText('This job is closed. Its target can no longer be changed.')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Live chip:/)).toBeNull();
+    expect(api.patchApi).not.toHaveBeenCalled();
+    expect(api.postApi).not.toHaveBeenCalled();
+    direct.unmount();
+
+    api.postApi.mockImplementation(async (p: string) => {
+      if (p === '/vacancy-requests/r412/cancel') {
+        return { request: { ...closedRows[0], status: 'Cancelled' }, closedJob: false, rejectedApplications: 2 };
+      }
+      return {};
+    });
+    renderAt('/vacancy-requests?req=r412');
+    const cancelDrawer = await screen.findByRole('dialog', { name: 'HRIS Developer' });
+    expect(within(cancelDrawer).getByText(/REQ-IT-0412 · Job closed/)).toBeInTheDocument();
+    await u.selectOptions(await within(cancelDrawer).findByRole('combobox', { name: /^Reason to cancel/ }), 'Budget withdrawn');
+    await u.click(within(cancelDrawer).getByRole('button', { name: 'Cancel requisition' }));
+    await u.click(within(cancelDrawer).getByRole('button', { name: /Confirm cancel/ }));
+    expect(await screen.findByText('REQ-IT-0412 cancelled. 2 open files rejected.')).toBeInTheDocument();
   });
 
   it('clicking Pending approval filters the rows and leaves the total on the full list', async () => {
@@ -869,7 +954,7 @@ describe('Requisition summary, filters, and row actions', () => {
     });
     renderAt();
     expect(await screen.findByRole('button', { name: 'Filled, 1' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Active (job active), 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Active (job active), 1' })).toBeInTheDocument();
     const filled = within(screen.getByRole('table')).getAllByRole('row').slice(1)[0];
     expect(filled).toHaveTextContent('Filled');
     expect(filled).toHaveTextContent('3 of 3 (100%)');

@@ -7,8 +7,8 @@ import { invalidateViewCache } from '../api/viewCache';
 import { RequisitionDepartments } from '../components/RequisitionDepartments';
 import { RequisitionNationalities } from '../drawers/RequisitionNationalities';
 import {
-  deptOf, dueOf, EMPLOYMENT_TYPES, fetchNationalities, formatDue, isEditable, isLiveEditable, OPENING_TYPES, openingTypeLabel, ownerIdOf, ownerOf, reqError, SALARY_CURRENCIES, SALARY_PERIODS, siteOf, STATUS_LABEL, STATUS_TONE, isClosedJobRequisition, requisitionStatusText, titleOf, updateRequisition,
-  type Person, type ReqContext, type ReqFields, type ReqStatus, type Requisition,
+  canEditRequisitionTarget, deptOf, dueOf, EMPLOYMENT_TYPES, fetchNationalities, formatDue, isClosedJobRequisition, isEditable, isFilledJobRequisition, isLiveEditable, isOnHoldJobRequisition, OPENING_TYPES, openingTypeLabel, ownerIdOf, ownerOf, reqError, requisitionStatusText, requisitionStatusTone, SALARY_CURRENCIES, SALARY_PERIODS, siteOf, STATUS_LABEL, titleOf, updateRequisition,
+  type Person, type ReqContext, type ReqFields, type Requisition,
 } from '../api/requisitions';
 
 const FIELDS = ['Title', 'Site', 'Departments', 'Priority', 'Seats', 'Due date & timing', 'Opening & nationality', 'Salary range', 'Requirements', 'Primary recruiter', 'Notes'] as const;
@@ -80,11 +80,14 @@ function formatSalaryRange(req: Requisition): string {
   return `${range}${currency ? ` ${currency}` : ''}${period}`.trim();
 }
 
-function lockCopy(status: ReqStatus): string {
-  if (status === 'Converted to Vacancy') {
+function lockCopy(req: Pick<Requisition, 'status' | 'vacancyStatus'>): string {
+  if (isClosedJobRequisition(req)) {
+    return 'This job is closed. Requisition details are locked.';
+  }
+  if (req.status === 'Converted to Vacancy') {
     return 'Editing is available while the job is open or on hold.';
   }
-  return `This requisition is ${STATUS_LABEL[status].toLowerCase()}. Title, site, seats, due date, primary recruiter, and notes are locked.`;
+  return `This requisition is ${STATUS_LABEL[req.status].toLowerCase()}. Title, site, seats, due date, primary recruiter, and notes are locked.`;
 }
 
 function requesterOf(req: Requisition, people: Person[] | null, me: { id: string; name: string } | null): string {
@@ -319,7 +322,7 @@ export function EditRequisitionView({ current, ctx, people, canEdit, go, onDone 
       </div>
       <div className="rf2-req__who">
         <h2>Edit {title}</h2>
-        <StatusChip tone={isClosedJobRequisition(current) ? 'neutral' : STATUS_TONE[current.status]} label={requisitionStatusText(current)} />
+        <StatusChip tone={requisitionStatusTone(current)} label={requisitionStatusText(current)} />
         <p className="rf2-jtable__sub">Last saved {formatDue(current.updatedAt)}</p>
       </div>
       <div className="rf2-req__split">
@@ -435,7 +438,7 @@ export function EditRequisitionView({ current, ctx, people, canEdit, go, onDone 
             </>
           ) : (
             <>
-              <p className="rf2-inline-note" role="status">{canEdit ? lockCopy(current.status) : 'Your role does not have permission to edit this requisition.'}</p>
+              <p className="rf2-inline-note" role="status">{canEdit ? lockCopy(current) : 'Your role does not have permission to edit this requisition.'}</p>
               <dl className="rf2-req__facts">
                 <div><dt>Title</dt><dd>{title}</dd></div>
                 <div><dt>Site</dt><dd>{siteOf(current, ctx)}</dd></div>
@@ -492,7 +495,7 @@ export function EditRequisitionView({ current, ctx, people, canEdit, go, onDone 
 }
 
 /** M08 — progress, ownership, and the audit for one requisition. */
-export function RequisitionDetailView({ current, ctx, people, canEdit, me = null, go }: RequisitionViewProps & { me?: { id: string; name: string } | null }) {
+export function RequisitionDetailView({ current, ctx, people, canEdit, canActivate = false, me = null, go }: RequisitionViewProps & { canActivate?: boolean; me?: { id: string; name: string } | null }) {
   const [dtab, setDtab] = useState<DetailTab>('overview');
   const [copyNote, setCopyNote] = useState<string | null>(null);
   const title = titleOf(current, ctx);
@@ -501,15 +504,25 @@ export function RequisitionDetailView({ current, ctx, people, canEdit, me = null
   const total = current.requestedHeadcount;
   const targetLabel = due ? (current.targetChip?.label ?? `0 of ${total}`) : 'Not set';
   const canClose = current.status !== 'Cancelled' && current.status !== 'Rejected';
+  const canTarget = canEditRequisitionTarget(current, canActivate);
+  const closedJob = isClosedJobRequisition(current);
+  const filledJob = isFilledJobRequisition(current);
+  const onHoldJob = isOnHoldJobRequisition(current);
   const fillLabel = `${filled} of ${total} filled`;
   const meterMax = Math.max(total, 1);
   const meterNow = Math.min(Math.max(filled, 0), meterMax);
   const fillWidth = total > 0 ? Math.min(100, Math.round((filled / total) * 100)) : 0;
-  const milestone = !due
-    ? 'Next milestone: set a hiring target.'
-    : filled >= total && total > 0
-      ? `Next milestone: the ${total} requested seats are filled.`
-      : `Next milestone: fill ${total} seats by ${formatDue(due)}.`;
+  const milestone = closedJob
+    ? 'This job is closed. Its target can no longer be changed.'
+    : current.status === 'Cancelled'
+      ? 'This requisition is cancelled.'
+      : current.status === 'Rejected'
+        ? 'This requisition was declined.'
+        : !due
+          ? 'Next milestone: set a hiring target.'
+          : filled >= total && total > 0
+            ? `Next milestone: the ${total} requested seats are filled.`
+            : `Next milestone: fill ${total} seats by ${formatDue(due)}.`;
 
   const copyLink = async () => {
     try {
@@ -562,14 +575,14 @@ export function RequisitionDetailView({ current, ctx, people, canEdit, me = null
               <h2>{title}</h2>
               <p className="rf2-jtable__sub">{current.requestCode} · {siteOf(current, ctx)}</p>
             </div>
-            <StatusChip tone={isClosedJobRequisition(current) ? 'neutral' : STATUS_TONE[current.status]} label={requisitionStatusText(current)} />
+            <StatusChip tone={requisitionStatusTone(current)} label={requisitionStatusText(current)} />
           </div>
           <div className="rf2-req__actions">
             {current.status === 'Pending Approval' && (!me || (current.requesterId !== me.id && current.submittedById !== me.id)) ? (
               <Link className="rf2-btn rf2-btn--secondary rf2-btn--md" to={`/my-work?tab=waiting&approval=${encodeURIComponent(current.id)}`}>Review approval</Link>
             ) : null}
             {canEdit && (isEditable(current.status) || isLiveEditable(current)) ? <ButtonV2 kind="secondary" onClick={() => go(current.id, 'edit')}>Edit requisition</ButtonV2> : null}
-            {!isClosedJobRequisition(current) ? <ButtonV2 kind="secondary" onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2> : null}
+            {canTarget ? <ButtonV2 kind="secondary" onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2> : null}
             <ButtonV2 kind="tertiary" icon={<Copy />} onClick={() => void copyLink()}>Copy link</ButtonV2>
             {canClose ? <ButtonV2 kind="danger-outline" onClick={() => go(current.id)}>Close / cancel requisition</ButtonV2> : null}
           </div>
@@ -589,7 +602,17 @@ export function RequisitionDetailView({ current, ctx, people, canEdit, me = null
             {current.status === 'Rejected' ? '2. Declined' : current.status === 'Changes Requested' ? '2. Changes requested' : '2. Approval'}
           </li>
           <li data-state={current.status === 'Approved' || current.status === 'Converted to Vacancy' ? 'done' : 'later'}><ShieldCheck aria-hidden="true" /> 3. Approved</li>
-          <li data-state={current.status === 'Converted to Vacancy' ? 'done' : 'later'}><CheckCircle2 aria-hidden="true" /> 4. Live job</li>
+          <li
+            data-state={
+              closedJob ? 'done'
+                : onHoldJob ? 'warning'
+                : current.status === 'Converted to Vacancy' ? 'done'
+                : 'later'
+            }
+          >
+            <CheckCircle2 aria-hidden="true" />{' '}
+            {closedJob ? '4. Job closed' : filledJob ? '4. Filled' : onHoldJob ? '4. Job on hold' : '4. Live job'}
+          </li>
         </ol>
         <dl className="rf2-req__facts">
           <div><dt><FileText aria-hidden="true" /> ID</dt><dd>{current.requestCode}</dd></div>
@@ -671,9 +694,11 @@ export function RequisitionDetailView({ current, ctx, people, canEdit, me = null
                 <span aria-hidden="true" style={{ width: `${fillWidth}%` }} />
               </div>
               <p className="rf2-req__target-meta">{milestone}</p>
-              <div className="rf2-req__target-act">
-                <ButtonV2 kind="secondary" size="sm" icon={<Target />} onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2>
-              </div>
+              {canTarget ? (
+                <div className="rf2-req__target-act">
+                  <ButtonV2 kind="secondary" size="sm" icon={<Target />} onClick={() => go(current.id, 'target')}>{due ? 'Edit target' : 'Add target'}</ButtonV2>
+                </div>
+              ) : null}
             </section>
           </div>
         ) : null}
