@@ -44,6 +44,7 @@ function createOfferHarness(overrides?: {
     offerVersionDecision: { create: vi.fn().mockResolvedValue({ id: 'dec-1' }) },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
     application: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'app-1', stage: 'Offer', vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } } }),
       findUnique: vi.fn().mockResolvedValue({ id: 'app-1', stage: 'Offer' }),
       update: vi.fn().mockResolvedValue({}),
     },

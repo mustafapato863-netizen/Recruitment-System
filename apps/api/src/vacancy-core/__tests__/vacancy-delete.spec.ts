@@ -9,7 +9,8 @@ import type { AuthUser } from '@recruitflow/contracts';
 // B2 (v2 §3): DELETE /vacancies/:id deactivates; nothing is removed.
 function createService(status = 'Open') {
   const transaction = {
-    vacancy: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), delete: vi.fn() },
+    vacancy: { findFirst: vi.fn().mockResolvedValue({ id: 'vacancy-1', status, vacancyRequestId: 'request-1' }), updateMany: vi.fn().mockResolvedValue({ count: 1 }), delete: vi.fn() },
+    application: { count: vi.fn().mockResolvedValue(0) },
     vacancyRequest: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), delete: vi.fn() },
     vacancyAssignment: { deleteMany: vi.fn() },
     vacancyRequestApproval: { deleteMany: vi.fn() },
@@ -32,7 +33,7 @@ describe('VacancyCoreService DELETE deactivates (B2)', () => {
   it('closes the job (never Cancelled), cancels its open requisition, and deletes nothing', async () => {
     const { service, transaction } = createService();
     await expect(service.deleteVacancy('vacancy-1', 'org-1', undefined, R)).resolves.toEqual({ id: 'vacancy-1', deactivated: true, status: 'Closed' });
-    expect(transaction.vacancy.updateMany).toHaveBeenCalledWith({ where: { id: 'vacancy-1', status: 'Open' }, data: expect.objectContaining({ status: 'Closed' }) });
+    expect(transaction.vacancy.updateMany).toHaveBeenCalledWith({ where: { id: 'vacancy-1', organizationId: 'org-1', status: 'Open' }, data: expect.objectContaining({ status: 'Closed' }) });
     expect(transaction.vacancyStatusHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ toStatus: 'Closed', reason: 'Position no longer needed' }) });
     expect(transaction.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'VACANCY_CLOSE', entityId: 'vacancy-1', reason: 'Position no longer needed' }) });
     expect(JSON.stringify(transaction.vacancy.updateMany.mock.calls)).not.toContain('Cancelled');

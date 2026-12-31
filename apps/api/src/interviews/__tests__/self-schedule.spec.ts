@@ -10,7 +10,7 @@ import type { NotificationsService } from '../../notifications/notifications.ser
 type MockFn = ReturnType<typeof vi.fn>;
 
 interface MockPrisma {
-  application: { findUnique: MockFn };
+  application: { findUnique: MockFn; findFirst: MockFn };
   user: { findMany: MockFn };
   interview: { findFirst: MockFn; findMany: MockFn; create: MockFn };
   interviewAttendee: { createMany: MockFn };
@@ -37,7 +37,14 @@ describe('SelfScheduleService', () => {
 
   beforeEach(() => {
     mockPrisma = {
-      application: { findUnique: vi.fn() },
+      application: {
+        findUnique: vi.fn(),
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'app-uuid-1',
+          stage: 'Interview',
+          vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } },
+        }),
+      },
       user: { findMany: vi.fn() },
       interview: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
       interviewAttendee: { createMany: vi.fn() },
@@ -182,7 +189,13 @@ describe('SelfScheduleService', () => {
       candidate: { firstName: 'Phase', lastName: 'Eight', email: 'person@example.com' },
       vacancy: { status: 'Open', position: { title: 'Sample' } },
     });
+    mockPrisma.application.findFirst = vi.fn().mockResolvedValue({
+      id: 'app-uuid-1',
+      stage: 'Interview',
+      vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } },
+    });
     mockPrisma.interview.findMany.mockResolvedValue([]);
+    mockPrisma.interview.findFirst.mockResolvedValue(null);
     mockPrisma.interview.create.mockResolvedValue({
       id: 'int-1',
       interviewCode: 'INT-2026-008',

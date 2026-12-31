@@ -1,4 +1,6 @@
 import { JOINING_CHECK_LABELS } from '../applications/application-gates';
+import { CLOSED_APPLICATION_STAGES } from '../vacancy-core/vacancy-lifecycle';
+import { lockVacancyLifecycleByApplication } from '../vacancy-core/vacancy-lifecycle-lock.helper';
 import {
   RECORD_ACTUAL_JOINING,
   assertCanMarkJoined,
@@ -845,6 +847,41 @@ export class HiringService {
       ? await currentCaseFingerprint(this.prisma, hiringCase.applicationId, organizationId)
       : null;
     await this.prisma.$transaction(async (tx) => {
+      await lockVacancyLifecycleByApplication(tx, organizationId, hiringCase.applicationId);
+      if (dto.decision === 'Approve') {
+        const lockedApp = await tx.application.findFirst({
+          where: { id: hiringCase.applicationId, organizationId },
+          select: {
+            id: true,
+            stage: true,
+            vacancy: {
+              select: {
+                status: true,
+                vacancyRequest: { select: { status: true } },
+              },
+            },
+          },
+        });
+        if (!lockedApp) throw new NotFoundException('Application not found.');
+        if (lockedApp.vacancy?.vacancyRequest?.status === 'Cancelled') {
+          throw new ConflictException({
+            code: 'REQUISITION_CANCELLED',
+            message: 'This requisition is cancelled; final hiring approval cannot proceed.',
+          });
+        }
+        if (lockedApp.vacancy?.status === 'Closed') {
+          throw new ConflictException({
+            code: 'JOB_NOT_EDITABLE',
+            message: 'This job is closed; final hiring approval cannot proceed.',
+          });
+        }
+        if (CLOSED_APPLICATION_STAGES.includes(lockedApp.stage)) {
+          throw new ConflictException({
+            code: 'FILE_CLOSED',
+            message: `This file is ${lockedApp.stage} (closed); final hiring approval cannot proceed.`,
+          });
+        }
+      }
       if (typeof tx.hiringCaseApproval?.updateMany === 'function') {
         const claimed = await tx.hiringCaseApproval.updateMany({
           where: { id: approval.id, status: 'Pending' },

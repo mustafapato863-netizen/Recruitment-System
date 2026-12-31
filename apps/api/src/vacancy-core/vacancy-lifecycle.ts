@@ -87,6 +87,7 @@ export async function writeJobStatus(
   actorUserId: string | null,
   extra: Pick<Prisma.VacancyUpdateManyMutationInput, 'holdUntil'> = {},
   holdUntil: Date | null = null,
+  organizationId?: string,
 ): Promise<boolean> {
   if (vacancy.status === to) {
     if (Object.keys(extra).length) await tx.vacancy.update({ where: { id: vacancy.id }, data: extra });
@@ -95,7 +96,13 @@ export async function writeJobStatus(
   assertJobTransition(vacancy.status, to);
   const { id, status, joinedHeadcount, approvedHeadcount } = vacancy;
   const updated = await tx.vacancy.updateMany({
-    where: { id, status, ...(joinedHeadcount === undefined ? {} : { joinedHeadcount }), ...(approvedHeadcount === undefined ? {} : { approvedHeadcount }) },
+    where: {
+      id,
+      ...(organizationId ? { organizationId } : {}),
+      status,
+      ...(joinedHeadcount === undefined ? {} : { joinedHeadcount }),
+      ...(approvedHeadcount === undefined ? {} : { approvedHeadcount }),
+    },
     data: { ...extra, status: to },
   });
   if (updated.count !== 1) {

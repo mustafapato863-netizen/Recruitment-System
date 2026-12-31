@@ -242,7 +242,11 @@ describe('ApplicationsService unified workspace', () => {
     (prisma as Record<string, unknown>).vacancyAssignment = { findMany: vi.fn().mockResolvedValue([]) };
     const calls: Array<{ kind: string; data: unknown }> = [];
     (prisma as { $transaction: unknown }).$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn({
-      application: { updateMany: vi.fn(async (a: { data: unknown }) => { calls.push({ kind: 'app', data: a.data }); return { count: 1 }; }), findUnique: vi.fn().mockResolvedValue(null) },
+      application: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'app-1', stage: 'Rejected', vacancy: { status: 'Open', vacancyCode: 'VAC-1', vacancyRequest: { status: 'Converted to Vacancy' } } }),
+        updateMany: vi.fn(async (a: { data: unknown }) => { calls.push({ kind: 'app', data: a.data }); return { count: 1 }; }),
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
       applicationStatusHistory: { create: vi.fn(async (a: { data: unknown }) => { calls.push({ kind: 'history', data: a.data }); }) },
       vacancy: { findUnique: vi.fn() },
     }));

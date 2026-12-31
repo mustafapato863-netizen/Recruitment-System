@@ -19,6 +19,7 @@ import {
   resolveJobStatusReason,
   writeJobStatus,
 } from './vacancy-lifecycle';
+import { lockVacancyLifecycleByVacancy } from './vacancy-lifecycle-lock.helper';
 
 export interface VacancyMutationDeps {
   prisma: PrismaService;
@@ -208,6 +209,27 @@ export async function updateVacancyRecord(
   }
 
   await prisma.$transaction(async (tx) => {
+    await lockVacancyLifecycleByVacancy(tx, organizationId, id);
+    if (dto.approvedHeadcount !== undefined) {
+      const lockedVacancy = await tx.vacancy.findFirst({
+        where: { id, organizationId },
+        select: { id: true, status: true, approvedHeadcount: true, joinedHeadcount: true },
+      });
+      if (!lockedVacancy) throw new NotFoundException(`Vacancy ${id} was not found.`);
+      if (lockedVacancy.status === 'Closed') {
+        throw new ConflictException({
+          code: 'JOB_NOT_EDITABLE',
+          message: 'This job is closed. Its target can no longer be changed.',
+        });
+      }
+      if (dto.approvedHeadcount < lockedVacancy.joinedHeadcount) {
+        const openApplications = await tx.application.count({
+          where: { organizationId, vacancyId: id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
+        });
+        const impact = capacityReductionImpact({ current: lockedVacancy.approvedHeadcount, next: dto.approvedHeadcount, joined: lockedVacancy.joinedHeadcount, openApplications });
+        throw new BadRequestException({ code: 'SEATS_BELOW_JOINED', field: 'approvedHeadcount', message: impact.message, joined: lockedVacancy.joinedHeadcount });
+      }
+    }
     const normalizedRequiredSkills = dto.requiredSkills !== undefined
       ? masterData
         ? await masterData.syncSkillsInTransaction(tx, organizationId, dto.requiredSkills)
@@ -284,29 +306,48 @@ export async function deactivateVacancyRecord(
   const raw = body.reason?.trim() ?? '';
   if (!raw) throw new BadRequestException({ code: 'REASON_REQUIRED', field: 'reason', message: 'A close reason is required to deactivate a job.' });
   const closeReason = await resolveJobStatusReason(prisma, organizationId, 'close-reasons', raw, body.note);
-  const vacancy = await prisma.vacancy.findFirst({
+  const preview = await prisma.vacancy.findFirst({
     where: { id, organizationId },
     select: { id: true, status: true, vacancyRequestId: true },
   });
-  if (!vacancy) {
+  if (!preview) {
     throw new NotFoundException(`Vacancy ${id} was not found.`);
   }
-
-  const openApplications = await prisma.application.count({
-    where: { vacancyId: id, stage: { notIn: ['Joined', 'Rejected', 'Withdrawn'] } },
+  const previewOpenApps = await prisma.application.count({
+    where: { vacancyId: id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
   });
-  if (openApplications > 0) {
+  if (previewOpenApps > 0) {
     throw new ConflictException({
       code: 'JOB_HAS_OPEN_APPLICATIONS',
-      message: `This job has ${openApplications} open application(s). Close or move them before deactivating the job.`,
-      counts: { openApplications },
+      message: `This job has ${previewOpenApps} open application(s). Close or move them before deactivating the job.`,
+      counts: { openApplications: previewOpenApps },
     });
   }
-
-  if (vacancy.status !== 'Closed') {
-    await prisma.$transaction(async (transaction) => {
-      if (!adminOverride && user) await assertJobOwnerOrManager(transaction, organizationId, id, user.userId, user.roleCodes ?? []);
-      await writeJobStatus(transaction, vacancy, 'Closed', closeReason, user?.userId ?? null, { holdUntil: null });
+  if (preview.status === 'Closed') {
+    return { id, deactivated: true, status: 'Closed' };
+  }
+  await prisma.$transaction(async (transaction) => {
+    await lockVacancyLifecycleByVacancy(transaction, organizationId, id);
+    const vacancy = await transaction.vacancy.findFirst({
+      where: { id, organizationId },
+      select: { id: true, status: true, vacancyRequestId: true },
+    });
+    if (!vacancy) {
+      throw new NotFoundException(`Vacancy ${id} was not found.`);
+    }
+    if (!adminOverride && user) await assertJobOwnerOrManager(transaction, organizationId, id, user.userId, user.roleCodes ?? []);
+    const openApplications = await transaction.application.count({
+      where: { organizationId, vacancyId: id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
+    });
+    if (openApplications > 0) {
+      throw new ConflictException({
+        code: 'JOB_HAS_OPEN_APPLICATIONS',
+        message: `This job has ${openApplications} open application(s). Close or move them before deactivating the job.`,
+        counts: { openApplications },
+      });
+    }
+    if (vacancy.status !== 'Closed') {
+      await writeJobStatus(transaction, vacancy, 'Closed', closeReason, user?.userId ?? null, { holdUntil: null }, null, organizationId);
       await transaction.auditLog.create({
         data: {
           action: adminOverride ? 'ADMIN_OVERRIDE' : 'VACANCY_CLOSE',
@@ -321,11 +362,11 @@ export async function deactivateVacancyRecord(
         },
       });
       await transaction.vacancyRequest.updateMany({
-        where: { id: vacancy.vacancyRequestId, status: { notIn: ['Cancelled', 'Rejected'] } },
+        where: { id: vacancy.vacancyRequestId, organizationId, status: { notIn: ['Cancelled', 'Rejected'] } },
         data: { status: 'Cancelled' },
       });
-    });
-  }
+    }
+  });
 
   return { id, deactivated: true, status: 'Closed' };
 }

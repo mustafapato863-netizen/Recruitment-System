@@ -16,6 +16,7 @@ function actor(roleCodes: string[], userId = 'u-submitter'): AuthUser {
 function harness(permissions?: Pick<UserPermissionsService, 'hasPermission'>) {
   const notifications = { create: vi.fn().mockResolvedValue(undefined) };
   const tx = {
+    application: { findFirst: vi.fn().mockResolvedValue({ id: 'a1', stage: 'Offer', vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } } }) },
     offerVersion: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), update: vi.fn() },
     offerApproval: { create: vi.fn(), update: vi.fn(), count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) },
     offer: { update: vi.fn() },
@@ -55,7 +56,11 @@ describe('OffersService three-role approvals', () => {
       { id: 'u-admin' },
       { id: 'u-manager' },
     ]);
-    prisma.application.findFirst.mockResolvedValue({ vacancy: { primaryRecruiter: { managerId: 'u-boss' } } });
+    prisma.application.findFirst.mockResolvedValue({
+      id: 'a1',
+      stage: 'Offer',
+      vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' }, primaryRecruiter: { managerId: 'u-boss' } },
+    });
     prisma.user.findFirst.mockResolvedValue({ id: 'u-boss' });
 
     await service.submitOffer(actor(['RECRUITER']), 'o1');
@@ -187,7 +192,11 @@ describe('OffersService accepting an offer', () => {
     const tx = {
       offerVersion: { update: vi.fn().mockResolvedValue({}), count: vi.fn().mockResolvedValue(1) },
       offer: { update: vi.fn().mockResolvedValue({}) },
-      application: { findUnique: vi.fn().mockResolvedValue({ id: 'a1', stage: applicationStage }), update: vi.fn().mockResolvedValue({}) },
+      application: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'a1', stage: applicationStage, vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } } }),
+        findUnique: vi.fn().mockResolvedValue({ id: 'a1', stage: applicationStage }),
+        update: vi.fn().mockResolvedValue({}),
+      },
       applicationStatusHistory: { create: vi.fn().mockResolvedValue({}) },
       applicationNote: { create: vi.fn().mockResolvedValue({}) },
       hiringCase: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },

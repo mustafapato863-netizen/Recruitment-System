@@ -67,6 +67,7 @@ describe('Ticket 05 — Expected Joining Date & Joining Forecast', () => {
       },
       emailTemplate: { findFirst: vi.fn().mockResolvedValue(null) },
       whatsAppTemplate: { findFirst: vi.fn().mockResolvedValue({ id: 'tpl-1', status: 'Active', bodyTemplate: 'Hello {{candidateName}}' }) },
+      application: { findFirst: vi.fn().mockResolvedValue({ id: 'app-1', stage: 'Offer', vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } } }) },
       $transaction: vi.fn((cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
     };
     const accessControl = { getApplicationVisibilityWhere: vi.fn().mockResolvedValue({ organizationId: 'org-1' }) };

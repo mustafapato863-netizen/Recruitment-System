@@ -1,0 +1,594 @@
+/**
+ * Deterministic PostgreSQL concurrency and rollback proofs for MR !20 lifecycle locks.
+ * Skipped unless B3_TEST_DATABASE_URL is set. NEVER point this at production.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Prisma } from '@recruitflow/database';
+import { PrismaService } from '../../database/prisma.service';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { AccessControlService } from '../../access-control/access-control.service';
+import { AuditService } from '../../audit/audit.service';
+import { VacancyCoreService } from '../vacancy-core.service';
+import { PrismaVacancyCoreRepository } from '../prisma-vacancy-core.repository';
+import { InterviewsService } from '../../interviews/interviews.service';
+import { SelfScheduleService } from '../../interviews/self-schedule.service';
+import { OffersService } from '../../offers/offers.service';
+import { HiringService } from '../../hiring/hiring.service';
+import { ApplicationsService } from '../../applications/applications.service';
+import type { EmailTemplatesService } from '../../email-templates/email-templates.service';
+
+const url = process.env.B3_TEST_DATABASE_URL;
+const ORG = '10000000-0000-4000-8000-000000000001';
+const tag = randomUUID().slice(0, 8);
+
+function futureIso(daysAhead: number, hourUtc = 10): string {
+  const date = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+  date.setUTCHours(hourUtc, 0, 0, 0);
+  return date.toISOString();
+}
+
+describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch Postgres)', () => {
+  let prismaA: PrismaService;
+  let prismaB: PrismaService;
+  let vacanciesA: VacancyCoreService;
+  let vacanciesB: VacancyCoreService;
+  let interviews: InterviewsService;
+  let selfSchedule: SelfScheduleService;
+  let offers: OffersService;
+  let hiring: HiringService;
+  let applications: ApplicationsService;
+  const ids: Record<string, string> = {};
+
+  const asAdmin = () => ({ userId: ids.admin!, organizationId: ORG, tokenVersion: 0, roleCodes: ['ADMINISTRATOR'] });
+
+  async function waitForLockWait(db: PrismaService, pidCountBefore: number): Promise<void> {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const rows = await db.$queryRaw<Array<{ cnt: bigint }>>(
+        Prisma.sql`SELECT COUNT(*)::bigint AS cnt FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND state = 'active'`,
+      );
+      if (Number(rows[0]?.cnt ?? 0) > pidCountBefore) return;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    throw new Error('Timed out waiting for competing transaction to block on PostgreSQL row lock.');
+  }
+
+  async function lockedWaitCount(db: PrismaService): Promise<number> {
+    const rows = await db.$queryRaw<Array<{ cnt: bigint }>>(
+      Prisma.sql`SELECT COUNT(*)::bigint AS cnt FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND state = 'active'`,
+    );
+    return Number(rows[0]?.cnt ?? 0);
+  }
+
+  /**
+   * Holds a PostgreSQL FOR UPDATE lock on vacancy_requests in prismaB, starts `waiter` on prismaA,
+   * asserts `waiter` genuinely blocks on a Postgres row lock, then runs `releaseAction` inside the
+   * holding transaction before committing so the waiter observes the committed state.
+   */
+  async function runSerializedRace<T>(
+    requestId: string,
+    releaseAction: (tx: Prisma.TransactionClient) => Promise<void>,
+    waiter: () => Promise<T>,
+  ): Promise<PromiseSettledResult<T>> {
+    const beforeLocks = await lockedWaitCount(prismaA);
+    let signalLocked!: () => void;
+    let releaseHold!: () => void;
+    const lockedPromise = new Promise<void>((resolve) => { signalLocked = resolve; });
+    const holdPromise = new Promise<void>((resolve) => { releaseHold = resolve; });
+
+    const holder = prismaB.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "vacancy_requests" WHERE "id" = ${requestId}::uuid AND "organizationId" = ${ORG}::uuid FOR UPDATE`,
+      );
+      signalLocked();
+      await holdPromise;
+      await releaseAction(tx);
+    }, { timeout: 15000 });
+
+    await lockedPromise;
+    let waiterSettled = false;
+    let earlyWaiterResult: PromiseSettledResult<T> | undefined;
+    const waiterPromise = waiter().then(
+      (value): PromiseSettledResult<T> => {
+        waiterSettled = true;
+        earlyWaiterResult = { status: 'fulfilled', value };
+        return earlyWaiterResult;
+      },
+      (reason): PromiseSettledResult<T> => {
+        waiterSettled = true;
+        earlyWaiterResult = { status: 'rejected', reason };
+        return earlyWaiterResult;
+      },
+    );
+    try {
+      await Promise.race([
+        waitForLockWait(prismaA, beforeLocks),
+        waiterPromise.then(() => {
+          throw new Error(`Waiter completed before blocking on PostgreSQL lock: ${JSON.stringify(earlyWaiterResult)}`);
+        }),
+      ]);
+      if (waiterSettled) {
+        throw new Error(`Waiter completed before releasing lock: ${JSON.stringify(earlyWaiterResult)}`);
+      }
+    } finally {
+      releaseHold();
+      await holder;
+    }
+    return waiterPromise;
+  }
+
+  async function makeRequest(status = 'Approved', extra: Record<string, unknown> = {}) {
+    const id = randomUUID();
+    await prismaA.vacancyRequest.create({
+      data: {
+        id,
+        organizationId: ORG,
+        branchId: ids.branch!,
+        positionId: ids.position!,
+        requesterId: ids.manager!,
+        requestCode: `B3LK-${tag}-${id.slice(0, 11)}`,
+        status,
+        requestedHeadcount: 2,
+        budgetMin: 10000,
+        budgetMax: 14000,
+        budgetCurrency: 'EGP',
+        targetFillDate: new Date('2031-05-01T00:00:00Z'),
+        assignedEmployeeId: ids.owner!,
+        ...extra,
+      },
+    });
+    return id;
+  }
+
+  async function makeActiveJob() {
+    const reqId = await makeRequest('Approved');
+    const activated = await vacanciesA.activateRequest(reqId, ORG, ids.manager!, {});
+    return { reqId, job: activated.vacancy! };
+  }
+
+  async function makeCandidate() {
+    const id = randomUUID();
+    await prismaA.candidate.create({
+      data: {
+        id,
+        organizationId: ORG,
+        candidateCode: `B3LC-${tag}-${id.slice(0, 11)}`,
+        firstName: 'Test',
+        lastName: 'Candidate',
+        email: `${id}@b3lc.test`,
+        phone: '+201000000000',
+      },
+    });
+    return id;
+  }
+
+  async function makeApplication(vacancyId: string, stage = 'Interview') {
+    const candidateId = await makeCandidate();
+    const id = randomUUID();
+    await prismaA.application.create({
+      data: {
+        id,
+        organizationId: ORG,
+        applicationCode: `B3LA-${tag}-${id.slice(0, 11)}`,
+        vacancyId,
+        candidateId,
+        stage,
+        primaryRecruiterId: ids.owner!,
+      },
+    });
+    return { id, candidateId };
+  }
+
+  beforeAll(async () => {
+    prismaA = new PrismaService({ datasources: { db: { url } } });
+    prismaB = new PrismaService({ datasources: { db: { url } } });
+    const notifications = new NotificationsService(prismaA, {} as never);
+    const accessControl = new AccessControlService(prismaA);
+    const audit = new AuditService(prismaA);
+    vacanciesA = new VacancyCoreService(new PrismaVacancyCoreRepository(prismaA), prismaA, notifications);
+    vacanciesB = new VacancyCoreService(new PrismaVacancyCoreRepository(prismaB), prismaB, new NotificationsService(prismaB, {} as never));
+    interviews = new InterviewsService(prismaA, notifications, accessControl);
+    selfSchedule = new SelfScheduleService(prismaA, notifications);
+    offers = new OffersService(prismaA, notifications, accessControl);
+    hiring = new HiringService(prismaA, audit, accessControl);
+    applications = new ApplicationsService(prismaA, {} as never, {} as EmailTemplatesService, accessControl);
+
+    ids.branch = (await prismaA.branch.findFirstOrThrow({ where: { organizationId: ORG } })).id;
+    ids.position = (await prismaA.position.findFirstOrThrow({ where: { organizationId: ORG } })).id;
+    const recruiterRole = await prismaA.role.findFirstOrThrow({ where: { code: 'RECRUITER' } });
+    const hmRole = await prismaA.role.findFirstOrThrow({ where: { code: 'HIRING_MANAGER' } });
+    const adminRole = await prismaA.role.findFirstOrThrow({ where: { code: 'ADMINISTRATOR' } });
+    for (const [key, roleId] of [['boss', hmRole.id], ['manager', hmRole.id], ['owner', recruiterRole.id], ['admin', adminRole.id]] as const) {
+      ids[key] = randomUUID();
+      await prismaA.user.create({
+        data: {
+          id: ids[key],
+          organizationId: ORG,
+          email: `${key}-${tag}@b3lc.test`,
+          emailNormalized: `${key}-${tag}@b3lc.test`,
+          displayName: `B3LC ${key}`,
+          passwordHash: 'x',
+          userRoles: { create: { roleId } },
+        },
+      });
+    }
+    await prismaA.user.update({ where: { id: ids.manager }, data: { managerId: ids.boss } });
+    await prismaA.user.update({ where: { id: ids.owner }, data: { managerId: ids.manager } });
+
+    const existingEmailTemplate = await prismaA.emailTemplate.findFirst({ where: { organizationId: ORG, category: 'Offer', status: 'Active' } });
+    if (existingEmailTemplate) {
+      ids.emailTemplate = existingEmailTemplate.id;
+    } else {
+      ids.emailTemplate = (await prismaA.emailTemplate.create({
+        data: {
+          organizationId: ORG,
+          name: `B3LC Offer ${tag}`,
+          category: 'Offer',
+          subject: 'Offer {{offerCode}}',
+          bodyTemplate: 'Hello {{candidateName}}',
+          status: 'Active',
+        },
+      })).id;
+    }
+  });
+
+  afterAll(async () => {
+    await prismaA?.$disconnect();
+    await prismaB?.$disconnect();
+  });
+
+  it('serializes cancel vs interview creation (both orders)', async () => {
+    // Order 1: cancel commits first -> createInterview blocks on lock and rejects.
+    const { reqId: r1, job: j1 } = await makeActiveJob();
+    const { id: app1 } = await makeApplication(j1.id, 'Interview');
+    const createRes = await runSerializedRace(
+      r1,
+      async (tx) => {
+        await tx.vacancyRequest.update({ where: { id: r1 }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+        await tx.vacancy.update({ where: { id: j1.id }, data: { status: 'Closed' } });
+        await tx.application.update({ where: { id: app1 }, data: { stage: 'Rejected', rejectionReason: 'Requisition cancelled', version: { increment: 1 } } });
+      },
+      () => interviews.createInterview(ORG, {
+        applicationId: app1,
+        interviewType: 'Technical',
+        scheduledStart: futureIso(10, 9),
+        scheduledEnd: futureIso(10, 10),
+        attendeeUserIds: [ids.owner!],
+        allowConflict: true,
+      }),
+    );
+    expect(createRes.status).toBe('rejected');
+    expect(await prismaA.interview.count({ where: { applicationId: app1 } })).toBe(0);
+
+    // Order 2: interview creation commits first -> cancelRequest blocks on lock and rejects COMMITMENTS_UNRESOLVED.
+    const { reqId: r2, job: j2 } = await makeActiveJob();
+    const { id: app2 } = await makeApplication(j2.id, 'Interview');
+    const cancelRes = await runSerializedRace(
+      r2,
+      async (tx) => {
+        await tx.interview.create({
+          data: {
+            organizationId: ORG,
+            interviewCode: `B3LI-${randomUUID().slice(0, 10)}`,
+            applicationId: app2,
+            title: 'Competing interview',
+            interviewType: 'Technical',
+            scheduledStart: new Date(futureIso(11, 10)),
+            scheduledEnd: new Date(futureIso(11, 11)),
+            status: 'Scheduled',
+          },
+        });
+      },
+      () => vacanciesA.cancelRequest(r2, ORG, ids.manager!, 'Budget withdrawn'),
+    );
+    expect(cancelRes.status).toBe('rejected');
+    if (cancelRes.status === 'rejected') {
+      expect(cancelRes.reason).toMatchObject({ response: { code: 'COMMITMENTS_UNRESOLVED' } });
+    }
+    expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: r2 } })).status).toBe('Converted to Vacancy');
+  });
+
+  it('serializes cancel vs candidate self-scheduling', async () => {
+    const { reqId, job } = await makeActiveJob();
+    const { id: appId } = await makeApplication(job.id, 'Interview');
+    const token = selfSchedule.signPayload({
+      applicationId: appId,
+      organizationId: ORG,
+      title: 'Self-scheduled Technical',
+      interviewType: 'Technical',
+      durationMinutes: 60,
+      attendeeUserIds: [ids.owner!],
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      nonce: randomUUID(),
+    });
+    const res = await runSerializedRace(
+      reqId,
+      async (tx) => {
+        await tx.vacancyRequest.update({ where: { id: reqId }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+        await tx.vacancy.update({ where: { id: job.id }, data: { status: 'Closed' } });
+        await tx.application.update({ where: { id: appId }, data: { stage: 'Rejected', rejectionReason: 'Requisition cancelled', version: { increment: 1 } } });
+      },
+      () => selfSchedule.bookSelfSchedule(token, { selectedSlot: futureIso(12, 11), candidateNotes: 'Synthetic' }),
+    );
+    expect(res.status).toBe('rejected');
+    expect(await prismaA.interview.count({ where: { applicationId: appId } })).toBe(0);
+  });
+
+  it('serializes cancel vs offer send and offer acceptance (both orders)', async () => {
+    // Cancel wins before sendOffer.
+    const { reqId: r1, job: j1 } = await makeActiveJob();
+    const { id: app1 } = await makeApplication(j1.id, 'Offer');
+    const offer1 = await prismaA.offer.create({
+      data: { organizationId: ORG, applicationId: app1, offerCode: `B3LO-${randomUUID().slice(0, 8)}`, status: 'Approved' },
+    });
+    const v1 = await prismaA.offerVersion.create({
+      data: {
+        offerId: offer1.id,
+        versionNumber: 1,
+        status: 'Approved',
+        approvalStatus: 'Approved',
+        monthlyPackage: 10000,
+        proposedJoiningDate: new Date(futureIso(30)),
+      },
+    });
+    await prismaA.offer.update({ where: { id: offer1.id }, data: { currentVersionId: v1.id } });
+
+    const sendRes = await runSerializedRace(
+      r1,
+      async (tx) => {
+        await tx.vacancyRequest.update({ where: { id: r1 }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+        await tx.vacancy.update({ where: { id: j1.id }, data: { status: 'Closed' } });
+        await tx.application.update({ where: { id: app1 }, data: { stage: 'Rejected', rejectionReason: 'Requisition cancelled', version: { increment: 1 } } });
+      },
+      () => offers.sendOffer(asAdmin(), offer1.id, { channel: 'email', templateId: ids.emailTemplate! }),
+    );
+    expect(sendRes.status).toBe('rejected');
+    expect((await prismaA.offer.findUniqueOrThrow({ where: { id: offer1.id } })).status).toBe('Approved');
+
+    // Offer sent commits before cancel -> cancel rejects COMMITMENTS_UNRESOLVED.
+    const { reqId: r2, job: j2 } = await makeActiveJob();
+    const { id: app2 } = await makeApplication(j2.id, 'Offer');
+    const offer2 = await prismaA.offer.create({
+      data: { organizationId: ORG, applicationId: app2, offerCode: `B3LO2-${randomUUID().slice(0, 7)}`, status: 'Approved' },
+    });
+    const cancelAfterOffer = await runSerializedRace(
+      r2,
+      async (tx) => {
+        await tx.offer.update({ where: { id: offer2.id }, data: { status: 'Sent' } });
+      },
+      () => vacanciesA.cancelRequest(r2, ORG, ids.manager!, 'Budget withdrawn'),
+    );
+    expect(cancelAfterOffer.status).toBe('rejected');
+    if (cancelAfterOffer.status === 'rejected') {
+      expect(cancelAfterOffer.reason).toMatchObject({ response: { code: 'COMMITMENTS_UNRESOLVED' } });
+    }
+
+    // Cancel wins before offer acceptance.
+    const { reqId: r3, job: j3 } = await makeActiveJob();
+    const { id: app3 } = await makeApplication(j3.id, 'Offer');
+    const offer3 = await prismaA.offer.create({
+      data: { organizationId: ORG, applicationId: app3, offerCode: `B3LO3-${randomUUID().slice(0, 7)}`, status: 'Sent' },
+    });
+    const v3 = await prismaA.offerVersion.create({
+      data: { offerId: offer3.id, versionNumber: 1, status: 'Sent', approvalStatus: 'Approved', monthlyPackage: 10000 },
+    });
+    await prismaA.offer.update({ where: { id: offer3.id }, data: { currentVersionId: v3.id } });
+    const acceptRes = await runSerializedRace(
+      r3,
+      async (tx) => {
+        await tx.vacancyRequest.update({ where: { id: r3 }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+        await tx.vacancy.update({ where: { id: j3.id }, data: { status: 'Closed' } });
+        await tx.application.update({ where: { id: app3 }, data: { stage: 'Rejected', rejectionReason: 'Requisition cancelled', version: { increment: 1 } } });
+      },
+      () => offers.updateOfferStatus(asAdmin(), offer3.id, { status: 'Accepted' }),
+    );
+    expect(acceptRes.status).toBe('rejected');
+    expect((await prismaA.offer.findUniqueOrThrow({ where: { id: offer3.id } })).status).toBe('Sent');
+  });
+
+  it('serializes cancel vs final hiring approval (Awaiting Joining)', async () => {
+    const { reqId, job } = await makeActiveJob();
+    const { id: appId } = await makeApplication(job.id, 'Pre-Hire');
+    const offer = await prismaA.offer.create({
+      data: { organizationId: ORG, applicationId: appId, offerCode: `B3LH-${randomUUID().slice(0, 8)}`, status: 'Accepted' },
+    });
+    const hiringCase = await prismaA.hiringCase.create({
+      data: { organizationId: ORG, applicationId: appId, offerId: offer.id, status: 'Pending Final Approval', ownerUserId: ids.owner! },
+    });
+    const approval = await prismaA.hiringCaseApproval.create({
+      data: { hiringCaseId: hiringCase.id, roleCode: 'FINAL_HIRING_APPROVER', status: 'Pending' },
+    });
+
+    const approveRes = await runSerializedRace(
+      reqId,
+      async (tx) => {
+        await tx.vacancyRequest.update({ where: { id: reqId }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+        await tx.vacancy.update({ where: { id: job.id }, data: { status: 'Closed' } });
+        await tx.application.update({ where: { id: appId }, data: { stage: 'Rejected', rejectionReason: 'Requisition cancelled', version: { increment: 1 } } });
+      },
+      () => hiring.decideFinalApproval(ORG, hiringCase.id, { decision: 'Approve', comment: 'Synthetic' }, asAdmin()),
+    );
+    expect(approveRes.status).toBe('rejected');
+    expect((await prismaA.hiringCase.findUniqueOrThrow({ where: { id: hiringCase.id } })).status).toBe('Pending Final Approval');
+    expect((await prismaA.hiringCaseApproval.findUniqueOrThrow({ where: { id: approval.id } })).status).toBe('Pending');
+  });
+
+  it('serializes cancel vs application create and reopen', async () => {
+    // Cancel wins before createApplication.
+    const { reqId: r1, job: j1 } = await makeActiveJob();
+    const cand1 = await makeCandidate();
+    const createAppRes = await runSerializedRace(
+      r1,
+      async (tx) => {
+        await tx.vacancyRequest.update({ where: { id: r1 }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+        await tx.vacancy.update({ where: { id: j1.id }, data: { status: 'Closed' } });
+      },
+      () => applications.createApplication(ORG, { vacancyId: j1.id, candidateId: cand1, source: 'Direct' }, asAdmin()),
+    );
+    expect(createAppRes.status).toBe('rejected');
+    expect(await prismaA.application.count({ where: { vacancyId: j1.id } })).toBe(0);
+
+    // Cancel wins before reopening a Rejected application.
+    const { reqId: r2, job: j2 } = await makeActiveJob();
+    const { id: app2 } = await makeApplication(j2.id, 'Rejected');
+    const reopenRes = await runSerializedRace(
+      r2,
+      async (tx) => {
+        await tx.vacancyRequest.update({ where: { id: r2 }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+        await tx.vacancy.update({ where: { id: j2.id }, data: { status: 'Closed' } });
+      },
+      () => applications.updateStage(
+        ORG,
+        app2,
+        ids.manager!,
+        { stage: 'Applied', expectedStage: 'Rejected', expectedVersion: 1, reason: 'Reconsider candidate' },
+        asAdmin(),
+      ),
+    );
+    expect(reopenRes.status).toBe('rejected');
+    expect((await prismaA.application.findUniqueOrThrow({ where: { id: app2 } })).stage).toBe('Rejected');
+  });
+
+  it('serializes cancel vs activate, cancel vs reject, cancel vs cancel, and close vs target update', async () => {
+    // Cancel vs Activate: cancel wins -> activate fails REQUISITION_CANCELLED.
+    const approvedReq = await makeRequest('Approved');
+    const activateRes = await runSerializedRace(
+      approvedReq,
+      async (tx) => {
+        await tx.vacancyRequest.update({ where: { id: approvedReq }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+      },
+      () => vacanciesA.activateRequest(approvedReq, ORG, ids.manager!, {}),
+    );
+    expect(activateRes.status).toBe('rejected');
+    expect(await prismaA.vacancy.count({ where: { vacancyRequestId: approvedReq } })).toBe(0);
+
+    // Cancel vs Reject: cancel wins -> reject fails cleanly without overwriting Cancelled.
+    const pendingReq = await makeRequest('Pending Approval');
+    await prismaA.vacancyRequestApproval.create({
+      data: { vacancyRequestId: pendingReq, revision: 1, step: 1, roleCode: 'HIRING_MANAGER', assigneeUserId: ids.boss!, status: 'Pending' },
+    });
+    const rejectRes = await runSerializedRace(
+      pendingReq,
+      async (tx) => {
+        await tx.vacancyRequestApproval.updateMany({ where: { vacancyRequestId: pendingReq, status: 'Pending' }, data: { status: 'Rejected', comment: 'Cancelled' } });
+        await tx.vacancyRequest.update({ where: { id: pendingReq }, data: { status: 'Cancelled', cancelledAt: new Date(), cancelReason: 'Budget withdrawn' } });
+      },
+      () => vacanciesA.rejectRequest(pendingReq, ORG, ids.boss!, ['HIRING_MANAGER'], { comment: 'Rejecting late' }),
+    );
+    expect(rejectRes.status).toBe('rejected');
+    expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: pendingReq } })).status).toBe('Cancelled');
+
+    // Parallel cancel x cancel: exactly one effective close & one cancel audit log.
+    const { reqId: dupReq, job: dupJob } = await makeActiveJob();
+    const [c1, c2] = await Promise.all([
+      vacanciesA.cancelRequest(dupReq, ORG, ids.manager!, 'Budget withdrawn'),
+      vacanciesB.cancelRequest(dupReq, ORG, ids.manager!, 'Budget withdrawn'),
+    ]);
+    expect([c1.idempotent, c2.idempotent].sort()).toEqual([false, true]);
+    expect(await prismaA.vacancyStatusHistory.count({ where: { vacancyId: dupJob.id, toStatus: 'Closed' } })).toBe(1);
+    expect(await prismaA.auditLog.count({ where: { entityId: dupReq, action: 'VACANCY_REQUEST_CANCEL' } })).toBe(1);
+
+    // Close vs Target update: close wins -> target update fails JOB_NOT_EDITABLE.
+    const { reqId: closeReq, job: closeJob } = await makeActiveJob();
+    const targetRes = await runSerializedRace(
+      closeReq,
+      async (tx) => {
+        await tx.vacancy.update({ where: { id: closeJob.id }, data: { status: 'Closed' } });
+        await tx.vacancyStatusHistory.create({ data: { vacancyId: closeJob.id, fromStatus: 'Open', toStatus: 'Closed', reason: 'Position no longer needed', changedById: ids.manager! } });
+      },
+      () => vacanciesA.updateRequisitionTarget(closeReq, ORG, ids.manager!, { seats: 5, reason: 'Racing seat change' }),
+    );
+    expect(targetRes.status).toBe('rejected');
+    if (targetRes.status === 'rejected') {
+      expect(targetRes.reason).toMatchObject({ status: 409, response: { code: 'JOB_NOT_EDITABLE' } });
+    }
+    expect((await prismaA.vacancy.findUniqueOrThrow({ where: { id: closeJob.id } })).approvedHeadcount).toBe(2);
+    expect(await prismaA.auditLog.count({ where: { entityId: closeReq, action: 'REQUISITION_TARGET_UPDATE' } })).toBe(0);
+  });
+
+  it('rolls back entire cancellation when audit write fails or an application version changes mid-flight', async () => {
+    const { reqId, job } = await makeActiveJob();
+    const { id: app1 } = await makeApplication(job.id, 'Applied');
+    const { id: app2 } = await makeApplication(job.id, 'Screening');
+
+    // Wrap $transaction to inject a failure right at auditLog.create after apps/vacancy/req were mutated.
+    const failingPrisma = new Proxy(prismaA, {
+      get(target, prop, receiver) {
+        if (prop === '$transaction') {
+          return (fn: (tx: Prisma.TransactionClient) => Promise<unknown>, opts?: unknown) =>
+            target.$transaction(async (tx) => {
+              const wrappedTx = new Proxy(tx, {
+                get(txTarget, txProp, txReceiver) {
+                  if (txProp === 'auditLog') {
+                    return {
+                      create: async () => {
+                        throw new Error('Injected audit failure');
+                      },
+                    };
+                  }
+                  return Reflect.get(txTarget, txProp, txReceiver);
+                },
+              });
+              return fn(wrappedTx);
+            }, opts as Parameters<typeof target.$transaction>[1]);
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const failingService = new VacancyCoreService(new PrismaVacancyCoreRepository(failingPrisma), failingPrisma, new NotificationsService(prismaA, {} as never));
+    await expect(failingService.cancelRequest(reqId, ORG, ids.manager!, 'Budget withdrawn')).rejects.toThrow('Injected audit failure');
+
+    expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: reqId } })).status).toBe('Converted to Vacancy');
+    expect((await prismaA.vacancy.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('Open');
+    expect((await prismaA.application.findUniqueOrThrow({ where: { id: app1 } }))).toMatchObject({ stage: 'Applied', version: 1, rejectionReason: null });
+    expect((await prismaA.application.findUniqueOrThrow({ where: { id: app2 } }))).toMatchObject({ stage: 'Screening', version: 1, rejectionReason: null });
+    expect(await prismaA.applicationStatusHistory.count({ where: { applicationId: { in: [app1, app2] } } })).toBe(0);
+    expect(await prismaA.vacancyStatusHistory.count({ where: { vacancyId: job.id, toStatus: 'Closed' } })).toBe(0);
+    expect(await prismaA.auditLog.count({ where: { entityId: reqId, action: 'VACANCY_REQUEST_CANCEL' } })).toBe(0);
+
+    // Same-stage version mismatch triggers APPLICATION_CHANGED and rolls back cleanly.
+    const racingPrisma = new Proxy(prismaA, {
+      get(target, prop, receiver) {
+        if (prop === '$transaction') {
+          return (fn: (tx: Prisma.TransactionClient) => Promise<unknown>, opts?: unknown) =>
+            target.$transaction(async (tx) => {
+              let bumped = false;
+              const wrappedTx = new Proxy(tx, {
+                get(txTarget, txProp, txReceiver) {
+                  if (txProp === 'application') {
+                    return new Proxy(txTarget.application, {
+                      get(appTarget, appProp, appReceiver) {
+                        if (appProp === 'updateMany') {
+                          return async (args: Parameters<typeof appTarget.updateMany>[0]) => {
+                            if (!bumped) {
+                              bumped = true;
+                              return { count: 0 };
+                            }
+                            return appTarget.updateMany(args);
+                          };
+                        }
+                        return Reflect.get(appTarget, appProp, appReceiver);
+                      },
+                    });
+                  }
+                  return Reflect.get(txTarget, txProp, txReceiver);
+                },
+              });
+              return fn(wrappedTx);
+            }, opts as Parameters<typeof target.$transaction>[1]);
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const racingService = new VacancyCoreService(new PrismaVacancyCoreRepository(racingPrisma), racingPrisma, new NotificationsService(prismaA, {} as never));
+    await expect(racingService.cancelRequest(reqId, ORG, ids.manager!, 'Budget withdrawn')).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'APPLICATION_CHANGED' },
+    });
+    expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: reqId } })).status).toBe('Converted to Vacancy');
+    expect((await prismaA.vacancy.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('Open');
+    expect((await prismaA.application.findUniqueOrThrow({ where: { id: app1 } }))).toMatchObject({ stage: 'Applied', version: 1 });
+    expect((await prismaA.application.findUniqueOrThrow({ where: { id: app2 } }))).toMatchObject({ stage: 'Screening', version: 1 });
+  });
+});
