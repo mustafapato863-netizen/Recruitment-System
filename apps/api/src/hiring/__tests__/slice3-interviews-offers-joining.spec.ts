@@ -140,7 +140,11 @@ describe('Slice 3 — WhatsApp, Interviews & SGH Scorecards, Offers, Pre-Hire, F
       offerVersion: { updateMany: offerVersionUpdateMany, update: offerVersionUpdate },
       offer: { update: vi.fn(async () => ({})) },
       offerSendEvent: { create: sendEventCreate },
-      application: { findUnique: vi.fn(async () => ({ stage: 'Offer' })), update: vi.fn(async () => ({})) },
+      application: {
+        findFirst: vi.fn(async () => ({ id: 'app-1', stage: 'Offer', vacancy: { status: 'Open', vacancyRequest: { status: 'Converted to Vacancy' } } })),
+        findUnique: vi.fn(async () => ({ stage: 'Offer' })),
+        update: vi.fn(async () => ({})),
+      },
       applicationStatusHistory: { create: vi.fn(async () => ({})) },
       applicationNote: { create: vi.fn(async () => ({})) },
     };

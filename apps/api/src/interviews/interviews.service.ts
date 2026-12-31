@@ -38,6 +38,8 @@ import type {
 } from './interviews.dto';
 import { generateIcsCalendar } from './ics-generator';
 import { lockInterviewSlots } from './interview-locks';
+import { ACCEPTING_JOB_STATUSES, CLOSED_APPLICATION_STAGES } from '../vacancy-core/vacancy-lifecycle';
+import { lockVacancyLifecycleByApplication } from '../vacancy-core/vacancy-lifecycle-lock.helper';
 import {
   evaluateInterviewReadiness,
   formatNoShowDecisionNote,
@@ -555,6 +557,44 @@ export class InterviewsService {
     const attendeeTitles = new Map(attendeeProfiles.map((profile) => [profile.id, profile.jobTitle]));
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // Global lock order: vacancy_requests -> vacancies -> applications -> interviews -> interview slot advisory locks -> code_sequences.
+      await lockVacancyLifecycleByApplication(tx, organizationId, dto.applicationId);
+      const lockedApp = await tx.application.findFirst({
+        where: { id: dto.applicationId, organizationId },
+        select: {
+          id: true,
+          stage: true,
+          vacancy: {
+            select: {
+              status: true,
+              vacancyRequest: { select: { status: true } },
+            },
+          },
+        },
+      });
+      if (!lockedApp) {
+        throw new NotFoundException(`Application ${dto.applicationId} was not found.`);
+      }
+      if (lockedApp.vacancy?.vacancyRequest?.status === 'Cancelled') {
+        throw new ConflictException({
+          code: 'REQUISITION_CANCELLED',
+          message: 'This requisition is cancelled and is not open for new interview scheduling.',
+        });
+      }
+      if (lockedApp.vacancy?.status && !ACCEPTING_JOB_STATUSES.includes(lockedApp.vacancy.status)) {
+        throw new ConflictException(
+          lockedApp.vacancy.status === 'On Hold'
+            ? 'This job is on hold and is not open for new interview scheduling.'
+            : 'This job is closed and is not open for new interview scheduling.',
+        );
+      }
+      if (CLOSED_APPLICATION_STAGES.includes(lockedApp.stage)) {
+        throw new ConflictException({
+          code: 'FILE_CLOSED',
+          message: `This file is ${lockedApp.stage} (closed); new interviews cannot be scheduled.`,
+        });
+      }
+
       if (attendeeUserIds.length > 0) {
         await lockInterviewSlots(tx, {
           organizationId,
@@ -797,6 +837,7 @@ export class InterviewsService {
     if (dto.status) dataToUpdate.status = dto.status;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Global lock order (step 4 before step 5 lockInterviewSlots; never acquires steps 1-3 here):
       // Lock the interview row first so concurrent cancel/complete/no-show transitions
       // cannot be silently overwritten by a stale reschedule or status update.
       if (typeof tx.$queryRaw === 'function') {

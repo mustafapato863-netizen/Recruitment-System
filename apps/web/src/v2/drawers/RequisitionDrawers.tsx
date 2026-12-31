@@ -11,7 +11,7 @@ import { RequisitionDepartments } from '../components/RequisitionDepartments';
 import { RequisitionNationalities } from './RequisitionNationalities';
 import { jobReasons, OTHER_REASON } from '../api/jobs';
 import {
-  activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, formatDue, isEditable, openingTypeLabel, previewRequisitionJdFile, reqError, requestRequisitionChanges, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
+  activateRequisition, approveRequisition, canActivateDraft, cancelRequisition, createRequisition, declineRequisition, deptOf, draftActivateRefused, dueOf, fetchCancelImpact, fetchNationalities, formatDue, isClosedJobRequisition, isEditable, isFilledJobRequisition, isLiveEditable, openingTypeLabel, previewRequisitionJdFile, reqError, requestRequisitionChanges, requisitionStatusText, requisitionStatusTone, SALARY_CURRENCIES, SALARY_PERIODS, STATUS_LABEL, STATUS_TONE, submitRequisition,
   TARGET_UPDATE_LIVE, titleOf, updateRequisition, updateTarget, uploadRequisitionJd, EMPLOYMENT_TYPES, OPENING_TYPES, type CancellationImpact, type Person, type ReqContext, type ReqFields, type Requisition,
 } from '../api/requisitions';
 
@@ -444,7 +444,12 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
     try {
       // #23 2d76bdd CancelVacancyRequestDto: list value in `reason`, the "Other" text in `note`.
       const r = await cancelRequisition(req.id, reason.trim(), cancelOther ? cancelNote : undefined);
-      onDone(`${req.requestCode} cancelled.${r?.closedJob ? ` Its job was closed${r.rejectedApplications ? ` and ${r.rejectedApplications} open file${r.rejectedApplications === 1 ? '' : 's'} rejected` : ''}.` : ''}`);
+      const rejected = r?.rejectedApplications ?? 0;
+      const rejectedCopy = rejected ? `${rejected} open file${rejected === 1 ? '' : 's'} rejected.` : '';
+      const detail = r?.closedJob
+        ? `Its job was closed${rejected ? ` and ${rejected} open file${rejected === 1 ? '' : 's'} rejected` : ''}.`
+        : rejectedCopy;
+      onDone(`${req.requestCode} cancelled.${detail ? ` ${detail}` : ''}`);
     } catch (e) { fail(e); } finally { setBusy(null); }
   };
   const resubmit = async () => {
@@ -496,9 +501,11 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
   const blockedClose = !!loadedImpact && !loadedImpact.canClose;
   const cancelDetail = loadedImpact
     ? loadedImpact.message
-    : status === 'Converted to Vacancy'
-      ? 'Cancelling closes the live job and rejects its open files ("Requisition cancelled"). Joined hires and history stay.'
-      : 'Status becomes Cancelled. Nothing is deleted.';
+    : req && isClosedJobRequisition(req)
+      ? 'This job is already closed. Cancelling rejects any remaining open files ("Requisition cancelled"). Joined hires and history stay.'
+      : status === 'Converted to Vacancy'
+        ? 'Cancelling closes the live job and rejects its open files ("Requisition cancelled"). Joined hires and history stay.'
+        : 'Status becomes Cancelled. Nothing is deleted.';
   const cancelHint = `${closeReasons ? 'From the Close reasons list. ' : ''}${cancelDetail}`;
   const checklist = [
     { label: 'Title selected', done: Boolean(f.positionId) },
@@ -529,7 +536,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
   return (
     <>
     <DrawerV2 open presentation={presentation} closeLabel={presentation === 'page' ? 'Back to requisitions' : undefined}
-      onClose={requestClose} kicker={`Requisition${req ? ` · ${req.requestCode}` : ''} · ${STATUS_LABEL[status]}`} title={heading}
+      onClose={requestClose} kicker={`Requisition${req ? ` · ${req.requestCode}` : ''} · ${req ? requisitionStatusText(req) : STATUS_LABEL[status]}`} title={heading}
       titleIcon={presentation === 'page' ? <ClipboardList /> : undefined}
       subtitle={presentation === 'page' ? (req ? title : 'Import a job description or enter the requirements yourself.') : undefined}
       primaryAction={primary} secondaryAction={secondary}>
@@ -743,7 +750,7 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
         </div>
         </div>
         <section className="rf2-req__status" aria-labelledby="req-status-h">
-          <div className="rf2-row-between"><div className="rf2-req__section-head"><span className="rf2-req__section-icon" aria-hidden="true"><Info /></span><SectionHeading id="req-status-h" className="rf2-req__extract-title">Status</SectionHeading></div><StatusChip tone={STATUS_TONE[status]} label={STATUS_LABEL[status]} /></div>
+          <div className="rf2-row-between"><div className="rf2-req__section-head"><span className="rf2-req__section-icon" aria-hidden="true"><Info /></span><SectionHeading id="req-status-h" className="rf2-req__extract-title">Status</SectionHeading></div><StatusChip tone={req ? requisitionStatusTone(req) : STATUS_TONE[status]} label={req ? requisitionStatusText(req) : STATUS_LABEL[status]} /></div>
           <p className="rf2-jtable__sub">{
             changesRequested ? 'Changes were requested. Save the updates, then resubmit. Activation waits until the requisition is approved.'
             : pending ? (
@@ -811,13 +818,17 @@ export function RequisitionDrawer({ req, ctx, people, canActivate, canDecide = f
 
 /** M04 Add target: seats + due date + owner on the requisition; previews the chip the owner sees on My Work. */
 export function TargetDrawer({ req, people, canActivate, targetUpdate = TARGET_UPDATE_LIVE, onClose, onDone }: Omit<ReqDrawerProps, 'ctx' | 'grades'> & { req: Requisition; targetUpdate?: boolean }) {
-  const live = req.status === 'Converted to Vacancy';
+  const closedJob = isClosedJobRequisition(req);
+  const filledJob = isFilledJobRequisition(req);
+  const live = isLiveEditable(req) && !filledJob;
   /** Live job + the target-update endpoint (hidden until Backend ships it). */
   const liveEdit = live && targetUpdate;
   const editable = isEditable(req.status) || liveEdit;
   const [why, setWhy] = useState('');
   const [milestoneNote, setMilestoneNote] = useState('');
   const approved = req.status === 'Approved';
+  const canActivateApproved = approved && canActivate;
+  const locked = !editable && !canActivateApproved;
   const [seats, setSeats] = useState(String(req.requestedHeadcount));
   const [due, setDue] = useState(dueOf(req) ?? '');
   const [assignee, setAssignee] = useState(req.assignedEmployeeId ?? req.primaryRecruiter?.id ?? '');
@@ -829,6 +840,7 @@ export function TargetDrawer({ req, people, canActivate, targetUpdate = TARGET_U
   const filled = req.targetChip?.filled ?? 0;
 
   const save = async () => {
+    if (locked) return;
     const e: Errs = {};
     if (!Number.isInteger(n) || n < 1) e.seats = 'At least 1 seat.';
     else if (liveEdit && n < filled) e.seats = `Approved capacity cannot drop below ${filled} already joined. Open applications stay on the job.`;
@@ -844,14 +856,30 @@ export function TargetDrawer({ req, people, canActivate, targetUpdate = TARGET_U
       } else if (editable) {
         await updateRequisition(req.id, { requestedHeadcount: n, dueDate: due, assignedEmployeeId: assignee });
         onDone(`Target saved — it appears on ${who ?? 'the owner'}’s My Work as “${filled} of ${n} · due ${formatDue(due).replace(/ \d{4}$/, '')}” once the job is active.`);
-      } else {
+      } else if (canActivateApproved) {
         await activateRequisition(req.id, assignee);
         onDone(`Job active — target appears on ${who ?? 'the owner'}’s My Work as “${filled} of ${n} · due ${formatDue(due).replace(/ \d{4}$/, '')}”.`);
       }
     } catch (x) { setErrs(toErrs(reqError(x), ['seats', 'dueDate', 'assignee', 'reason'])); } finally { setBusy(false); }
   };
 
-  const locked = !editable && !approved;
+  const lockedMessage = closedJob
+    ? 'This job is closed. Its target can no longer be changed.'
+    : filledJob
+      ? 'This job is filled. Its target can no longer be changed.'
+      : req.status === 'Cancelled'
+        ? 'This requisition is cancelled. Its target can no longer be changed.'
+        : req.status === 'Rejected'
+          ? 'This requisition was declined. Its target can no longer be changed.'
+          : req.status === 'Converted to Vacancy'
+            ? (live
+                ? 'The job is active. Seats and the due date stay as saved in this view.'
+                : 'This job’s status is unavailable or cannot be edited in this view.')
+            : req.status === 'Pending Approval'
+              ? 'Waiting on approval: the target is locked until it comes back.'
+              : approved
+                ? 'Approved: you need activation permission to activate this requisition.'
+                : 'This requisition is closed.';
   const targetDirty = editable && (
     seats !== String(req.requestedHeadcount) ||
     due !== (dueOf(req) ?? '') ||
@@ -860,16 +888,16 @@ export function TargetDrawer({ req, people, canActivate, targetUpdate = TARGET_U
     Boolean(milestoneNote.trim())
   );
   return (
-    <DrawerV2 open onClose={onClose} dirty={targetDirty} discardBody="Discard your unsaved target edits?" kicker={`Target · ${req.requestCode}`} title={`${req.targetChip && dueOf(req) ? 'Edit' : 'Add'} target — ${title}`}
+    <DrawerV2 open onClose={onClose} dirty={targetDirty} discardBody="Discard your unsaved target edits?" kicker={`Target · ${req.requestCode}`} title={`${locked ? 'View' : req.targetChip && dueOf(req) ? 'Edit' : 'Add'} target — ${title}`}
       primaryAction={locked ? <ButtonV2 onClick={onClose}>Close</ButtonV2>
-        : approved ? (canActivate ? <ButtonV2 icon={<Play />} loading={busy} disabled={!due} onClick={() => void save()}>Save target and activate</ButtonV2> : <ButtonV2 onClick={onClose}>Close</ButtonV2>)
+        : canActivateApproved ? <ButtonV2 icon={<Play />} loading={busy} disabled={!due} onClick={() => void save()}>Save target and activate</ButtonV2>
         : <ButtonV2 icon={<Target />} loading={busy} disabled={!due} onClick={() => void save()}>Save target</ButtonV2>}
       secondaryAction={locked ? null : <ButtonV2 kind="secondary" onClick={onClose}>Cancel</ButtonV2>}>
       <div className="rf2-drawer-form rf2-req">
         {errs.form ? <p className="rf2-form-error" role="alert">{errs.form}</p> : null}
         <p className="rf2-jtable__sub">{title} · {req.requestCode} · {req.requestedHeadcount} requested seats · {filled} filled</p>
         <p>Current target: {dueOf(req) ? `${filled} of ${req.requestedHeadcount} by ${formatDue(dueOf(req))}` : 'Not set'}</p>
-        {dueOf(req) ? (
+        {!locked && dueOf(req) ? (
           <ButtonV2 kind="tertiary" onClick={() => { setSeats(String(req.requestedHeadcount)); setDue(dueOf(req) ?? ''); setAssignee(req.assignedEmployeeId ?? req.primaryRecruiter?.id ?? ''); setErrs({}); }}>Reset</ButtonV2>
         ) : null}
         <InputV2 label="Seats" required type="number" min={1} value={seats} onChange={(e) => { setSeats(e.target.value); setErrs({}); }} error={errs.seats} disabled={!editable} />
@@ -877,10 +905,10 @@ export function TargetDrawer({ req, people, canActivate, targetUpdate = TARGET_U
           hint={!due && editable ? 'Required — a target needs a due date. Save target stays disabled while it is empty.' : undefined} />
         <PersonSelect label="Assign to" people={people} value={assignee} onChange={(v) => { setAssignee(v); setErrs({}); }} error={errs.assignee} disabled={locked || liveEdit} />
         {liveEdit ? <TextareaV2 label="Reason for the change" required rows={2} value={why} onChange={(e) => { setWhy(e.target.value); setErrs({}); }} error={errs.reason} hint="Kept on the job’s history." /> : null}
-        <InputV2 label="Milestone note" value={milestoneNote} onChange={(e) => setMilestoneNote(e.target.value)} hint="Optional. Shown in the preview only." />
+        <InputV2 label="Milestone note" value={milestoneNote} onChange={(e) => setMilestoneNote(e.target.value)} disabled={locked} hint="Optional. Shown in the preview only." />
         {liveEdit && Number.isInteger(n) && n < filled ? <p className="rf2-inline-note" data-tone="warning" role="status">Approved capacity cannot drop below {filled} already joined. Joined hires stay. Open applications stay on the job.</p> : null}
-        {locked ? <p className="rf2-inline-note"><Info aria-hidden="true" /> {req.status === 'Converted to Vacancy' ? 'The job is active. Seats and the due date stay as saved in this view.' : req.status === 'Pending Approval' ? 'Waiting on approval: the target is locked until it comes back.' : 'This requisition is closed.'}</p> : null}
-        {approved ? <p className="rf2-inline-note"><Info aria-hidden="true" /> Approved: seats and due date are locked. Pick the owner and activate.</p> : null}
+        {locked ? <p className="rf2-inline-note"><Info aria-hidden="true" /> {lockedMessage}</p> : null}
+        {canActivateApproved ? <p className="rf2-inline-note"><Info aria-hidden="true" /> Approved: seats and due date are locked. Pick the owner and activate.</p> : null}
         <section className="rf2-req__preview" aria-label={`Preview — ${who ?? 'owner'}’s My Work`}>
           <p className="rf2-req__preview-k">Preview — {who ? `${who}’s` : 'the owner’s'} My Work</p>
           <div className="rf2-req__chip">
@@ -891,7 +919,7 @@ export function TargetDrawer({ req, people, canActivate, targetUpdate = TARGET_U
           {milestoneNote.trim() ? <p className="rf2-jtable__sub">Milestone: {milestoneNote.trim()}</p> : null}
         </section>
         {dueOf(req) ? <p className="rf2-jtable__sub">Target updates are recorded in the requisition audit trail.</p> : null}
-        {req.status === 'Converted to Vacancy' ? <p className="rf2-inline-note" data-tone="success"><CircleCheck aria-hidden="true" /> Live chip: {req.targetChip?.label ?? `${filled} of ${req.requestedHeadcount}`}{dueOf(req) ? ` · due ${formatDue(dueOf(req))}` : ''}.</p> : null}
+        {live ? <p className="rf2-inline-note" data-tone="success"><CircleCheck aria-hidden="true" /> Live chip: {req.targetChip?.label ?? `${filled} of ${req.requestedHeadcount}`}{dueOf(req) ? ` · due ${formatDue(dueOf(req))}` : ''}.</p> : null}
         {req.status === 'Pending Approval' ? <p className="rf2-jtable__sub"><Clock aria-hidden="true" /> Pending approval.</p> : null}
       </div>
     </DrawerV2>

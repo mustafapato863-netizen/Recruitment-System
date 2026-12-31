@@ -90,7 +90,7 @@ describe('UsersService reporting lines', () => {
     });
     const result = await service.update(ORG, 'user-1', { managerId: null });
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: 'user-1', organizationId: ORG },
+      where: { id: 'user-1', organizationId: ORG, status: { not: 'Archived' } },
       data: expect.objectContaining({ managerId: null }),
     });
     expect(result.managerId).toBe('user-2');

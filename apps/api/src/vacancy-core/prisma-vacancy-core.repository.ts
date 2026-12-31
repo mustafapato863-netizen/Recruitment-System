@@ -15,6 +15,7 @@ import type {
   VacancyRequestApproval,
 } from '@recruitflow/contracts';
 import { requisitionDepartmentSelect, sharedDepartmentsUpdate, vacancyDepartmentNames, type VacancyCoreRepository } from './vacancy-core.repository';
+import { lockVacancyLifecycleByRequest } from './vacancy-lifecycle-lock.helper';
 
 const requestInclude = {
   approvals: true,
@@ -144,7 +145,15 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
   async saveRequest(request: VacancyRequest, pendingApprovalId?: string, reviewedCriteria?: JdCriteriaDefinition, sharedDepartmentIds?: string[]): Promise<VacancyRequest> {
     await this.assertRequestReferences(request);
     return this.prisma.$transaction(async (transaction) => {
+      await lockVacancyLifecycleByRequest(transaction, request.organizationId, request.id);
+      const current = await transaction.vacancyRequest.findFirst({
+        where: { id: request.id, organizationId: request.organizationId },
+        select: { status: true, approvalRevision: true },
+      });
       if (pendingApprovalId) {
+        if (!current || current.status !== 'Pending Approval' || current.approvalRevision !== request.approvalRevision) {
+          throw new ConflictException({ code: 'APPROVAL_ALREADY_DECIDED', message: 'This approval is no longer pending.' });
+        }
         const decision = request.approvals.find((approval) => approval.id === pendingApprovalId)!;
         const claimed = await transaction.vacancyRequestApproval.updateMany({
           where: { id: pendingApprovalId, vacancyRequestId: request.id, revision: request.approvalRevision, status: 'Pending' },
@@ -153,6 +162,8 @@ export class PrismaVacancyCoreRepository implements VacancyCoreRepository {
         if (claimed.count !== 1) {
           throw new ConflictException({ code: 'APPROVAL_ALREADY_DECIDED', message: 'This approval has already been decided.' });
         }
+      } else if (current && (current.status === 'Cancelled' || current.status === 'Rejected') && current.status !== request.status) {
+        throw new ConflictException({ code: 'REQUISITION_CHANGED', message: `Request ${request.requestCode} is already ${current.status}.` });
       }
       return this.saveRequestInTransaction(transaction, request, reviewedCriteria, sharedDepartmentIds);
     });

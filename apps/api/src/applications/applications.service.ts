@@ -11,6 +11,10 @@ import {
 } from './application-gates';
 import { assertJobAcceptsApplications } from '../vacancy-core/vacancy-lifecycle';
 import {
+  lockVacancyLifecycleByApplication,
+  lockVacancyLifecycleByVacancy,
+} from '../vacancy-core/vacancy-lifecycle-lock.helper';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -715,6 +719,26 @@ export class ApplicationsService {
     let created;
     try {
       created = await this.prisma.$transaction(async (tx) => {
+        await lockVacancyLifecycleByVacancy(tx, organizationId, dto.vacancyId);
+        const lockedVacancy = await tx.vacancy.findFirst({
+          where: { id: dto.vacancyId, organizationId },
+          select: {
+            id: true,
+            status: true,
+            vacancyCode: true,
+            vacancyRequest: { select: { status: true } },
+          },
+        });
+        if (!lockedVacancy) {
+          throw new NotFoundException(`Vacancy ${dto.vacancyId} was not found.`);
+        }
+        if (lockedVacancy.vacancyRequest?.status === 'Cancelled') {
+          throw new ConflictException({
+            code: 'REQUISITION_CANCELLED',
+            message: 'This requisition is cancelled and accepts no new applications.',
+          });
+        }
+        assertJobAcceptsApplications(lockedVacancy);
         const app = await tx.application.create({
           data: {
             organizationId,
@@ -926,6 +950,37 @@ export class ApplicationsService {
 
     let joinedHiringCaseId: string | null = null;
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockVacancyLifecycleByApplication(tx, organizationId, id);
+      if (reopenReason) {
+        const lockedApp = await tx.application.findFirst({
+          where: { id, organizationId },
+          select: {
+            id: true,
+            stage: true,
+            vacancy: {
+              select: {
+                status: true,
+                vacancyCode: true,
+                vacancyRequest: { select: { status: true } },
+              },
+            },
+          },
+        });
+        if (!lockedApp) return null;
+        if (lockedApp.vacancy?.vacancyRequest?.status === 'Cancelled') {
+          throw new ConflictException({
+            code: 'REQUISITION_CANCELLED',
+            message: 'This requisition is cancelled; applications cannot be reopened.',
+          });
+        }
+        if (lockedApp.vacancy?.status === 'Closed') {
+          throw new ConflictException({
+            code: 'JOB_NOT_ACCEPTING_APPLICATIONS',
+            message: `Job ${lockedApp.vacancy.vacancyCode} is Closed and applications cannot be reopened.`,
+            status: 'Closed',
+          });
+        }
+      }
       if (toBehavior === 'Joined') {
         const joinResult = await executeJoiningTransition(tx as unknown as JoiningExecutionTx, {
           organizationId,

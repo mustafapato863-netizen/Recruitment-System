@@ -17,6 +17,7 @@ function request(overrides: Partial<VacancyRequest> = {}): VacancyRequest {
     targetFillDate: '2026-12-31',
     assignedEmployeeId: 'u-recruiter',
     gradeId: null,
+    updatedAt: '2026-12-01T00:00:00.000Z',
     ...overrides,
   } as unknown as VacancyRequest;
 }
@@ -25,10 +26,19 @@ function harness(req: VacancyRequest) {
   const user = { findFirst: vi.fn().mockResolvedValue({ status: 'Active', userRoles: [] }) };
   const write = {
     user,
-    vacancy: { create: vi.fn(), update: vi.fn() },
+    vacancy: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn(), update: vi.fn() },
     vacancyStatusHistory: { create: vi.fn() },
     vacancyAssignment: { updateMany: vi.fn(), findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
-    vacancyRequest: { update: vi.fn() },
+    vacancyRequest: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: req.id,
+        status: req.status,
+        requestCode: req.requestCode,
+        updatedAt: new Date(req.updatedAt),
+      }),
+      update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
   };
   const transaction = vi.fn((run: (tx: typeof write) => unknown) => run(write));
   const deps = {
@@ -60,6 +70,9 @@ describe('activating a requisition', () => {
       idempotent: false,
     });
     expect(write.vacancy.create).toHaveBeenCalledWith({ data: expect.objectContaining({ vacancyRequestId: 'req-1', status: 'Open' }) });
-    expect(write.vacancyRequest.update).toHaveBeenCalledWith({ where: { id: 'req-1' }, data: expect.objectContaining({ status: 'Converted to Vacancy' }) });
+    expect(write.vacancyRequest.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: 'req-1', organizationId: ORG, status: 'Approved' }),
+      data: expect.objectContaining({ status: 'Converted to Vacancy', assignedEmployeeId: 'u-recruiter' }),
+    });
   });
 });

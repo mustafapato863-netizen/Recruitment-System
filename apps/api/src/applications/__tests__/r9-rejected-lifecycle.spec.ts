@@ -68,6 +68,7 @@ describe('R9 — Rejected Candidate Lifecycle & R5/R8 Gate Alignment', () => {
       codeSequence: { upsert: vi.fn().mockResolvedValue({ lastIssued: 200 }) },
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
+          vacancy: { findFirst: vi.fn().mockResolvedValue({ id: 'vac-2', status: 'Open', vacancyCode: 'VAC-2', vacancyRequest: { status: 'Converted to Vacancy' } }) },
           application: { create: vi.fn().mockResolvedValue(createdApp) },
           applicationStatusHistory: { create: historyCreate },
         }),
@@ -220,6 +221,7 @@ describe('R9 — Rejected Candidate Lifecycle & R5/R8 Gate Alignment', () => {
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
           application: {
+            findFirst: vi.fn().mockResolvedValue({ id: 'app-1', stage: 'Rejected', vacancy: { status: 'Open', vacancyCode: 'VAC-1', vacancyRequest: { status: 'Converted to Vacancy' } } }),
             updateMany: txUpdate,
             findUnique: vi.fn().mockResolvedValue({ ...appRow, stage: 'Interview', version: 4, rejectionReason: null, reopenedById: USER_ID, reopenEvidenceVerified: true }),
           },

@@ -25,6 +25,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { generateIcsCalendar } from './ics-generator';
 import { lockInterviewSlots } from './interview-locks';
 import { resolveActiveInterviewType, validateInterviewRoom } from './interview-rules';
+import { ACCEPTING_JOB_STATUSES, CLOSED_APPLICATION_STAGES } from '../vacancy-core/vacancy-lifecycle';
+import { lockVacancyLifecycleByApplication } from '../vacancy-core/vacancy-lifecycle-lock.helper';
 
 export interface SelfScheduleTokenPayload {
   applicationId: string;
@@ -261,6 +263,42 @@ export class SelfScheduleService {
     const proposedEnd = new Date(proposedStart.getTime() + payload.durationMinutes * 60 * 1000);
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // Global lock order: vacancy_requests -> vacancies -> applications -> interviews -> interview slot advisory locks -> code_sequences.
+      // Acquire lifecycle row locks before slot advisory locks so self-scheduling
+      // serializes cleanly with requisition cancellation/close and manual writers.
+      await lockVacancyLifecycleByApplication(tx, payload.organizationId, payload.applicationId);
+      const lockedApp = await tx.application.findFirst({
+        where: { id: payload.applicationId, organizationId: payload.organizationId },
+        select: {
+          id: true,
+          stage: true,
+          vacancy: {
+            select: {
+              status: true,
+              vacancyRequest: { select: { status: true } },
+            },
+          },
+        },
+      });
+      if (!lockedApp) {
+        throw new NotFoundException('Application not found.');
+      }
+      if (lockedApp.vacancy?.vacancyRequest?.status === 'Cancelled') {
+        throw new ConflictException({
+          code: 'REQUISITION_CANCELLED',
+          message: 'This requisition is cancelled and is not open for interview scheduling.',
+        });
+      }
+      if (lockedApp.vacancy?.status && !ACCEPTING_JOB_STATUSES.includes(lockedApp.vacancy.status)) {
+        this.assertSchedulingOpen(lockedApp.vacancy.status);
+      }
+      if (CLOSED_APPLICATION_STAGES.includes(lockedApp.stage)) {
+        throw new ConflictException({
+          code: 'FILE_CLOSED',
+          message: `This file is ${lockedApp.stage} (closed); new interviews cannot be scheduled.`,
+        });
+      }
+
       // Acquire shared transaction-scoped advisory locks before conflict/duplicate checks
       // so self-scheduling serializes with manual interview create/reschedule writers.
       await lockInterviewSlots(tx, {
@@ -297,7 +335,7 @@ export class SelfScheduleService {
 
       const alreadyBooked = await tx.interview.findFirst({
         where: {
-          applicationId: app.id,
+          applicationId: lockedApp.id,
           title: payload.title,
           status: { in: ['Scheduled', 'Rescheduled', 'Completed'] },
         },

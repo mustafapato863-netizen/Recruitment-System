@@ -1,4 +1,6 @@
 import { DECLINED_OFFER_REASON, assertStageGate } from '../applications/application-gates';
+import { CLOSED_APPLICATION_STAGES } from '../vacancy-core/vacancy-lifecycle';
+import { lockVacancyLifecycleByApplication } from '../vacancy-core/vacancy-lifecycle-lock.helper';
 import { pipelineSteps } from '../pipeline-settings/pipeline-steps';
 import { Injectable, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Inject, Optional } from '@nestjs/common';
 /* eslint-disable @typescript-eslint/consistent-type-imports */
@@ -571,6 +573,46 @@ export class OffersService {
   }
 
   /** B5 follow-up: Draft (or Changes Requested) -> Pending Approval; opens the approval step and notifies approvers. */
+  private async assertOfferLifecycleOpen(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    applicationId: string,
+    verb: 'submitted' | 'sent' | 'accepted',
+  ): Promise<void> {
+    const lockedApp = await tx.application.findFirst({
+      where: { id: applicationId, organizationId },
+      select: {
+        id: true,
+        stage: true,
+        vacancy: {
+          select: {
+            status: true,
+            vacancyRequest: { select: { status: true } },
+          },
+        },
+      },
+    });
+    if (!lockedApp) throw new NotFoundException('Application not found');
+    if (lockedApp.vacancy?.vacancyRequest?.status === 'Cancelled') {
+      throw new ConflictException({
+        code: 'REQUISITION_CANCELLED',
+        message: `This requisition is cancelled; offers can no longer be ${verb}.`,
+      });
+    }
+    if (lockedApp.vacancy?.status === 'Closed') {
+      throw new ConflictException({
+        code: 'JOB_NOT_EDITABLE',
+        message: `This job is closed; offers can no longer be ${verb}.`,
+      });
+    }
+    if (CLOSED_APPLICATION_STAGES.includes(lockedApp.stage)) {
+      throw new ConflictException({
+        code: 'FILE_CLOSED',
+        message: `This file is ${lockedApp.stage} (closed); offers can no longer be ${verb}.`,
+      });
+    }
+  }
+
   async submitOffer(user: AuthUser, id: string, dto?: SubmitOfferDto) {
     const visibility = await this.applicationVisibility(user);
     const offer = await this.prisma.offer.findFirst({ where: { id, organizationId: user.organizationId, application: visibility } });
@@ -606,6 +648,8 @@ export class OffersService {
 
     const currentLock = (current as { lockVersion?: number }).lockVersion;
     await this.prisma.$transaction(async (tx) => {
+      await lockVacancyLifecycleByApplication(tx, user.organizationId, offer.applicationId);
+      await this.assertOfferLifecycleOpen(tx, user.organizationId, offer.applicationId, 'submitted');
       const moved = await tx.offerVersion.updateMany({
         where: {
           id: current.id,
@@ -755,6 +799,8 @@ export class OffersService {
     const sentAt = new Date();
     const currentLock = (current as { lockVersion?: number }).lockVersion;
     await this.prisma.$transaction(async (tx) => {
+      await lockVacancyLifecycleByApplication(tx, user.organizationId, offer.applicationId);
+      await this.assertOfferLifecycleOpen(tx, user.organizationId, offer.applicationId, 'sent');
       const moved = await tx.offerVersion.updateMany({
         where: {
           id: current.id,
@@ -1356,6 +1402,10 @@ export class OffersService {
 
     const currentLock = (currentVersion as { lockVersion?: number }).lockVersion;
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockVacancyLifecycleByApplication(tx, user.organizationId, offer.applicationId);
+      if (dto.status === 'Accepted') {
+        await this.assertOfferLifecycleOpen(tx, user.organizationId, offer.applicationId, 'accepted');
+      }
       // B5: the version carries the state (replaces isLocked).
       if (typeof tx.offerVersion?.updateMany === 'function') {
         const moved = await tx.offerVersion.updateMany({

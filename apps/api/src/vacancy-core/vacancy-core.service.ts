@@ -58,6 +58,7 @@ import {
   resolveJobStatusReason,
   type JobStatus,
 } from './vacancy-lifecycle';
+import { lockVacancyLifecycleByRequest, lockVacancyLifecycleByVacancy } from './vacancy-lifecycle-lock.helper';
 import { findActiveReason, OTHER_REASON } from '../master-data/reason-lists';
 import {
   ACTIVE_REQUEST_EDIT_FIELDS,
@@ -206,10 +207,17 @@ export class VacancyCoreService {
   }
 
   /** M1: the requester or the requester's direct manager (users.managerId). */
-  private async isRequesterOrManager(requesterId: string, actorUserId: string | null): Promise<boolean> {
+  private async isRequesterOrManager(
+    requesterId: string,
+    actorUserId: string | null,
+    db: Pick<Prisma.TransactionClient, 'user'> = this.prisma,
+    organizationId?: string,
+  ): Promise<boolean> {
     if (!actorUserId) return false;
     if (requesterId === actorUserId) return true;
-    const requester = await this.prisma.user.findUnique({ where: { id: requesterId }, select: { managerId: true } });
+    const requester = typeof db.user.findFirst === 'function' && organizationId
+      ? await db.user.findFirst({ where: { id: requesterId, organizationId }, select: { managerId: true } })
+      : await db.user.findUnique({ where: { id: requesterId }, select: { managerId: true } });
     return requester?.managerId === actorUserId;
   }
 
@@ -228,43 +236,85 @@ export class VacancyCoreService {
     const reason = input.reason?.trim();
     if (!reason) throw new BadRequestException({ code: 'REASON_REQUIRED', field: 'reason', message: 'A reason is required to change the target.' });
     if (input.seats === undefined && input.dueDate === undefined) throw new BadRequestException({ code: 'VALIDATION_FAILED', field: 'seats', message: 'Give seats and/or dueDate.' });
-    if (!(await this.isRequesterOrManager(request.requesterId, actorUserId))) {
-      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only the requesting Manager (or their manager) can change the target.' });
-    }
-    const vacancy = await this.prisma.vacancy.findFirst({ where: { vacancyRequestId: id, organizationId } });
-    if (request.status !== 'Converted to Vacancy' || !vacancy) {
-      throw new ConflictException({ code: 'REQUISITION_NOT_ACTIVE', message: `Request ${request.requestCode} is not active yet; edit it instead.` });
-    }
-    if (input.seats !== undefined && input.seats < vacancy.joinedHeadcount) {
-      const openApplications = await this.prisma.application.count({ where: { vacancyId: vacancy.id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } } });
-      const impact = capacityReductionImpact({ current: vacancy.approvedHeadcount, next: input.seats, joined: vacancy.joinedHeadcount, openApplications });
-      throw new ConflictException({ code: 'SEATS_BELOW_JOINED', message: impact.message, joined: vacancy.joinedHeadcount, counts: { joined: impact.joined, openApplications: impact.openApplications, requested: impact.next } });
-    }
     if (input.dueDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', field: 'dueDate', message: 'dueDate must be YYYY-MM-DD.' });
     }
-    const changes: string[] = [];
-    const before = { seats: vacancy.approvedHeadcount, dueDate: request.targetFillDate ? String(request.targetFillDate).slice(0, 10) : null };
-    if (input.seats !== undefined && input.seats !== before.seats) changes.push(`seats ${before.seats} -> ${input.seats}`);
-    if (input.dueDate !== undefined && input.dueDate !== before.dueDate) changes.push(`due date ${before.dueDate ?? 'none'} -> ${input.dueDate}`);
-    if (changes.length) {
-      await this.prisma.$transaction(async (tx) => {
+    if (!(await this.isRequesterOrManager(request.requesterId, actorUserId, this.prisma, organizationId))) {
+      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only the requesting Manager (or their manager) can change the target.' });
+    }
+    const toDateOnly = (value: Date | string | null | undefined): string | null => {
+      if (!value) return null;
+      if (value instanceof Date) return value.toISOString().slice(0, 10);
+      return String(value).slice(0, 10);
+    };
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await lockVacancyLifecycleByRequest(tx, organizationId, id);
+      const current = await tx.vacancyRequest.findFirst({
+        where: { id, organizationId },
+        select: { id: true, requestCode: true, status: true, requesterId: true, requestedHeadcount: true, targetFillDate: true },
+      });
+      if (!current) throw new NotFoundException(`Vacancy request ${id} was not found.`);
+      if (!(await this.isRequesterOrManager(current.requesterId, actorUserId, tx, organizationId))) {
+        throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only the requesting Manager (or their manager) can change the target.' });
+      }
+      const vacancy = await tx.vacancy.findFirst({
+        where: { vacancyRequestId: id, organizationId },
+        select: { id: true, status: true, approvedHeadcount: true, joinedHeadcount: true },
+      });
+      if (current.status !== 'Converted to Vacancy' || !vacancy) {
+        throw new ConflictException({ code: 'REQUISITION_NOT_ACTIVE', message: `Request ${current.requestCode} is not active yet; edit it instead.` });
+      }
+      if (![...ACCEPTING_JOB_STATUSES, 'On Hold'].includes(vacancy.status)) {
+        throw new ConflictException({
+          code: 'JOB_NOT_EDITABLE',
+          message: vacancy.status === 'Closed'
+            ? 'This job is closed. Its target can no longer be changed.'
+            : `This job is ${vacancy.status}. Its target can no longer be changed.`,
+        });
+      }
+      if (input.seats !== undefined && input.seats < vacancy.joinedHeadcount) {
+        const openApplications = await tx.application.count({
+          where: { organizationId, vacancyId: vacancy.id, stage: { notIn: [...CLOSED_APPLICATION_STAGES] } },
+        });
+        const impact = capacityReductionImpact({ current: vacancy.approvedHeadcount, next: input.seats, joined: vacancy.joinedHeadcount, openApplications });
+        throw new ConflictException({ code: 'SEATS_BELOW_JOINED', message: impact.message, joined: vacancy.joinedHeadcount, counts: { joined: impact.joined, openApplications: impact.openApplications, requested: impact.next } });
+      }
+      const changes: string[] = [];
+      const before = { seats: vacancy.approvedHeadcount, dueDate: toDateOnly(current.targetFillDate) };
+      if (input.seats !== undefined && input.seats !== before.seats) changes.push(`seats ${before.seats} -> ${input.seats}`);
+      if (input.dueDate !== undefined && input.dueDate !== before.dueDate) changes.push(`due date ${before.dueDate ?? 'none'} -> ${input.dueDate}`);
+      if (changes.length) {
         if (input.seats !== undefined) {
-          await tx.vacancy.update({ where: { id: vacancy.id }, data: { approvedHeadcount: input.seats } });
-          await tx.vacancyRequest.update({ where: { id }, data: { requestedHeadcount: input.seats } });
+          const vacMoved = await tx.vacancy.updateMany({
+            where: { id: vacancy.id, organizationId, vacancyRequestId: id, status: vacancy.status, joinedHeadcount: vacancy.joinedHeadcount },
+            data: { approvedHeadcount: input.seats },
+          });
+          if (vacMoved.count !== 1) {
+            throw new ConflictException({ code: 'JOB_NOT_EDITABLE', message: 'This job changed while updating its target. Refresh and try again.' });
+          }
         }
-        if (input.dueDate !== undefined) await tx.vacancyRequest.update({ where: { id }, data: { targetFillDate: new Date(`${input.dueDate}T00:00:00Z`) } });
+        const reqMoved = await tx.vacancyRequest.updateMany({
+          where: { id, organizationId, status: 'Converted to Vacancy' },
+          data: {
+            ...(input.seats !== undefined ? { requestedHeadcount: input.seats } : {}),
+            ...(input.dueDate !== undefined ? { targetFillDate: new Date(`${input.dueDate}T00:00:00Z`) } : {}),
+          },
+        });
+        if (reqMoved.count !== 1) {
+          throw new ConflictException({ code: 'REQUISITION_NOT_ACTIVE', message: 'This requisition changed while updating its target. Refresh and try again.' });
+        }
         await tx.vacancyStatusHistory.create({
           data: { vacancyId: vacancy.id, fromStatus: vacancy.status, toStatus: vacancy.status, reason: `Target changed: ${changes.join('; ')}. Reason: ${reason}`, changedById: actorUserId },
         });
         await tx.auditLog.create({
           data: { organizationId, actorUserId, action: 'REQUISITION_TARGET_UPDATE', entityType: 'VacancyRequest', entityId: id, result: 'Success', reason, beforeData: before, afterData: { seats: input.seats ?? before.seats, dueDate: input.dueDate ?? before.dueDate, reason } },
         });
-      });
-    }
+      }
+      return { vacancyId: vacancy.id, changed: changes.length > 0 };
+    });
     const saved = await this.requireRequest(id, organizationId);
-    const job = await this.repository.getVacancy(organizationId, vacancy.id);
-    return { request: saved, ...(job ? { vacancy: job } : {}), idempotent: changes.length === 0 };
+    const job = await this.repository.getVacancy(organizationId, outcome.vacancyId);
+    return { request: saved, ...(job ? { vacancy: job } : {}), idempotent: !outcome.changed };
   }
 
   /** Ticket 16: resolve the active, non-self reporting manager for a submitter/requester. */
@@ -774,6 +824,7 @@ export class VacancyCoreService {
     };
     const updatedAt = new Date(Math.max(Date.now(), version.getTime() + 1));
     await this.prisma.$transaction(async (tx) => {
+      await lockVacancyLifecycleByRequest(tx, organizationId, id);
       const changed = await tx.vacancyRequest.updateMany({
         where: { id, organizationId, status: 'Converted to Vacancy', updatedAt: { gte: version, lt: new Date(version.getTime() + 1) } },
         data: {
@@ -975,15 +1026,9 @@ export class VacancyCoreService {
    */
   async getCancellationImpact(id: string, organizationId: string): Promise<CancellationImpact> {
     await this.requireRequest(id, organizationId);
-    const job = await this.prisma.vacancy.findUnique({ where: { vacancyRequestId: id }, select: { id: true, status: true } });
-    if (!job || job.status === 'Closed') {
-      return buildCancellationImpact({
-        interviews: [],
-        offers: [],
-        joining: [],
-        activeApplications: 0,
-        joinedApplications: job ? await this.prisma.application.count({ where: { vacancyId: job.id, stage: 'Joined' } }) : 0,
-      });
+    const job = await this.prisma.vacancy.findFirst({ where: { vacancyRequestId: id, organizationId }, select: { id: true } });
+    if (!job) {
+      return buildCancellationImpact({ interviews: [], offers: [], joining: [], activeApplications: 0, joinedApplications: 0 });
     }
     return queryCancellationImpact(this.prisma, organizationId, job.id);
   }
@@ -1148,6 +1193,7 @@ export class VacancyCoreService {
     if (!override) await assertJobOwnerOrManager(this.prisma, organizationId, id, user.userId, user.roleCodes ?? []);
     let text = requireReason(reason, `${action} this job`);
     await this.prisma.$transaction(async (tx) => {
+      await lockVacancyLifecycleByVacancy(tx, organizationId, id);
       const job = await tx.vacancy.findFirst({
         where: { id, organizationId },
         select: { id: true, status: true, joinedHeadcount: true, approvedHeadcount: true },
@@ -1162,7 +1208,7 @@ export class VacancyCoreService {
       if (job.status === to) {
         throw new ConflictException({ code: 'ILLEGAL_JOB_TRANSITION', message: `Job is already ${to}.` });
       }
-      await writeJobStatus(tx, job, to, text, user.userId, action === 'hold' ? { holdUntil: opts.holdUntil ?? null } : { holdUntil: null }, action === 'hold' ? opts.holdUntil ?? null : null);
+      await writeJobStatus(tx, job, to, text, user.userId, action === 'hold' ? { holdUntil: opts.holdUntil ?? null } : { holdUntil: null }, action === 'hold' ? opts.holdUntil ?? null : null, organizationId);
       if (action === 'reopen' && ACCEPTING_JOB_STATUSES.includes(to)) {
         await this.notifyVacancyOpening(tx, organizationId, id, true);
       }

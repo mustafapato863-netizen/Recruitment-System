@@ -100,10 +100,69 @@ export const STATUS_LABEL: Record<ReqStatus, string> = {
 export const STATUS_TONE: Record<ReqStatus, 'neutral' | 'info' | 'warning' | 'success' | 'danger'> = {
   Draft: 'neutral', 'Pending Approval': 'info', 'Changes Requested': 'warning', Approved: 'info', Rejected: 'danger', Cancelled: 'neutral', 'Converted to Vacancy': 'success',
 };
+/** The requisition workflow remains historically converted; the linked job may be closed, filled, or on hold. */
+export type RequisitionDisplayStatus =
+  | 'Draft'
+  | 'Pending Approval'
+  | 'Changes Requested'
+  | 'Approved'
+  | 'Converted to Vacancy'
+  | 'On Hold'
+  | 'Filled'
+  | 'Closed'
+  | 'Rejected'
+  | 'Cancelled';
+
+export const isClosedJobRequisition = (r: Pick<Requisition, 'status' | 'vacancyStatus'>) =>
+  r.status === 'Converted to Vacancy' && r.vacancyStatus === 'Closed';
+export const isOnHoldJobRequisition = (r: Pick<Requisition, 'status' | 'vacancyStatus'>) =>
+  r.status === 'Converted to Vacancy' && r.vacancyStatus === 'On Hold';
+export const isFilledJobRequisition = (
+  r: Pick<Requisition, 'status' | 'vacancyStatus' | 'targetChip' | 'dueDate' | 'targetFillDate'>,
+) =>
+  r.status === 'Converted to Vacancy' &&
+  !isClosedJobRequisition(r) &&
+  !isOnHoldJobRequisition(r) &&
+  (r.vacancyStatus === 'Filled' ||
+    (Boolean(r.targetChip) && r.targetChip!.target > 0 && r.targetChip!.filled >= r.targetChip!.target && dueOf(r) != null));
+export const requisitionLifecycleKey = (
+  r: Pick<Requisition, 'status' | 'vacancyStatus' | 'targetChip' | 'dueDate' | 'targetFillDate'>,
+): RequisitionDisplayStatus => {
+  if (r.status === 'Cancelled') return 'Cancelled';
+  if (r.status !== 'Converted to Vacancy') return r.status;
+  if (isClosedJobRequisition(r)) return 'Closed';
+  if (isOnHoldJobRequisition(r)) return 'On Hold';
+  if (isFilledJobRequisition(r)) return 'Filled';
+  return 'Converted to Vacancy';
+};
+export const requisitionStatusText = (
+  r: Pick<Requisition, 'status' | 'vacancyStatus' | 'targetChip' | 'dueDate' | 'targetFillDate'>,
+) => {
+  const key = requisitionLifecycleKey(r);
+  if (key === 'Closed') return 'Job closed';
+  if (key === 'Filled') return 'Filled';
+  if (key === 'On Hold') return 'Job on hold';
+  return STATUS_LABEL[key];
+};
+export const requisitionStatusTone = (
+  r: Pick<Requisition, 'status' | 'vacancyStatus' | 'targetChip' | 'dueDate' | 'targetFillDate'>,
+): 'neutral' | 'info' | 'warning' | 'success' | 'danger' => {
+  const key = requisitionLifecycleKey(r);
+  if (key === 'Closed' || key === 'Draft' || key === 'Cancelled') return 'neutral';
+  if (key === 'Filled' || key === 'Converted to Vacancy') return 'success';
+  if (key === 'On Hold' || key === 'Pending Approval') return 'warning';
+  if (key === 'Changes Requested' || key === 'Rejected') return 'danger';
+  return 'info';
+};
 export const isEditable = (s: ReqStatus) => s === 'Draft' || s === 'Changes Requested';
 export const isLiveEditable = (r: Pick<Requisition, 'status' | 'vacancyStatus'>) =>
   r.status === 'Converted to Vacancy' &&
   (r.vacancyStatus === undefined || r.vacancyStatus === 'Open' || r.vacancyStatus === 'Partially Filled' || r.vacancyStatus === 'On Hold');
+export const canEditRequisitionTarget = (
+  r: Pick<Requisition, 'status' | 'vacancyStatus' | 'targetChip' | 'dueDate' | 'targetFillDate'>,
+  canActivate = false,
+  targetUpdate = TARGET_UPDATE_LIVE,
+) => isEditable(r.status) || (r.status === 'Approved' && canActivate) || (isLiveEditable(r) && !isFilledJobRequisition(r) && targetUpdate);
 
 export const isClosed = (s: ReqStatus) => s === 'Cancelled' || s === 'Rejected' || s === 'Converted to Vacancy';
 
@@ -274,6 +333,9 @@ const CODE_TEXT: Record<string, { field?: 'dueDate' | 'assignee' | 'reason' | 'g
   OWNER_NOT_ELIGIBLE: { field: 'assignee', text: 'That person cannot own a job (inactive or an administrator).' },
   GRADE_NOT_FOUND: { field: 'grade', text: 'Pick a grade from the Grades list.' },
   REQUISITION_CANCELLED: { text: 'This requisition is cancelled and cannot be activated.' },
+  REQUISITION_NOT_ACTIVE: { text: 'This requisition is not active and its target cannot be changed.' },
+  JOB_NOT_EDITABLE: { text: 'This job’s target can no longer be changed.' },
+  APPLICATION_CHANGED: { text: 'An application changed during cancellation. Refresh and try again.' },
   REASON_REQUIRED: { field: 'reason', text: 'A reason is required.' },
   COMMITMENTS_UNRESOLVED: { text: 'Resolve interviews, sent offers, and joining commitments before this job can close. Joined hires and history stay.' },
   SEATS_BELOW_JOINED: { field: 'seats', text: 'Approved capacity cannot drop below the number of people who have already joined.' },

@@ -14,6 +14,7 @@ import { PrismaVacancyCoreRepository } from '../prisma-vacancy-core.repository';
 import { ApplicationsService } from '../../applications/applications.service';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PublicJobsService } from '../../public-jobs/public-jobs.service';
+import { AdminOverrideService } from '../../admin-override/admin-override.service';
 
 const url = process.env.B3_TEST_DATABASE_URL;
 const ORG = '10000000-0000-4000-8000-000000000001';
@@ -283,6 +284,117 @@ describe.skipIf(!url)('B3 requisition and job lifecycle (scratch Postgres)', () 
     expect(await prisma.vacancyStatusHistory.count({ where: { vacancyId: ids.job, toStatus: 'Closed' } })).toBe(1);
     await expect(service.reopenVacancy(ids.job!, ORG, 'try', as(ids.manager!))).rejects.toThrow(ConflictException);
     await expect(service.activateRequest(ids.jobRequest!, ORG, ids.manager, {})).rejects.toThrow(ConflictException);
+  });
+
+  it('an already closed job still blocks cancellation until commitments are resolved; candidates and other jobs stay intact', async () => {
+    const reqId = await makeRequest('Approved', { assignedEmployeeId: ids.owner });
+    const job = (await service.activateRequest(reqId, ORG, ids.manager, {})).vacancy!;
+    const candidateId = await makeCandidate();
+    const app = await prisma.application.create({ data: {
+      organizationId: ORG, applicationCode: `B3C-${randomUUID()}`, vacancyId: job.id, candidateId, stage: 'Interview',
+    } });
+    const futureStart = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const futureEnd = new Date(futureStart.getTime() + 60 * 60 * 1000);
+    const interview = await prisma.interview.create({ data: {
+      organizationId: ORG, interviewCode: `B3I-${randomUUID()}`, applicationId: app.id, title: 'Synthetic interview',
+      interviewType: 'Technical', scheduledStart: futureStart, scheduledEnd: futureEnd,
+    } });
+    const otherReq = await makeRequest('Approved', { assignedEmployeeId: ids.owner });
+    const otherJob = (await service.activateRequest(otherReq, ORG, ids.manager, {})).vacancy!;
+    const otherApp = await prisma.application.create({ data: {
+      organizationId: ORG, applicationCode: `B3O-${randomUUID()}`, vacancyId: otherJob.id, candidateId, stage: 'Screening',
+    } });
+    await service.closeVacancy(job.id, ORG, 'Position no longer needed', as(ids.manager!));
+    expect(await service.getCancellationImpact(reqId, ORG)).toMatchObject({ canClose: false, activeApplications: 1 });
+    await expect(service.cancelRequest(reqId, ORG, ids.manager!, 'Budget withdrawn')).rejects.toMatchObject({
+      response: { code: 'COMMITMENTS_UNRESOLVED' },
+    });
+    expect(await prisma.application.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({ stage: 'Interview' });
+    expect(await prisma.vacancyRequest.findUniqueOrThrow({ where: { id: reqId } })).toMatchObject({ status: 'Converted to Vacancy' });
+    await prisma.interview.update({ where: { id: interview.id }, data: { status: 'Cancelled' } });
+    await expect(service.cancelRequest(reqId, ORG, ids.other!, 'Budget withdrawn')).rejects.toMatchObject({ status: 403 });
+    const cancelled = await service.cancelRequest(reqId, ORG, ids.manager!, 'Budget withdrawn');
+    expect(cancelled).toMatchObject({ request: { status: 'Cancelled' }, closedJob: false, rejectedApplications: 1 });
+    expect(await prisma.application.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({ stage: 'Rejected', rejectionReason: 'Requisition cancelled', version: app.version + 1 });
+    expect(await prisma.applicationStatusHistory.findFirst({ where: { applicationId: app.id, fromStage: 'Interview', toStage: 'Rejected', reason: 'Requisition cancelled' } })).toBeTruthy();
+    expect(await prisma.auditLog.count({ where: { entityId: reqId, action: 'VACANCY_REQUEST_CANCEL' } })).toBe(1);
+    expect(await prisma.application.findUniqueOrThrow({ where: { id: otherApp.id } })).toMatchObject({ stage: 'Screening' });
+    expect(await prisma.vacancy.findUniqueOrThrow({ where: { id: otherJob.id } })).toMatchObject({ status: 'Open' });
+    expect(await prisma.candidate.findUniqueOrThrow({ where: { id: candidateId } })).toBeTruthy();
+    expect(await prisma.vacancyStatusHistory.count({ where: { vacancyId: job.id, toStatus: 'Closed' } })).toBe(1);
+    // Repeat cancellation is idempotent and unauthorized actor is still denied (403).
+    await expect(service.cancelRequest(reqId, ORG, ids.other!, 'Budget withdrawn')).rejects.toMatchObject({ status: 403 });
+    expect((await service.cancelRequest(reqId, ORG, ids.manager!, 'Budget withdrawn')).idempotent).toBe(true);
+    expect(await prisma.auditLog.count({ where: { entityId: reqId, action: 'VACANCY_REQUEST_CANCEL' } })).toBe(1);
+    expect(await prisma.vacancyStatusHistory.count({ where: { vacancyId: job.id, toStatus: 'Closed' } })).toBe(1);
+    // Cross-org access fails cleanly with 404 and zero disclosure.
+    await expect(service.cancelRequest(reqId, randomUUID(), ids.manager!, 'Budget withdrawn')).rejects.toMatchObject({ status: 404 });
+    await expect(service.getCancellationImpact(reqId, randomUUID())).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('closed jobs (normal close and admin override) reject target edits, drop from Open Jobs, and still block cancellation on sent/accepted offers and awaiting joining', async () => {
+    const adminOverride = new AdminOverrideService(prisma, service);
+    const adminUser = { userId: ids.admin!, organizationId: ORG, tokenVersion: 0, roleCodes: ['ADMINISTRATOR'] };
+
+    // Normal close: verify target edits rejected (seats & due-date-only), Open Jobs excludes closed job.
+    const openReq = await makeRequest('Approved', { assignedEmployeeId: ids.owner, targetFillDate: new Date('2031-05-01T00:00:00Z') });
+    const openJob = (await service.activateRequest(openReq, ORG, ids.manager, {})).vacancy!;
+    const reqForNormal = await makeRequest('Approved', { assignedEmployeeId: ids.owner, targetFillDate: new Date('2031-05-01T00:00:00Z') });
+    const normalJob = (await service.activateRequest(reqForNormal, ORG, ids.manager, {})).vacancy!;
+    await service.closeVacancy(normalJob.id, ORG, 'Position no longer needed', as(ids.manager!));
+
+    expect((await service.getRequest(ORG, reqForNormal)).status).toBe('Converted to Vacancy');
+    expect((await service.getRequest(ORG, reqForNormal)).vacancyStatus).toBe('Closed');
+    const visibleJobs = await service.listVacancies(ORG, as(ids.owner!));
+    expect(visibleJobs.map((v) => v.id)).toContain(openJob.id);
+    expect(visibleJobs.map((v) => v.id)).not.toContain(normalJob.id);
+
+    await expect(service.updateRequisitionTarget(reqForNormal, ORG, ids.manager!, { seats: 5, reason: 'Try seat change' }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'JOB_NOT_EDITABLE' } });
+    await expect(service.updateRequisitionTarget(reqForNormal, ORG, ids.manager!, { dueDate: '2031-08-01', reason: 'Try date change' }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'JOB_NOT_EDITABLE' } });
+    expect((await prisma.vacancy.findUniqueOrThrow({ where: { id: normalJob.id } })).approvedHeadcount).toBe(2);
+    expect((await prisma.vacancyRequest.findUniqueOrThrow({ where: { id: reqForNormal } })).targetFillDate?.toISOString().slice(0, 10)).toBe('2031-05-01');
+    expect(await prisma.auditLog.count({ where: { entityId: reqForNormal, action: 'REQUISITION_TARGET_UPDATE' } })).toBe(0);
+    expect(await prisma.vacancyStatusHistory.count({ where: { vacancyId: normalJob.id } })).toBe(2); // Open + Closed only
+
+    // Admin override close: verify offer (Sent/Accepted) and HiringCase (Awaiting Joining) block cancel until resolved.
+    const reqForAdmin = await makeRequest('Approved', { assignedEmployeeId: ids.owner, targetFillDate: new Date('2031-05-01T00:00:00Z') });
+    const adminJob = (await service.activateRequest(reqForAdmin, ORG, ids.manager, {})).vacancy!;
+    const cand = await makeCandidate();
+    const app = await prisma.application.create({
+      data: { organizationId: ORG, applicationCode: `B3AO-${randomUUID()}`, vacancyId: adminJob.id, candidateId: cand, stage: 'Offer' },
+    });
+    const offer = await prisma.offer.create({
+      data: { organizationId: ORG, applicationId: app.id, offerCode: `OFF-${randomUUID().slice(0, 8)}`, status: 'Sent' },
+    });
+    const hiringCase = await prisma.hiringCase.create({
+      data: { organizationId: ORG, applicationId: app.id, offerId: offer.id, status: 'Awaiting Joining' },
+    });
+    await adminOverride.override(adminUser, { action: 'job.close', entityId: adminJob.id, reason: 'Position no longer needed' });
+    expect((await service.getRequest(ORG, reqForAdmin))).toMatchObject({ status: 'Converted to Vacancy', vacancyStatus: 'Closed' });
+    await expect(service.updateRequisitionTarget(reqForAdmin, ORG, ids.manager!, { seats: 3, reason: 'After admin close' }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'JOB_NOT_EDITABLE' } });
+
+    // Both sent offer and awaiting-joining block cancel.
+    await expect(service.cancelRequest(reqForAdmin, ORG, ids.manager!, 'Budget withdrawn'))
+      .rejects.toMatchObject({ status: 409, response: { code: 'COMMITMENTS_UNRESOLVED', counts: { offers: 1, joining: 1 } } });
+    // Resolving only offer still blocks on awaiting-joining.
+    await prisma.offer.update({ where: { id: offer.id }, data: { status: 'Withdrawn' } });
+    await expect(service.cancelRequest(reqForAdmin, ORG, ids.manager!, 'Budget withdrawn'))
+      .rejects.toMatchObject({ status: 409, response: { code: 'COMMITMENTS_UNRESOLVED', counts: { offers: 0, joining: 1 } } });
+    // Accepted offer also blocks cancel once hiring case is resolved.
+    await prisma.hiringCase.update({ where: { id: hiringCase.id }, data: { status: 'Withdrawn' } });
+    await prisma.offer.update({ where: { id: offer.id }, data: { status: 'Accepted' } });
+    await expect(service.cancelRequest(reqForAdmin, ORG, ids.manager!, 'Budget withdrawn'))
+      .rejects.toMatchObject({ status: 409, response: { code: 'COMMITMENTS_UNRESOLVED', counts: { offers: 1, joining: 0 } } });
+    // Once all commitments resolved, cancel succeeds without duplicating Closed history.
+    await prisma.offer.update({ where: { id: offer.id }, data: { status: 'Declined' } });
+    const done = await service.cancelRequest(reqForAdmin, ORG, ids.manager!, 'Budget withdrawn');
+    expect(done).toMatchObject({ request: { status: 'Cancelled' }, closedJob: false, rejectedApplications: 1, idempotent: false });
+    expect(await prisma.vacancyStatusHistory.count({ where: { vacancyId: adminJob.id, toStatus: 'Closed' } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { entityId: adminJob.id, action: 'ADMIN_OVERRIDE' } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { entityId: reqForAdmin, action: 'VACANCY_REQUEST_CANCEL' } })).toBe(1);
   });
 
   it('B2F-9: draft requisitions need a close reason too ("Other" + note works)', async () => {
