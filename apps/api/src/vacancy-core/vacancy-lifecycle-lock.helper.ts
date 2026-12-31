@@ -46,7 +46,7 @@ function canRunRawLocks(tx: Prisma.TransactionClient): boolean {
 }
 
 /**
- * Canonical global deadlock-free lock ordering across lifecycle and scheduling writers:
+ * Canonical required lock acquisition order across lifecycle and scheduling writers:
  * 1. vacancy_requests (FOR UPDATE)
  * 2. vacancies (FOR UPDATE, ordered by id ASC)
  * 3. applications (FOR UPDATE, ordered by id ASC — locked by lockVacancyLifecycleByApplication)
@@ -56,7 +56,8 @@ function canRunRawLocks(tx: Prisma.TransactionClient): boolean {
  *
  * Invariant: lockInterviewSlots (step 5) MUST NEVER be acquired before lifecycle row locks (steps 1-3)
  * or interview row locks (step 4). Callers MUST re-read authoritative state after acquiring these locks
- * under PostgreSQL READ COMMITTED.
+ * under PostgreSQL READ COMMITTED. lockVacancyLifecycleByApplication assumes application.vacancyId and
+ * vacancy.vacancyRequestId do not change concurrently (no reparenting writer exists).
  */
 export async function lockVacancyLifecycleByRequest(
   tx: Prisma.TransactionClient,

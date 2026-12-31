@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@recruitflow/database';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../../notifications/notifications.service';
@@ -34,7 +35,6 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
   let vacanciesA: VacancyCoreService;
   let vacanciesB: VacancyCoreService;
   let interviews: InterviewsService;
-  let interviewsB: InterviewsService;
   let selfSchedule: SelfScheduleService;
   let selfScheduleB: SelfScheduleService;
   let offers: OffersService;
@@ -188,7 +188,6 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
     vacanciesA = new VacancyCoreService(new PrismaVacancyCoreRepository(prismaA), prismaA, notifications);
     vacanciesB = new VacancyCoreService(new PrismaVacancyCoreRepository(prismaB), prismaB, notificationsB);
     interviews = new InterviewsService(prismaA, notifications, accessControl);
-    interviewsB = new InterviewsService(prismaB, notificationsB, accessControlB);
     selfSchedule = new SelfScheduleService(prismaA, notifications, accessControl);
     selfScheduleB = new SelfScheduleService(prismaB, notificationsB, accessControlB);
     offers = new OffersService(prismaA, notifications, accessControl);
@@ -657,13 +656,161 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
     }
   });
 
-  it('serializes real service-vs-service races across lifecycle and interview slot locks without deadlocks', async () => {
-    // 1. Real cancelRequest (prismaA) vs real createInterview (prismaB) — never both Cancelled & Scheduled.
+  it('serializes real service-vs-service races with observed PostgreSQL blocking and exact conflict errors', async () => {
+    function expectExactConflict(
+      result: PromiseSettledResult<unknown>,
+      opts: { code?: string; message?: RegExp },
+    ): void {
+      expect(result.status).toBe('rejected');
+      if (result.status !== 'rejected') return;
+      const err = result.reason;
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(err).toMatchObject({ status: 409 });
+      if (err instanceof Error) {
+        expect(err.message).not.toMatch(/deadlock|40P01|P2034|timeout|timed out/i);
+      }
+      if (opts.code) {
+        expect(err).toMatchObject({ response: { code: opts.code } });
+      }
+      if (opts.message) {
+        const msg = err instanceof Error ? err.message : String(err);
+        expect(msg).toMatch(opts.message);
+      }
+    }
+
+    function wrapPrismaWithTxBarrier(
+      base: PrismaService,
+      hooks: {
+        onPid?: (pid: number) => void;
+        pauseBeforeCommit?: (pid: number) => Promise<void>;
+      },
+    ): PrismaService {
+      return new Proxy(base, {
+        get(target, prop, receiver) {
+          if (prop === '$transaction') {
+            return (fn: (tx: Prisma.TransactionClient) => Promise<unknown>, opts?: unknown) =>
+              target.$transaction(async (tx) => {
+                const pidRows = await tx.$queryRaw<Array<{ pid: number }>>(
+                  Prisma.sql`SELECT pg_backend_pid()::int AS pid`,
+                );
+                const pid = pidRows[0]!.pid;
+                hooks.onPid?.(pid);
+                const result = await fn(tx);
+                if (hooks.pauseBeforeCommit) {
+                  await hooks.pauseBeforeCommit(pid);
+                }
+                return result;
+              }, { ...(typeof opts === 'object' && opts !== null ? opts : {}), timeout: 15000 } as Parameters<typeof target.$transaction>[1]);
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+    }
+
+    async function waitForExactPairBlocked(holderPid: number, waiterPid: number): Promise<void> {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const rows = await prismaA.$queryRaw<Array<{ cnt: bigint }>>(
+          Prisma.sql`
+            SELECT COUNT(*)::bigint AS cnt
+            FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND state = 'active'
+              AND pid = ${waiterPid}::int
+              AND ${holderPid}::int = ANY(pg_blocking_pids(pid))
+          `,
+        );
+        if (Number(rows[0]?.cnt ?? 0) > 0) return;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      throw new Error(`Timed out waiting for waiter PID ${waiterPid} to block on holder PID ${holderPid}.`);
+    }
+
+    async function runServiceBarrierRace<H, W>(
+      runHolder: (wrap: (base: PrismaService) => PrismaService) => Promise<H>,
+      runWaiter: (wrap: (base: PrismaService) => PrismaService) => Promise<W>,
+    ): Promise<{ holder: PromiseSettledResult<H>; waiter: PromiseSettledResult<W> }> {
+      let holderPid = 0;
+      let waiterPid = 0;
+      let signalHolderReady!: () => void;
+      let releaseHolder!: () => void;
+      const holderReady = new Promise<void>((resolve) => { signalHolderReady = resolve; });
+      const holdPromise = new Promise<void>((resolve) => { releaseHolder = resolve; });
+
+      let waiterSettled = false;
+      let earlyWaiter: PromiseSettledResult<W> | undefined;
+
+      const holderPromise = runHolder((base) =>
+        wrapPrismaWithTxBarrier(base, {
+          pauseBeforeCommit: async (pid) => {
+            holderPid = pid;
+            signalHolderReady();
+            await holdPromise;
+          },
+        }),
+      ).then(
+        (value): PromiseSettledResult<H> => ({ status: 'fulfilled', value }),
+        (reason): PromiseSettledResult<H> => ({ status: 'rejected', reason }),
+      );
+
+      await holderReady;
+      const waiterPromise = runWaiter((base) =>
+        wrapPrismaWithTxBarrier(base, {
+          onPid: (pid) => { waiterPid = pid; },
+        }),
+      ).then(
+        (value): PromiseSettledResult<W> => {
+          waiterSettled = true;
+          earlyWaiter = { status: 'fulfilled', value };
+          return earlyWaiter;
+        },
+        (reason): PromiseSettledResult<W> => {
+          waiterSettled = true;
+          earlyWaiter = { status: 'rejected', reason };
+          return earlyWaiter;
+        },
+      );
+
+      try {
+        await Promise.race([
+          (async () => {
+            const pidDeadline = Date.now() + 5000;
+            while (waiterPid === 0 && Date.now() < pidDeadline) {
+              await new Promise((r) => setTimeout(r, 10));
+            }
+            if (waiterPid === 0) {
+              throw new Error('Waiter transaction did not start before timeout.');
+            }
+            await waitForExactPairBlocked(holderPid, waiterPid);
+          })(),
+          waiterPromise.then(() => {
+            throw new Error(`Waiter completed before blocking on holder PID ${holderPid}: ${JSON.stringify(earlyWaiter)}`);
+          }),
+        ]);
+        if (waiterSettled) {
+          throw new Error(`Waiter settled before holder released: ${JSON.stringify(earlyWaiter)}`);
+        }
+      } finally {
+        releaseHolder();
+      }
+
+      const [holder, waiter] = await Promise.all([holderPromise, waiterPromise]);
+      return { holder, waiter };
+    }
+
+    const makeVacancies = (db: PrismaService) =>
+      new VacancyCoreService(new PrismaVacancyCoreRepository(db), db, new NotificationsService(db, {} as never));
+    const makeInterviews = (db: PrismaService) =>
+      new InterviewsService(db, new NotificationsService(db, {} as never), new AccessControlService(db));
+    const makeSelfSchedule = (db: PrismaService) =>
+      new SelfScheduleService(db, new NotificationsService(db, {} as never), new AccessControlService(db));
+
+    // 1. Real cancelRequest (holder) vs real createInterview (waiter) -> exact REQUISITION_CANCELLED.
     const { reqId: rCancelInt, job: jCancelInt } = await makeActiveJob();
     const { id: appCancelInt } = await makeApplication(jCancelInt.id, 'Interview');
-    const [cancelIntRes, createIntRes] = await Promise.allSettled([
-      vacanciesA.cancelRequest(rCancelInt, ORG, ids.manager!, 'Budget withdrawn'),
-      interviewsB.createInterview(ORG, {
+    const race1 = await runServiceBarrierRace(
+      (wrap) => makeVacancies(wrap(prismaA)).cancelRequest(rCancelInt, ORG, ids.manager!, 'Budget withdrawn'),
+      (wrap) => makeInterviews(wrap(prismaB)).createInterview(ORG, {
         applicationId: appCancelInt,
         interviewType: 'Technical',
         scheduledStart: futureIso(20, 8),
@@ -671,24 +818,13 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
         attendeeUserIds: [ids.owner!],
         allowConflict: true,
       }),
-    ]);
-    expect([cancelIntRes.status, createIntRes.status].sort()).toEqual(['fulfilled', 'rejected']);
-    const reqAfterInt = (await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: rCancelInt } })).status;
-    const intCountAfterCancel = await prismaA.interview.count({ where: { applicationId: appCancelInt, status: 'Scheduled' } });
-    if (cancelIntRes.status === 'fulfilled') {
-      expect(reqAfterInt).toBe('Cancelled');
-      expect(intCountAfterCancel).toBe(0);
-      expect(createIntRes.status).toBe('rejected');
-      if (createIntRes.status === 'rejected') {
-        expect(createIntRes.reason).toMatchObject({ status: 409 });
-      }
-    } else {
-      expect(reqAfterInt).toBe('Converted to Vacancy');
-      expect(intCountAfterCancel).toBe(1);
-      expect(cancelIntRes.reason).toMatchObject({ status: 409, response: { code: 'COMMITMENTS_UNRESOLVED' } });
-    }
+    );
+    expect(race1.holder.status).toBe('fulfilled');
+    expectExactConflict(race1.waiter, { code: 'REQUISITION_CANCELLED' });
+    expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: rCancelInt } })).status).toBe('Cancelled');
+    expect(await prismaA.interview.count({ where: { applicationId: appCancelInt, status: 'Scheduled' } })).toBe(0);
 
-    // 2. Real cancelRequest (prismaA) vs real bookSelfSchedule (prismaB) — never both Cancelled & Scheduled.
+    // 2. Real cancelRequest (holder) vs real bookSelfSchedule (waiter) -> exact REQUISITION_CANCELLED.
     const { reqId: rCancelSelf, job: jCancelSelf } = await makeActiveJob();
     const { id: appCancelSelf } = await makeApplication(jCancelSelf.id, 'Interview');
     const cancelSelfToken = selfScheduleB.signPayload({
@@ -701,106 +837,143 @@ describe.skipIf(!url)('B3 lifecycle PostgreSQL concurrency & rollback (scratch P
       expiresAt: Date.now() + 24 * 60 * 60 * 1000,
       nonce: randomUUID(),
     });
-    const [cancelSelfRes, bookSelfRes] = await Promise.allSettled([
-      vacanciesA.cancelRequest(rCancelSelf, ORG, ids.manager!, 'Budget withdrawn'),
-      selfScheduleB.bookSelfSchedule(cancelSelfToken, { selectedSlot: futureIso(21, 9), candidateNotes: 'Synthetic race' }),
-    ]);
-    expect([cancelSelfRes.status, bookSelfRes.status].sort()).toEqual(['fulfilled', 'rejected']);
-    const reqAfterSelf = (await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: rCancelSelf } })).status;
-    const selfCountAfterCancel = await prismaA.interview.count({ where: { applicationId: appCancelSelf, status: 'Scheduled' } });
-    if (cancelSelfRes.status === 'fulfilled') {
-      expect(reqAfterSelf).toBe('Cancelled');
-      expect(selfCountAfterCancel).toBe(0);
-      expect(bookSelfRes.status).toBe('rejected');
-      if (bookSelfRes.status === 'rejected') {
-        expect(bookSelfRes.reason).toMatchObject({ status: 409 });
-      }
-    } else {
-      expect(reqAfterSelf).toBe('Converted to Vacancy');
-      expect(selfCountAfterCancel).toBe(1);
-      expect(cancelSelfRes.reason).toMatchObject({ status: 409, response: { code: 'COMMITMENTS_UNRESOLVED' } });
-    }
+    const race2 = await runServiceBarrierRace(
+      (wrap) => makeVacancies(wrap(prismaA)).cancelRequest(rCancelSelf, ORG, ids.manager!, 'Budget withdrawn'),
+      (wrap) => makeSelfSchedule(wrap(prismaB)).bookSelfSchedule(cancelSelfToken, {
+        selectedSlot: futureIso(21, 9),
+        candidateNotes: 'Synthetic race',
+      }),
+    );
+    expect(race2.holder.status).toBe('fulfilled');
+    expectExactConflict(race2.waiter, { code: 'REQUISITION_CANCELLED' });
+    expect((await prismaA.vacancyRequest.findUniqueOrThrow({ where: { id: rCancelSelf } })).status).toBe('Cancelled');
+    expect(await prismaA.interview.count({ where: { applicationId: appCancelSelf, status: 'Scheduled' } })).toBe(0);
 
-    // 3. Combined lock hierarchy: createInterview (prismaA) vs bookSelfSchedule (prismaB) same slot/interviewer
-    //    concurrently racing updateRequisitionTarget (prismaB) on the same requisition — zero deadlocks, max 1 booking.
-    const { reqId: rCombo, job: jCombo } = await makeActiveJob();
-    const { id: appComboA } = await makeApplication(jCombo.id, 'Interview');
-    const { id: appComboB } = await makeApplication(jCombo.id, 'Interview');
-    const comboStart = futureIso(22, 11);
-    const comboEnd = futureIso(22, 12);
-    const comboToken = selfScheduleB.signPayload({
-      applicationId: appComboB,
+    // 3. Independent requisitions sharing the same interviewer and slot:
+    //    proves step-5 advisory lock contention independently of step-1 lifecycle locks.
+    const { job: jIndA } = await makeActiveJob();
+    const { job: jIndB } = await makeActiveJob();
+    const { id: appIndA } = await makeApplication(jIndA.id, 'Interview');
+    const { id: appIndB } = await makeApplication(jIndB.id, 'Interview');
+    const indStart = futureIso(22, 11);
+    const indEnd = futureIso(22, 12);
+    const indToken = selfScheduleB.signPayload({
+      applicationId: appIndB,
       organizationId: ORG,
-      title: `Combo self ${tag}`,
+      title: `Ind self ${tag}`,
       interviewType: 'Technical',
       durationMinutes: 60,
       attendeeUserIds: [ids.owner!],
       expiresAt: Date.now() + 24 * 60 * 60 * 1000,
       nonce: randomUUID(),
     });
-    const [comboCreateRes, comboSelfRes, comboTargetRes] = await Promise.allSettled([
-      interviews.createInterview(ORG, {
-        applicationId: appComboA,
-        title: `Combo manual ${tag}`,
+    const race3 = await runServiceBarrierRace(
+      (wrap) => makeInterviews(wrap(prismaA)).createInterview(ORG, {
+        applicationId: appIndA,
+        title: `Ind manual ${tag}`,
         interviewType: 'Technical',
-        scheduledStart: comboStart,
-        scheduledEnd: comboEnd,
+        scheduledStart: indStart,
+        scheduledEnd: indEnd,
         attendeeUserIds: [ids.owner!],
       }),
-      selfScheduleB.bookSelfSchedule(comboToken, { selectedSlot: comboStart, candidateNotes: 'Synthetic combo' }),
-      vacanciesB.updateRequisitionTarget(rCombo, ORG, ids.manager!, { seats: 4, reason: 'Concurrent seat update' }),
-    ]);
-    expect([comboCreateRes.status, comboSelfRes.status].sort()).toEqual(['fulfilled', 'rejected']);
-    expect(comboTargetRes.status).toBe('fulfilled');
-    const comboScheduled = await prismaA.interview.count({
+      (wrap) => makeSelfSchedule(wrap(prismaB)).bookSelfSchedule(indToken, {
+        selectedSlot: indStart,
+        candidateNotes: 'Synthetic advisory race',
+      }),
+    );
+    expect(race3.holder.status).toBe('fulfilled');
+    expectExactConflict(race3.waiter, { message: /slot is no longer available/i });
+    expect(await prismaA.interview.count({
       where: {
         organizationId: ORG,
-        applicationId: { in: [appComboA, appComboB] },
-        scheduledStart: new Date(comboStart),
+        applicationId: { in: [appIndA, appIndB] },
+        scheduledStart: new Date(indStart),
         status: { not: 'Cancelled' },
       },
-    });
-    expect(comboScheduled).toBe(1);
-    expect((await prismaA.vacancy.findUniqueOrThrow({ where: { id: jCombo.id } })).approvedHeadcount).toBe(4);
+    })).toBe(1);
 
-    // 4. Level-4 (updateInterview FOR UPDATE -> lockInterviewSlots) vs Level-1..3 + Level-5 (createInterview)
-    //    on the same interviewer and target slot — zero deadlocks, max 1 active interview in the slot.
-    const { job: jResched } = await makeActiveJob();
-    const { id: appReschedA } = await makeApplication(jResched.id, 'Interview');
-    const { id: appReschedB } = await makeApplication(jResched.id, 'Interview');
-    const initialInterview = await interviews.createInterview(ORG, {
-      applicationId: appReschedA,
-      title: `Existing interview ${tag}`,
+    // 4a. Level-4 (updateInterview) waits on Level-1..3 + Level-5 (createInterview wins):
+    //     asserts exact Reschedule conflict and original interview remains unchanged.
+    const { job: jResched1A } = await makeActiveJob();
+    const { job: jResched1B } = await makeActiveJob();
+    const { id: appResched1A } = await makeApplication(jResched1A.id, 'Interview');
+    const { id: appResched1B } = await makeApplication(jResched1B.id, 'Interview');
+    const origStart1 = futureIso(23, 8);
+    const origEnd1 = futureIso(23, 9);
+    const clashStart1 = futureIso(24, 14);
+    const clashEnd1 = futureIso(24, 15);
+    const initial1 = await interviews.createInterview(ORG, {
+      applicationId: appResched1A,
+      title: `Resched loses ${tag}`,
       interviewType: 'Technical',
-      scheduledStart: futureIso(23, 8),
-      scheduledEnd: futureIso(23, 9),
+      scheduledStart: origStart1,
+      scheduledEnd: origEnd1,
       attendeeUserIds: [ids.owner!],
     });
-    const clashStart = futureIso(24, 14);
-    const clashEnd = futureIso(24, 15);
-    const [reschedRes, competeCreateRes] = await Promise.allSettled([
-      interviews.updateInterview(ORG, initialInterview.id, {
-        scheduledStart: clashStart,
-        scheduledEnd: clashEnd,
-      }, asAdmin()),
-      interviewsB.createInterview(ORG, {
-        applicationId: appReschedB,
-        title: `Competing create ${tag}`,
+    const race4a = await runServiceBarrierRace(
+      (wrap) => makeInterviews(wrap(prismaB)).createInterview(ORG, {
+        applicationId: appResched1B,
+        title: `Create wins ${tag}`,
         interviewType: 'Technical',
-        scheduledStart: clashStart,
-        scheduledEnd: clashEnd,
+        scheduledStart: clashStart1,
+        scheduledEnd: clashEnd1,
         attendeeUserIds: [ids.owner!],
       }),
-    ]);
-    expect([reschedRes.status, competeCreateRes.status].sort()).toEqual(['fulfilled', 'rejected']);
-    const clashCount = await prismaA.interview.count({
+      (wrap) => makeInterviews(wrap(prismaA)).updateInterview(ORG, initial1.id, {
+        scheduledStart: clashStart1,
+        scheduledEnd: clashEnd1,
+      }, asAdmin()),
+    );
+    expect(race4a.holder.status).toBe('fulfilled');
+    expectExactConflict(race4a.waiter, { message: /Reschedule conflict:/i });
+    const initial1After = await prismaA.interview.findUniqueOrThrow({ where: { id: initial1.id } });
+    expect(initial1After.status).toBe('Scheduled');
+    expect(initial1After.scheduledStart.toISOString()).toBe(origStart1);
+    expect(initial1After.scheduledEnd.toISOString()).toBe(origEnd1);
+    expect(await prismaA.interview.count({
       where: {
         organizationId: ORG,
-        applicationId: { in: [appReschedA, appReschedB] },
-        scheduledStart: new Date(clashStart),
+        applicationId: { in: [appResched1A, appResched1B] },
+        scheduledStart: new Date(clashStart1),
         status: { not: 'Cancelled' },
       },
+    })).toBe(1);
+
+    // 4b. Level-1..3 + Level-5 (createInterview) waits on Level-4 + Level-5 (updateInterview wins):
+    //     asserts exact Schedule clash and zero competing interview created.
+    const { job: jResched2A } = await makeActiveJob();
+    const { job: jResched2B } = await makeActiveJob();
+    const { id: appResched2A } = await makeApplication(jResched2A.id, 'Interview');
+    const { id: appResched2B } = await makeApplication(jResched2B.id, 'Interview');
+    const clashStart2 = futureIso(25, 14);
+    const clashEnd2 = futureIso(25, 15);
+    const initial2 = await interviews.createInterview(ORG, {
+      applicationId: appResched2A,
+      title: `Resched wins ${tag}`,
+      interviewType: 'Technical',
+      scheduledStart: futureIso(26, 8),
+      scheduledEnd: futureIso(26, 9),
+      attendeeUserIds: [ids.owner!],
     });
-    expect(clashCount).toBe(1);
+    const race4b = await runServiceBarrierRace(
+      (wrap) => makeInterviews(wrap(prismaA)).updateInterview(ORG, initial2.id, {
+        scheduledStart: clashStart2,
+        scheduledEnd: clashEnd2,
+      }, asAdmin()),
+      (wrap) => makeInterviews(wrap(prismaB)).createInterview(ORG, {
+        applicationId: appResched2B,
+        title: `Create loses ${tag}`,
+        interviewType: 'Technical',
+        scheduledStart: clashStart2,
+        scheduledEnd: clashEnd2,
+        attendeeUserIds: [ids.owner!],
+      }),
+    );
+    expect(race4b.holder.status).toBe('fulfilled');
+    expectExactConflict(race4b.waiter, { message: /Schedule clash:/i });
+    const initial2After = await prismaA.interview.findUniqueOrThrow({ where: { id: initial2.id } });
+    expect(initial2After.status).toBe('Rescheduled');
+    expect(initial2After.scheduledStart.toISOString()).toBe(clashStart2);
+    expect(await prismaA.interview.count({ where: { applicationId: appResched2B } })).toBe(0);
   });
 });

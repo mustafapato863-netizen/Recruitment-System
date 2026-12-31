@@ -41,7 +41,7 @@ export function buildInterviewLockKeys(target: InterviewLockTarget): string[] {
  * application+title and interviewer panel so concurrent conflict/duplicate
  * checks cannot race under READ COMMITTED.
  *
- * Canonical global deadlock-free lock ordering:
+ * Canonical required lock acquisition order across lifecycle and scheduling writers:
  * 1. vacancy_requests (FOR UPDATE)
  * 2. vacancies (FOR UPDATE, ordered by id ASC)
  * 3. applications (FOR UPDATE, ordered by id ASC — locked by lockVacancyLifecycleByApplication)
